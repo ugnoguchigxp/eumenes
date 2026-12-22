@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { spaceRatio } from "../space";
 import {
 	SPACE_FOCAL,
 	SPACE_FOV,
@@ -175,4 +176,25 @@ test("the small sums of places are what they say", () => {
 	near(unit([0, 3, 4]), [0, 0.6, 0.8]);
 	// Nowhere has no direction, but it is still a number.
 	near(unit([0, 0, 0]), [0, 0, 0]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+test("the voyage draws no more pixels than full HD has, and no more than one and a half per CSS pixel", () => {
+	for (const density of [1, 1.25, 2, 3]) {
+		vi.stubGlobal("devicePixelRatio", density);
+		for (const [width, height] of [
+			[320, 640],
+			[420, 820],
+			[1440, 900],
+			[1920, 1080],
+			[2560, 1440],
+			[5120, 2880],
+		] as const) {
+			const ratio = spaceRatio(width, height);
+			expect(width * height * ratio ** 2).toBeLessThanOrEqual(1920 * 1080 + 1);
+			expect(ratio).toBeLessThanOrEqual(Math.min(1.5, density));
+			// Where there is room for them, a small area gets all the pixels it may have.
+			if (width === 320) expect(ratio).toBeCloseTo(Math.min(1.5, density));
+		}
+	}
 });

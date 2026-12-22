@@ -1,16 +1,21 @@
 import {
 	Camera,
+	HalfFloatType,
 	LinearSRGBColorSpace,
 	Mesh,
 	NoToneMapping,
 	PerspectiveCamera,
 	Scene,
+	UnsignedByteType,
 	WebGLRenderer,
+	WebGLRenderTarget,
 	type Material,
+	type TextureDataType,
 } from "three";
 import { createBackdropPost } from "../post";
 import { SPACE_FOV, unit, type SpaceCamera, type Vec3 } from "./camera";
 import type { Bridge } from "../bridge";
+import { drawAhead } from "../compile-ahead";
 import { createFleet } from "./fleet";
 import { eye, type Layout } from "./layout";
 import { createOwnShip } from "./own-ship";
@@ -98,20 +103,41 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 		 * can: the page does not stand still for them.
 		 */
 		async compile() {
-			const others: Material[] = [
-				sky.material,
-				worlds.skins.material,
-				...showpiece.materials,
-				...(tunnel.materials as Material[]),
+			/** What is worked out into pictures of its own, by the kind of picture. */
+			const easel = (type: TextureDataType, materials: Material[]) => {
+				const target = new WebGLRenderTarget(4, 4, {
+					type,
+					generateMipmaps: false,
+					depthBuffer: false,
+				});
+				const board = new Scene();
+				for (const material of materials) board.add(new Mesh(plane, material));
+				return { target, board };
+			};
+			const easels = [
+				easel(HalfFloatType, [
+					sky.material,
+					...showpiece.materials,
+					...(tunnel.materials as Material[]),
+				]),
+				easel(UnsignedByteType, [worlds.skins.material]),
 			];
-			const easel = new Scene();
-			for (const material of others) easel.add(new Mesh(plane, material));
-			fleet.prepare();
-			await Promise.all([
-				renderer.compileAsync(scene, camera),
-				renderer.compileAsync(easel, flat),
-				renderer.compileAsync(ship.scene, ship.camera),
-			]);
+			await fleet.prepare();
+			renderer.capabilities.getMaxAnisotropy();
+			// Its size is set before the first picture.
+			post.resize(16, 16, 1);
+			await drawAhead(renderer, () => {
+				for (const { target, board } of easels) {
+					renderer.setRenderTarget(target);
+					renderer.render(board, flat);
+				}
+				renderer.setRenderTarget(null);
+				post.render(() => {
+					renderer.render(scene, camera);
+					renderer.render(ship.scene, ship.camera);
+				}, bloom);
+			});
+			for (const { target } of easels) target.dispose();
 			fleet.prepared();
 		},
 		resize(across: number, up: number, pixels: number) {
@@ -139,19 +165,30 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 			) as unknown as Vec3;
 			const gloom = gloomOf(system);
 			// Setting off, the last of the system is gone as the tunnel takes over.
-			const gone = Math.max(0, frame.leaving - 0.6) / 0.4;
+			const gone = Math.max(0, frame.leaving - 0.48) / 0.52;
 			const present =
 				Math.min(1, frame.arrival * 4) * (1 - gone * gone * (3 - 2 * gone));
 			const covered = frame.tunnel >= 1;
 			for (const mesh of outside) mesh.visible = false;
-			sky.follow(system, unit(layout.sun.at), covered, !frame.moving);
+			// Every sky but the first is worked out inside a tunnel, and done before it opens.
+			const due = frame.jumps > 0 ? frame.age / frame.through / 0.8 : 0;
+			sky.follow(system, unit(layout.sun.at), covered, due, !frame.moving);
 			worlds.follow(frame, layout, view, height);
 			if (frame.arrival <= 0) showpiece.prepare(system);
 			if (!covered) {
 				sky.mesh.visible = true;
 				sky.view(view);
 				stars.draw(frame, system, view, height, ratio);
-				sun.draw(system, layout, view, from, frame.clock, present);
+				// The star is too far off to come nearer: it comes out slowly instead.
+				const dawn = Math.min(1, frame.arrival / 0.85);
+				sun.draw(
+					system,
+					layout,
+					view,
+					from,
+					frame.clock,
+					present * dawn * dawn * (3 - 2 * dawn),
+				);
 				showpiece.draw(
 					system,
 					layout,

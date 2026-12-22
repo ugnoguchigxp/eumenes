@@ -106,6 +106,28 @@ test("what is built, and from which number, does not depend on the shape of the 
 		expect(built[1]).toEqual(built[0]);
 		expect(built[2]).toEqual(built[0]);
 	}
+	// The farther ones too: there may be no room for one of them, but none turns into another.
+	let several = 0;
+	for (let index = 0; index < 200; index++) {
+		const known = new Map<string, string>();
+		const lanes = [420 / 820, 1, 1.3, 1.76, 16 / 9].map((aspect) => {
+			const { others } = visit(7, index, aspect).plan;
+			for (const { motion, kind, design } of others) {
+				if (motion === "lane") continue;
+				// There is one in orbit, and of those far off no two are of a kind.
+				const one = motion === "orbit" ? motion : kind;
+				const now = `${kind} ${design}`;
+				expect(known.get(one) ?? now).toBe(now);
+				if (known.has(one)) several++;
+				known.set(one, now);
+			}
+			return others
+				.filter(({ motion }) => motion === "lane")
+				.map(({ kind, design }) => ({ kind, design }));
+		});
+		for (const list of lanes) expect(list).toEqual(lanes[0]);
+	}
+	expect(several).toBeGreaterThan(100);
 });
 
 test("a facility near the viewer's way is a large thing in the area: 220 to 420 pixels of 900", () => {

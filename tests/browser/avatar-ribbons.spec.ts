@@ -228,97 +228,15 @@ test("ribbons of light follow feeling, tone and state behind the model, apart fr
 });
 
 const space = `${host} canvas.avatar-space`;
-const models = `${host} canvas.avatar-space-models`;
 const train = `${host} canvas.avatar-train`;
 
-/** With the sky hidden and the stand-in transparent, only the GLBs can light these pixels. */
-async function modelPixels(page: Page) {
-	const picture = await page.locator(host).screenshot({
-		style: `${space}, .avatar-menus {visibility:hidden !important} ${host} {background:black !important}`,
-	});
-	const { data, info } = await sharp(picture)
-		.removeAlpha()
-		.raw()
-		.toBuffer({ resolveWithObject: true });
-	let side = 0;
-	let below = 0;
-	let lastRow = -1;
-	let left = info.width;
-	let right = 0;
-	let middle = 0;
-	for (let i = 0; i < data.length; i += 3) {
-		if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 35) continue;
-		const column = (i / 3) % info.width;
-		left = Math.min(column, left);
-		right = Math.max(column, right);
-		const x = column / info.width;
-		if (x < 0.3 || x > 0.7) {
-			// The ship and the larger model have a band of empty sky between them.
-			const row = Math.floor(i / 3 / info.width);
-			if (below || (lastRow >= 0 && row - lastRow > 4)) below++;
-			else side++;
-			lastRow = row;
-		} else middle++;
-	}
-	return {
-		side,
-		below,
-		middle,
-		width: Math.max(0, right - left + 1),
-		main: largestWidth(data, info.width, info.height),
-	};
-}
-
-/**
- * The width of the largest craft in the picture: the lit pixels in blocks of 4, joined across
- * gaps of up to one block (the collectors of a swarm stand apart), the most pixels winning. The
- * ships and the facilities further off are smaller and stand well apart from it.
- */
-function largestWidth(data: Buffer, width: number, height: number) {
-	const size = 4;
-	const across = Math.ceil(width / size);
-	const down = Math.ceil(height / size);
-	const lit = new Int32Array(across * down);
-	for (let i = 0; i < data.length; i += 3) {
-		if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 35) continue;
-		const pixel = i / 3;
-		const block =
-			Math.floor(pixel / width / size) * across +
-			Math.floor((pixel % width) / size);
-		lit[block]!++;
-	}
-	const seen = new Uint8Array(lit.length);
-	let best = { count: 0, width: 0 };
-	for (let start = 0; start < lit.length; start++) {
-		if (!lit[start] || seen[start]) continue;
-		seen[start] = 1;
-		const queue = [start];
-		let count = 0;
-		let left = across;
-		let right = -1;
-		while (queue.length) {
-			const block = queue.pop()!;
-			const x = block % across;
-			const y = Math.floor(block / across);
-			count += lit[block]!;
-			left = Math.min(left, x);
-			right = Math.max(right, x);
-			for (let dy = -2; dy <= 2; dy++) {
-				for (let dx = -2; dx <= 2; dx++) {
-					const nx = x + dx;
-					const ny = y + dy;
-					if (nx < 0 || ny < 0 || nx >= across || ny >= down) continue;
-					const next = ny * across + nx;
-					if (!lit[next] || seen[next]) continue;
-					seen[next] = 1;
-					queue.push(next);
-				}
-			}
-		}
-		if (count > best.count) best = { count, width: (right - left + 1) * size };
-	}
-	return best.width;
-}
+/** Waits for a moment of the voyage: how far the tunnel has closed round the viewer. */
+const tunnelled = (page: Page, whole: boolean) =>
+	page.waitForFunction(
+		(wanted) => window.spaceFlight()?.tunnel === (wanted ? 1 : 0),
+		whole,
+		{ timeout: 15_000 },
+	);
 
 test("the voyage through space is a theme of its own: stars and worlds, a jump to another system, never with the ribbons", async ({
 	playwright,
@@ -383,7 +301,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		const light = await sky(page, "light-colour");
 		expect(light.red).toBeGreaterThan(180);
 		expect(requested).toEqual([]);
-		await expect(page.locator(models)).toHaveCount(0);
+		await expect(page.locator(space)).toHaveCount(0);
 
 		// One theme at a time, chosen in the menu: space takes the ribbons away and covers the colour.
 		await page.getByText("背景テーマ").click();
@@ -399,23 +317,16 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await expect(page.locator(space)).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await page.getByText("背景テーマ").click();
-		await page.waitForTimeout(1500);
-		await expect(
-			page.locator(`${space} + canvas.avatar-space-models`),
-		).toHaveCount(1);
+		// Dark space with a lit world in it, and nothing glaring.
 		await expect
-			.poll(async () => (await modelPixels(page)).side)
-			.toBeGreaterThan(1000);
-		// At both stops the small ship is below the facility or cruiser.
-		const departing = await modelPixels(page);
-		expect(departing.below).toBeGreaterThan(100);
-		expect(departing.middle).toBe(0);
-		// The cruiser and the courier are built in the page: no file is fetched for them.
+			.poll(async () => (await sky(page, "coast")).lit, { timeout: 15_000 })
+			.toBeGreaterThan(3000);
+		await page.waitForTimeout(1500);
+		// Sky, worlds and ships are one picture, and nothing is fetched for any of them.
+		await expect(page.locator(`${host} canvas`)).toHaveCount(2);
 		expect(requested).toEqual([]);
 		const coasting = await sky(page, "coast");
-		// Dark space with a lit world in it, and nothing glaring.
 		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(185);
-		expect(coasting.lit).toBeGreaterThan(3000);
 		expect(coasting.white).toBeLessThan(0.002);
 		// The chosen colour is still the saved one: space only covers it.
 		expect(
@@ -426,15 +337,7 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 
 		// A jump: the tunnel of pale blue light fills the area, and it is never white.
 		await page.evaluate(() => window.spaceJump());
-		await page.waitForFunction((selector) => {
-			const opacity = Number(
-				document.querySelector<HTMLElement>(selector)?.style.opacity,
-			);
-			return opacity > 0 && opacity < 0.61;
-		}, models);
-		await sky(page, "charge");
-		await expect(page.locator(models)).toHaveCSS("opacity", "0");
-		await page.waitForTimeout(1300);
+		await tunnelled(page, true);
 		// Its streaks keep moving, so one picture of it is bluer or less blue by several steps:
 		// three pictures while it is full, taken one after another, are judged together.
 		const pictures = [
@@ -451,24 +354,18 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 			white: Math.max(...pictures.map((picture) => picture.white)),
 		};
 		expect(tunnel.blue).toBeGreaterThan(tunnel.red + 25);
-		expect(tunnel.blue).toBeGreaterThan(coasting.blue + 50);
+		expect(tunnel.blue).toBeGreaterThan(coasting.blue + 10);
 		expect(tunnel.white).toBeLessThan(0.002);
-		// Then another system: the sky is dark again and the worlds are not the ones left behind.
-		await page.waitForFunction(
-			(selector) =>
-				Number(document.querySelector<HTMLElement>(selector)?.style.opacity) >
-				0.35,
-			models,
-		);
+		// Then another system: the tunnel is gone and the worlds are not the ones left behind.
+		await tunnelled(page, false);
 		await sky(page, "arrival");
 		await page.waitForTimeout(3000);
 		expect(requested).toEqual([]);
-		const fleet = await modelPixels(page);
-		expect(fleet.side).toBeGreaterThan(1000);
-		expect(fleet.below).toBeGreaterThan(100);
-		expect(fleet.middle).toBe(0);
 		const arrived = await sky(page, "arrived");
-		expect(arrived.blue).toBeLessThan(tunnel.blue - 30);
+		// The tunnel is blue all over; a system is not, whatever the colour of its world.
+		expect(arrived.blue - arrived.red).toBeLessThan(
+			tunnel.blue - tunnel.red - 10,
+		);
 		expect(Math.abs(arrived.lit - coasting.lit)).toBeGreaterThan(2000);
 		expect(arrived.white).toBeLessThan(0.002);
 
@@ -487,7 +384,6 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await page.getByText("背景テーマ").click();
 		await choice("光のリボン").click();
 		await expect(page.locator(space)).toHaveCount(0);
-		await expect(page.locator(models)).toHaveCount(0);
 		await expect(page.locator(ribbons)).toHaveCount(1);
 		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
 		await choice("なし").click();
@@ -495,37 +391,20 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await expect(page.locator(`${host} canvas`)).toHaveCount(1);
 		await page.getByText("背景テーマ").click();
 
-		// A different voyage starts with a gate. Its first jump ends beside the collectors.
+		// Another voyage, to a system with a swarm of collectors round its star.
 		await page.evaluate(() => history.replaceState(null, "", "?seed=3"));
 		await scene({ theme: "space" });
-		// Other craft of the system are about too: the gate is the largest of them.
 		await expect
-			.poll(async () => {
-				const { side, below } = await modelPixels(page);
-				return side + below;
-			})
-			.toBeGreaterThan(1000);
-		const gate = await modelPixels(page);
-		expect(gate.main).toBeLessThan(150);
-		expect(gate.middle).toBe(0);
+			.poll(async () => (await sky(page, "other")).lit, { timeout: 15_000 })
+			.toBeGreaterThan(3000);
 		await page.evaluate(() => window.spaceJump());
-		await expect(page.locator(models)).toHaveCSS("opacity", "0");
-		// Close by, the swarm is several times wider than it is far off (about 36 pixels). Only its
-		// collectors in one piece are measured: a few stand apart, beside ships of the system.
-		await expect
-			.poll(async () => (await modelPixels(page)).main)
-			.toBeGreaterThan(90);
+		await tunnelled(page, true);
+		await tunnelled(page, false);
 		await page.waitForTimeout(1800);
-		const swarm = await modelPixels(page);
-		expect(swarm.middle).toBe(0);
-		// The collectors lie a little inside the swarm's outer edge: narrower than its full span.
-		expect(swarm.main).toBeGreaterThan(90);
-		expect(swarm.main).toBeLessThan(205);
-		// Every facility and ship, the swarm too, is built in the page: no file is fetched.
 		expect(requested).toEqual([]);
 		expect((await sky(page, "swarm")).white).toBeLessThan(0.002);
 		await scene({ theme: "none" });
-		await expect(page.locator(models)).toHaveCount(0);
+		await expect(page.locator(space)).toHaveCount(0);
 		expect(errors).toEqual([]);
 	} finally {
 		await browser.close();

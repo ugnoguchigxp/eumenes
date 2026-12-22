@@ -6,7 +6,7 @@ import type {} from "./avatar-ribbons.fixture";
 import { evidencePath } from "./evidence";
 
 const fixture = useAvatarFixture();
-const folder = "avatar-space-cockpit-2026-12-20/";
+const folder = "avatar-space-overhaul-2026-12-22/cockpit/";
 const noControls = ".avatar-menus {visibility:hidden !important}";
 
 async function foreground(picture: Buffer) {
@@ -98,7 +98,7 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 				await stage.screenshot({
 					style:
 						noControls +
-						".avatar-space,.avatar-space-models {visibility:hidden !important} .avatar-background {background:black !important}",
+						".avatar-space {visibility:hidden !important} .avatar-background {background:black !important}",
 				}),
 			);
 		const panel = page.getByText("モデルの表示調整");
@@ -111,7 +111,7 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 			.getByRole("button", { name: "宇宙旅行", exact: true })
 			.click();
 		await menu.click();
-		await expect(stage.locator("canvas")).toHaveCount(3);
+		await expect(stage.locator("canvas")).toHaveCount(2);
 		await expect
 			.poll(() => requests.filter((p) => p.endsWith("cockpit.glb")).length)
 			.toBe(1);
@@ -197,7 +197,7 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 		await page.goto("http://127.0.0.1/__flight__?glb&batler&seed=54");
 		await expect(stage).toHaveAttribute("data-avatar-state", "ready");
 		await page.evaluate(() => window.ribbonScene({ theme: "space" }));
-		await expect(stage.locator("canvas.avatar-space-models")).toHaveCount(1);
+		await expect(stage.locator("canvas.avatar-space")).toHaveCount(1);
 		await picture("batler");
 		expect(requests.slice(count)).toEqual(["/avatars/batler.glb"]);
 		expect(errors).toEqual([]);

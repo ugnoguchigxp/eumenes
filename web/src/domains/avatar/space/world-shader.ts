@@ -114,7 +114,8 @@ void main() {
 	vec3 loses = air.rgb / max(max(air.r, air.g), max(air.b, 0.001));
 	float lowest = sqrt(H * 0.6366198);
 	float twilight = sqrt(2.0 * H);
-	vec3 rim = vec3(u.xy / max(flat_, 0.00001), 0.0);
+	// The way up where the ray grazes the world: a near world's edge leans towards the eye.
+	vec3 rim = vec3(u.xy / max(flat_, 0.00001) * -u.z, flat_);
 	// Air and dust throw light mostly the way it was going: with the star behind them they shine.
 	float behind = max(0.0, dot(u, light));
 	float ahead = 0.6 + 0.7 * pow(behind, 5.0) + 1.9 * pow(behind, 30.0);
@@ -368,9 +369,14 @@ void main() {
 		body = mix(body, air.rgb * reaching * dusk * seen * ahead * 0.62, sight * 0.62);
 		// The same air on both sides of the edge: no step where the cloud ends.
 		float h = above / H;
+		#ifdef GAS
 		float cloud = 1.0 - exp(-3.6 * exp(-h / 0.45));
-		float veils = 0.34 * exp(-pow((h - 1.6) / 0.7, 2.0)) + 0.2 * exp(-pow((h - 3.3) / 1.0, 2.0))
-			+ 0.1 * exp(-pow((h - 5.4) / 1.3, 2.0));
+		#else
+		// Haze thins out more slowly than cloud tops do.
+		float cloud = 1.0 - exp(-3.6 * exp(-h / 0.8));
+		#endif
+		float veils = 0.34 * exp(-square((h - 1.6) / 0.7)) + 0.2 * exp(-square(h - 3.3))
+			+ 0.1 * exp(-square((h - 5.4) / 1.3));
 		vec4 skinned = vec4(body, 1.0) * cloud;
 		vec3 hazy = air.rgb * sunlight * dusk * seen * ahead * 0.5;
 		whole = over(vec4(hazy * veils * step(0.0, h), veils * 0.5) * (1.0 - cloud) + skinned, whole);

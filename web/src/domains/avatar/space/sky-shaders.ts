@@ -58,7 +58,7 @@ void main() {
 	float patches = fine(d * 7.0 + own + 11.0);
 	float swell = 0.45 + 1.1 * smoothstep(0.25, 0.75, noise(d * 1.9 + own + 23.0));
 	float lanes = smoothstep(0.38, 0.72, threads(d * 5.2 + pull * 1.6 + own + 31.0))
-		* exp(-pow(across * 1.25 + 0.2, 2.0));
+		* exp(-square(across * 1.25 + 0.2));
 	float veins = smoothstep(0.5, 0.85, threads(d * 13.0 + pull * 2.0 + own + 47.0)) * core;
 	float glow = (0.3 * wide + 0.75 * core * (0.35 + 1.1 * patches)) * swell;
 	vec3 stars = mix(vec3(0.13, 0.16, 0.235), vec3(0.275, 0.245, 0.205), core * (0.3 + 0.7 * patches));

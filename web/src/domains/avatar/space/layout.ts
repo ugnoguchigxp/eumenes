@@ -170,6 +170,60 @@ function alone(
 	return { layout, wrong: 0 };
 }
 
+/** Where the system's own world shows and how large, by the kind of the composition. */
+function mainSpot(
+	{ composition }: StarSystem,
+	own: World,
+	side: number,
+	aspect: number,
+	narrow: number,
+	between: (from: number, to: number) => number,
+): Shown {
+	if (composition === "horizon") {
+		// The edge rises from the lower corner on one side to about half way up the other.
+		const low = -1 - between(0, 0.15);
+		const high = -1 + 2 * between(0.45, 0.7);
+		const chord = Math.hypot(2 * aspect, high - low);
+		const r = Math.max(between(1.6, 2.6) * narrow, chord * 0.54);
+		const drop = Math.sqrt(r * r - (chord / 2) ** 2);
+		const slope = (high - low) / chord;
+		return {
+			x: side * slope * drop,
+			y: (low + high) / 2 - ((2 * aspect) / chord) * drop,
+			r,
+		};
+	}
+	if (composition === "ringed") {
+		// The whole ring stays inside the area.
+		const outer = own.ring!.outer * Math.cos(own.lean);
+		const r = Math.min(
+			aspect >= WIDE ? between(0.3, 0.5) : between(0.2, 0.32),
+			(aspect * 0.97) / outer,
+		);
+		const room = Math.max(0, aspect * 0.98 - r * outer);
+		return {
+			x: side * Math.min(room, between(0.42, 0.7) * aspect),
+			y: between(0.12, 0.42),
+			r,
+		};
+	}
+	if (composition === "far") {
+		const r = between(0.09, 0.14) * narrow;
+		return {
+			x: side * between(MIDDLE * aspect + r, aspect * 0.94 - r),
+			y: between(0, 0.7),
+			r,
+		};
+	}
+	const r =
+		(composition === "pair" ? between(0.4, 0.6) : between(0.45, 0.85)) * narrow;
+	return {
+		x: side * between(composition === "pair" ? 0.6 : 0.5, 0.85) * aspect,
+		y: between(-0.05, 0.42),
+		r,
+	};
+}
+
 function attempt(
 	system: StarSystem,
 	camera: SpaceCamera,
@@ -180,7 +234,6 @@ function attempt(
 	const between = (from: number, to: number) => from + (to - from) * random();
 	const { aspect, focal } = camera;
 	const { composition, lighting } = system;
-	const wide = aspect >= WIDE;
 	// Narrow areas show smaller worlds, so that one does not fill the area.
 	const narrow = Math.min(1, Math.max(0.6, aspect));
 	let wrong = 0;
@@ -192,48 +245,7 @@ function attempt(
 		return { at: times(ray(camera, x, y), distance), radius };
 	};
 
-	const main = ((): Shown => {
-		if (composition === "horizon") {
-			// The edge rises from the lower corner on one side to about half way up the other.
-			const low = -1 - between(0, 0.15);
-			const high = -1 + 2 * between(0.45, 0.7);
-			const chord = Math.hypot(2 * aspect, high - low);
-			const r = Math.max(between(1.6, 2.6) * narrow, chord * 0.54);
-			const drop = Math.sqrt(r * r - (chord / 2) ** 2);
-			const slope = (high - low) / chord;
-			return {
-				x: side * slope * drop,
-				y: (low + high) / 2 - ((2 * aspect) / chord) * drop,
-				r,
-			};
-		}
-		if (composition === "ringed") {
-			const r = wide ? between(0.3, 0.5) : between(0.2, 0.32);
-			// The whole ring stays inside the area.
-			const room = Math.max(0, aspect - r * own.ring!.outer * 0.98);
-			return {
-				x: side * Math.min(room, between(0.42, 0.7) * aspect),
-				y: between(0.12, 0.42),
-				r,
-			};
-		}
-		if (composition === "far") {
-			const r = between(0.09, 0.14) * narrow;
-			return {
-				x: side * between(MIDDLE * aspect + r, aspect * 0.94 - r),
-				y: between(0, 0.7),
-				r,
-			};
-		}
-		const r =
-			(composition === "pair" ? between(0.4, 0.6) : between(0.45, 0.85)) *
-			narrow;
-		return {
-			x: side * between(composition === "pair" ? 0.6 : 0.5, 0.85) * aspect,
-			y: between(-0.05, 0.42),
-			r,
-		};
-	})();
+	const main = mainSpot(system, own, side, aspect, narrow, between);
 	const centre = put(main.x, main.y, main.r, size);
 	const reach = Math.hypot(...centre.at);
 	// Coasting for a minute, the world grows by about a tenth; far off it hardly changes.
@@ -283,10 +295,19 @@ function attempt(
 		const line = fromView(camera, [0, 0, 1]);
 		let sun: Vec3 = towards;
 		for (let tries = 0; tries < 80; tries++) {
-			const apart = between(73.5, 119) * degrees;
-			const rise =
-				(composition === "horizon" ? between(35, 80) : between(5, 55)) *
-				degrees;
+			// Over a horizon it stands low and to one side: night begins in the picture, and every
+			// height throws a shadow. From behind the viewer the ground would be flat and pale.
+			const low = composition === "horizon";
+			// Air and cloud spread the edge of the night: there it stands a little further back.
+			const [least, most] = !low
+				? [73.5, 119]
+				: own.kind === "gas" || own.kind === "haze"
+					? [102, 119]
+					: own.kind === "barren" || own.kind === "volcanic"
+						? [73.5, 97]
+						: [88, 112];
+			const apart = between(least!, most!) * degrees;
+			const rise = (low ? between(8, 50) : between(5, 55)) * degrees;
 			const across = unit(
 				minus([-side, 0, 0], times(towards, dot([-side, 0, 0], towards))),
 			);
@@ -367,8 +388,14 @@ function attempt(
 			kept ??= made;
 			if (!spot || distance < reach * 0.35) continue;
 			const apart = Math.hypot(...minus(at, centre.at)) / size;
-			if (apart < (large || composition === "horizon" ? 1.5 : 2.4) || apart > 7)
-				continue;
+			// As near and as far as such a moon goes; a little beyond where it finds no place there.
+			const [least, most] = large
+				? [1.6, 3]
+				: composition === "horizon"
+					? [1.5, 7]
+					: [2.5, 6];
+			const ease = tries < 60 ? 0 : tries < 78 ? 0.1 : 1;
+			if (apart < least - ease || apart > most + ease) continue;
 			if (!inside(spot) || hidden(spot)) continue;
 			// A large moon may reach towards the figure; a small one stays beside it.
 			if (large ? Math.abs(spot.x) < 0.3 * aspect : !beside(spot)) continue;

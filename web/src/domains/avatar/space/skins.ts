@@ -204,7 +204,7 @@ export function createSkins(
 			// painted while the old stay on show.
 			else if (!fresh && height > sized * 1.5) begin(system, sizes, height);
 			painted = system;
-			fade = Math.min(1, fade + 1 / fadeFrames);
+			fade = hurry ? 1 : Math.min(1, fade + 1 / fadeFrames);
 			if (!fresh) return;
 			for (
 				let strips = hurry ? waiting.length : showing ? 2 : 1;

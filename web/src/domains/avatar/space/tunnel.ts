@@ -24,11 +24,18 @@ uniform vec2 middle;
 uniform float focal;
 uniform float clock;
 ${grainChunk}
+// Threads where the noise passes its middle, as thin as they can be without breaking up into dots:
+// pixel is how much of the noise one pixel spans.
+float threads_(float n, float pixel) {
+	float thin = clamp(0.62 / pixel, 2.0, 24.0);
+	return pow(max(0.0, 1.0 - abs(2.0 * n - 1.0)), thin) * min(1.0, 0.25 + thin / 16.0);
+}
 void main() {
 	vec2 q = at - middle;
 	float off = length(q) + 0.0001;
 	vec2 way = q / off;
 	float steep = focal / off;
+	float pixel = 2.0 * fwidth(at.y) / off;
 	vec3 light = vec3(0.0);
 	float through = 1.0;
 	// The bends of the pipe bring other light: now more violet, now more green.
@@ -45,16 +52,15 @@ void main() {
 		vec3 p = vec3(round_ * out_ + float(i) * 1.37, 0.0);
 		float cloud = noise(vec3(round_ * out_ * 2.6, run * 0.06)) * 0.65
 			+ noise(vec3(round_ * out_ * 6.1 + 9.0, run * 0.11)) * 0.35;
-		float one = 1.0 - abs(2.0 * noise(vec3(p.xy * 17.0 + 3.0, run * 0.034)) - 1.0);
-		float two = 1.0 - abs(2.0 * noise(vec3(p.xy * 33.0 + 21.0, run * 0.045)) - 1.0);
-		float threads = pow(one, 22.0) + 0.6 * pow(two, 18.0) * smoothstep(0.1, 0.35, off);
+		float threads = threads_(noise(vec3(p.xy * 9.0 + 3.0, run * 0.034)), pixel * out_ * 9.0)
+			+ 0.6 * threads_(noise(vec3(p.xy * 19.0 + 21.0, run * 0.045)), pixel * out_ * 19.0);
 		float wall = smoothstep(0.7, 1.1, out_) * (1.0 - smoothstep(1.9, 2.55, out_));
 		float body = smoothstep(0.42, 0.8, cloud);
 		// The farther, the bluer and dimmer.
 		float sunk = exp(-along * 0.028);
 		vec3 tint = mix(vec3(0.04, 0.09, 0.26), mix(mood, vec3(0.62, 0.74, 0.88), threads), sunk);
 		float dense = wall * (0.085 * body + 0.66 * threads * (0.15 + 0.85 * body)) * (0.3 + 0.7 * sunk);
-		light += through * tint * dense * 0.62;
+		light += through * tint * dense * 0.55;
 		through *= exp(-wall * body * 0.14);
 	}
 	vec3 colour = vec3(0.008, 0.016, 0.042) + light;

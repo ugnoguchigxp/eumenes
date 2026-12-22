@@ -12,17 +12,15 @@ import sharp from "sharp";
 export const host = ".avatar-background";
 export const ribbons = `${host} canvas.avatar-ribbons`;
 
-/** Builds the fixture page before the file's tests and removes it after them. */
-export function useAvatarFixture() {
-	let directory = "";
-	test.beforeAll(() => {
-		directory = mkdtempSync(join(tmpdir(), "eumenes-avatar-ribbons-"));
-		// The fixture never opens audio input/output: the ribbons' loudness is covered by the fixed tests.
-		execFileSync(
-			"bun",
-			[
-				"--eval",
-				`
+/** Builds the fixture page into a new directory, which the caller removes. */
+export function buildAvatarFixture() {
+	const directory = mkdtempSync(join(tmpdir(), "eumenes-avatar-ribbons-"));
+	// The fixture never opens audio input/output: the ribbons' loudness is covered by the fixed tests.
+	execFileSync(
+		"bun",
+		[
+			"--eval",
+			`
  const result = await Bun.build({entrypoints:["tests/browser/avatar-ribbons.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("development")},plugins:[{name:"unused-audio-workers",setup(b){
  b.onResolve({filter:/recorder.worklet.ts\\?worker&url$/},()=>({path:"recorder-url",namespace:"unused-worker"}));
  b.onResolve({filter:/vad.worker.ts\\?worker$/},()=>({path:"vad-worker",namespace:"unused-worker"}));
@@ -31,9 +29,17 @@ export function useAvatarFixture() {
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
  const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","flight/dunes/dune-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
-			],
-			{ stdio: "pipe" },
-		);
+		],
+		{ stdio: "pipe" },
+	);
+	return directory;
+}
+
+/** Builds the fixture page before the file's tests and removes it after them. */
+export function useAvatarFixture() {
+	let directory = "";
+	test.beforeAll(() => {
+		directory = buildAvatarFixture();
 	});
 	test.afterAll(() => {
 		if (directory) rmSync(directory, { recursive: true, force: true });

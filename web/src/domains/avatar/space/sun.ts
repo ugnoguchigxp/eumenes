@@ -72,7 +72,7 @@ void main() {
 		float width = 0.01 + along * 0.05;
 		float grains_ = 0.22 + 0.5 * noise(vec3(
 			beamAt.x * 16.0 - sign(beamAt.x) * clock * 1.1, beamAt.y * 60.0, own.x * 7.0));
-		float beam = exp(-pow(beamAt.y / width, 2.0)) * exp(-along * 5.0) * (1.0 - smoothstep(0.3, 0.5, along));
+		float beam = exp(-square(beamAt.y / width)) * exp(-along * 5.0) * (1.0 - smoothstep(0.3, 0.5, along));
 		light += colour * grains_ * beam * 1.2;
 	}
 	result = vec4(light * flare * present, disc * present);

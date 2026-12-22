@@ -1,3 +1,4 @@
+import { tone } from "../space/looks";
 import { expect, test } from "vitest";
 import {
 	DEBRIS_COUNT,
@@ -12,7 +13,6 @@ import {
 	createSystem,
 	planOf,
 	showpieceKinds,
-	tone,
 	worldKinds,
 	type StarSystem,
 } from "../space/systems";

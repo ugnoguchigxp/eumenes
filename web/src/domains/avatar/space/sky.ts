@@ -17,7 +17,7 @@ import {
 	type WebGLRenderer,
 	Scene,
 } from "three";
-import type { SpaceCamera, Vec3 } from "./camera";
+import { minus, type SpaceCamera, type Vec3 } from "./camera";
 import { createPlane } from "./passes";
 import { skyBakeFragment, skyFragment, skyVertex } from "./sky-shaders";
 import { CLOUD_COUNT, type StarSystem } from "./systems";
@@ -25,8 +25,8 @@ import { CLOUD_COUNT, type StarSystem } from "./systems";
 /** The sky's faces, and a coarse one that shows while the first is still being worked out. */
 const FACE = 1024;
 const COARSE = 256;
-/** This many rows of it a frame, inside the tunnel: all six faces are done in 48 frames. */
-const ROWS = 128;
+/** Rows of it that are worked out at once: one strip a frame, or more where time is short. */
+const ROWS = 64;
 /** The coarse sky gives way to the fine one over this many frames. */
 const turning = 10;
 
@@ -106,10 +106,10 @@ export function createSky(
 		},
 		"replace",
 	);
-	let painted = -1;
+	/** What the sky was last worked out for. */
+	let painted: { system: StarSystem; sunward: Vec3 } | undefined;
 	/** Rows of the fine sky done so far, over all six faces. */
 	let done = 0;
-	let begun = false;
 	let mixed = 0;
 
 	function describe(system: StarSystem, sunward: Vec3) {
@@ -157,28 +157,41 @@ export function createSky(
 		picture: fine.texture,
 		/**
 		 * Brings the sky on for this frame. `covered`: the tunnel hides it, so that a new system's
-		 * may take the place of the old. `still`: there is no later frame, all of it is needed now.
+		 * may take the place of the old. `due`: the share of it that has to be done by now, 0 to 1,
+		 * so that a slow machine too has all of it when the tunnel opens. `still`: there is no
+		 * later frame, all of it is needed now.
 		 */
 		follow(
 			system: StarSystem,
 			sunward: Vec3,
 			covered: boolean,
+			due: number,
 			still: boolean,
 		) {
-			const { turned } = plane.uniforms;
-			if (system.index !== painted) {
-				// The old sky shows until the tunnel is whole.
-				if (begun && !covered && !still) return;
-				painted = system.index;
+			const { turned, before } = plane.uniforms;
+			const seen = !covered && !still;
+			// In another shape of the area the star stands elsewhere, and its glow on the dust with it.
+			if (
+				painted?.system !== system ||
+				Math.hypot(...minus(sunward, painted.sunward)) > 0.004
+			) {
+				// The old system's sky shows until the tunnel is whole.
+				if (painted && painted.system.index !== system.index && seen) return;
+				painted = { system, sunward };
 				describe(system, sunward);
 				done = 0;
-				mixed = begun ? 1 : 0;
-				if (!begun && coarse && !still)
+				mixed = seen ? 0 : 1;
+				if (seen) {
+					coarse ??= picture(COARSE);
+					before!.value = coarse.texture;
 					for (let face = 0; face < 6; face++) paint(coarse, face, 0, COARSE);
-				begun = true;
+				}
 			}
 			for (
-				let rows = still || (covered && done > whole - ROWS * 2) ? whole : ROWS;
+				// While the coarse sky shows, the fine one is wanted sooner.
+				let rows = still
+					? whole
+					: Math.max(coarse ? ROWS * 2 : ROWS, due * whole - done);
 				rows > 0 && done < whole;
 				rows -= ROWS, done += ROWS
 			)
@@ -189,7 +202,7 @@ export function createSky(
 			if (mixed >= 1 && coarse) {
 				coarse.dispose();
 				coarse = undefined;
-				plane.uniforms.before!.value = fine.texture;
+				before!.value = fine.texture;
 			}
 		},
 		view(camera: SpaceCamera) {

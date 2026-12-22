@@ -1,23 +1,32 @@
+import { BOW } from "../../bridge";
 import { grainChunk, precision } from "../passes";
+import { shapeChunk } from "./hull";
 
 /** The width of the deck follows the hologram: the corners are laid out when they are drawn. */
 export const shipVertex = `${precision}
 in vec4 corner;
 in vec3 facing;
 in float kind;
+in vec2 bow;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform vec2 deck;
 uniform float eye;
 out vec3 at;
 out vec3 normal;
-out vec2 edge;
+out vec3 edge;
 flat out float part;
 void main() {
 	float wide = corner.x < 0.0 ? deck.x : deck.y;
 	at = vec3(corner.x * wide + corner.y, corner.z, corner.w);
 	normal = facing;
-	edge = vec2(corner.x, wide);
+	if (kind == 1.0) {
+		// The rim follows the edge round the bow: out is where the edge faces.
+		vec2 way = normalize(vec2(sign(corner.x) * bow.x / wide, bow.y / ${(BOW.end - BOW.start).toFixed(1)}));
+		at = vec3(corner.x * wide + way.x * corner.y, corner.z, corner.w + way.y * corner.y);
+		normal = vec3(way.x * facing.x, facing.y, way.y * facing.x);
+	}
+	edge = vec3(corner.x, wide, corner.y);
 	part = kind;
 	gl_Position = projectionMatrix * viewMatrix * vec4(at.x, at.y - eye, -at.z, 1.0);
 }`;
@@ -31,7 +40,7 @@ void main() {
 export const shipFragment = `${precision}
 in vec3 at;
 in vec3 normal;
-in vec2 edge;
+in vec3 edge;
 flat in float part;
 out vec4 result;
 uniform vec2 deck;
@@ -47,23 +56,14 @@ uniform vec4 seat;
 uniform vec4 pad;
 uniform samplerCube sky;
 ${grainChunk}
+// The colour of the ship's own lamps.
+const vec3 lowLight = vec3(0.4, 0.71, 0.75);
 float hash(vec2 p) {
 	vec3 q = fract(p.xyx * 0.1031);
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.x + q.y) * q.z);
 }
-float shape(float z) {
-	if (z < 4.0) return 1.0;
-	if (z < 15.0) return mix(1.0, 0.97, (z - 4.0) / 11.0);
-	if (z < 30.0) return mix(0.97, 0.74, (z - 15.0) / 15.0);
-	if (z < 50.0) return mix(0.74, 0.46, (z - 30.0) / 20.0);
-	if (z < 75.0) return mix(0.46, 0.17, (z - 50.0) / 25.0);
-	return mix(0.17, 0.0, min(1.0, (z - 75.0) / 15.0));
-}
-float rim(float z) {
-	float part_ = clamp((z - 30.0) / 60.0, 0.0, 1.0);
-	return 0.25 + 0.4 * part_ * part_;
-}
+${shapeChunk}
 // A line of this half width, seen with a pixel this large: where it is finer it only fades.
 float line(float off, float width, float pixel) {
 	float soft = max(pixel, 0.002);
@@ -112,14 +112,48 @@ float reached() {
 		left *= 1.0 - 0.9 * step(0.0, ahead_ + reach) * smoothstep(0.0, 0.12 * pad.z, reach)
 			* (1.0 - smoothstep(0.4 * pad.z, 0.48 * pad.z, height));
 	}
-	// The rim on the star's side.
+	// The rim on the star's side, round the bow too.
 	if (part < 0.5) {
-		float side = l.x < 0.0 ? -1.0 : 1.0;
-		float width = (side < 0.0 ? deck.x : deck.y) * shape(at.z);
-		float over = at.y + (width - side * at.x) / max(abs(l.x), 0.001) * l.y;
-		left *= smoothstep(rim(at.z) - 0.03, rim(at.z) + 0.03, over);
+		float away = toEdge(at.xz, l.xz, deck);
+		float high = rim(at.z + l.z * away);
+		left *= smoothstep(high - 0.03, high + 0.03, at.y + l.y * away);
 	}
 	return left;
+}
+// Bays of 2.4 by 4.8 metres between deep grooves; each bay is cut into plates of its own.
+struct Plate { vec2 inBay; vec2 off; vec2 in_; vec2 lot; };
+Plate plateAt(vec2 p) {
+	Plate plate;
+	vec2 bay = floor(vec2((p.x + 1.2) / 2.4, p.y / 4.8));
+	plate.inBay = vec2(mod(p.x + 1.2, 2.4), mod(p.y, 4.8));
+	vec2 cuts = vec2(1.0 + floor(hash(bay + 3.0) * 2.99), 1.0 + floor(hash(bay + 11.0) * 3.99));
+	vec2 size = vec2(2.4, 4.8) / cuts;
+	plate.lot = bay * 7.0 + floor(plate.inBay / size);
+	plate.in_ = mod(plate.inBay, size);
+	plate.off = min(plate.in_, size - plate.in_);
+	return plate;
+}
+// What a plate is painted with: how light, how dull and how much cream there is at this place, and
+// how much light comes up through it.
+vec4 painted(vec2 p, vec2 px, float close, float fine) {
+	Plate plate = plateAt(p);
+	float lot = hash(plate.lot + 17.0);
+	vec4 paint = vec4(1.0 + (0.5 * lot - 0.25) * close, 0.45 + 0.22 * (hash(plate.lot + 31.0) - 0.5) * close, 0.0, 0.0);
+	vec2 off = plate.off;
+	// Some plates are gratings, some hatches with a frame and a painted corner.
+	if (lot > 0.8) {
+		float bars = 0.5 + 0.5 * sin(plate.in_.y * 78.0);
+		float field = step(0.1, off.x) * step(0.1, off.y);
+		paint.x *= 1.0 - field * mix(0.42, 0.75 * bars, fine);
+		paint.y = mix(paint.y, 0.8, field);
+		paint.w = field * mix(0.4, 1.0 - bars, fine);
+	} else if (lot < 0.24) {
+		float frame = min(off.x, off.y) - 0.14;
+		paint.x *= 1.0 - 0.6 * line(frame, 0.014, max(px.x, px.y));
+		paint.x *= 1.0 + 0.2 * step(0.0, frame) * close;
+		paint.z = step(0.0, frame) * (1.0 - smoothstep(0.13, 0.13 + px.x, abs(plate.in_.x - 0.32))) * line(plate.in_.y - 0.3, 0.025, px.y);
+	}
+	return paint;
 }
 void main() {
 	vec3 look = at - vec3(0.0, eye, 0.0);
@@ -134,38 +168,30 @@ void main() {
 	vec3 cream = vec3(0.46, 0.44, 0.395);
 	vec3 paint = navy;
 	float dull = 0.45;
+	float through = 0.0;
 	if (part < 0.5) {
-		// Bays of 2.4 by 4.8 metres between deep grooves; each bay is cut into plates of its own.
-		vec2 bay = floor(vec2((at.x + 1.2) / 2.4, at.z / 4.8));
-		vec2 inBay = vec2(mod(at.x + 1.2, 2.4), mod(at.z, 4.8));
-		vec2 cuts = vec2(1.0 + floor(hash(bay + 3.0) * 2.99), 1.0 + floor(hash(bay + 11.0) * 3.99));
-		vec2 size = vec2(2.4, 4.8) / cuts;
-		vec2 plate = bay * 7.0 + floor(inBay / size);
-		vec2 in_ = mod(inBay, size);
-		vec2 off = min(in_, size - in_);
-		float lot = hash(plate + 17.0);
 		float close = 1.0 - smoothstep(0.3, 1.3, px.y);
 		float fine = 1.0 - smoothstep(0.012, 0.03, px.y);
 		float broad = 1.0 - smoothstep(0.03, 0.12, px.y);
-		// Wear, drawn out the way feet and cables went.
+		// Plates meet on hard edges: four places within the pixel are looked up, or they show as steps.
+		vec2 right = dFdx(at.xz);
+		vec2 up = dFdy(at.xz);
+		vec4 plating = 0.25 * (
+			painted(at.xz - 0.125 * right - 0.375 * up, px, close, fine)
+			+ painted(at.xz + 0.375 * right - 0.125 * up, px, close, fine)
+			+ painted(at.xz + 0.125 * right + 0.375 * up, px, close, fine)
+			+ painted(at.xz - 0.375 * right + 0.125 * up, px, close, fine));
+		Plate plate = plateAt(at.xz);
+		vec2 inBay = plate.inBay;
+		vec2 off = plate.off;
+		// Wear, drawn out the way feet and cables went. It hardly touches the gloss: patches of it
+		// would lie on the star's glint like the shadows of leaves.
 		float wear = fbm(vec3(at.x * 1.3, at.z * 0.4, 3.0));
 		float scuffs = noise(vec3(at.x * 9.0, at.z * 0.9, 8.0));
-		paint *= 1.0 + (0.5 * lot - 0.25) * close;
-		dull += 0.3 * (hash(plate + 31.0) - 0.5) * close + 0.25 * (scuffs - 0.5) + 0.2 * (wear - 0.5);
-		n = normalize(n + vec3(hash(plate + 3.0) - 0.5, 0.0, hash(plate + 5.0) - 0.5) * 0.02 * close);
-		// Some plates are gratings, some hatches with a frame and a painted corner.
-		if (lot > 0.8) {
-			float bars = 0.5 + 0.5 * sin(in_.y * 78.0);
-			float field = step(0.1, off.x) * step(0.1, off.y);
-			paint *= 1.0 - field * mix(0.42, 0.75 * bars, fine);
-			dull = mix(dull, 0.8, field);
-		} else if (lot < 0.24) {
-			float frame = min(off.x, off.y) - 0.14;
-			paint *= 1.0 - 0.6 * line(frame, 0.014, max(px.x, px.y));
-			paint *= 1.0 + 0.2 * step(0.0, frame) * close;
-			float corner = step(0.0, frame) * (1.0 - smoothstep(0.13, 0.13 + px.x, abs(in_.x - 0.32))) * line(in_.y - 0.3, 0.025, px.y);
-			paint = mix(paint, cream, corner * 0.7);
-		}
+		through = plating.w;
+		dull = plating.y + 0.07 * (scuffs - 0.5) + 0.05 * (wear - 0.5);
+		n = normalize(n + vec3(hash(plate.lot + 3.0) - 0.5, 0.0, hash(plate.lot + 5.0) - 0.5) * 0.012 * close);
+		paint = mix(paint * plating.x, cream, plating.z * 0.7);
 		paint *= 0.8 + 0.42 * wear;
 		float seam = max(line(off.x, 0.009, px.x), line(off.y, 0.009, px.y)) * 0.55;
 		// Studs along the seams, near by only.
@@ -181,6 +207,7 @@ void main() {
 		float mat = 1.0 - smoothstep(-max(px.x, px.y * 0.5), max(px.x, px.y * 0.5), rounded);
 		float tread = mix(0.5, 0.5 + 0.5 * sin(at.z * 46.0) * sin(at.x * 46.0), 1.0 - smoothstep(0.02, 0.05, px.y));
 		paint = mix(paint, vec3(0.078, 0.085, 0.102) * (0.8 + 0.4 * tread) * (0.8 + 0.4 * wear), mat);
+		through *= 1.0 - mat;
 		dull = mix(dull, 0.72, mat);
 		// Beside them two channels for cables run to the bow, clamped every 60 centimetres.
 		float channel = line(abs(at.x) - 1.28 * mat_ - 0.12, 0.05, px.x);
@@ -200,8 +227,8 @@ void main() {
 		paint *= 0.85 + 0.3 * noise(vec3(at.z * 1.4, at.y * 9.0, edge.x));
 		paint *= 1.0 - 0.6 * line(mod(at.z, 3.6) - 1.8, 0.016, px.y);
 		// A thin cream line along its top edge.
-		paint = mix(paint, cream, top * line(abs(at.x) - half_ - 0.1, 0.022, px.x) * 0.8);
-	} else if (part < 2.5) {
+		paint = mix(paint, cream, top * line(edge.z - 0.1, 0.022, fwidth(edge.z)) * 0.8);
+	} else {
 		float lot = hash(vec2(floor(at.z / 1.7), edge.x > 0.0 ? 4.0 : 9.0));
 		paint = navy * (1.15 + 0.75 * lot);
 		paint = mix(paint, vec3(0.15, 0.255, 0.275), step(0.86, lot));
@@ -211,17 +238,14 @@ void main() {
 		paint *= 1.0 - 0.45 * flank * line(mod(at.z, 0.85) - 0.42, 0.012, px.y);
 		paint *= 1.0 - 0.4 * (1.0 - flank) * step(0.55, fract(lot * 9.0)) * (0.5 + 0.5 * sin(at.z * 40.0))
 			* (1.0 - smoothstep(0.02, 0.055, px.y));
-	} else {
-		paint = navy * 1.35 * (0.88 + 0.24 * hash(vec2(floor(at.z / 4.0), 3.0)));
-		paint *= 1.0 - 0.5 * line(mod(at.z, 4.0) - 2.0, 0.02, px.y);
 	}
 
 	float outside = 1.0 - tunnel;
 	float reach = reached() * outside;
 	float facing = max(dot(n, sunWay), 0.0);
-	vec3 light = sunlight * facing * reach * 1.9;
+	vec3 light = sunlight * facing * reach * 1.15;
 	// What the whole sky sheds, and the lit side of the near world.
-	light += gloom * (1.1 + 0.9 * n.y) * outside;
+	light += gloom * (0.8 + 0.6 * n.y) * outside;
 	light += worldlight * max(0.0, 0.25 + 0.75 * dot(n, world.xyz)) * 0.5 * outside;
 
 	// The star's own glint on the plating.
@@ -230,7 +254,7 @@ void main() {
 	float nh = max(dot(n, h), 0.0);
 	float spread = nh * nh * (rough * rough - 1.0) + 1.0;
 	float glint = rough * rough / (3.1416 * spread * spread);
-	float graze = pow(1.0 - max(dot(n, -v), 0.0), 5.0);
+	float graze = pow(1.0 - clamp(dot(n, -v), 0.0, 1.0), 5.0);
 	float mirror = (0.045 + 0.62 * graze) * (1.0 - 0.75 * dull);
 	vec3 shine = sunlight * min(glint, 9.0) * facing * reach * (0.06 + 0.5 * graze);
 
@@ -256,14 +280,31 @@ void main() {
 		shine += pale * tunnel * mirror * (0.35 + 1.3 * smoothstep(0.5, 0.8, streak)) * 1.1;
 	}
 
-	vec3 lamp_ = vec3(0.0);
+	// The ship's own lamps lie low: a strip along the foot of the rim, and under the gratings of the
+	// floor. What they light is lit from below and fades upwards.
+	float aside = fromEdge(at.xz, deck);
+	float strip = exp(-aside / 0.8);
+	float rising = exp(-max(at.y, 0.0) / 0.17);
+	vec3 low = vec3(0.0);
+	// Their light greys the navy it falls on, or it would shine blue.
+	vec3 shown = mix(paint, vec3(dot(paint, vec3(0.3, 0.5, 0.2))), 0.7);
+	if (part < 0.5) {
+		low += (shown * 3.8 + 0.03) * strip;
+		low += 0.75 * (1.0 - smoothstep(0.02, 0.02 + px.x, aside));
+		low += 0.16 * through * (0.4 + 0.6 * hash(plateAt(at.xz).lot + 41.0));
+	} else if (part < 1.5) {
+		low += shown * 4.2 * rising * step(edge.z, 0.06);
+	} else {
+		low += shown * 2.4 * rising * (1.0 - smoothstep(0.6, 0.9, n.y)) * exp(-aside / 0.8);
+	}
+	vec3 lamp_ = lowLight * low;
 	// The projector's own light lies round it, always the same.
 	if (pad.w > 0.0) {
 		vec3 to = vec3(pad.x, 0.45 * pad.z, pad.y) - at;
 		float off = length(to);
 		float reach_ = (1.0 - smoothstep(3.0, 7.0, off)) / (1.0 + pow(off / (1.3 * pad.z), 2.0));
 		float mirrored = pow(max(0.0, dot(r, to / off)), 24.0);
-		lamp_ = vec3(0.16, 0.5, 0.54) * reach_ * (paint * max(0.2, dot(n, to / off)) * 5.0 + 0.16 * mirrored * (1.0 - dull));
+		lamp_ += vec3(0.16, 0.5, 0.54) * reach_ * (paint * max(0.2, dot(n, to / off)) * 5.0 + 0.16 * mirrored * (1.0 - dull));
 	}
 	float left = part < 0.5 ? open_() : 1.0;
 	vec3 colour = paint * light * (0.25 + 0.75 * left) * 1.35 + shine * left + lamp_;

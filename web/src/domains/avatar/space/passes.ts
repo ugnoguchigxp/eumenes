@@ -41,6 +41,8 @@ export function createGrain() {
 
 /** Smooth noise from the cube, and sums of ever finer layers of it: all from 0 to 1. */
 export const grainChunk = `
+// pow() of a number below nothing is undefined.
+float square(float x) { return x * x; }
 uniform sampler3D grain;
 vec4 grains(vec3 p) {
 	vec3 i = floor(p);

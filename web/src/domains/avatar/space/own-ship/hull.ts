@@ -1,35 +1,78 @@
 import { BufferAttribute, BufferGeometry } from "three";
-import { DECK_LENGTH, deckShape } from "../../bridge";
+import { BOW, deckShape } from "../../bridge";
 
 /** What a face of the ship is, as the ship's shader tells them apart. */
-export const surfaces = { deck: 0, rim: 1, fitting: 2, spine: 3 } as const;
+export const surfaces = { deck: 0, rim: 1, fitting: 2 } as const;
 
 /**
  * A corner of the ship. `u`: across the deck, -1 at its left edge and 1 at its right, wherever the
- * edges are at the moment; `out`: metres further to the right than that; `z` ahead, `up` high.
+ * edges are at the moment; `out`: metres further to the right than that, or for the rim straight out
+ * from the edge, which turns forward in the bow; `z` ahead, `up` high.
  */
 type Corner = { u: number; out: number; up: number; z: number };
 type Vec3 = readonly [number, number, number];
 
+/** How far into the bow a place is: 0 where the sides are straight, 1 at its end. */
+const bowPart = (z: number) =>
+	Math.min(1, Math.max(0, (z - BOW.start) / (BOW.end - BOW.start)));
 /** How high the rim round the deck stands: low by the cockpit, rising into the bow. */
-export function rimHeight(z: number) {
-	const part = Math.min(1, Math.max(0, (z - 30) / 60));
-	return 0.25 + 0.4 * part * part;
+const rimHeight = (z: number) => 0.25 + 0.3 * bowPart(z) ** 2;
+/**
+ * The same for the ship's shader, with how far a place on the deck is from its edge: `fromEdge` the
+ * shortest way, good near the edge, and `toEdge` along `way`, in lengths of it.
+ */
+export const shapeChunk = `
+const float bowStart = ${BOW.start.toFixed(1)};
+const float bowLong = ${(BOW.end - BOW.start).toFixed(1)};
+const float bowRound = ${BOW.round.toFixed(2)};
+float bowPart(float z) { return clamp((z - bowStart) / bowLong, 0.0, 1.0); }
+float shape(float z) {
+	return pow(max(0.0, 1.0 - pow(bowPart(z), bowRound)), 1.0 / bowRound);
 }
+float rim(float z) {
+	float part_ = bowPart(z);
+	return 0.25 + 0.3 * part_ * part_;
+}
+float fromEdge(vec2 p, vec2 deck) {
+	float wide = p.x < 0.0 ? deck.x : deck.y;
+	vec2 q = vec2(min(1.0, abs(p.x) / wide), bowPart(p.y));
+	float level = pow(q.x, bowRound) + pow(q.y, bowRound);
+	vec2 steep = bowRound * pow(q, vec2(bowRound - 1.0)) / vec2(wide, bowLong);
+	return max(0.0, 1.0 - level) / max(length(steep), 0.05);
+}
+float toEdge(vec2 p, vec2 way, vec2 deck) {
+	float side = way.x < 0.0 ? -1.0 : 1.0;
+	vec2 size = vec2(side < 0.0 ? deck.x : deck.y, bowLong);
+	vec2 from = vec2(side * p.x, p.y - bowStart) / size;
+	vec2 step_ = vec2(max(abs(way.x), 0.0001), way.y) / size;
+	// From the corner of the box round the deck, back to where the bow is rounded off.
+	float far = (1.0 - from.x) / step_.x;
+	if (step_.y > 0.0) far = min(far, (1.0 - from.y) / step_.y);
+	for (int i = 0; i < 4; i++) {
+		vec2 q = max(from + step_ * far, vec2(0.0));
+		vec2 less = pow(q, vec2(bowRound - 1.0));
+		far -= max(0.0, dot(less, q) - 1.0) / max(bowRound * dot(less, step_), 0.0001);
+	}
+	return max(far, 0.0);
+}
+`;
 /** The deck is this much higher along its middle than at its edges. */
 export const CROWN = 0.15;
 
 /**
- * The ship ahead of the cockpit: the deck with its rim, lockers along the rim, a spine that rises
- * towards the bow, and the stem. Its width is set when it is drawn; everything else is fixed.
+ * The ship ahead of the cockpit: the deck with its rim round the bow, and lockers along the rim. Its
+ * width is set when it is drawn; everything else is fixed.
  */
 export function buildHull() {
 	const corners: number[] = [];
 	const normals: number[] = [];
 	const kinds: number[] = [];
+	const bows: number[] = [];
 	const put = (corner: Corner, normal: Vec3, kind: number) => {
-		const shape = deckShape(Math.min(corner.z, DECK_LENGTH));
+		const part = bowPart(corner.z);
+		const shape = deckShape(corner.z);
 		corners.push(corner.u * shape, corner.out, corner.up, corner.z);
+		bows.push(shape ** (BOW.round - 1), part ** (BOW.round - 1));
 		normals.push(...normal);
 		kinds.push(kind);
 	};
@@ -41,9 +84,19 @@ export function buildHull() {
 	) => {
 		for (const corner of [a, b, c, a, c, d]) put(corner, normal, kind);
 	};
+	// Close together where the bow turns.
+	const turns = 24;
 	const stations = [
-		...Array.from({ length: 13 }, (_, i) => i * 2.5),
-		...Array.from({ length: 12 }, (_, i) => 35 + i * 5),
+		0,
+		6,
+		12,
+		...Array.from(
+			{ length: turns + 1 },
+			(_, i) =>
+				BOW.start +
+				(BOW.end - BOW.start) *
+					Math.sin((i / turns) * (Math.PI / 2)) ** (2 / BOW.round),
+		),
 	];
 	const across = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
 	const pairs = <T>(list: readonly T[]) =>
@@ -67,7 +120,7 @@ export function buildHull() {
 		for (const side of [-1, 1]) {
 			const at = (out: number, up: number, ahead: number): Corner => ({
 				u: side,
-				out: side * out,
+				out,
 				up,
 				z: ahead,
 			});
@@ -81,7 +134,7 @@ export function buildHull() {
 					at(0.05, far, further),
 					at(0.05, near, z),
 				],
-				[-side * 0.98, 0.2, 0],
+				[-0.98, 0.2, 0],
 				surfaces.rim,
 			);
 			face(
@@ -91,7 +144,7 @@ export function buildHull() {
 					at(0.27, far - 0.03, further),
 					at(0.27, near - 0.03, z),
 				],
-				[side * 0.13, 0.99, 0],
+				[0.13, 0.99, 0],
 				surfaces.rim,
 			);
 			face(
@@ -101,7 +154,7 @@ export function buildHull() {
 					at(0.75, -1.6, further),
 					at(0.75, -1.6, z),
 				],
-				[side * 0.95, 0.31, 0],
+				[0.95, 0.31, 0],
 				surfaces.rim,
 			);
 		}
@@ -158,16 +211,10 @@ export function buildHull() {
 		[-1, 16.8, 0.3, 0.14, 1.2],
 		[-1, 18.7, 0.46, 0.24, 2.1],
 		[-1, 23.6, 0.3, 0.16, 3.4],
-		[-1, 31.5, 0.44, 0.26, 2.6],
-		[-1, 38.6, 0.32, 0.2, 4.2],
-		[-1, 47, 0.3, 0.24, 2.4],
 		[1, 10.4, 0.3, 0.13, 2.6],
 		[1, 14.9, 0.44, 0.22, 1.3],
 		[1, 16.6, 0.36, 0.17, 1.6],
 		[1, 21.8, 0.3, 0.14, 4],
-		[1, 28.2, 0.46, 0.25, 1.9],
-		[1, 34.4, 0.34, 0.18, 3.6],
-		[1, 42.6, 0.36, 0.25, 2.2],
 	] as const;
 	for (const [side, z, wide, high, long] of lockers)
 		block(
@@ -181,45 +228,6 @@ export function buildHull() {
 			surfaces.fitting,
 		);
 
-	// The spine: out of the deck before the bow, up to the stem.
-	const ridge = [
-		[50, 0.02],
-		[54, 0.3],
-		[66, 0.42],
-		[78, 0.56],
-		[DECK_LENGTH - 1, 0.72],
-	] as const;
-	for (const [[z, low], [further, high]] of pairs(ridge)) {
-		const at = (u: number, up: number, ahead: number): Corner => ({
-			u,
-			out: 0,
-			up: up ? up + CROWN : 0,
-			z: ahead,
-		});
-		face(
-			[
-				at(-0.2, low, z),
-				at(0.2, low, z),
-				at(0.2, high, further),
-				at(-0.2, high, further),
-			],
-			[0, 1, -0.02],
-			surfaces.spine,
-		);
-		for (const side of [-1, 1])
-			face(
-				[
-					at(side * 0.42, 0, z),
-					at(side * 0.2, low, z),
-					at(side * 0.2, high, further),
-					at(side * 0.42, 0, further),
-				],
-				[side * 0.72, 0.69, 0],
-				surfaces.spine,
-			);
-	}
-	block(0, 0, DECK_LENGTH + 1, 0.55, 0.95, 5, 0.5, surfaces.spine);
-
 	const geometry = new BufferGeometry();
 	const set = (name: string, list: number[], size: number) =>
 		geometry.setAttribute(
@@ -229,6 +237,7 @@ export function buildHull() {
 	set("corner", corners, 4);
 	set("facing", normals, 3);
 	set("kind", kinds, 1);
+	set("bow", bows, 2);
 	geometry.setIndex(kinds.map((_, i) => i));
 	return geometry;
 }

@@ -29,6 +29,8 @@ uniform float magnification;
 uniform float roll;
 uniform sampler2D sky;
 const float PI = 3.14159265359;
+// pow() of a number below nothing is undefined.
+float square(float x) { return x * x; }
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
 	p *= 17.0;
@@ -187,7 +189,7 @@ void main() {
 		float small = noise(vec3(p.x * 19.0, p.z * 19.0, p.y * 3.0));
 		float warp = (fbm(vec3(p.x * 0.37, p.z * 0.37, 6.0)) - 0.5) * 0.85;
 		float spiral = phi - 4.3 * log(max(r, 1.6) / 1.6) + warp;
-		float arms = exp(-pow(sin(spiral), 2.0) * 2.4) + 0.25 * exp(-pow(sin(spiral + 1.35), 2.0) * 10.0);
+		float arms = exp(-square(sin(spiral)) * 2.4) + 0.25 * exp(-square(sin(spiral + 1.35)) * 10.0);
 		arms *= smoothstep(1.3, 3.0, r);
 		float height = exp(-p.y * p.y / (0.018 + 0.007 * r));
 		float diffuse = radial * (0.56 + arms * 0.32) * height;
@@ -195,9 +197,9 @@ void main() {
 		float starLight = diffuse * (0.7 + clusters * 0.55);
 		float bulge = exp(-(p.x * p.x + p.z * p.z) / 1.4 - p.y * p.y / 0.36);
 		float bar = exp(-p.x * p.x / 12.0 - p.z * p.z / 0.95 - p.y * p.y / 0.085);
-		float lane = exp(-pow(sin(spiral + 0.23 + (cloud - 0.5) * 0.48), 2.0) * 40.0);
-		float branching = pow(1.0 - abs(fbm(vec3(p.x * 5.5, p.z * 5.5, 3.0)) - 0.5) * 2.0, 9.0);
-		float fineDust = pow(1.0 - abs(small - 0.52) * 2.0, 6.0);
+		float lane = exp(-square(sin(spiral + 0.23 + (cloud - 0.5) * 0.48)) * 40.0);
+		float branching = pow(max(0.0, 1.0 - abs(fbm(vec3(p.x * 5.5, p.z * 5.5, 3.0)) - 0.5) * 2.0), 9.0);
+		float fineDust = pow(max(0.0, 1.0 - abs(small - 0.52) * 2.0), 6.0);
 		float dust = radial * (lane * 0.55 + branching * 0.45 + fineDust * 0.22) * (0.25 + cloud * 0.95)
 			* exp(-p.y * p.y / 0.018) * smoothstep(0.9, 2.8, r);
 		vec3 absorption = vec3(1.7, 2.4, 3.2) * dust * stepSize * 1.7;
@@ -220,7 +222,7 @@ void main() {
 	float a = atan(surface.z, surface.x) - 4.3 * log(max(r, 1.6) / 1.6);
 	float tangled = fbm(vec3(surface.x * 3.5, surface.z * 3.5, 11.0)) + fbm(vec3(surface.x * 8.0, surface.z * 8.0, 3.0)) * 0.40;
 	float veins = pow(clamp(1.0 - abs(tangled - 0.72) * 3.0, 0.0, 1.0), 11.0);
-	float dustLane = exp(-pow(sin(a + 0.30 + (detail - 0.5) * 0.9), 2.0) * 20.0);
+	float dustLane = exp(-square(sin(a + 0.30 + (detail - 0.5) * 0.9)) * 20.0);
 	float dustMask = (veins * 0.75 + dustLane * 0.48) * smoothstep(0.8, 2.8, r) * smoothstep(12.0, 8.0, r);
 	col *= exp(-vec3(0.85, 1.25, 1.70) * dustMask * 1.15);
 	// The lower it is seen, the longer the way through its disc: that light is taken out again.
@@ -245,7 +247,8 @@ void main() {
 	float r = length(p.xz);
 	float a = time * 0.025;
 	float spiral = atan(p.z, p.x) - 4.3 * log(max(r, 1.6) / 1.6);
-	float dust = exp(-pow(sin(spiral + 0.16), 2.0) * 35.0)
+	float lane = sin(spiral + 0.16);
+	float dust = exp(-lane * lane * 35.0)
 		* clamp(0.5 + 0.25 * sin(p.x * 1.5) * sin(p.z * 1.3), 0.1, 0.8) * smoothstep(2.0, 4.0, r);
 	mat2 spin = mat2(cos(a), sin(a), -sin(a), cos(a));
 	p.xz = spin * p.xz;
@@ -311,14 +314,14 @@ void main() {
 		// The wings thin out over their last part, inside the picture.
 		float envelope = smoothstep(6.4, 4.6, h) * smoothstep(0.15, 0.7, h);
 		float ripple = 0.13 * sin(h * 6.5 - time * 0.22) + 0.18 * (fbm(p * 1.1) - 0.5);
-		float wall = exp(-pow((r - opening - ripple) / (0.19 + h * 0.035), 2.0));
+		float wall = exp(-square((r - opening - ripple) / (0.19 + h * 0.035)));
 		float interior = exp(-r * r / (opening * opening)) * 0.12;
 		vec3 n = nebulaNoise(vec3(p.x, p.y * 0.7, p.z));
 		float ribbons = 0.12 + n.z * 0.85;
 		float lobes = (wall + interior) * envelope * ribbons;
 		vec3 color = mix(vec3(0.16, 0.60, 0.83), vec3(1.55, 0.44, 0.13), smoothstep(1.2, 5.4, h));
 		col += transmission * color * lobes * stepSize * 1.8;
-		float torus = exp(-p.y * p.y / 0.06) * exp(-pow((r - 1.0) / 0.65, 2.0)) * (0.4 + n.x);
+		float torus = exp(-p.y * p.y / 0.06) * exp(-square((r - 1.0) / 0.65)) * (0.4 + n.x);
 		transmission *= exp(-vec3(1.6, 2.2, 2.9) * torus * stepSize * 2.4);
 	}
 	float impact = length(cross(ro, rd));

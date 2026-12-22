@@ -145,8 +145,19 @@ function activity(
 			Math.imul(system.index + 13, 668265263)) >>>
 			0,
 	);
-	for (let i = 0; i < 4; i++) random();
-	const between = (from: number, to: number) => from + (to - from) * random();
+	// Where things stand has numbers of its own: finding room takes more or fewer of them in
+	// another shape of the area, and what is built must not change with it.
+	const where = createRandom(
+		(Math.imul(seed + 31, 2654435761) ^
+			Math.imul(system.index + 17, 3266489917)) >>>
+			0,
+	);
+	for (let i = 0; i < 4; i++) {
+		random();
+		where();
+	}
+	const between = (from: number, to: number, next = random) =>
+		from + (to - from) * next();
 	const whole = ([from, to]: readonly [number, number]) =>
 		Math.floor(between(from, to + 1 - 1e-9));
 	const number = () => Math.floor(random() * 2 ** 31);
@@ -165,23 +176,22 @@ function activity(
 		const kind = kinds[(offset + i) % kinds.length]!;
 		const distance = between(2.5, 8.5);
 		const radius = nearSpan(kind, aspect) / distance;
+		const base = {
+			motion: "distant" as const,
+			kind,
+			design: number(),
+			distance,
+			bank: (random() - 0.5) * 0.32,
+			phase: random() * Math.PI * 2,
+		};
 		for (let attempt = 0; attempt < 24; attempt++) {
-			const side = random() < 0.5 ? -1 : 1;
-			const x = side * between(0.44 * aspect + radius, 0.96 * aspect - radius);
-			const y = between(-0.4 + radius, 0.85 - radius);
+			const side = where() < 0.5 ? -1 : 1;
+			const x =
+				side * between(0.44 * aspect + radius, 0.96 * aspect - radius, where);
+			const y = between(-0.4 + radius, 0.85 - radius, where);
 			if (!clear(x, y, radius)) continue;
 			taken.push({ x, y, radius });
-			others.push({
-				motion: "distant",
-				kind,
-				design: number(),
-				x: x / aspect,
-				y,
-				distance,
-				side,
-				bank: (random() - 0.5) * 0.32,
-				phase: random() * Math.PI * 2,
-			});
+			others.push({ ...base, x: x / aspect, y, side });
 			break;
 		}
 	}
@@ -196,26 +206,27 @@ function activity(
 			({ spot }) =>
 				spot && spot.r >= 0.2 && spot.r < 1 && system.composition !== "horizon",
 		);
-	if (round.length && random() < amounts.orbit) {
+	const inOrbit = random() < amounts.orbit;
+	const orbiter = {
+		motion: "orbit" as const,
+		kind: random() < 0.7 ? ("Station" as const) : ("Colony" as const),
+		design: number(),
+		angle: random() * Math.PI * 2,
+		rate: between(0.005, 0.012) * (random() < 0.5 ? -1 : 1),
+		size: between(0.07, 0.11),
+		bank: (random() - 0.5) * 0.4,
+	};
+	if (round.length && inOrbit) {
 		const chosen =
 			round.find(({ world }) => world.towns) ??
-			round[Math.floor(random() * round.length)]!;
-		const base = {
-			motion: "orbit" as const,
-			kind: random() < 0.7 ? ("Station" as const) : ("Colony" as const),
-			design: number(),
-			world: chosen.at,
-			angle: random() * Math.PI * 2,
-			rate: between(0.005, 0.012) * (random() < 0.5 ? -1 : 1),
-			size: between(0.07, 0.11),
-			bank: (random() - 0.5) * 0.4,
-		};
+			round[Math.floor(where() * round.length)]!;
 		for (let attempt = 0; attempt < 24; attempt++) {
 			const orbit: Orbiting = {
-				...base,
-				reach: between(1.22, 1.55),
-				flat: between(0.18, 0.4),
-				tilt: (random() < 0.5 ? -1 : 1) * between(0.7, 1.4),
+				...orbiter,
+				world: chosen.at,
+				reach: between(1.22, 1.55, where),
+				flat: between(0.18, 0.4, where),
+				tilt: (where() < 0.5 ? -1 : 1) * between(0.7, 1.4, where),
 			};
 			const body = layout.worlds[chosen.at]!;
 			// Round the whole orbit it stays out of the figure's way.
@@ -255,7 +266,7 @@ function activity(
  * (with a ship of its own, except at the swarm) and more of their activity round it (`others`);
  * where nobody is in space, nothing. The facility and its ship advance through their kinds
  * together, from system to system. What is built, and from which number, does not depend on the
- * shape of the area; where it stands does.
+ * shape of the area; where it stands does, and whether there is room for more than the facility.
  */
 export function traffic(
 	seed: number,
@@ -409,8 +420,11 @@ function approach(
 	};
 }
 
-/** The facility the viewer passes and its ship, where they are in this moment. */
-export function passage(plan: Traffic, frame: SpaceFrame) {
+/**
+ * The facility the viewer passes and its ship, where they are in this moment; what is outside
+ * `view`, the camera that really looks, is left out.
+ */
+export function passage(plan: Traffic, frame: SpaceFrame, view = plan.camera) {
 	const { side, phase, bank, landmark, camera, layout } = plan;
 	const { age } = frame;
 	if (!landmark || hidden(frame)) return null;
@@ -431,7 +445,7 @@ export function passage(plan: Traffic, frame: SpaceFrame) {
 			roll: bank + 0.23,
 			behind: null,
 		};
-		return inView(camera, main) ? { main, vessel: null } : null;
+		return inView(view, main) ? { main, vessel: null } : null;
 	}
 	const { at, facing, unit } = approach(
 		landmark,
@@ -463,7 +477,7 @@ export function passage(plan: Traffic, frame: SpaceFrame) {
 		behind: null,
 	};
 	const shows = [main, vessel].map((pose) =>
-		pose && inView(camera, pose) ? pose : null,
+		pose && inView(view, pose) ? pose : null,
 	);
 	return shows[0] || shows[1] ? { main: shows[0]!, vessel: shows[1]! } : null;
 }
@@ -489,7 +503,8 @@ function escort(
 			];
 	return {
 		at: add(at, fromView(camera, times(offset, unit))),
-		half: gate ? half * 0.2 : shipSpan(camera.aspect) * unit,
+		// It comes a little nearer than the facility: smaller by as much, it keeps its size on the way.
+		half: gate ? half * 0.2 : 0.82 * shipSpan(camera.aspect) * unit,
 	};
 }
 
@@ -567,11 +582,13 @@ function onLane(lane: Lane, elapsed: number, camera: SpaceCamera): Pose | null {
 
 /**
  * Where the rest of the system's activity shows in this moment, in the order of `plan.others`; null
- * for what is out of sight, and gone in the tunnel as everything is.
+ * for what is out of sight of `view`, the camera that really looks, and gone in the tunnel as
+ * everything is.
  */
 export function othersInView(
 	plan: Traffic,
 	frame: SpaceFrame,
+	view = plan.camera,
 ): (Pose | null)[] {
 	const { camera, layout } = plan;
 	if (hidden(frame)) return plan.others.map(() => null);
@@ -607,7 +624,7 @@ export function othersInView(
 		} else {
 			const from = eye(layout, frame);
 			const body = layout.worlds[other.world]!;
-			const disc = shown(camera, body, from);
+			const disc = shown(view, body, from);
 			if (!disc) return null;
 			const turn = other.angle + other.rate * age;
 			const way = minus(onOrbit(other, body, camera, turn), from);
@@ -625,10 +642,10 @@ export function othersInView(
 				behind: distance > Math.hypot(...minus(body.at, from)) ? disc : null,
 			};
 		}
-		if (!pose || !inView(camera, pose)) return null;
+		if (!pose || !inView(view, pose)) return null;
 		// Whole behind the world's disc: nothing of it to draw.
 		if (pose.behind) {
-			const spot = spotOf(camera, pose)!;
+			const spot = spotOf(view, pose)!;
 			const { x, y, r } = pose.behind;
 			if (Math.hypot(spot.x - x, spot.y - y) + spot.span < r) return null;
 		}

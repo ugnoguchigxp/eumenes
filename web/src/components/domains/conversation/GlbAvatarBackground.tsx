@@ -7,6 +7,7 @@ import {
 	SkinnedMesh,
 	Vector3,
 	WebGLRenderer,
+	type Object3D,
 } from "three";
 import {
 	defaultAvatarView,
@@ -68,6 +69,42 @@ function avatarMood(
 	return { pulse, warmth };
 }
 
+/** Where the figure's feet, head and face are, for the framing. */
+function figureOf(model: Object3D, bounds: Box3): GlbFigure {
+	const center = bounds.getCenter(new Vector3());
+	const size = bounds.getSize(new Vector3());
+	// The head joint is near the chin; the eyes are about a fifth of the way up to the top of the hair.
+	const skull = model
+		.getObjectByName("Head_JNT")
+		?.getWorldPosition(new Vector3());
+	return {
+		bottom: bounds.min.y,
+		top: bounds.max.y,
+		centerX: center.x,
+		width: size.x,
+		faceX: skull?.x ?? center.x,
+		faceY: skull
+			? skull.y + 0.22 * (bounds.max.y - skull.y)
+			: bounds.max.y - 0.09 * size.y,
+	};
+}
+
+/** The ship under the hologram, for this framing of the figure. */
+function bridgeUnder(
+	{ clientWidth: width, clientHeight: height }: HTMLElement,
+	figure: GlbFigure,
+	framed: (aspect: number) => ReturnType<typeof frameGlbFigure>,
+): Bridge {
+	const frame = framed(Math.max(1, width) / Math.max(1, height));
+	return solveBridge({
+		width,
+		height,
+		horizontal: 0.5 + (figure.centerX - frame.x) / frame.width,
+		feet: 0.5 + (frame.y - figure.bottom) / frame.height,
+		span: frame.height,
+	});
+}
+
 async function createModel(
 	host: HTMLElement,
 	signal: AbortSignal,
@@ -85,6 +122,7 @@ async function createModel(
 	signal.throwIfAborted();
 	const asset = await parseEmbeddedGlb(bytes);
 	const {
+		compileAhead,
 		createGlbMotion,
 		createLabStage,
 		createFlightStage,
@@ -92,10 +130,13 @@ async function createModel(
 		projectionFrame,
 	} = actors;
 	const { animations } = asset;
+	let rehearse: Parameters<typeof createFlightStage>[2];
 	const flight =
 		kind === "glb-maid" &&
 		animations.some((c) => c.name === "motion_cockpit_voyage")
-			? createFlightStage(asset, avatarShaders)
+			? createFlightStage(asset, avatarShaders, async (draw) =>
+					rehearse?.(draw),
+				)
 			: undefined;
 	const model = flight ? maidInstance(asset.scene) : asset.scene;
 	let incident: ArrayLike<number> | null = null;
@@ -138,20 +179,7 @@ async function createModel(
 		const center = bounds.getCenter(new Vector3());
 		const size = bounds.getSize(new Vector3());
 		const fullRadius = Math.max(size.length() / 2, 1e-6);
-		// The head joint is near the chin; the eyes are about a fifth of the way up to the top of the hair.
-		const skull = model
-			.getObjectByName("Head_JNT")
-			?.getWorldPosition(new Vector3());
-		const figure: GlbFigure = {
-			bottom: bounds.min.y,
-			top: bounds.max.y,
-			centerX: center.x,
-			width: size.x,
-			faceX: skull?.x ?? center.x,
-			faceY: skull
-				? skull.y + 0.22 * (bounds.max.y - skull.y)
-				: bounds.max.y - 0.09 * size.y,
-		};
+		const figure = figureOf(model, bounds);
 		const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, size.y * 5);
 		const gl = (renderer = new WebGLRenderer({ alpha: true, antialias: true }));
 		lights = createStudioLighting(gl, scene, "y", 768, "avatar");
@@ -183,22 +211,27 @@ async function createModel(
 		let currentBgColor: string | null = null;
 		let gait: AvatarGait | null = null;
 		let lab: LabFrame | undefined;
-		/** The ship under the hologram, for this framing. */
-		const bridgeFor = (view: AvatarView): Bridge => {
-			const { clientWidth: width, clientHeight: height } = host;
-			const frame = projectionFrame(
-				view,
-				Math.max(1, width) / Math.max(1, height),
-				figure,
+		const bridgeFor = (view: AvatarView) =>
+			bridgeUnder(host, figure, (aspect) =>
+				projectionFrame(view, aspect, figure),
 			);
-			return solveBridge({
-				width,
-				height,
-				horizontal: 0.5 + (figure.centerX - frame.x) / frame.width,
-				feet: 0.5 + (frame.y - figure.bottom) / frame.height,
-				span: frame.height,
+		let seen = defaultAvatarView;
+		// The cockpit and the hologram appear together, and only once nothing has to wait for them.
+		rehearse = (draw) =>
+			compileAhead(gl, () => {
+				draw(gl, incident ?? [1, 1, 1, 0], seen.shading, bridgeFor(seen));
+				setShading("hologram");
+				setShading.render({
+					renderer: gl,
+					scene,
+					camera,
+					time: 0,
+					pulse: 0,
+					warmth: 0,
+					zoom: 1,
+				});
+				setShading(seen.shading);
 			});
-		};
 		return {
 			canvas,
 			resize,
@@ -232,6 +265,7 @@ async function createModel(
 				cue?: AvatarCue | null,
 				vowels?: VowelMix,
 			) {
+				seen = view;
 				const aboard = flight?.active && incident;
 				const resolved = setShading.resolve(aboard ? "hologram" : view.shading);
 				setShading(resolved.id);

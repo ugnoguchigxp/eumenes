@@ -19,6 +19,7 @@ import type { LabPose } from "../ai-lab/performance";
 import { createCompanion, type AvatarGait } from "./gait";
 import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
+export { compileAhead } from "../compile-ahead";
 export { createLabStage } from "./lab-stage";
 export { createFlightStage } from "./flight-stage";
 export { maidInstance } from "./flight-rig";

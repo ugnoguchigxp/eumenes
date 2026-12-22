@@ -17,6 +17,7 @@ import {
 	type Scene,
 	type WebGLRenderer,
 } from "three";
+import { pause } from "../compile-ahead";
 import { disposeObject } from "../../../components/domains/glb-scene";
 import { ballAxes, minus, unit, type SpaceCamera, type Vec3 } from "./camera";
 import { buildCraft, type CraftKind } from "./craft";
@@ -30,7 +31,7 @@ const order = 6;
 /** The star's light on a craft; everything else that lights it is a small share of this. */
 const starlight = 4.2;
 /** What the sky all round gives, and the most a lit world beside the craft adds, as shares of the star's. */
-export const AMBIENT = 0.03;
+export const AMBIENT = 0.08;
 const planetShine = 0.3;
 const shadowSize = 1024;
 
@@ -68,7 +69,7 @@ void main() {
 	material.customProgramCacheKey = () => "voyage-craft";
 }
 
-type Craft = { model: Object3D; hide: Hide };
+type Craft = { kind: CraftKind; design: number; model: Object3D; hide: Hide };
 
 function make(kind: CraftKind, design: number): Craft {
 	const model = buildCraft(kind, design);
@@ -89,7 +90,7 @@ function make(kind: CraftKind, design: number): Craft {
 		model.add(star);
 	}
 	model.visible = false;
-	return { model, hide };
+	return { kind, design, model, hide };
 }
 
 /**
@@ -116,7 +117,6 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 	const x = new Vector3();
 	const y = new Vector3();
 	const z = new Vector3();
-	let built = "";
 	let plan: Traffic | undefined;
 	/** The facility, its ship, and the others in the order of the plan; undefined until built. */
 	let crafts: (Craft | undefined)[] = [];
@@ -124,16 +124,17 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 	/** One of each make-up of material, never shown: their programs stay for the craft to come. */
 	const samples = new Group();
 	samples.visible = false;
+	/** Whether the shadow picture holds the shadow of anything. */
+	let shaded = false;
 
-	function release() {
-		for (const craft of crafts) {
+	function release(list: (Craft | undefined)[]) {
+		for (const craft of list) {
 			if (!craft) continue;
 			group.remove(craft.model);
 			disposeObject(craft.model);
 		}
-		crafts = [];
 	}
-	/** What is to be built for a plan: the same list for the same system in another shape of area. */
+	/** What is to be built for a plan. */
 	function wanted(next: Traffic) {
 		const list = [
 			next.landmark && { kind: next.landmark, design: next.design },
@@ -175,9 +176,13 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 
 	return {
 		/** Materials of every make-up, for their programs to be built beforehand. */
-		prepare() {
+		async prepare() {
 			const kinds: CraftKind[] = ["Station", "Colony", "Freighter", "Swarm"];
-			for (const kind of kinds) samples.add(make(kind, 7).model);
+			// Building one takes a while: the page gets its turn before each.
+			for (const kind of kinds) {
+				await pause();
+				samples.add(make(kind, 7).model);
+			}
 			group.add(samples);
 		},
 		/** The programs are built: only the materials are kept, to hold on to them. */
@@ -197,14 +202,18 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			height: number,
 		) {
 			if (plan !== next) {
-				const list = wanted(next);
-				const list_ = `${system.index} ${JSON.stringify(list)}`;
-				if (list_ !== built) {
-					release();
-					crafts = Array.from({ length: 2 + next.others.length });
-					waiting = list;
-					built = list_;
-				}
+				// In another shape of the area the same craft stand elsewhere: they are kept.
+				const old = crafts;
+				crafts = Array.from({ length: 2 + next.others.length });
+				waiting = wanted(next).filter(({ slot, kind, design }) => {
+					const at = old.findIndex(
+						(craft) => craft?.kind === kind && craft.design === design,
+					);
+					if (at < 0) return true;
+					[crafts[slot]] = old.splice(at, 1);
+					return false;
+				});
+				release(old);
 				plan = next;
 			}
 			// One a frame, so that no frame waits long; a still picture has no later frame.
@@ -215,11 +224,11 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			)
 				build(waiting.shift()!);
 			area.value.set(view.aspect, height / 2);
-			const pass = passage(next, frame);
+			const pass = passage(next, frame, view);
 			const poses = [
 				pass?.main ?? null,
 				pass?.vessel ?? null,
-				...othersInView(next, frame),
+				...othersInView(next, frame, view),
 			];
 			let some = false;
 			for (const [slot, craft] of crafts.entries()) {
@@ -239,7 +248,7 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			heart.color.setRGB(...sunlight);
 			heart.intensity = swarm ? starlight * 2.6 : 0;
 			if (swarm) placed(pass.main.at, heart.position);
-			around.intensity = starlight * AMBIENT * Math.PI;
+			around.intensity = starlight * AMBIENT;
 			// The near facility and its ship, whichever is there, throw shadows.
 			const near = swarm ? null : (pass?.main ?? pass?.vessel);
 			const large = !!near && near.half / Math.hypot(...near.at) > 0.02;
@@ -265,8 +274,10 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			camera.updateProjectionMatrix();
 			key.shadow.normalBias = (wide * 2.5) / shadowSize;
 			key.shadow.bias = -0.0008;
-			// The programs read the shadow picture even where nothing throws one: it is made once.
-			renderer.shadowMap.needsUpdate = large || !key.shadow.map;
+			// The programs read the shadow picture even where nothing throws one: it is made once, and
+			// once more when the last shadow has gone out of it.
+			renderer.shadowMap.needsUpdate = large || shaded || !key.shadow.map;
+			shaded = large;
 			// The day side of the system's own world shines on what is near it.
 			const at = system.worlds.findIndex(({ role }) => role === "main");
 			const body = layout.worlds[at];
@@ -290,7 +301,7 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			);
 		},
 		dispose() {
-			release();
+			release(crafts);
 			disposeObject(samples);
 			key.shadow.dispose();
 		},

@@ -10,7 +10,7 @@ import {
  * the projector, worked out from the shape of the area and from where the hologram stands in it.
  *
  * Places on the ship are in metres from the point of the deck under the eye: +x right, +y up, +z
- * the way the ship flies. The bow lies on the point everything comes from.
+ * the way the ship flies.
  */
 export type Bridge = {
 	camera: SpaceCamera;
@@ -21,20 +21,23 @@ export type Bridge = {
 	/** Half the deck's width to the left and to the right, before `deckShape`. */
 	deck: { left: number; right: number };
 	/**
-	 * Where the projector stands and its radius. `lift`: how far over it the hologram's soles hang,
-	 * 0 where it stands on it. Null where the soles are below the picture.
+	 * Where the projector stands and its radius: under the hologram's soles, or nearer where the deck
+	 * has no room for it there. Null where the soles are below the picture.
 	 */
-	pad: { x: number; z: number; radius: number; lift: number } | null;
+	pad: { x: number; z: number; radius: number } | null;
 };
 
-/** The deck ends this far ahead of the eye, in the bow. */
-export const DECK_LENGTH = 90;
+/**
+ * The deck's sides run straight up to `start` metres ahead of the eye and round off into a blunt bow
+ * that ends at `end`. `round`: 2 would be half an ellipse, more comes nearer to a square end.
+ */
+export const BOW = { start: 20, end: 36, round: 3 } as const;
 /** The deck is never wider than this to one side, and never narrower than `slimmest`. */
 export const DECK_WIDEST = 9;
-const slimmest = 3.5;
-/** The projector stands between these distances ahead, and this far inside the deck's edge. */
-const padNear = 6;
-const padFar = 45;
+const slimmest = 4.6;
+/** The projector stands no further ahead than this, and this far inside the deck's edge. */
+const padFar = 30;
+const padNear = 5;
 const padMargin = 0.5;
 /** How far the cockpit reaches from its own middle. */
 const seatReach = 1.2;
@@ -47,28 +50,13 @@ const seatDistance = 3.812;
 /** The cockpit is seen from behind, this far to the side of the hologram. */
 const seatAngle = Math.PI / 6;
 
-const outline = [
-	[0, 1],
-	[4, 1],
-	[15, 0.97],
-	[30, 0.74],
-	[50, 0.46],
-	[75, 0.17],
-	[DECK_LENGTH, 0],
-] as const;
-/** The deck's shape from stern to bow: its share of the full width this far ahead. */
-export function deckShape(z: number) {
-	if (z <= 0) return 1;
-	for (let i = 1; i < outline.length; i++) {
-		const [to, narrow] = outline[i]!;
-		if (z > to) continue;
-		const [from, wide] = outline[i - 1]!;
-		return wide + ((narrow - wide) * (z - from)) / (to - from);
-	}
-	return 0;
-}
 const clamp = (value: number, from: number, to: number) =>
 	Math.max(from, Math.min(to, value));
+/** The deck's shape from stern to bow: its share of the full width this far ahead. */
+export function deckShape(z: number) {
+	const part = clamp((z - BOW.start) / (BOW.end - BOW.start), 0, 1);
+	return (1 - part ** BOW.round) ** (1 / BOW.round);
+}
 /** 0 in a wide area, 1 in one as narrow as a phone's. */
 const narrowOf = (aspect: number) => clamp((1.35 - aspect) / 0.55, 0, 1);
 
@@ -109,6 +97,7 @@ export function solveBridge(input: {
 	const pitch =
 		Math.asin(-Math.sin(down) / Math.hypot(own[1], own[2])) -
 		Math.atan2(own[1], own[2]);
+	const camera = { aspect, focal, pitch };
 	const c = Math.cos(pitch);
 	const s = Math.sin(pitch);
 	const turned = ([x, y, z]: Vec3): Vec3 => [x, y * c + z * s, z * c - y * s];
@@ -133,10 +122,11 @@ export function solveBridge(input: {
 	/** Where the projector stands for its light to show this far down the picture. */
 	function under(fromTop: number) {
 		const way = turned(place(horizontal, fromTop));
-		if (way[1] >= -1e-6) return null;
 		// Its light begins a little over the deck, the higher the larger it is.
 		const depth = way[2] * c + way[1] * s;
-		const far = eye / (-way[1] + lightAt * spread * depth);
+		const drop = lightAt * spread * depth - way[1];
+		if (drop < 1e-6) return null;
+		const far = eye / drop;
 		return { x: far * way[0], z: far * way[2], radius: spread * far * depth };
 	}
 	/** The same column of the picture, this far ahead. */
@@ -150,36 +140,21 @@ export function solveBridge(input: {
 		}
 		return { x: (column * depth) / focal, z, radius };
 	}
-	const widest = (z: number) => DECK_WIDEST * deckShape(z);
 	const pad = ((): Bridge["pad"] => {
 		if (below) return null;
 		const exact = under(feet);
-		const fits =
-			exact &&
-			exact.z >= padNear &&
-			exact.z <= padFar &&
-			Math.abs(exact.x) + exact.radius + padMargin <= widest(exact.z);
-		if (fits) return { ...exact, lift: 0 };
-		// The hologram hangs in the air: the projector stands as near under it as the deck allows.
-		for (
-			let z = exact ? clamp(exact.z, padNear, padFar) : padFar;
-			z >= padNear;
-			z -= 0.1
-		) {
-			const spot = ahead(z);
-			const free = widest(z) - spot.radius - padMargin;
-			if (free < 0) continue;
-			const x = clamp(spot.x, -free, free);
-			const depth = spot.radius / spread;
-			const shown = project({ aspect, focal, pitch }, [
-				x,
-				lightAt * spot.radius - eye,
-				z,
-			])!;
-			const lift = Math.max(0, ((1 - 2 * feet - shown.y) * depth) / focal);
-			return { x, z, radius: spot.radius, lift: Math.max(lift, 1e-3) };
+		let z = Math.min(exact?.z ?? padFar, padFar);
+		// Where it finds no room on the deck it stands nearer in the same column of the picture, and
+		// the hologram hangs in the air over it.
+		for (; z > padNear; z -= 0.1) {
+			const { x, radius } = ahead(z);
+			if (
+				Math.abs(x) + radius + padMargin <=
+				DECK_WIDEST * deckShape(z + radius)
+			)
+				break;
 		}
-		return null;
+		return exact && z === exact.z ? exact : ahead(Math.max(z, padNear));
 	})();
 
 	const wide = (x: number, z: number) => x / Math.max(0.05, deckShape(z));
@@ -187,13 +162,13 @@ export function solveBridge(input: {
 		clamp(
 			Math.max(
 				wide(to * seat.x + seatReach, seat.z),
-				pad ? wide(to * pad.x + pad.radius + padMargin, pad.z) : 0,
+				pad ? wide(to * pad.x + pad.radius + padMargin, pad.z + pad.radius) : 0,
 			),
 			slimmest,
 			DECK_WIDEST,
 		);
 	return {
-		camera: { aspect, focal, pitch },
+		camera,
 		eye,
 		seat,
 		deck: { left: half(-1), right: half(1) },
@@ -220,7 +195,7 @@ export function usualBridge(aspect: number) {
 /** The part of the picture the deck hides, corner after corner. */
 export function deckOutline({ camera, eye, deck }: Bridge) {
 	const side = (width: number) =>
-		[88, 75, 50, 30, 15, 9, 6, 4.5].flatMap((z) => {
+		[36, 35.6, 34.5, 32, 28, 24, 20, 9, 6, 4.5].flatMap((z) => {
 			const spot = project(camera, [width * deckShape(z), -eye, z]);
 			return spot ? [[spot.x, spot.y] as const] : [];
 		});

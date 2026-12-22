@@ -210,7 +210,7 @@ void main() {
 		colour = mix(colour, paintB, rock * 0.8);
 		colour *= 0.9 + 0.2 * layers(w * 7.0, 0.55);
 		float part = smoothstep(0.6, 0.68, layers(q * 0.5 + 40.0, 0.5));
-		float canyon = pow(1.0 - abs(2.0 * layers(w * 0.9 + 17.0, 0.5) - 1.0), 16.0) * part;
+		float canyon = pow(max(0.0, 1.0 - abs(2.0 * layers(w * 0.9 + 17.0, 0.5) - 1.0)), 16.0) * part;
 		float ray;
 		float dent = craters(p, seed, shapeB.w, ray);
 		colour = mix(colour, paintD, canyon * 0.7);
@@ -308,6 +308,9 @@ void main() {
 		float band = grain(vec3(p.y * shapeB.x, seed, 0.0));
 		colour = mix(paintA, paintB, smoothstep(0.38, 0.62, 0.5 * swirl + 0.5 * band));
 		colour = mix(colour, paintC, smoothstep(0.5, 0.75, layers(w * 2.0 + 8.0, 0.5)) * 0.6);
+		// Streaks of thinner haze along the winds, broken and of every width.
+		float streak = layers(vec3(w.x * 1.1, p.y * 9.0 + 0.6 * swirl, w.z * 1.1) + 21.0, 0.55);
+		colour *= 0.74 + 0.5 * smoothstep(0.28, 0.72, streak);
 		vec2 spot = nearest(vec3(p.x, p.y * 1.8, p.z) * shapeB.w + seed);
 		colour = mix(colour, paintD,
 			(1.0 - smoothstep(0.12, 0.34, spot.x)) * step(1.0 - shapeB.z, spot.y) * 0.6);

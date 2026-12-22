@@ -3,6 +3,8 @@ import {
 	BufferGeometry,
 	LoopOnce,
 	SkinnedMesh,
+	Sphere,
+	Vector3,
 	type AnimationAction,
 	type AnimationClip,
 	type Material,
@@ -23,6 +25,8 @@ export function maidInstance(template: Object3D, pilot = false) {
 	root.traverse((node) => {
 		if (!(node instanceof SkinnedMesh)) return;
 		node.frustumCulled = false;
+		// Only asked for its middle when drawn: measuring it would go over the bones of every vertex.
+		if (pilot) node.boundingSphere = new Sphere(new Vector3(0, 1, 0), 1);
 		node.material = Array.isArray(node.material)
 			? node.material.map(copy)
 			: copy(node.material);

@@ -16,6 +16,12 @@ const tunnelLight = [0.56, 0.68, 0.84];
  * drawn at this size and scaled up.
  */
 const pixelBudget = 1920 * 1080;
+/** Pixels drawn per CSS pixel for an area of this size. */
+export const spaceRatio = (width: number, height: number) =>
+	Math.min(
+		drawingRatio(width, height, 1.5),
+		Math.sqrt(pixelBudget / Math.max(1, width * height)),
+	);
 const clamped = (value: number) => Math.max(-1, Math.min(1, value));
 
 /**
@@ -58,12 +64,7 @@ export function createSpace(
 	function size() {
 		const width = host.clientWidth;
 		const height = host.clientHeight;
-		const fit = Math.sqrt(pixelBudget / Math.max(1, width * height));
-		scene?.resize(
-			width,
-			height,
-			Math.min(drawingRatio(width, height, 1.5), fit),
-		);
+		scene?.resize(width, height, spaceRatio(width, height));
 	}
 	/** What was made before a failure goes with the context. */
 	function giveUp() {

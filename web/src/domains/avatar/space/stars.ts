@@ -80,7 +80,7 @@ void main() {
 	float bright = (0.3 + 0.7 * star.w * star.w) * (1.0 - 0.5 * part);
 	vec3 warm = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.9, 0.78), fract(star.w * 7.3));
 	shade = vec4(mix(warm, vec3(0.72, 0.82, 1.0), warp), 0.0)
-		* bright * show * (1.0 - 0.85 * tail) * smoothstep(0.02, 0.35, warp);
+		* bright * show * (0.86 - 0.73 * tail) * smoothstep(0.02, 0.35, warp);
 }`;
 const streakFragment = `${precision}
 in vec4 shade;

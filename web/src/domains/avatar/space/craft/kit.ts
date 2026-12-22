@@ -22,7 +22,8 @@ import {
 	type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { tone, type Rgb } from "../systems";
+import { tone } from "../looks";
+import type { Rgb } from "../systems";
 
 /** A random number in [0, 1), the same for the same seed; and the helpers built on it. */
 export type Dice = {

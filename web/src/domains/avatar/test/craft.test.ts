@@ -64,8 +64,8 @@ test("every craft is built to the common frame: middle at the origin, longest si
 				(sum, mesh) => sum + mesh.geometry.getAttribute("position").count / 3,
 				0,
 			);
-			// A swarm is many thousand collectors: it is not held to the others' number.
-			if (kind !== "Swarm") expect(faces).toBeLessThan(30000);
+			// A swarm is many thousand collectors: it may have twice as many.
+			expect(faces).toBeLessThan(kind === "Swarm" ? 60000 : 30000);
 			expect(corners(list).every(Number.isFinite)).toBe(true);
 			for (const mesh of list) {
 				const material = mesh.material as MeshStandardMaterial;

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { deckOutline, usualBridge } from "../bridge";
 import { SPACE_FOCAL, minus, type SpaceCamera } from "../space/camera";
 import {
 	MIDDLE,
@@ -27,12 +28,6 @@ const flat = (aspect: number): SpaceCamera => ({
 	focal: SPACE_FOCAL,
 	pitch: 0,
 });
-/** The deck of the viewer's own ship, up to the point ahead that it narrows to. */
-const deck = (aspect: number): Mask => [
-	[0, -0.33],
-	[-aspect * 0.75, -1],
-	[aspect * 0.75, -1],
-];
 
 type Case = {
 	name: string;
@@ -47,7 +42,7 @@ const cases: Case[] = [];
 for (const aspect of areas)
 	for (const [camera, mask] of [
 		[flat(aspect), []],
-		[{ ...flat(aspect), pitch: 0.0643 }, deck(aspect)],
+		[usualBridge(aspect).camera, deckOutline(usualBridge(aspect))],
 	] as const)
 		for (const seed of [1, 9, 42])
 			for (let index = 0; index < 100; index++) {
@@ -352,7 +347,11 @@ test("a showpiece stands alone, large and to one side in the upper part of the a
 });
 
 test("a mask hides what lies inside its corners and nothing else", () => {
-	const mask = deck(1.6);
+	const mask: Mask = [
+		[0, -0.33],
+		[-1.2, -1],
+		[1.2, -1],
+	];
 	expect(covers(mask, 0, -0.9)).toBe(true);
 	expect(covers(mask, 0.9, -0.95)).toBe(true);
 	expect(covers(mask, 0, -0.2)).toBe(false);
