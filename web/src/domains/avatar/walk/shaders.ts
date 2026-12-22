@@ -1,8 +1,10 @@
 import { rangeGlsl } from "../mountains/glsl";
+import { shadowGlsl } from "../sun-shadows";
 import { common, skyAlong } from "../train/shaders";
 import { grassColour } from "./grass";
 import { MEET } from "./ranges";
 import { APRON, DITCH, HALF, VERGE } from "./road";
+import { walkShadowMap } from "./shadows";
 
 /**
  * The walk's own drawing: the ground, the sea, the asphalt and what stands by the road. The light,
@@ -14,9 +16,6 @@ import { APRON, DITCH, HALF, VERGE } from "./road";
  */
 const place = /* glsl */ `
 uniform vec2 uBase;
-uniform sampler2D uShadowMap;
-uniform mat4 uShadowMatrix;
-uniform float uShadowStrength;
 float noise2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -30,37 +29,7 @@ float noise2(vec2 p) {
 float fbm2(vec2 p) {
 	return 0.55 * noise2(p) + 0.3 * noise2(p * 2.1 + 3.1) + 0.15 * noise2(p * 4.3 + 7.7);
 }
-float shadowIgn(vec2 p) {
-	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-/** 4-tap rotated Poisson PCF shadow test, spatial-only angle for reduced-motion determinism. */
-float shadowAt(vec3 worldPos, vec3 n) {
-	if (uShadowStrength <= 0.01) return 0.0;
-	float ndl = max(dot(n, uSunDir), 0.0);
-	float nOff = 0.04 + 0.05 * (1.0 - ndl);
-	vec4 sp = uShadowMatrix * vec4(worldPos + n * nOff, 1.0);
-	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
-	if (sc.z >= 1.0 || sc.z <= 0.0) return 0.0;
-	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
-	float fade = smoothstep(0.0, 0.06, edge);
-	if (fade <= 0.0) return 0.0;
-	float bias = max(0.0007, 0.002 * (1.0 - ndl));
-	float ang = shadowIgn(gl_FragCoord.xy) * 6.2831853;
-	float ca = cos(ang);
-	float sa = sin(ang);
-	mat2 rot = mat2(ca, -sa, sa, ca);
-	float dist = length(cameraPosition - worldPos);
-	float r = mix(1.05, 1.45, smoothstep(10.0, 48.0, dist)) / 512.0;
-	float occ = 0.0;
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.24,  0.66) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.41,  0.54) * r).r + bias, sc.z);
-	return occ * 0.25 * fade;
-}
-float sunLit(vec3 worldPos, vec3 n) {
-	return 1.0 - shadowAt(worldPos, n) * uShadowStrength * 0.92;
-}
+${shadowGlsl(walkShadowMap)}
 float sunFacing(vec3 n) {
 	float ndl = max(dot(n, uSunDir), 0.0);
 	return ndl + 0.16 * smoothstep(0.0, 0.25, ndl) * (1.0 - ndl);
@@ -429,6 +398,13 @@ float joints(float s, float period, float width, float ds) {
 	float ib = floor(b) * duty + min(fract(b), duty);
 	return clamp((ib - ia) / fw, 0.0, 1.0);
 }
+/**
+ * How steeply the sides of those joints fall and rise again, for a groove 1 deep: from the joints'
+ * own shape, averaged over the pixel. (dFdx would give each four pixels one slope, in steps.)
+ */
+float groove(float s, float period, float width, float ds) {
+	return (joints(s + 0.5 * ds, period, width, ds) - joints(s - 0.5 * ds, period, width, ds)) / ds;
+}
 /** Stones in their binder at \`scale\` a metre: Nyquist-faded shade (x) and mask (y). */
 vec2 stones(vec2 q, float scale, float pixel) {
 	float vis = 1.0 - smoothstep(0.14, 0.34, pixel * scale);
@@ -468,9 +444,8 @@ void main() {
 	vec3 colour;
 	float gloss = 0.0;
 	float tracks = 0.0;
-	float relief = 0.0;
-	vec3 dpdx = dFdx(vWorld);
-	vec3 dpdy = dFdy(vWorld);
+	// How the joints tilt the surface, along the road and across it: metres up to a metre on.
+	vec2 tilt = vec2(0.0);
 	if (part < 0.5) {
 		// Stretches laid at different times: faded pale with age, or still dark.
 		float age = smoothstep(0.25, 0.75, noise2(vec2(s / 380.0, 1.7)));
@@ -504,7 +479,6 @@ void main() {
 		colour = mix(colour, vec3(0.08, 0.08, 0.09), sealed * 0.85 * middling);
 		colour = mix(colour, colour * 0.45, crackLine * fine * age);
 		gloss += sealed * 0.4;
-		relief -= crackLine * 0.14 * fine * age;
 		// The tyres' tracks in each lane: darker and polished, the oil drips between them.
 		float lane = abs(u);
 		tracks = band(abs(lane - 1.48), 0.48, 1.02, du);
@@ -530,7 +504,7 @@ void main() {
 		float gutterJoint = joints(s, 2.0, 0.006, ds);
 		float gutterVis = 1.0 - smoothstep(0.16, 0.4, ds / 2.0);
 		colour *= 1.0 - 0.25 * gutterJoint;
-		relief -= gutterJoint * 0.12 * gutterVis;
+		tilt.x -= 0.006 * groove(s, 2.0, 0.006, ds) * gutterVis;
 		float sand = smoothstep(${HALF.toFixed(2)} + 0.12, ${HALF.toFixed(2)} + 0.3, abs(u));
 		colour = mix(colour, vec3(0.5, 0.47, 0.41), sand * 0.45 * noise2(p * 3.0));
 		float grate = step(0.0, u) * band(fract(s / 20.0) * 20.0, 0.0, 0.6, ds) * band(abs(u), ${(HALF + 0.03).toFixed(2)}, ${(HALF + 0.27).toFixed(2)}, du);
@@ -554,10 +528,12 @@ void main() {
 		float staggerVis = 1.0 - smoothstep(0.16, 0.36, du / 0.1);
 		vec3 laid = stone * mix(0.96, 0.86 + 0.2 * own, brickVis);
 		float uJoint = joints(u - ${(HALF + APRON).toFixed(2)}, 0.1, 0.004, du);
-		float sJoint = mix(joints(s, 0.2, 0.004, ds), joints(s + 0.1 * mod(course, 2.0), 0.2, 0.004, ds), staggerVis);
+		float staggered = s + 0.1 * mod(course, 2.0);
+		float sJoint = mix(joints(s, 0.2, 0.004, ds), joints(staggered, 0.2, 0.004, ds), staggerVis);
 		float gap = 1.0 - (1.0 - uJoint) * (1.0 - sJoint);
 		laid = mix(laid, mix(vec3(0.25, 0.25, 0.23), uLeaf * 0.5, 0.35), gap * 0.8);
-		relief -= gap * 0.12 * blocks * brickVis;
+		vec2 sides = vec2(groove(staggered, 0.2, 0.004, ds) * (1.0 - uJoint), groove(u - ${(HALF + APRON).toFixed(2)}, 0.1, 0.004, du) * (1.0 - sJoint));
+		tilt -= 0.004 * sides * blocks * brickVis;
 		vec2 grit = stones(mat2(0.8, -0.6, 0.6, 0.8) * p, 120.0, pixel);
 		vec3 fineAsphalt = mix(vec3(0.31, 0.31, 0.31), vec3(0.5, 0.49, 0.47), grit.y * 0.6) * (0.92 + 0.12 * fbm2(p / 1.6));
 		colour = mix(fineAsphalt, laid, blocks);
@@ -583,7 +559,7 @@ void main() {
 		float slabJoint = joints(s, 0.6, 0.006, ds);
 		colour = vec3(0.57, 0.56, 0.52) * (0.86 + 0.1 * fbm2(p * 2.5) + mix(0.04, 0.08 * hash(vec3(slab, 2.0, 3.0)), slabVis));
 		colour *= 1.0 - 0.45 * slabJoint;
-		relief -= slabJoint * 0.14 * slabVis;
+		tilt.x -= 0.006 * groove(s, 0.6, 0.006, ds) * slabVis;
 		float notch = band(f, 0.27, 0.33, ds) * band(abs(abs(u) - ${(HALF + APRON + DITCH / 2).toFixed(2)}), 0.13, 0.17, du);
 		colour *= 1.0 - 0.6 * notch * middling;
 		float grate = step(7.5, mod(slab, 8.0));
@@ -606,7 +582,7 @@ void main() {
 	colour *= 1.0 - 0.28 * slush;
 	colour *= 1.0 - 0.32 * uWet * (1.0 - snowy);
 	float bumpFade = 1.0 - smoothstep(8.0, 48.0, distance);
-	vec3 shadeN = reliefNormal(n, dpdx, dpdy, dFdx(relief), dFdy(relief), 0.35 * bumpFade * (1.0 - snowy * 0.7));
+	vec3 shadeN = reliefNormal(n, dFdx(vWorld), dFdy(vWorld), dot(tilt, dFdx(p)), dot(tilt, dFdy(p)), bumpFade * (1.0 - snowy * 0.7));
 	float occ = shadowAt(vWorld, shadeN);
 	float sunVis = 1.0 - occ * uShadowStrength * 0.92;
 	colour *= litWith(shadeN, occ);

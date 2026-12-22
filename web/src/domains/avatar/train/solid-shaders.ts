@@ -1,9 +1,10 @@
+import { shadowGlsl } from "../sun-shadows";
 import { common } from "./shaders";
+import { trainShadowMap } from "./shadows";
 
 /**
  * Boxes, roof prisms, cylinders and coastal rocks, each instance placed, sized and coloured by
- * its own four vec4s (see city.ts). Includes train-only directional shadow sampling (kept out of
- * shared `common` so `walk` and `submarine` stay unaffected).
+ * its own four vec4s (see city.ts).
  */
 export const solidVertex = /* glsl */ `
 attribute vec4 aAt;
@@ -45,9 +46,6 @@ void main() {
 
 export const solidFragment = /* glsl */ `
 ${common}
-uniform sampler2D uShadowMap;
-uniform mat4 uShadowMatrix;
-uniform float uShadowStrength;
 uniform vec2 uStationSpan;
 uniform vec2 uTunnelSpan;
 uniform float uDistanceMod;
@@ -58,31 +56,7 @@ varying vec4 vSize;
 varying vec4 vLook;
 varying vec4 vGrid;
 
-float shadowIgn(vec2 p) {
-	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-/** 4-tap rotated Poisson PCF shadow test, spatial-only angle for reduced-motion determinism. */
-float shadowAt(vec3 worldPos, vec3 n) {
-	if (uShadowStrength <= 0.01) return 0.0;
-	vec4 sp = uShadowMatrix * vec4(worldPos + n * 0.12, 1.0);
-	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
-	if (sc.z >= 1.0 || sc.z <= 0.0) return 0.0;
-	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
-	float fade = smoothstep(0.0, 0.06, edge);
-	if (fade <= 0.0) return 0.0;
-	float bias = max(0.001, 0.003 * (1.0 - max(dot(n, uSunDir), 0.0)));
-	float ang = shadowIgn(gl_FragCoord.xy) * 6.2831853;
-	float ca = cos(ang);
-	float sa = sin(ang);
-	mat2 rot = mat2(ca, -sa, sa, ca);
-	const float r = 1.4 / 768.0;
-	float occ = 0.0;
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.24,  0.66) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.41,  0.54) * r).r + bias, sc.z);
-	return occ * 0.25 * fade;
-}
+${shadowGlsl(trainShadowMap)}
 float solidNoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = p - i;

@@ -1,28 +1,26 @@
 import {
-	DepthFormat,
-	DepthTexture,
 	DoubleSide,
-	Matrix4,
 	Mesh,
-	NearestFilter,
-	OrthographicCamera,
-	Scene,
 	ShaderMaterial,
-	UnsignedIntType,
 	Vector3,
-	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
+import { createSunShadows, type ShadowMap } from "../sun-shadows";
 import type { TreeKit } from "../trees/kit";
 import type { Atmosphere } from "./sky";
 
-const SHADOW_SIZE = 768;
-const FRUSTUM_HALF = 78;
-const FRUSTUM_WIDTH = FRUSTUM_HALF * 2;
-const TEXEL_SIZE = FRUSTUM_WIDTH / SHADOW_SIZE;
-const LIGHT_DISTANCE = 140;
-const NEAR = 1;
-const FAR = 300;
+/** The near town and woods outside the window, a texel to 7.6 cm. */
+export const trainShadowMap: ShadowMap = {
+	size: 2048,
+	half: 78,
+	away: 140,
+	far: 300,
+	soft: 0.16,
+	lift: 0.06,
+	bias: 0.03,
+};
+/** From the window straight out to the middle of the map. */
+const OUT = -68;
 const CHUNK_REACH = 160;
 
 const solidShadowVertex = /* glsl */ `
@@ -59,76 +57,22 @@ void main() {
 }
 `;
 
-function smoothstep(a: number, b: number, x: number) {
-	const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-}
-
 export type ShadowSource = {
 	mesh: Mesh;
 	prism?: boolean;
 };
 
 /**
- * Single-cascade directional shadow map covering the near town and woods outside the window.
- * Snaps to light-space texels to prevent shimmering, and skips the depth pass entirely at night
- * or under thick overcast.
+ * The sun's shadows on the land outside the window (../sun-shadows.ts), cast by the near town and
+ * the near trees.
  */
 export function createTrainShadows(
 	renderer: WebGLRenderer,
 	shared: Record<string, { value: unknown }>,
 	trees: TreeKit["draws"],
 ) {
-	let supported = renderer.capabilities.isWebGL2;
-	let target: WebGLRenderTarget | null = null;
-	let depthTexture: DepthTexture | null = null;
-
-	if (supported) {
-		depthTexture = new DepthTexture(SHADOW_SIZE, SHADOW_SIZE);
-		depthTexture.format = DepthFormat;
-		depthTexture.type = UnsignedIntType;
-		depthTexture.minFilter = NearestFilter;
-		depthTexture.magFilter = NearestFilter;
-		depthTexture.generateMipmaps = false;
-		target = new WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
-			depthTexture,
-			depthBuffer: true,
-			stencilBuffer: false,
-			minFilter: NearestFilter,
-			magFilter: NearestFilter,
-		});
-		try {
-			const gl = renderer.getContext();
-			const prev = renderer.getRenderTarget();
-			renderer.setRenderTarget(target);
-			const complete =
-				gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-			renderer.setRenderTarget(prev);
-			if (!complete) {
-				supported = false;
-				target.dispose();
-				depthTexture.dispose();
-				target = null;
-				depthTexture = null;
-			}
-		} catch {
-			supported = false;
-			target?.dispose();
-			depthTexture?.dispose();
-			target = null;
-			depthTexture = null;
-		}
-	}
-
-	const shadowScene = new Scene();
-	const lightCam = new OrthographicCamera(
-		-FRUSTUM_HALF,
-		FRUSTUM_HALF,
-		FRUSTUM_HALF,
-		-FRUSTUM_HALF,
-		NEAR,
-		FAR,
-	);
+	const shadows = createSunShadows(renderer, shared, trainShadowMap);
+	const { casters } = shadows;
 	const boxMat = new ShaderMaterial({
 		vertexShader: solidShadowVertex,
 		fragmentShader: solidShadowFragment,
@@ -145,56 +89,18 @@ export function createTrainShadows(
 		const dst = new Mesh(src.geometry, shadow);
 		dst.frustumCulled = false;
 		dst.visible = src.visible;
-		shadowScene.add(dst);
+		casters.add(dst);
 		return { src, dst };
 	});
 	const solidWrappers = new Map<Mesh, Mesh>();
 
-	const sunDir = new Vector3();
-	const focus = new Vector3();
-	const lightPos = new Vector3();
-	const snapped = new Vector3();
-	const delta = new Vector3();
-	const right = new Vector3();
-	const up = new Vector3();
-	const shadowMatrix = new Matrix4();
-
-	shared.uShadowMap!.value = depthTexture;
+	const focus = new Vector3(0, 0, OUT);
+	const origin = new Vector3();
 
 	return {
-		update(light: Atmosphere, nearbySolids: ShadowSource[]) {
-			const clarity = Math.max(0, 1 - light.cloud * 0.82);
-			const strength =
-				clarity * (1 - light.night) * smoothstep(0.03, 0.11, light.sun[1]);
-			if (!supported || !target || !depthTexture || strength < 0.03) {
-				shared.uShadowStrength!.value = 0;
-				return;
-			}
-
-			sunDir.set(light.sun[0], light.sun[1], light.sun[2]).normalize();
-			focus.set(0, 0, -68);
-
-			lightCam.up.set(
-				0,
-				Math.abs(sunDir.y) > 0.96 ? 0 : 1,
-				Math.abs(sunDir.y) > 0.96 ? 1 : 0,
-			);
-			lightPos.copy(focus).addScaledVector(sunDir, LIGHT_DISTANCE);
-			lightCam.position.copy(lightPos);
-			lightCam.lookAt(focus);
-			lightCam.updateMatrixWorld();
-
-			snapped.copy(focus).applyMatrix4(lightCam.matrixWorldInverse);
-			const dx = Math.round(snapped.x / TEXEL_SIZE) * TEXEL_SIZE - snapped.x;
-			const dy = Math.round(snapped.y / TEXEL_SIZE) * TEXEL_SIZE - snapped.y;
-			right.setFromMatrixColumn(lightCam.matrixWorld, 0);
-			up.setFromMatrixColumn(lightCam.matrixWorld, 1);
-			delta.set(0, 0, 0).addScaledVector(right, dx).addScaledVector(up, dy);
-			focus.add(delta);
-			lightPos.add(delta);
-			lightCam.position.copy(lightPos);
-			lightCam.lookAt(focus);
-			lightCam.updateMatrixWorld();
+		/** `distance`: how far along the line the window is, from which the places are counted. */
+		update(distance: number, light: Atmosphere, nearbySolids: ShadowSource[]) {
+			if (!shadows.aim(light, focus, origin.set(distance, 0, 0))) return;
 
 			for (const entry of treeWrappers) {
 				entry.dst.geometry = entry.src.geometry;
@@ -208,9 +114,12 @@ export function createTrainShadows(
 				active.add(source.mesh);
 				let dst = solidWrappers.get(source.mesh);
 				if (!dst) {
-					dst = new Mesh(source.mesh.geometry, source.prism ? prismMat : boxMat);
+					dst = new Mesh(
+						source.mesh.geometry,
+						source.prism ? prismMat : boxMat,
+					);
 					dst.frustumCulled = false;
-					shadowScene.add(dst);
+					casters.add(dst);
 					solidWrappers.set(source.mesh, dst);
 				}
 				dst.geometry = source.mesh.geometry;
@@ -219,36 +128,18 @@ export function createTrainShadows(
 			}
 			for (const [src, dst] of solidWrappers) {
 				if (!active.has(src)) {
-					shadowScene.remove(dst);
+					casters.remove(dst);
 					solidWrappers.delete(src);
 				}
 			}
 
-			const prevTarget = renderer.getRenderTarget();
-			const prevClear = renderer.autoClear;
-			renderer.autoClear = true;
-			renderer.setRenderTarget(target);
-			renderer.clear(false, true, false);
-			renderer.render(shadowScene, lightCam);
-			renderer.setRenderTarget(prevTarget);
-			renderer.autoClear = prevClear;
-
-			shadowMatrix.multiplyMatrices(
-				lightCam.projectionMatrix,
-				lightCam.matrixWorldInverse,
-			);
-			(shared.uShadowMatrix!.value as Matrix4).copy(shadowMatrix);
-			shared.uShadowMap!.value = depthTexture;
-			shared.uShadowStrength!.value = strength;
+			shadows.draw();
 		},
 		dispose() {
-			for (const entry of treeWrappers) shadowScene.remove(entry.dst);
-			for (const dst of solidWrappers.values()) shadowScene.remove(dst);
 			solidWrappers.clear();
 			boxMat.dispose();
 			prismMat.dispose();
-			target?.dispose();
-			depthTexture?.dispose();
+			shadows.dispose();
 		},
 	};
 }

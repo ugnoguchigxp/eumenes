@@ -1,4 +1,6 @@
+import { shadowGlsl } from "../sun-shadows";
 import { common } from "../train/shaders";
+import { walkShadowMap } from "./shadows";
 
 /** Shared height/mask map resolution under each grass ring (both fit inside near terrain ring 0). */
 export const MAP_CELLS = 96;
@@ -268,9 +270,6 @@ export const grassFragment = /* glsl */ `
 ${common}
 ${grassColour}
 uniform sampler2D uGrassAtlas;
-uniform sampler2D uShadowMap;
-uniform mat4 uShadowMatrix;
-uniform float uShadowStrength;
 uniform float uSeason;
 varying vec3 vWorld;
 varying vec2 vUv;
@@ -285,31 +284,7 @@ varying float vUp;
 float grassWindow(float s, float a, float b, float c, float d) {
 	return smoothstep(a, b, s) * (1.0 - smoothstep(c, d, s));
 }
-float grassIgn(vec2 p) {
-	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-float shadowAt(vec3 worldPos, vec3 n) {
-	if (uShadowStrength <= 0.01) return 0.0;
-	float ndl = max(dot(n, uSunDir), 0.0);
-	vec4 sp = uShadowMatrix * vec4(worldPos + n * (0.04 + 0.05 * (1.0 - ndl)), 1.0);
-	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
-	if (sc.z >= 1.0 || sc.z <= 0.0) return 0.0;
-	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
-	float fade = smoothstep(0.0, 0.06, edge);
-	if (fade <= 0.0) return 0.0;
-	float bias = max(0.0007, 0.002 * (1.0 - ndl));
-	float ang = grassIgn(gl_FragCoord.xy) * 6.2831853;
-	float ca = cos(ang);
-	float sa = sin(ang);
-	mat2 rot = mat2(ca, -sa, sa, ca);
-	float dist = length(cameraPosition - worldPos);
-	float r = mix(1.0, 1.4, smoothstep(10.0, 48.0, dist)) / 512.0;
-	float occ = 0.0;
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.55, -0.35) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.55,  0.35) * r).r + bias, sc.z);
-	return occ * 0.5 * fade;
-}
-
+${shadowGlsl(walkShadowMap, 6)}
 void main() {
 	float tile = floor(vTile + 0.5);
 	float tileCol = mod(tile, 4.0);

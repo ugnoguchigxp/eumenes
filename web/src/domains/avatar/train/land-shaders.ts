@@ -1,7 +1,9 @@
 import { rangeGlsl } from "../mountains/glsl";
+import { shadowGlsl } from "../sun-shadows";
 import { WATER } from "./land";
 import { MEET } from "./ranges";
 import { common } from "./shaders";
+import { trainShadowMap } from "./shadows";
 
 /**
  * The ground: town paving, roofs of the far town, fields and paddies, villages, woods, rock, sand
@@ -32,9 +34,6 @@ uniform vec3 uField;
 uniform float uFieldWater;
 uniform float uRows;
 uniform float uSnowLine;
-uniform sampler2D uShadowMap;
-uniform mat4 uShadowMatrix;
-uniform float uShadowStrength;
 float noise2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = p - i;
@@ -48,31 +47,7 @@ float noise2(vec2 p) {
 float fbm2(vec2 p) {
 	return 0.55 * noise2(p) + 0.3 * noise2(p * 2.1 + 3.1) + 0.15 * noise2(p * 4.3 + 7.7);
 }
-float landIgn(vec2 p) {
-	return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-/** 4-tap rotated Poisson PCF shadow test, spatial-only angle for reduced-motion determinism. */
-float landShadowAt(vec3 worldPos, vec3 n) {
-	if (uShadowStrength <= 0.01) return 0.0;
-	vec4 sp = uShadowMatrix * vec4(worldPos + n * 0.15, 1.0);
-	vec3 sc = sp.xyz / max(sp.w, 1e-4) * 0.5 + 0.5;
-	if (sc.z >= 1.0 || sc.z <= 0.0) return 0.0;
-	float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
-	float fade = smoothstep(0.0, 0.06, edge);
-	if (fade <= 0.0) return 0.0;
-	float bias = max(0.001, 0.003 * (1.0 - max(dot(n, uSunDir), 0.0)));
-	float ang = landIgn(gl_FragCoord.xy) * 6.2831853;
-	float ca = cos(ang);
-	float sa = sin(ang);
-	mat2 rot = mat2(ca, -sa, sa, ca);
-	const float r = 1.4 / 768.0;
-	float occ = 0.0;
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.62, -0.35) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.58, -0.28) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2(-0.24,  0.66) * r).r + bias, sc.z);
-	occ += step(texture2D(uShadowMap, sc.xy + rot * vec2( 0.41,  0.54) * r).r + bias, sc.z);
-	return occ * 0.25 * fade;
-}
+${shadowGlsl(trainShadowMap)}
 /** Rich mixed mountain forest canopy: evergreen cedar blocks + broadleaf autumn patches. */
 vec3 woods(vec2 p) {
 	float cedarPatch = smoothstep(0.32, 0.68, noise2(p / 110.0 + 11.3));
@@ -225,7 +200,7 @@ void main() {
 	vec3 shadeN = abs(det) > 1e-6 && steepMask > 0.05
 		? normalize(abs(det) * n - sign(det) * (r1 * dFdx(relief) + r2 * dFdy(relief)) * 0.06)
 		: n;
-	float occ = landShadowAt(vWorld, shadeN);
+	float occ = shadowAt(vWorld, shadeN);
 	float sOcc = occ * uShadowStrength;
 	float sun = max(dot(shadeN, uSunDir), 0.0) * uSunStrength * (1.0 - sOcc * 0.90);
 	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5) * mix(vec3(1.0), vec3(0.74, 0.78, 0.86), sOcc);

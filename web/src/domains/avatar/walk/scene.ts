@@ -308,6 +308,7 @@ export function createWalkScene(
 			shadows.update(
 				camera.position,
 				forward,
+				[baseX, baseZ],
 				light,
 				stretches.fixturesNear(camera.position.x, camera.position.z, 55),
 			);

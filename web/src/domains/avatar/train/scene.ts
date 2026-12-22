@@ -516,7 +516,7 @@ export function createTrainScene(
 			const shadowSources: ShadowSource[] = [];
 			for (const chunk of chunks.values())
 				for (const src of chunk.shadows) shadowSources.push(src);
-			shadows.update(light, shadowSources);
+			shadows.update(distance, light, shadowSources);
 			camera.position.y = EYE + sway;
 			sky.render();
 			weather.render(scene, camera, light, clock, {
