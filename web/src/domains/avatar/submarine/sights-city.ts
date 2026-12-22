@@ -1,6 +1,6 @@
 import { Glow, vary } from "./parts";
 import { between, type Point, type Context } from "./sight-kit";
-import type { Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
 
 /**
  * A living city of lit bubbles in blue water, looked down on as the boat glides over its edge:

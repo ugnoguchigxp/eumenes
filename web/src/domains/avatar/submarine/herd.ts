@@ -1,4 +1,4 @@
-import type { Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
 
 /** x, y, z, size; direction x, y, z, phase; r, g, b, beat. */
 export const LIFE_STRIDE = 12;

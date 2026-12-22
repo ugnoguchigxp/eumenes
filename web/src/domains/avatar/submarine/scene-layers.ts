@@ -15,71 +15,110 @@ import {
 	OneFactor,
 	OneMinusSrcAlphaFactor,
 	PlaneGeometry,
-	Points,
 	Scene,
 	ShaderMaterial,
+	Vector2,
 	Vector3,
 	Vector4,
+	type DepthTexture,
+	type WebGLRenderer,
 } from "three";
 import { createBodies } from "./bodies";
 import { capacity, LIFE_STRIDE, species, type Species } from "./life";
 import { mixSeed, random } from "./noise";
 import { shapeNames, type Part, type ShapeName } from "./parts";
-import {
-	backgroundShaders,
-	glassShaders,
-	lifeShaders,
-	speckShaders,
-} from "./shaders";
+import type { SkyState } from "../sky/lamps";
+import { createSceneSky, createSceneStars, type SceneSky } from "../sky/three";
+import { LAMPS } from "./optics/lamps";
+import { backgroundShaders } from "./shaders/backdrop";
+import { glassShaders } from "./shaders/glass";
+import { lifeShaders } from "./shaders/life";
+import { depthOnly } from "./shaders/parts";
+import { speckShaders } from "./shaders/specks";
 import type { Build } from "./sights";
-import { greyed, LAMP } from "./water";
 
 /** The layers of the scene that stay the same from frame to frame, made once each. */
 
 export const MOVERS = 32;
 
-/** The uniforms every lit thing in the water shares: the eye, the light and the water. */
+const four = () => [0, 1, 2, 3].map(() => new Vector4());
+const lamps = () => Array.from({ length: LAMPS }, () => new Vector3());
+
+/** The uniforms every thing in the water shares: the eye, the light and the water. */
 export function sharedUniforms() {
 	return {
 		uEye: { value: new Vector3() },
 		uForward: { value: new Vector3(1, 0, 0) },
 		uRight: { value: new Vector3(0, 0, 1) },
 		uTime: { value: 0 },
-		uWater: { value: new Color() },
-		uSun: { value: new Color() },
-		uAmbient: { value: new Color() },
-		uAbsorb: { value: new Vector3() },
-		uVisibility: { value: 40 },
+		uSunLight: { value: new Vector3() },
+		uFloorLight: { value: new Vector3() },
+		uSunWater: { value: new Vector3(0, 1, 0) },
+		uScatter: { value: new Vector3() },
+		uSees: { value: new Vector3() },
+		uSinks: { value: new Vector3() },
+		uVeil: { value: 0 },
+		uSilhouette: { value: new Vector2(16, 40) },
 		uLamps: { value: 0 },
-		uLampColour: { value: new Color(...LAMP) },
-		uSpots: { value: [0, 1].map(() => new Vector3(1, 0, 0)) },
-		uCaustics: { value: 0 },
-		uSunDir: { value: new Vector3(0, 1, 0) },
-		uLights: { value: [0, 1, 2, 3].map(() => new Vector4(0, 0, 0, 0)) },
+		uLampAt: { value: lamps() },
+		uLampAim: { value: lamps() },
+		uLampColour: { value: lamps() },
+		uLampShape: { value: lamps() },
+		uLights: { value: four() },
 		uLightColours: { value: [0, 1, 2, 3].map(() => new Vector3()) },
+		uShadows: { value: 0 },
+		uShadowMap: { value: null as DepthTexture | null },
+		uShadowMatrix: { value: new Matrix4() },
+		uShadowStrength: { value: 0 },
 		uBreach: { value: 0 },
 		uLevel: { value: 0 },
 	};
 }
 export type Shared = ReturnType<typeof sharedUniforms>;
+/** Those, and the pictures of the webs, the shafts and the lamp's shadows. */
+export type Lit = Shared & Record<string, { value: unknown }>;
 
-/** The open water, the surface and the sky behind everything. */
-export function backgroundLayer(scene: Scene, shared: Shared) {
+/**
+ * The sky every scene shares (../sky), over the sea, and its stars: `clear` when the window is all
+ * out of the water. Low down the sea's haze and any land in sight hide them.
+ */
+export function heavenLayer(scene: Scene, renderer: WebGLRenderer) {
+	const sky = createSceneSky(renderer);
+	const stars = createSceneStars(
+		"float skyOpen(vec3 d, vec2 at) { return smoothstep(0.05, 0.12, d.y); }",
+	);
+	stars.mesh.renderOrder = -1;
+	scene.add(stars.mesh);
+	return {
+		sky,
+		update(state: SkyState, seconds: number, still: boolean, clear: boolean) {
+			sky.update(state);
+			stars.update(state, seconds, still);
+			if (!clear) stars.mesh.visible = false;
+		},
+		dispose() {
+			sky.dispose();
+			stars.dispose();
+		},
+	};
+}
+
+/** The open water and the sky behind everything. */
+export function backgroundLayer(scene: Scene, shared: Lit, heaven: SceneSky) {
 	const backUniforms = {
 		...shared,
+		...heaven.uniforms,
+		...heaven.map,
 		uInverse: { value: new Matrix4() },
 		uAir: { value: 0 },
-		uUp: { value: new Color() },
-		uBelow: { value: new Color() },
-		uSurface: { value: 0 },
-		uShafts: { value: 0 },
+		uSeen: { value: new Vector3(1, 1, 1) },
+		uSunDir: { value: new Vector3(0, 1, 0) },
 		uDepth: { value: 0 },
-		uSkyTop: { value: new Color() },
+		uGlint: { value: 0 },
 		uHorizon: { value: new Color() },
 		uSunColour: { value: new Color() },
 		uSunStrength: { value: 1 },
 		uNight: { value: 0 },
-		uSeaHeight: { value: 1 },
 		uIsland: { value: new Vector4() },
 		uSpout: { value: new Vector4() },
 		uBirds: { value: new Vector4() },
@@ -91,12 +130,12 @@ export function backgroundLayer(scene: Scene, shared: Shared) {
 			uniforms: backUniforms,
 			vertexShader: backgroundShaders.vertex,
 			fragmentShader: backgroundShaders.fragment,
-			depthTest: false,
 			depthWrite: false,
 		}),
 	);
 	background.frustumCulled = false;
-	background.renderOrder = -2;
+	// After everything solid, and only where none of it stands.
+	background.renderOrder = 1;
 	scene.add(background);
 	return { backUniforms, background, full };
 }
@@ -130,7 +169,7 @@ export function moverLayer(
 }
 
 /** The animals, one instanced draw a kind. */
-export function lifeLayer(scene: Scene, shared: Shared) {
+export function lifeLayer(scene: Scene, casters: Scene, shared: Lit) {
 	const bodies = createBodies();
 	const lifeMeshes = {} as Record<
 		Species,
@@ -138,17 +177,18 @@ export function lifeLayer(scene: Scene, shared: Shared) {
 			mesh: Mesh;
 			geometry: InstancedBufferGeometry;
 			buffer: InstancedInterleavedBuffer;
+			/** The same animals as the shadows' maps see them; the glassy ones throw none. */
+			shadow: Mesh<InstancedBufferGeometry, ShaderMaterial> | undefined;
 		}
 	>;
 	const glowColours: Record<Species, [number, number, number]> = {
-		fish: [0, 0, 0],
 		tuna: [0, 0, 0],
 		dolphin: [0, 0, 0],
 		humpback: [0, 0, 0],
 		sperm: [0, 0, 0],
-		jelly: greyed([0.32, 0.5, 0.62]),
-		angler: greyed([0.55, 0.85, 0.82]),
-		gulper: greyed([0.7, 0.4, 0.5]),
+		jelly: [0.32, 0.5, 0.62],
+		angler: [0.55, 0.85, 0.82],
+		gulper: [0.7, 0.4, 0.5],
 		turtle: [0, 0, 0],
 		manta: [0, 0, 0],
 		whaleshark: [0, 0, 0],
@@ -156,7 +196,7 @@ export function lifeLayer(scene: Scene, shared: Shared) {
 		squid: [0, 0, 0],
 		giantsquid: [0, 0, 0],
 		sunfish: [0, 0, 0],
-		siphonophore: greyed([0.46, 0.6, 0.78]),
+		siphonophore: [0.46, 0.6, 0.78],
 		oarfish: [0, 0, 0],
 	};
 	for (const kind of species) {
@@ -185,11 +225,12 @@ export function lifeLayer(scene: Scene, shared: Shared) {
 		if (kind === "manta") defines.FLAP_ROOT = "0.06";
 		if (kind === "turtle") defines.FLAP_ROOT = "0.22";
 		if (defines.FLAP_ROOT) defines.FLAP = "1";
+		const uniforms = {
+			...shared,
+			uGlowColour: { value: new Color(...glowColours[kind]) },
+		};
 		const material = new ShaderMaterial({
-			uniforms: {
-				...shared,
-				uGlowColour: { value: new Color(...glowColours[kind]) },
-			},
+			uniforms,
 			defines,
 			vertexShader: lifeShaders.vertex,
 			fragmentShader: lifeShaders.fragment,
@@ -201,14 +242,31 @@ export function lifeLayer(scene: Scene, shared: Shared) {
 		mesh.frustumCulled = false;
 		if (kind === "jelly") mesh.renderOrder = 3;
 		scene.add(mesh);
-		lifeMeshes[kind] = { mesh, geometry, buffer };
+		const shadow =
+			kind === "jelly"
+				? undefined
+				: new Mesh(
+						geometry,
+						new ShaderMaterial({
+							uniforms,
+							defines,
+							vertexShader: lifeShaders.vertex,
+							fragmentShader: depthOnly,
+							side: DoubleSide,
+						}),
+					);
+		if (shadow) {
+			shadow.frustumCulled = false;
+			casters.add(shadow);
+		}
+		lifeMeshes[kind] = { mesh, geometry, buffer, shadow };
 	}
 	return { lifeMeshes, bodies };
 }
 
-/** Specks: snow, glow, plankton, bubbles, smoke, and bubbles at the glass. */
-export function speckLayer(scene: Scene, shared: Shared, seed: number) {
-	const speckCounts = [1600, 500, 500, 520, 300, 200];
+/** Specks: snow, glow, plankton and smoke. */
+export function speckLayer(scene: Scene, shared: Lit, seed: number) {
+	const speckCounts = [4000, 500, 500, 300];
 	const total = speckCounts.reduce((a, b) => a + b, 0);
 	const seeds = new Float32Array(total * 4);
 	const kinds = new Float32Array(total);
@@ -222,13 +280,18 @@ export function speckLayer(scene: Scene, shared: Shared, seed: number) {
 			}
 		});
 	}
-	const speckGeometry = new BufferGeometry();
+	const speckGeometry = new InstancedBufferGeometry();
 	speckGeometry.setAttribute(
 		"position",
-		new BufferAttribute(new Float32Array(total * 3), 3),
+		new BufferAttribute(
+			new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+			3,
+		),
 	);
-	speckGeometry.setAttribute("aSeed", new BufferAttribute(seeds, 4));
-	speckGeometry.setAttribute("aKind", new BufferAttribute(kinds, 1));
+	speckGeometry.setIndex([0, 1, 2, 0, 2, 3]);
+	speckGeometry.instanceCount = total;
+	speckGeometry.setAttribute("aSeed", new InstancedBufferAttribute(seeds, 4));
+	speckGeometry.setAttribute("aKind", new InstancedBufferAttribute(kinds, 1));
 	const speckUniforms = {
 		...shared,
 		uAnchor: { value: new Vector3() },
@@ -236,11 +299,11 @@ export function speckLayer(scene: Scene, shared: Shared, seed: number) {
 		uSnow: { value: 0 },
 		uGlow: { value: 0 },
 		uPlankton: { value: 0 },
-		uNearBubbles: { value: 0 },
-		uSources: { value: [0, 1, 2, 3].map(() => new Vector4()) },
-		uSpread: { value: [0, 0, 0, 0] },
+		uSources: { value: four() },
+		uGoes: { value: new Vector3() },
+		uHalf: { value: new Vector2(1, 1) },
 	};
-	const specks = new Points(
+	const specks = new Mesh(
 		speckGeometry,
 		new ShaderMaterial({
 			uniforms: speckUniforms,
@@ -248,6 +311,8 @@ export function speckLayer(scene: Scene, shared: Shared, seed: number) {
 			fragmentShader: speckShaders.fragment,
 			transparent: true,
 			depthWrite: false,
+			// (Drawn out to the left, a card shows its back.)
+			side: DoubleSide,
 		}),
 	);
 	specks.frustumCulled = false;
@@ -259,7 +324,6 @@ export function speckLayer(scene: Scene, shared: Shared, seed: number) {
 /** The thick glass of the window, over everything. */
 export function glassPane(scene: Scene, full: PlaneGeometry) {
 	const glassUniforms = {
-		uAspect: { value: 1 },
 		uTime: { value: 0 },
 		uDrops: { value: 0 },
 	};
@@ -355,11 +419,15 @@ export function moveMovers(
 	emit.needsUpdate = true;
 }
 
-/** A set of parts drawn as one instanced mesh per shape (and per glass). */
+/**
+ * A set of parts drawn as one instanced mesh per shape (and per glass), all but the glass thrown
+ * into the shadows' maps too.
+ */
 export function meshParts(
 	scene: Scene,
+	casters: Scene,
 	shapes: Record<ShapeName, BufferGeometry>,
-	materials: { solid: ShaderMaterial; glass: ShaderMaterial },
+	materials: Record<"solid" | "glass" | "shadow", ShaderMaterial>,
 	parts: readonly Part[],
 ) {
 	const meshes: InstancedMesh[] = [];
@@ -396,13 +464,24 @@ export function meshParts(
 			if (seeThrough) mesh.renderOrder = 2;
 			meshes.push(mesh);
 			scene.add(mesh);
+			if (seeThrough) continue;
+			const shadow = new InstancedMesh(geometry, materials.shadow, count);
+			shadow.instanceMatrix = mesh.instanceMatrix;
+			shadow.instanceColor = mesh.instanceColor;
+			shadow.frustumCulled = false;
+			mesh.userData.shadow = shadow;
+			casters.add(shadow);
 		}
 	return meshes;
 }
+/** What a mesh of parts throws into the shadows' maps. */
+export const shadowOf = (mesh: InstancedMesh) =>
+	mesh.userData.shadow as InstancedMesh | undefined;
 /** Takes a set of part meshes out of the scene and frees them. */
 export const dropParts = (scene: Scene, meshes: InstancedMesh[]) => {
 	for (const mesh of meshes) {
 		scene.remove(mesh);
+		shadowOf(mesh)?.removeFromParent();
 		mesh.geometry.dispose();
 		mesh.dispose();
 	}

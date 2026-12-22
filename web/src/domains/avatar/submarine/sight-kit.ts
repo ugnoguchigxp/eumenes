@@ -1,6 +1,6 @@
-import type { Sight } from "./journey";
+import type { Sight } from "./dive";
 import { vary, type Part, type Parts } from "./parts";
-import type { Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
 
 /** What every sight is built with: the kinds of thing a build holds, its colours, and growth. */
 

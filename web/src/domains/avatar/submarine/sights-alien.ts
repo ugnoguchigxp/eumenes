@@ -1,7 +1,7 @@
 import { Glow } from "./parts";
 import { spindleRadius } from "./shapes";
-import { floorAt } from "./ground";
-import type { Rgb } from "./water";
+import { heightAt } from "./ground";
+import type { Rgb } from "./optics/kinds";
 import { teal, between, overgrow, type Point, type Context } from "./sight-kit";
 
 /**
@@ -213,7 +213,7 @@ function saucer(c: Context, kit: AlienKit) {
 				const at: Point = [Math.cos(a) * r * d, up, Math.sin(a) * r * d];
 				// None on the low side, where the deck has gone under the silt.
 				const w = out.world(at);
-				if (w[1] < floorAt(c.sight.ground, w[0], w[2]) + 0.1) continue;
+				if (w[1] < c.sight.ground.base + heightAt(c.sight.ground, w[0], w[2]) + 0.1) continue;
 				out.upright(at, () => overgrow(c, 0, 0, 0, 0, 1));
 			}
 		},

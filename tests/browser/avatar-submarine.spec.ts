@@ -10,7 +10,7 @@ const fixture = useAvatarFixture();
 const submarine = `${host} canvas.avatar-submarine`;
 const train = `${host} canvas.avatar-train`;
 
-test("the submarine is a theme of its own: seen from a side window, down past a sight on the floor, up and a minute afloat", async ({
+test("the submarine is a theme of its own: ahead through the water, down past a sight on the floor, up and a minute afloat", async ({
 	playwright,
 }) => {
 	test.setTimeout(240_000);
@@ -85,7 +85,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		expect(Math.max(shallow.red, shallow.green, shallow.blue)).toBeLessThan(
 			200,
 		);
-		// The water moves past the window.
+		// The water goes by.
 		await page.waitForTimeout(600);
 		const later = await sky(page, "submarine-shallow-later");
 		expect(later.picture.equals(shallow.picture)).toBe(false);
@@ -132,14 +132,14 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		).toBe(true);
 		await page.emulateMedia({ reducedMotion: "no-preference" });
 
-		// Afloat the sea and sky show, by the local time; every sight is seen as the boat goes round it.
+		// Afloat the sea and sky show, by the local time; every sight is seen as the boat goes past it.
 		const surface = first.legs.surface!;
 		const evidence = async (name: string, time: number, hour = 12) => {
 			const place = await at(time, hour);
 			const picture = await sky(page, `submarine-${name}`);
 			expect(picture.white, name).toBeLessThan(0.002);
 			await page.locator(host).screenshot({
-				path: evidencePath(`avatar-submarine-2026-12-19/${name}.png`),
+				path: evidencePath(`avatar-undersea-2026-12-22/scenes/${name}.png`),
 			});
 			return { place, picture };
 		};
@@ -176,7 +176,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 			).toBeGreaterThan(2);
 		}
 		expect(seen.size).toBe(8);
-		// Each kind of animal met on the way, in the middle of its time in the window.
+		// Each kind of animal met on the way, as the boat comes up to it.
 		const met = new Map<string, { start: number; end: number }>();
 		for (const e of dives.flatMap((dive) => dive.encounters))
 			if (!met.has(e.kind)) met.set(e.kind, e);
@@ -184,7 +184,10 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		// The boat overtakes them at ten knots: start two seconds early, as `at` waits that long
 		// to draw, so that the picture is taken in the middle.
 		for (const [kind, meeting] of met)
-			await evidence(`meet-${kind}`, (meeting.start + meeting.end) / 2 - 2);
+			await evidence(
+				`meet-${kind}`,
+				meeting.start + (meeting.end - meeting.start) * 0.55 - 2,
+			);
 
 		// Its options in the theme menu: a held time of day, murky water, and a sight every dive goes to.
 		const middle = first.legs.middle![0] + 10;
@@ -194,7 +197,7 @@ test("the submarine is a theme of its own: seen from a side window, down past a 
 		await page.getByRole("radio", { name: "夜", exact: true }).check();
 		await page.waitForTimeout(5000);
 		await page.locator(host).screenshot({
-			path: evidencePath("avatar-submarine-2026-12-19/menu-open.png"),
+			path: evidencePath("avatar-undersea-2026-12-22/scenes/menu-open.png"),
 		});
 		// The water is measured without the menu over it.
 		await page.keyboard.press("Escape");

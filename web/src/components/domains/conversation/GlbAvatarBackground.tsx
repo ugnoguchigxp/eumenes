@@ -216,22 +216,28 @@ async function createModel(
 				projectionFrame(view, aspect, figure),
 			);
 		let seen = defaultAvatarView;
+		const rehearseHologram = () => {
+			setShading("hologram");
+			setShading.render({
+				renderer: gl,
+				scene,
+				camera,
+				time: 0,
+				pulse: 0,
+				warmth: 0,
+				zoom: 1,
+			});
+			setShading(seen.shading);
+		};
 		// The cockpit and the hologram appear together, and only once nothing has to wait for them.
 		rehearse = (draw) =>
 			compileAhead(gl, () => {
 				draw(gl, incident ?? [1, 1, 1, 0], seen.shading, bridgeFor(seen));
-				setShading("hologram");
-				setShading.render({
-					renderer: gl,
-					scene,
-					camera,
-					time: 0,
-					pulse: 0,
-					warmth: 0,
-					zoom: 1,
-				});
-				setShading(seen.shading);
+				rehearseHologram();
 			});
+		/** A hologram whatever the viewer's own choice of shading: asked for, and ready to be shown. */
+		let projected = false;
+		let projector: "none" | "warming" | "ready" = "none";
 		return {
 			canvas,
 			resize,
@@ -246,6 +252,18 @@ async function createModel(
 				return activeLights.setBackdropGlow(light);
 			},
 			setFlight: flight?.setFlight,
+			/** Under the sea the figure is a hologram in the craft; the saved shading stays as it is. */
+			setHologram(on: boolean, redraw: () => void) {
+				if (on === projected) return;
+				projected = on;
+				if (on && projector === "none") {
+					projector = "warming";
+					void compileAhead(gl, rehearseHologram).then(() => {
+						projector = "ready";
+						if (projected && !signal.aborted) redraw();
+					});
+				}
+			},
 			bridge: flight
 				? (view: AvatarView) => (flight.missing ? null : bridgeFor(view))
 				: undefined,
@@ -267,7 +285,11 @@ async function createModel(
 			) {
 				seen = view;
 				const aboard = flight?.active && incident;
-				const resolved = setShading.resolve(aboard ? "hologram" : view.shading);
+				const resolved = setShading.resolve(
+					aboard || (projected && projector === "ready")
+						? "hologram"
+						: view.shading,
+				);
 				setShading(resolved.id);
 				const { pulse, warmth } = avatarMood(
 					time,

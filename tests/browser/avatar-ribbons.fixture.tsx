@@ -151,7 +151,11 @@ type Props = Parameters<typeof GlbAvatarBackground>[0];
 /** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
 const Background = new URLSearchParams(location.search).has("glb")
 	? (props: Props) => (
-			<GlbAvatarBackground {...props} createSpaceLayer={createSpaceLayer} />
+			<GlbAvatarBackground
+				{...props}
+				createSpaceLayer={createSpaceLayer}
+				createSubmarineLayer={createSubmarineLayer}
+			/>
 		)
 	: (props: Props) => (
 			<AvatarStage

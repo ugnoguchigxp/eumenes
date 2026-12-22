@@ -24,13 +24,6 @@ import { encounterKinds, roster } from "../submarine/meetings";
 import type { Part } from "../submarine/parts";
 import { LAND_SHARE, landAfloat } from "../submarine/scene-frame";
 import { buildSight, buildTile, TILE } from "../submarine/sights";
-import {
-	BRIGHTEST,
-	figureLight,
-	opticsAt,
-	searchlights,
-} from "../submarine/water";
-import { daylight } from "../train/sky";
 
 /** The first `count` dives of a voyage. */
 function dives(seed: number, count: number) {
@@ -44,9 +37,6 @@ function dives(seed: number, count: number) {
 	}
 	return list;
 }
-
-const noon = daylight(new Date(2026, 6, 1, 12));
-const night = daylight(new Date(2026, 6, 1, 23));
 
 test("the same number makes the same voyage, and another number another", () => {
 	const a = dives(42, 6);
@@ -155,6 +145,43 @@ test("the depth changes smoothly and never runs through the floor or the sight",
 			last = pose;
 		}
 	}
+});
+
+test("the boat swings, nods and leans gently, straight on past the sight and level when it goes straight", () => {
+	const degrees = Math.PI / 180;
+	const sides = new Set<number>();
+	for (const dive of dives(5, 12)) {
+		let last = poseAt(dive, dive.start);
+		let swung = 0;
+		for (let t = dive.start + 0.5; t < dive.end; t += 0.5) {
+			const pose = poseAt(dive, t);
+			const { stage } = stageAt(dive, t);
+			const turn = (pose.heading - last.heading) / 0.5;
+			expect(Math.abs(turn)).toBeLessThan(2.7 * degrees);
+			expect(Math.abs(pose.pitch - last.pitch) / 0.5).toBeLessThan(
+				3.1 * degrees,
+			);
+			expect(Math.abs(pose.look - last.look) / 0.5).toBeLessThan(6.2 * degrees);
+			expect(Math.abs(pose.roll)).toBeLessThanOrEqual(8.1 * degrees);
+			// The eye looks the way the boat goes, or a little to the sight beside it.
+			expect(Math.abs(pose.look)).toBeLessThan(26 * degrees);
+			if (stage === "floor" || stage === "surface") {
+				expect(Math.abs(turn)).toBeLessThan(1e-6);
+				if (t > stageAt(dive, t).start + 2)
+					expect(Math.abs(pose.roll)).toBeLessThan(1e-6);
+			} else swung = Math.max(swung, Math.abs(turn));
+			last = pose;
+		}
+		expect(swung).toBeGreaterThan(0.8 * degrees);
+		const mid = poseAt(dive, (dive.round.from + dive.round.to) / 2);
+		sides.add(
+			Math.sign(
+				-Math.sin(mid.heading) * -mid.x + Math.cos(mid.heading) * -mid.z,
+			),
+		);
+	}
+	// The sights go by on the one side and on the other.
+	expect(sides.size).toBe(2);
 });
 
 test("every dive visits one sight: all eight in each round, never one twice in a row, at its own depth", () => {
@@ -358,92 +385,6 @@ test("back to each in turn after a held sight, no sight comes twice running", ()
 	}
 });
 
-test("clear water shows farther and murky water nearer, with more drifting in it", () => {
-	const normal = opticsAt(30, noon);
-	const clear = opticsAt(30, noon, 1.45);
-	const murky = opticsAt(30, noon, 0.7);
-	expect(clear.visibility).toBeGreaterThan(normal.visibility * 1.3);
-	expect(murky.visibility).toBeLessThan(normal.visibility * 0.75);
-	expect(murky.snow).toBeGreaterThan(normal.snow);
-	expect(murky.snow).toBeLessThanOrEqual(1);
-});
-
-test("two searchlights sweep from side to side, the one against the other, a little down on the floor", () => {
-	const forward = [0, 0, 1] as const;
-	const right = [1, 0, 0] as const;
-	const samples = 900;
-	const side = [new Set<number>(), new Set<number>()];
-	let crossed = 0;
-	let apart = 0;
-	for (let k = 0; k < samples; k++) {
-		const t = k * 0.5;
-		const spots = searchlights(t, forward, right);
-		spots.forEach((s, i) => {
-			expect(Math.hypot(...s)).toBeCloseTo(1, 5);
-			// Out of the window, and below level by 10 to 25 degrees.
-			expect(s[2]).toBeGreaterThan(0.6);
-			expect(s[1]).toBeLessThan(-0.15);
-			expect(s[1]).toBeGreaterThan(-0.43);
-			if (s[0] > 0.45) side[i]!.add(Math.floor(t / 30));
-			if (s[0] < -0.45) side[i]!.add(-1 - Math.floor(t / 30));
-		});
-		const [a, b] = spots;
-		if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0.97) apart++;
-		const [later] = searchlights(t + 0.5, forward, right);
-		if (Math.sign(later[0]) !== Math.sign(a[0])) crossed++;
-	}
-	// Each reaches far to both sides again and again, in 450 seconds about seven sweeps over.
-	for (const reached of side) {
-		expect([...reached].filter((n) => n >= 0).length).toBeGreaterThan(8);
-		expect([...reached].filter((n) => n < 0).length).toBeGreaterThan(8);
-	}
-	expect(crossed).toBeGreaterThan(20);
-	expect(apart / samples).toBeGreaterThan(0.8);
-});
-
-test("the light fades red first, then green, then blue; it stays muted and the lamps come on in the dark", () => {
-	const top = opticsAt(5, noon);
-	const middle = opticsAt(150, noon);
-	const deep = opticsAt(1500, noon);
-	expect(top.water[2]).toBeGreaterThan(top.water[0]);
-	expect(middle.water[2] / Math.max(middle.water[0], 1e-3)).toBeGreaterThan(
-		top.water[2] / top.water[0],
-	);
-	const bright = (c: number[]) => c[0]! + c[1]! + c[2]!;
-	expect(bright(middle.water)).toBeLessThan(bright(top.water));
-	expect(bright(deep.water)).toBeLessThan(bright(middle.water));
-	expect(top.lamps).toBeLessThan(0.05);
-	expect(deep.lamps).toBeGreaterThan(0.95);
-	expect(top.caustics).toBeGreaterThan(0.3);
-	expect(deep.caustics).toBe(0);
-	expect(deep.glow).toBeGreaterThan(0.9);
-	expect(opticsAt(5, night).plankton).toBeGreaterThan(0.5);
-	expect(opticsAt(5, night).lamps).toBeGreaterThan(0.2);
-	for (const depth of [0, 2, 10, 30, 60, 120, 300, 800, 3000])
-		for (const sky of [noon, night]) {
-			const o = opticsAt(depth, sky);
-			for (const colour of [o.water, o.up, o.below]) {
-				expect(Math.max(...colour)).toBeLessThanOrEqual(BRIGHTEST);
-				// Grey mixed in: no channel falls away to nothing, as in a pure primary.
-				expect(Math.min(...colour)).toBeGreaterThanOrEqual(
-					Math.max(...colour) * 0.05,
-				);
-			}
-		}
-	expect(opticsAt(-0.5, noon).air).toBe(true);
-	// The figure takes the sun's light afloat, the water's below, the lamps' in the deep.
-	const light = new Float32Array(4);
-	figureLight(opticsAt(-1, noon), light);
-	expect(Array.from(light.subarray(0, 3))).toEqual(
-		noon.sunColour.map((c) => Math.fround(c)),
-	);
-	figureLight(opticsAt(10, noon), light);
-	expect(light[2]!).toBeGreaterThan(light[0]!);
-	figureLight(opticsAt(2000, noon), light);
-	expect(light[0]!).toBeGreaterThan(0.85);
-	expect(light[3]!).toBeLessThan(0.2);
-});
-
 test("every sight builds from its number: the same one again, a different one for another", () => {
 	const list = dives(21, 24);
 	const seen = new Set<string>();
@@ -459,7 +400,8 @@ test("every sight builds from its number: the same one again, a different one fo
 		for (const part of build.parts) {
 			expect(part.matrix.every(Number.isFinite)).toBe(true);
 			expect(part.glow).toBeLessThanOrEqual(1);
-			expect(Math.max(...part.colour)).toBeLessThanOrEqual(BRIGHTEST);
+			// Each part is a shade lighter or darker than its kind.
+			expect(Math.max(...part.colour)).toBeLessThanOrEqual(1.05);
 		}
 		seen.add(dive.sight.kind);
 		const { kind } = dive.sight;
@@ -502,7 +444,7 @@ test("every sight builds from its number: the same one again, a different one fo
 
 test("growth on the wrecks rests on them: upright, with the wreck or the floor just under its foot", () => {
 	const growth = new Set(["glass", "lily", "anemone"]);
-	const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob"];
+	const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob", "rock"];
 	const local = new Vector3();
 	const up = new Vector3();
 	const floating: string[] = [];
@@ -818,7 +760,7 @@ test("going round its sight the boat never runs into any part of it, nor of what
 		z: number,
 	) => {
 		local.set(x, y, z).applyMatrix4(inverse);
-		const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob"];
+		const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob", "rock"];
 		const low = centred.includes(part.shape) ? -0.5 : 0;
 		return (
 			Math.max(Math.abs(local.x), Math.abs(local.z)) < 0.5 &&

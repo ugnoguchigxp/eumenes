@@ -89,31 +89,6 @@ function squid(arms: number, tentacles: number): Spec {
 }
 
 export const specs: Record<Exclude<Species, "jelly">, Spec> = {
-	fish: {
-		height: [
-			[0, 0.015],
-			[0.12, 0.03],
-			[0.4, 0.11],
-			[0.7, 0.12],
-			[0.9, 0.08],
-			[1, 0.02],
-		],
-		width: [
-			[0, 0.4],
-			[1, 0.42],
-		],
-		fins: [
-			...tail(0.13, 0.1, false),
-			{
-				points: [
-					[0.12, 0.1, 0],
-					[0.05, 0.16, 0],
-					[-0.04, 0.09, 0],
-				],
-				mark: 1,
-			},
-		],
-	},
 	tuna: {
 		height: [
 			[0, 0.012],

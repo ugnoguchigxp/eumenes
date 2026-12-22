@@ -1,42 +1,52 @@
-import type { Camera, Vector3 } from "three";
-import { searchlights } from "./water";
-import { poseAt, type Dive } from "./journey";
+import { Vector3, type Camera } from "three";
+import type { Dive } from "./dive";
+import { poseAt } from "./journey";
 import { mixSeed, random } from "./noise";
 import type { backgroundLayer, Shared, speckLayer } from "./scene-layers";
 import type { Lamp, Source } from "./sights";
-import type { Optics } from "./water";
+import { seesThrough } from "./optics/kinds";
+import { lampRig } from "./optics/lamps";
+import type { Optics } from "./optics/optics";
 
 /** What each frame tells the shaders: the eye and the light, the sky behind, the specks. */
 
 type Back = ReturnType<typeof backgroundLayer>["backUniforms"];
 type Specks = ReturnType<typeof speckLayer>["speckUniforms"];
 
+const at = new Vector3();
 /** The eye, the way it looks, and the light and water at its depth. */
 export function setLight(
 	shared: Shared,
-	eye: Vector3,
+	camera: Camera,
 	forward: Vector3,
 	right: Vector3,
 	time: number,
 	optics: Optics,
 ) {
-	shared.uEye.value.copy(eye);
+	const { kind } = optics;
+	shared.uEye.value.copy(camera.position);
 	shared.uForward.value.copy(forward);
 	shared.uRight.value.copy(right);
 	shared.uTime.value = time;
-	shared.uWater.value.setRGB(...optics.water);
-	shared.uSun.value.setRGB(...optics.sun);
-	shared.uAmbient.value.setRGB(...optics.ambient);
-	shared.uAbsorb.value.set(...optics.absorb);
-	shared.uVisibility.value = optics.visibility;
+	shared.uSunLight.value.set(...optics.sunLight);
+	shared.uFloorLight.value.set(...optics.floorLight);
+	shared.uSunWater.value.set(...optics.sunWater);
+	shared.uScatter.value.set(...kind.scatter);
+	shared.uSees.value.set(...seesThrough(kind));
+	shared.uSinks.value.set(...kind.sinks);
+	shared.uVeil.value = optics.veil;
+	shared.uSilhouette.value.set(...optics.silhouette);
+	shared.uShadows.value = optics.shadows;
 	shared.uLamps.value = optics.lamps;
-	searchlights(
-		time,
-		[forward.x, forward.y, forward.z],
-		[right.x, right.y, right.z],
-	).forEach((spot, i) => shared.uSpots.value[i]!.set(...spot));
-	shared.uCaustics.value = optics.caustics;
-	shared.uSunDir.value.set(...optics.sky.sun).normalize();
+	lampRig(optics.lamps, time).forEach((lamp, i) => {
+		// The camera looks along its own -z.
+		at.set(lamp.at[0], lamp.at[1], -lamp.at[2]);
+		shared.uLampAt.value[i]!.copy(at).applyMatrix4(camera.matrixWorld);
+		at.set(lamp.aim[0], lamp.aim[1], -lamp.aim[2]);
+		shared.uLampAim.value[i]!.copy(at).transformDirection(camera.matrixWorld);
+		shared.uLampColour.value[i]!.set(...lamp.colour);
+		shared.uLampShape.value[i]!.set(...lamp.cone, lamp.reach);
+	});
 }
 
 /** The sight's own lights, up to four. */
@@ -49,7 +59,13 @@ export function setLamps(shared: Shared, lamps: readonly Lamp[]) {
 			lamp?.at[2] ?? 0,
 			lamp ? lamp.reach : 0,
 		);
-		shared.uLightColours.value[i]!.set(...(lamp?.colour ?? [0, 0, 0]));
+		// From how it looks on the screen to an amount of light.
+		const [r, g, b] = lamp?.colour ?? [0, 0, 0];
+		shared.uLightColours.value[i]!.set(
+			r ** 2.2,
+			g ** 2.2,
+			b ** 2.2,
+		).multiplyScalar(2);
 	}
 }
 
@@ -65,7 +81,6 @@ export function setBackground(
 	at: {
 		air: boolean;
 		depth: number;
-		height: number;
 		dive: Dive;
 	},
 ) {
@@ -75,17 +90,14 @@ export function setBackground(
 		camera.projectionMatrixInverse,
 	);
 	backUniforms.uAir.value = at.air ? 1 : 0;
-	backUniforms.uUp.value.setRGB(...optics.up);
-	backUniforms.uBelow.value.setRGB(...optics.below);
-	backUniforms.uSurface.value = optics.surface;
-	backUniforms.uShafts.value = optics.shafts;
+	backUniforms.uSeen.value.set(...optics.seen);
+	backUniforms.uSunDir.value.set(...sky.sun).normalize();
 	backUniforms.uDepth.value = at.depth;
-	backUniforms.uSkyTop.value.setRGB(...sky.skyTop);
+	backUniforms.uGlint.value = sky.glint;
 	backUniforms.uHorizon.value.setRGB(...sky.horizon);
 	backUniforms.uSunColour.value.setRGB(...sky.sunColour);
 	backUniforms.uSunStrength.value = sky.sunStrength;
 	backUniforms.uNight.value = sky.night;
-	backUniforms.uSeaHeight.value = Math.max(0.2, at.height);
 	const next = random(mixSeed(at.dive.seed, 4242));
 	// The way the boat looks as it comes up: what is out there stays put as the view turns.
 	const up = poseAt(at.dive, at.dive.breach);
@@ -123,7 +135,7 @@ export function landAfloat(next: () => number) {
 	return { reach: 0.15 + next() * 0.25, lighthouse: next() < 0.45 };
 }
 
-/** Snow, glow and plankton by depth, and the smoke and bubbles of the sight's sources. */
+/** Snow, glow and plankton by depth, and the smoke of the sight's sources. */
 export function setSpecks(
 	speckUniforms: Specks,
 	optics: Optics,
@@ -133,14 +145,14 @@ export function setSpecks(
 	speckUniforms.uSnow.value = optics.snow;
 	speckUniforms.uGlow.value = optics.glow;
 	speckUniforms.uPlankton.value = optics.plankton;
+	const smoking = sources.filter(({ kind }) => kind === "smoke");
 	for (let i = 0; i < 4; i++) {
-		const source = sources[i];
+		const source = smoking[i];
 		speckUniforms.uSources.value[i]!.set(
 			source?.at[0] ?? 0,
 			source?.at[1] ?? 0,
 			source?.at[2] ?? 0,
-			source && near ? (source.kind === "bubbles" ? 1 : 2) : 0,
+			source && near ? 1 : 0,
 		);
-		speckUniforms.uSpread.value[i] = source?.spread ?? 0;
 	}
 }

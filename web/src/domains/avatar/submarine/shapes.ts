@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
+import { random } from "./noise";
 
 /**
  * The finer unit shapes of the reef and the ruins, each standing on y = 0 and about one unit
@@ -30,7 +31,8 @@ import { BufferGeometry, Float32BufferAttribute } from "three";
  * - spindle: a long ship's hull, 1 across and 1 long up y, centred: a cut-off stern, a body
  *   ribbed every tenth of its length and a long pointed nose at +y (`spindleRadius` gives its
  *   radius along it);
- * - ring: a slim band round y, 1 across and 0.08 thick, centred.
+ * - ring: a slim band round y, 1 across and 0.08 thick, centred;
+ * - rock: a boulder with broken faces, 1 across, centred.
  */
 export const finerShapeNames = [
 	"brain",
@@ -51,6 +53,7 @@ export const finerShapeNames = [
 	"saucer",
 	"spindle",
 	"ring",
+	"rock",
 ] as const;
 export type FinerShape = (typeof finerShapeNames)[number];
 
@@ -523,6 +526,35 @@ function knob() {
 	return b.geometry();
 }
 
+/** A ball that flat faces have been struck off, pitted a little. */
+function rock() {
+	const next = random(40);
+	const faces = Array.from({ length: 15 }, (_, i) => {
+		// Spread evenly round it, each a little off.
+		const y = 1 - (2 * (i + 0.5)) / 15 + (next() - 0.5) * 0.16;
+		const a = i * 2.4 + (next() - 0.5) * 0.7;
+		const r = Math.sqrt(Math.max(0, 1 - y * y));
+		return [r * Math.cos(a), y, r * Math.sin(a), 0.33 + next() * 0.13];
+	});
+	const b = new Builder();
+	b.grid(11, 18, (u, v) => {
+		const a = u * Math.PI * 2;
+		const up = (v - 0.5) * Math.PI;
+		const way: V = [
+			Math.cos(a) * Math.cos(up),
+			Math.sin(up),
+			Math.sin(a) * Math.cos(up),
+		];
+		let far = 0.5;
+		for (const [x, y, z, off] of faces) {
+			const facing = way[0] * x! + way[1] * y! + way[2] * z!;
+			if (facing > 0.1) far = Math.min(far, off! / facing);
+		}
+		return way.map((c) => c * far) as V;
+	});
+	return b.geometry();
+}
+
 function stick() {
 	const b = new Builder();
 	b.lathe(1, 6, (v) => [0.5, v]);
@@ -633,5 +665,6 @@ export function finerGeometries(): Record<FinerShape, BufferGeometry> {
 		saucer: saucer(),
 		spindle: spindle(),
 		ring: ring(),
+		rock: rock(),
 	};
 }

@@ -1,4 +1,4 @@
-import type { SightKind } from "./journey";
+import type { SightKind } from "./order";
 
 /**
  * How the boat passes each kind of sight: how long the sight is and how far off the boat goes
@@ -13,6 +13,8 @@ export type Shape = {
 	focus: number;
 	flat: number;
 	mode: number;
+	/** Metres past its middle that all of it lies behind the boat, where that is further than the pass goes. */
+	behind?: number;
 	depth: {
 		shallow?: readonly [number, number];
 		deep?: readonly [number, number];
@@ -29,6 +31,7 @@ export const shapes: Record<SightKind, Shape> = {
 		focus: 2,
 		flat: 90,
 		mode: 0,
+		behind: 96,
 		depth: { shallow: [70, 120] },
 	},
 	ancient: {
@@ -47,7 +50,7 @@ export const shapes: Record<SightKind, Shape> = {
 		focus: 1,
 		flat: 20,
 		mode: 2,
-		depth: { deep: [2400, 3200] },
+		depth: { deep: [1500, 3200] },
 	},
 	galleon: {
 		half: () => 10,
@@ -86,6 +89,7 @@ export const shapes: Record<SightKind, Shape> = {
 		focus: 20,
 		flat: 0,
 		mode: 1,
+		behind: 78,
 		depth: { deep: [1000, 2600] },
 	},
 	reef: {

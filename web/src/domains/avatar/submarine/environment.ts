@@ -1,5 +1,5 @@
 import { trainTimes, type TrainTime } from "../train/environment";
-import { sightKinds, type SightKind } from "./journey";
+import { sightKinds, type SightKind } from "./order";
 
 /**
  * What the passenger chose for the submarine's window: the time of day its light and sky are
@@ -21,10 +21,4 @@ export const defaultSubmarineChoice: SubmarineChoice = {
 	time: "auto",
 	sight: "auto",
 	water: "normal",
-};
-/** How far one sees, against the water as it is. */
-export const clarity: Record<SubmarineWater, number> = {
-	clear: 1.45,
-	normal: 1,
-	murky: 0.7,
 };

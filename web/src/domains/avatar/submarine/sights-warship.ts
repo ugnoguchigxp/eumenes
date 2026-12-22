@@ -1,6 +1,6 @@
 import { hullHalfAt, hullWidth, vary, type Options } from "./parts";
-import { floorAt } from "./ground";
-import type { Rgb } from "./water";
+import { heightAt } from "./ground";
+import type { Rgb } from "./optics/kinds";
 import {
 	iron,
 	steel,
@@ -166,7 +166,7 @@ function growth(c: Context, m: Hulk, from: number, to: number) {
 		const normal: Point = face === 0 ? [0, 1, 0] : [0, 0, face === 1 ? 1 : -1];
 		const a = out.world(at);
 		// Nothing grows where the hull lies under the floor.
-		if (a[1] < floorAt(c.sight.ground, a[0], a[2]) + 0.1) continue;
+		if (a[1] < c.sight.ground.base + heightAt(c.sight.ground, a[0], a[2]) + 0.1) continue;
 		const b = out.world([
 			at[0] + normal[0],
 			at[1] + normal[1],

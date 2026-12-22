@@ -1,9 +1,12 @@
 import { write, type Herd } from "./herd";
-import type { Dive, Encounter, EncounterKind } from "./journey";
-import { MIDDLE_END, poseAt } from "./journey";
+import type { Dive } from "./dive";
+import { floorAt } from "./ground";
+import { poseAt } from "./journey";
 import type { Eye, Species } from "./life";
+import { large, type Encounter, type EncounterKind } from "./meetings";
 import { random } from "./noise";
-import { muted, type Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
+import { MIDDLE_END } from "./order";
 
 /**
  * The animals the boat meets on its way down and up, drawn along set paths. The boat goes at
@@ -12,20 +15,19 @@ import { muted, type Rgb } from "./water";
  * the rest alone, in pairs or in a school, and the boat overtakes them and leaves them behind.
  */
 
-type At = (
-	forward: number,
-	right: number,
-	up: number,
-) => [number, number, number];
+/** A place so far out to the side the animal is on, so far ahead and so far up. */
+type At = (out: number, ahead: number, up: number) => [number, number, number];
 
-/** How each kind that crosses the window does it. */
+/** The boat has come level with what it meets after this share of the meeting: most of it lies ahead. */
+const LEVEL = 0.72;
+
+/** How each kind that the boat goes by swims. */
 type Crossing = {
 	herd: Species;
 	count: readonly [number, number];
 	size: readonly [number, number];
 	/**
-	 * How far out of the window, and how high above or below, when the boat comes level with it
-	 * halfway through the meeting.
+	 * How far to the side, and how high above or below, when the boat comes level with it.
 	 */
 	forward: readonly [number, number];
 	up: readonly [number, number];
@@ -60,8 +62,8 @@ const crossings: Partial<Record<EncounterKind, Crossing>> = {
 		herd: "manta",
 		count: [1, 3.6],
 		size: [2.4, 3.4],
-		// A little above the window, so that its wings are seen from below, yet inside it.
-		forward: [11, 14],
+		// A little above the eye, so that its wings are seen from below.
+		forward: [7, 10],
 		up: [3, 4.2],
 		swim: 1,
 		spread: [4, 7, 0.8],
@@ -73,7 +75,7 @@ const crossings: Partial<Record<EncounterKind, Crossing>> = {
 		herd: "whaleshark",
 		count: [1, 1],
 		size: [10, 12],
-		forward: [22, 28],
+		forward: [10, 13],
 		up: [-2, 2],
 		swim: 1,
 		spread: [0, 0, 0],
@@ -85,7 +87,7 @@ const crossings: Partial<Record<EncounterKind, Crossing>> = {
 		herd: "hammerhead",
 		count: [6, 12.9],
 		size: [2.6, 3.4],
-		forward: [18, 24],
+		forward: [10, 14],
 		up: [-2, 3],
 		swim: 1.2,
 		spread: [6, 8, 3],
@@ -158,13 +160,17 @@ const crossings: Partial<Record<EncounterKind, Crossing>> = {
 	},
 };
 
+const smooth = (t: number) => {
+	const u = Math.min(1, Math.max(0, t));
+	return u * u * (3 - 2 * u);
+};
 const within = (next: () => number, [a, b]: readonly [number, number]) =>
 	a + next() * (b - a);
 /** In and out over the first and last three seconds of a meeting `length` long, at `t` into it. */
 const fade = (t: number, length: number) =>
 	Math.max(0, Math.min(1, t / 3, (length - t) / 3));
 
-/** One animal or a group crossing the window from one side to the other. */
+/** One animal or a group swimming its own way beside the boat's. */
 function crossing(
 	herds: Record<Species, Herd>,
 	e: Encounter,
@@ -181,7 +187,7 @@ function crossing(
 	const side = next() < 0.5 ? 1 : -1;
 	const forward = within(next, c.forward);
 	const up = within(next, c.up);
-	const tint = muted(c.tint);
+	const tint = c.tint;
 	for (let i = 0; i < count; i++) {
 		const ox = (next() - 0.5) * 2 * c.spread[0];
 		const or = (next() - 0.5) * 2 * c.spread[1];
@@ -190,7 +196,7 @@ function crossing(
 		const phase = next() * 6.3;
 		const lag = (next() - 0.5) * 0.06;
 		const place = (time: number) => {
-			let swum = c.swim * (time - length / 2 + lag * length);
+			let swum = c.swim * (time - length * LEVEL + lag * length);
 			// A squid's jet: a quick push, then a glide. Its speed swings between 0.4 and 1.6
 			// times its mean and never drops below nothing, so it never backs up or turns round.
 			if (c.jets) swum += (c.swim * 0.6 * Math.sin(time * 1.4 + phase)) / 1.4;
@@ -219,7 +225,10 @@ function crossing(
 	}
 }
 
-const bloomTints = [muted([0.78, 0.74, 0.86]), muted([0.62, 0.58, 0.82])];
+const bloomTints: Rgb[] = [
+	[0.78, 0.74, 0.86],
+	[0.62, 0.58, 0.82],
+];
 
 /** A bloom of jellyfish drifting in the water, pulsing, that the boat passes and leaves behind. */
 function bloom(
@@ -249,7 +258,7 @@ function bloom(
 		const u = t / length;
 		const p = at(
 			forward + ox,
-			side * (u - 0.5) * 3 + or,
+			side * (u - LEVEL) * 3 + or,
 			ou + Math.sin(t * 0.3 + phase) * 0.8 + t * 0.06,
 		);
 		write(
@@ -268,8 +277,8 @@ function bloom(
 	}
 }
 
-/** The direction the boat looked in when the encounter began: the animals' paths are laid out from it. */
-function encounterYaw(dive: Dive, e: Encounter) {
+/** The way the boat went when the encounter began: the animals' paths are laid out from it. */
+function encounterWay(dive: Dive, e: Encounter) {
 	const i = Math.max(
 		0,
 		Math.min(
@@ -277,7 +286,7 @@ function encounterYaw(dive: Dive, e: Encounter) {
 			Math.round((e.start - dive.start) / 0.5),
 		),
 	);
-	return dive.path[i * 6 + 3]! + dive.path[i * 6 + 4]!;
+	return dive.path[i * 6 + 3]!;
 }
 
 /** Each animal met follows a set path through its encounter, in a frame that moves with the boat. */
@@ -292,37 +301,45 @@ export function encounter(
 	// Far off in the haze at the start and the end of a meeting: there it fades in and out.
 	const faded = fade(t, length);
 	const next = random(e.seed);
-	// The dolphins' frame moves with the boat but keeps the direction it looked in when they came.
-	const yaw0 = encounterYaw(dive, e);
-	const fx = Math.cos(yaw0);
-	const fz = Math.sin(yaw0);
-	const rx = -fz;
-	const rz = fx;
-	const at = (
-		forward: number,
-		right: number,
-		up: number,
-	): [number, number, number] => [
-		eye.x + fx * forward + rx * right,
-		Math.min(-0.8, eye.y + up),
-		eye.z + fz * forward + rz * right,
-	];
+	/** The side of the boat's way it all takes place on. */
+	const beside = e.seed % 2 ? 1 : -1;
+	// The dolphins' frame moves with the boat but keeps the way it went when they came.
+	const way = encounterWay(dive, e);
+	const ax = Math.cos(way);
+	const az = Math.sin(way);
+	/** Over whatever stands there: up gently before it comes to it, since it swims on. */
+	const room = e.kind === "whale" ? 4 : large.has(e.kind) ? 2.5 : 1;
+	const over = (x: number, y: number, z: number): [number, number, number] => {
+		let floor = floorAt(dive.floor, x, z);
+		if (floor > y - 30)
+			for (const [i, k] of [
+				[5, 0],
+				[-5, 0],
+				[0, 5],
+				[0, -5],
+			] as const)
+				floor = Math.max(floor, floorAt(dive.floor, x + i, z + k));
+		return [x, Math.min(-0.8, Math.max(y, floor + room)), z];
+	};
+	const at: At = (out, ahead, up) =>
+		over(
+			eye.x + ax * ahead - az * out * beside,
+			eye.y + up,
+			eye.z + az * ahead + ax * out * beside,
+		);
 	// Only the dolphins keep up with the boat (`at`). The rest swim in the water (`held`): from
-	// out of the window where the boat will be halfway through the meeting, so the boat comes up
-	// to them and leaves them behind. Up and down they keep with the boat, which dives and climbs
+	// beside where the boat will be later in the meeting, so the boat comes up to them from afar and
+	// leaves them behind. Up and down they keep with the boat, which dives and climbs
 	// metres a second.
-	const mid = poseAt(dive, e.start + length / 2);
-	const mx = Math.cos(mid.heading + mid.look);
-	const mz = Math.sin(mid.heading + mid.look);
-	const held = (
-		forward: number,
-		right: number,
-		up: number,
-	): [number, number, number] => [
-		mid.x + mx * forward - mz * right,
-		Math.min(-0.8, eye.y + up),
-		mid.z + mz * forward + mx * right,
-	];
+	const level = poseAt(dive, e.start + length * LEVEL);
+	const mx = Math.cos(level.heading);
+	const mz = Math.sin(level.heading);
+	const held: At = (out, ahead, up) =>
+		over(
+			level.x + mx * ahead - mz * out * beside,
+			eye.y + up,
+			level.z + mz * ahead + mx * out * beside,
+		);
 	if (e.kind === "dolphins") {
 		const pod = 4 + Math.floor(next() * 11);
 		for (let i = 0; i < pod; i++) {
@@ -344,7 +361,10 @@ export function encounter(
 						oy + bob,
 					);
 				}
-				return at(13 + oz, -34 + u * 68 + ox, oy + bob);
+				// Up from behind, a while beside the bow, and off ahead.
+				const ahead =
+					-22 + 34 * smooth(time / 8) + 40 * smooth((time - length + 8) / 8);
+				return at(6.5 + oz * 0.5, ahead + ox, oy * 0.6 + bob);
 			};
 			const p = place(t);
 			const q = place(t + 0.1);
@@ -358,18 +378,16 @@ export function encounter(
 				q[1] - p[1],
 				q[2] - p[2],
 				phase + t * 5,
-				muted([0.55, 0.6, 0.66]),
+				[0.55, 0.6, 0.66],
 				1,
 			);
 		}
 	} else if (e.kind === "whale") {
 		const kind = e.variant === 0 ? herds.humpback : herds.sperm;
 		const size = (e.variant === 0 ? 13 + next() * 2 : 14 + next() * 2) * faded;
-		const tint = muted(
-			e.variant === 0 ? [0.36, 0.4, 0.46] : [0.42, 0.42, 0.44],
-		);
+		const tint: Rgb = e.variant === 0 ? [0.36, 0.4, 0.46] : [0.42, 0.42, 0.44];
 		const side = next() < 0.5 ? 1 : -1;
-		const distance = 20 + next() * 12;
+		const distance = 12 + next() * 5;
 		const lift = (next() - 0.5) * 8;
 		const place = (time: number, dx: number, dz: number) => {
 			const u = time / length;
@@ -377,15 +395,15 @@ export function encounter(
 			// Across the boat's way at its own pace, overhead as the boat goes under it.
 			if (e.over)
 				return held(
-					130 * (u - 0.5) + dz,
+					130 * (u - LEVEL) + dz,
 					side * 3 + dx + sway,
 					// Overhead, but under the surface even near the top.
 					Math.min(11, -eye.y - 4.5) + Math.sin(time * 0.2) * 1.5,
 				);
-			// Out of the window, swimming its own way slower than the boat, which overtakes it.
+			// Beside the boat's way, swimming slower than the boat, which overtakes it.
 			return held(
 				distance + dz,
-				side * 1.8 * (time - length / 2) + dx + sway,
+				side * 1.8 * (time - length * LEVEL) + dx + sway,
 				lift + Math.sin(time * 0.18) * 1.5,
 			);
 		};
@@ -430,7 +448,7 @@ export function encounter(
 		const place = (time: number) =>
 			held(
 				forward + Math.sin(time * 0.2) * 0.6,
-				side * 0.3 * (time - length / 2),
+				side * 0.3 * (time - length * LEVEL),
 				Math.sin(time * 0.3) * 0.5 - 0.5,
 			);
 		const p = place(t);
@@ -445,7 +463,7 @@ export function encounter(
 			q[1] - p[1],
 			q[2] - p[2],
 			t * 2,
-			muted(e.variant === 0 ? [0.3, 0.28, 0.28] : [0.22, 0.2, 0.24]),
+			e.variant === 0 ? [0.3, 0.28, 0.28] : [0.22, 0.2, 0.24],
 			0.6,
 		);
 	} else crossing(herds, e, t, length, next, held, eye);

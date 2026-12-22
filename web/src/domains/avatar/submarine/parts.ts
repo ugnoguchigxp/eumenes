@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { finerShapeNames } from "./shapes";
-import { muted, type Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
 
 /**
  * The few unit shapes every sight is put together from. Each stands on y = 0 unless noted:
@@ -172,9 +172,9 @@ export class Parts {
 		this.list.push({
 			shape,
 			matrix: matrix.elements.slice(),
-			colour: muted(options.colour ?? [0.5, 0.5, 0.5]),
+			colour: options.colour ?? [0.5, 0.5, 0.5],
 			glow,
-			emit: glow ? muted(options.emit ?? [1, 0.9, 0.7]) : zero,
+			emit: glow ? (options.emit ?? [1, 0.9, 0.7]) : zero,
 			pattern: options.pattern ?? Glow.lamp,
 			pulse: options.pulse ?? -1,
 			sway: options.sway ?? 0,
@@ -208,9 +208,9 @@ export class Parts {
 		this.list.push({
 			shape: options.shape ?? "cylinder",
 			matrix: matrix.elements.slice(),
-			colour: muted(options.colour ?? [0.5, 0.5, 0.5]),
+			colour: options.colour ?? [0.5, 0.5, 0.5],
 			glow: Math.min(1, options.glow ?? 0),
-			emit: options.glow ? muted(options.emit ?? [1, 0.9, 0.7]) : zero,
+			emit: options.glow ? (options.emit ?? [1, 0.9, 0.7]) : zero,
 			pattern: options.pattern ?? Glow.lamp,
 			pulse: options.pulse ?? -1,
 			sway: options.sway ?? 0,

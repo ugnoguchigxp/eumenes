@@ -130,6 +130,8 @@ type AvatarModel = {
 		vowels?: VowelMix,
 	): void;
 	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
+	/** Shows the figure as a hologram whatever shading is chosen; `redraw` once it can be shown. */
+	setHologram?(on: boolean, redraw: () => void): void;
 	/** How the voyage's own ship lies under the figure; null for a figure without a cockpit. */
 	bridge?(view: AvatarView): Bridge | null;
 	setLab?(frame: LabFrame | undefined): void;
@@ -518,6 +520,8 @@ export function AvatarStage({
 		let mouth = 0;
 		const articulation: MouthArticulation = {};
 		let glowing = false;
+		/** Whether the figure was last drawn as the hologram of the craft under the sea. */
+		let projected = false;
 		let stale = true;
 		const origin = performance.now();
 		const stop = () => {
@@ -607,6 +611,8 @@ export function AvatarStage({
 						const { scenery, phase, cue } = latest.current;
 						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
 						model.setFlight?.(inSpace ? scenes.flight() : undefined, sync);
+						projected = scenery === "submarine";
+						model.setHologram?.(projected, sync);
 						model.setLab?.(
 							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
 								? scenes.perform?.(time, engage)
@@ -653,10 +659,11 @@ export function AvatarStage({
 			if (!model || !(made || strength || scenery)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
+			// A still figure is drawn anew where a theme changes how it looks.
 			if (
 				reduced.matches &&
-				model.setFlight &&
-				(scenery === "space" || scenes.flight())
+				((model.setFlight && (scenery === "space" || scenes.flight())) ||
+					(model.setHologram && projected !== (scenery === "submarine")))
 			)
 				stale = true;
 			if (!frame) frame = requestAnimationFrame(draw);

@@ -1,7 +1,7 @@
-import { heightAt, VOLCANO } from "./ground";
+import { floorAt, heightAt, VOLCANO, type Floor, type Ground } from "./ground";
 import { random } from "./noise";
 import { Glow, Parts, vary } from "./parts";
-import type { Sight } from "./journey";
+import type { Sight } from "./dive";
 import { ancient } from "./sights-ancient";
 import { abyss } from "./sights-abyss";
 import { city } from "./sights-city";
@@ -23,7 +23,7 @@ import {
 	type Build,
 	type Context,
 } from "./sight-kit";
-import type { Rgb } from "./water";
+import type { Rgb } from "./optics/kinds";
 
 /**
  * Each sight on the floor, put together from the unit shapes by its own number: the same
@@ -390,43 +390,67 @@ const starColours: Rgb[] = [
 export const TILE = 32;
 
 /** Rocks, weed, sponges and small remains on one tile of floor. */
-export function buildTile(sight: Sight, ix: number, iz: number) {
+export function buildTile(floor: Floor, ix: number, iz: number) {
 	const out = new Parts();
 	const next = random(
-		(sight.seed ^
+		(floor.to.seed ^
 			Math.imul(ix + 4096, 73856093) ^
 			Math.imul(iz + 4096, 19349663)) >>>
 			0,
 	);
-	const g = sight.ground;
 	const cx = (ix + 0.5) * TILE;
 	const cz = (iz + 0.5) * TILE;
-	const away = Math.hypot(cx - sight.centre[0], cz - sight.centre[1]);
-	// The sight's own ground is its own.
-	const keep = Math.max(
-		g.flat + 10,
-		g.mode === 1 ? 74 : 0,
-		sight.half + sight.distance - 8,
-	);
-	if (away < keep) return out.list;
-	const shallow = sight.floorDepth < 200;
-	const count = 10 + Math.floor(next() * 14);
+	const sights = floor.from ? [floor.from, floor.to] : [floor.to];
+	// A sight's own ground is its own.
+	const own = (g: Ground) =>
+		Math.hypot(cx - g.centre[0], cz - g.centre[1]) <
+		Math.max(g.flat + 10, g.mode === 1 ? 74 : 0, g.keep - 22);
+	if (sights.some(own)) return out.list;
+	const shallow = floorAt(floor, cx, cz) > -200;
+	/** Boulders that have come down together, a large one or two and many small. */
+	const fallen = (x: number, z: number, large: number) => {
+		const tone = vary(
+			shallow ? [0.56, 0.54, 0.46] : [0.5, 0.48, 0.45],
+			next,
+		);
+		const many = 5 + Math.floor(next() * 9);
+		for (let k = 0; k < many; k++) {
+			const r = k ? large * (0.12 + 0.5 * next() ** 2.5) : large;
+			const away = k ? large * (0.7 + next() * 2.2) : 0;
+			const a = next() * Math.PI * 2;
+			const px = x + Math.cos(a) * away;
+			const pz = z + Math.sin(a) * away;
+			out.put(
+				"rock",
+				[px, floorAt(floor, px, pz) + r * 0.12, pz],
+				[r * between(next, 1.3, 2), r * between(next, 0.8, 1.4), r * 1.5],
+				{ turn: [next() * 6, next() - 0.5, 0], colour: vary(tone, next, 0.05) },
+			);
+		}
+	};
+	const heaps = Math.floor(next() * 3.6);
+	for (let i = 0; i < heaps; i++)
+		fallen(
+			(ix + next()) * TILE,
+			(iz + next()) * TILE,
+			between(next, 0.5, 1.9),
+		);
+	const count = 12 + Math.floor(next() * 14);
 	for (let i = 0; i < count; i++) {
 		const x = ix * TILE + next() * TILE;
 		const z = iz * TILE + next() * TILE;
-		if (g.mode === 2) {
-			const lateral =
-				((x - g.origin[0]) * -g.axis[1] + (z - g.origin[1]) * g.axis[0]) *
-				g.side;
-			if (lateral > 7) continue;
-		}
-		const y = g.base + heightAt(g, x, z);
+		const y = floorAt(floor, x, z);
+		// Nothing lies on what is as steep as a wall.
+		const steep =
+			Math.abs(floorAt(floor, x + 1.5, z) - y) +
+			Math.abs(floorAt(floor, x, z + 1.5) - y);
+		if (steep > 2.4) continue;
 		const kind = next();
 		if (kind < 0.35) {
-			const r = between(next, 0.4, 1.8);
-			out.put("ball", [x, y + r * 0.15, z], [r * 1.5, r * 0.8, r * 1.2], {
-				turn: [next() * 6, 0, 0],
-				colour: vary(shallow ? [0.56, 0.54, 0.48] : [0.32, 0.31, 0.3], next),
+			const r = 0.15 + 0.7 * next() ** 2;
+			out.put("rock", [x, y + r * 0.1, z], [r * 1.6, r, r * 1.3], {
+				turn: [next() * 6, next() - 0.5, 0],
+				colour: vary(shallow ? [0.56, 0.54, 0.46] : [0.5, 0.48, 0.45], next),
 			});
 		} else if (kind < 0.7) {
 			if (shallow) {

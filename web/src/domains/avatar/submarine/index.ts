@@ -7,14 +7,18 @@ import {
 	type Atmosphere,
 	type Inputs,
 } from "../train/sky";
+import { defaultSubmarineChoice, type SubmarineChoice } from "./environment";
+import { floorAt } from "./ground";
 import {
-	clarity,
-	defaultSubmarineChoice,
-	type SubmarineChoice,
-} from "./environment";
-import { createJourney, openingAt, poseAt, stageAt } from "./journey";
+	createJourney,
+	openingAt,
+	poseAt,
+	stageAt,
+	type Journey,
+} from "./journey";
 import type { SeaScene } from "./scene";
-import { figureLight, opticsAt } from "./water";
+import { mixWater, waterKinds, type WaterKind } from "./optics/kinds";
+import { figureLight, opticsAt } from "./optics/optics";
 
 /** The local time is read again this often; the sky changes far more slowly than that. */
 const clockSeconds = 20;
@@ -34,9 +38,9 @@ export type SubmarineOptions = {
 };
 
 /**
- * The view from a submarine's window behind the figure: down through the bright water and the
- * twilight to a sight on the floor (a city, a sunken city of old, the deep, a wreck, a volcano,
- * a reef), round it, up again and a minute afloat before the next dive. Schools of fish, a pod
+ * The view ahead from a small craft under the sea, behind the figure: down through the bright water
+ * and the twilight to a sight on the floor (a city, a sunken city of old, the deep, a wreck, a
+ * volcano, a reef), past it, up again and a minute afloat before the next dive. Schools of fish, a pod
  * of dolphins, a whale or the fish of the deep come by on the way. The caller's one drawing loop
  * drives it. Where WebGL cannot start, the layer reports itself lost and draws nothing.
  */
@@ -51,17 +55,15 @@ export function createSubmarine(
 	canvas.setAttribute("aria-hidden", "true");
 	host.insertBefore(canvas, host.querySelector("canvas"));
 	const seed = options.seed ?? Math.floor(Math.random() * 100000);
-	const journey = createJourney(seed);
+	/** Laid out once the hills of the floor are made: its way follows their valleys. */
+	let journey: Journey | undefined;
 	const now = options.now ?? (() => new Date());
 	const light = new Float32Array(8);
 	let time = options.start ?? 0;
-	/**
-	 * With no set start, where in the first dive to open (0 to 1): placed at the first picture,
-	 * once the saved sight has decided what that dive is.
-	 */
-	let opening = options.start === undefined ? Math.random() : undefined;
 	let lost = false;
 	let disposed = false;
+	/** Calls off the wait for the hills. */
+	let making: (() => void) | undefined;
 	let scene: SeaScene | undefined;
 	let previous: number | undefined;
 	let read = clockSeconds;
@@ -72,8 +74,8 @@ export function createSubmarine(
 	/** The light and the water as last shown, and where a turn to a new choice began. */
 	let shown: Inputs = target;
 	let from: Inputs = target;
-	let clear = 1;
-	let clearFrom = 1;
+	let water: WaterKind = waterKinds[choice.water];
+	let waterFrom = water;
 	/** Seconds into the turn to a new choice; at `turnSeconds`, none is under way. */
 	let turning = turnSeconds;
 	/** Whether a picture has been shown: the saved choice is the first one, with no turn to it. */
@@ -81,6 +83,7 @@ export function createSubmarine(
 	let sky: Atmosphere = atmosphere(target);
 	const whenLost = () => {
 		lost = true;
+		making?.();
 		onLost?.();
 	};
 	canvas.addEventListener("webglcontextlost", whenLost);
@@ -88,11 +91,62 @@ export function createSubmarine(
 		const pixels = drawingRatio(host.clientWidth, host.clientHeight, 1.5);
 		scene?.resize(host.clientWidth, host.clientHeight, pixels);
 	}
+	/** Lays out the voyage, to the saved sight if one is chosen, and with no set start opens it somewhere on its first dive. */
+	function open() {
+		journey = createJourney(seed);
+		if (choice.sight !== "auto") journey.choose(choice.sight, time, true);
+		if (options.start === undefined)
+			time = openingAt(journey.diveAt(0), Math.random());
+		return journey;
+	}
+	/** Where the boat is now, and the light and the water there. */
+	function frameAt(journey: Journey, step: number, still: boolean) {
+		const dive = journey.diveAt(time);
+		const pose = poseAt(dive, time);
+		const floor = -floorAt(dive.floor, pose.x, pose.z);
+		const optics = opticsAt(
+			-pose.y,
+			sky,
+			water,
+			// Past this the light from it does not come back up.
+			floor + pose.y < 100 ? floor : null,
+		);
+		const leg = stageAt(dive, time);
+		return { optics, frame: { time, step, dive, pose, leg, optics, still } };
+	}
+	/** Lets the page do its own work in between. */
+	const breath = () => new Promise((resume) => setTimeout(resume));
 	// Load three.js only for this theme; until then the area's own background shows.
 	void import("./scene")
-		.then(({ createSeaScene }) => {
+		.then(async ({ createSeaScene }) => {
+			// Choosing the theme, the making and the compiling each hold the page up for a moment: not
+			// in one go.
+			await breath();
 			if (disposed || lost) return;
-			scene = createSeaScene(canvas, seed);
+			const made = createSeaScene(canvas, seed);
+			made.resize(16, 16, 1);
+			const gone = () => disposed || lost;
+			const raised = await new Promise<boolean>((done) => {
+				making = () => done(false);
+				if (gone()) done(false);
+				else
+					made.raise(
+						() => done(true),
+						() => done(false),
+					);
+			});
+			if (raised && !gone()) {
+				const voyage = open();
+				await breath();
+				if (!gone()) await made.compile(frameAt(voyage, 0, true).frame);
+			}
+			if (!raised || gone()) {
+				made.dispose();
+				if (!lost) made.renderer.forceContextLoss();
+				if (!gone()) whenLost();
+				return;
+			}
+			scene = made;
 			size();
 			// A loop resting under reduced motion would never draw the sea.
 			onLost?.();
@@ -107,14 +161,11 @@ export function createSubmarine(
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
-			if (opening !== undefined) {
-				time = openingAt(journey.diveAt(0), opening);
-				opening = undefined;
-			}
 			const step =
 				previous === undefined ? 0 : Math.min(0.25, seconds - previous);
 			previous = seconds;
-			if (!still) time += step;
+			// The voyage waits for its first picture.
+			if (!still && scene) time += step;
 			read += step;
 			if (read >= clockSeconds || still) {
 				read = 0;
@@ -124,29 +175,23 @@ export function createSubmarine(
 			// picture shows it at once.
 			turning =
 				still || !drawn ? turnSeconds : Math.min(turnSeconds, turning + step);
-			drawn = true;
 			const u = turning / turnSeconds;
 			const eased = u * u * (3 - 2 * u);
 			shown = u < 1 ? lerpInputs(from, target, eased) : target;
 			sky = atmosphere(shown);
-			const wanted = clarity[choice.water];
-			clear = u < 1 ? clearFrom + (wanted - clearFrom) * eased : wanted;
-			const dive = journey.diveAt(time);
-			const pose = poseAt(dive, time);
-			const leg = stageAt(dive, time);
-			const optics = opticsAt(-pose.y, sky, clear);
+			const wanted = waterKinds[choice.water];
+			water = u < 1 ? mixWater(waterFrom, wanted, eased) : wanted;
+			if (!scene || !journey || lost) {
+				// The bright water, until it is known where the boat is.
+				figureLight(opticsAt(12, sky, water, null), light);
+				return !still;
+			}
+			drawn = true;
+			const { frame, optics } = frameAt(journey, still ? 0 : step, still);
 			figureLight(optics, light);
-			if (!scene || lost) return !still;
 			try {
-				scene.draw({
-					time,
-					step: still ? 0 : step,
-					dive,
-					pose,
-					leg,
-					optics,
-					still,
-				});
+				scene.draw(frame);
+				if (!still) journey.prepare(time);
 			} catch {
 				const broken = scene;
 				scene = undefined;
@@ -169,9 +214,13 @@ export function createSubmarine(
 			)
 				return;
 			if (next.sight !== choice.sight)
-				journey.choose(next.sight === "auto" ? null : next.sight, time, !drawn);
+				journey?.choose(
+					next.sight === "auto" ? null : next.sight,
+					time,
+					!drawn,
+				);
 			from = shown;
-			clearFrom = clear;
+			waterFrom = water;
 			choice = { ...next };
 			target = inputs();
 			turning = 0;
@@ -180,6 +229,7 @@ export function createSubmarine(
 		light,
 		/** Where the voyage is now, for tests: seconds, the dive's number, its stage and its sight. */
 		get place() {
+			if (!journey) return;
 			const dive = journey.diveAt(time);
 			return {
 				time,
@@ -190,6 +240,7 @@ export function createSubmarine(
 		},
 		dispose() {
 			disposed = true;
+			making?.();
 			canvas.removeEventListener("webglcontextlost", whenLost);
 			scene?.dispose();
 			if (!lost) scene?.renderer.forceContextLoss();
@@ -198,4 +249,5 @@ export function createSubmarine(
 	};
 }
 export type Submarine = ReturnType<typeof createSubmarine>;
-export { createJourney, sightKinds, type SightKind } from "./journey";
+export { createJourney } from "./journey";
+export { sightKinds, type SightKind } from "./order";

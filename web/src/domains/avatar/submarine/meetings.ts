@@ -1,4 +1,4 @@
-import type { Leg } from "./journey";
+import type { Leg } from "./dive";
 import { mixSeed, random } from "./noise";
 
 /**
@@ -56,6 +56,15 @@ export const roster: Record<
 	giantsquid: { depth: [500, 2400], length: [26, 34] },
 	deepfish: { depth: [640, 4000], length: [14, 18] },
 };
+/** These need open water to both sides: no hills. */
+export const large = new Set<EncounterKind>([
+	"whale",
+	"whaleshark",
+	"giantsquid",
+	"hammerheads",
+	"manta",
+	"oarfish",
+]);
 /** How far beyond its depths an animal met may be at the start or end of its time in view. */
 const SLACK = 1.5;
 /** The long-finned whale keeps to the open water above the deep. */
@@ -70,6 +79,10 @@ export function meet(
 	depthAt: (t: number) => number,
 	whaleless: number,
 	round: { from: number; to: number },
+	/** Times kept for something else. */
+	kept: readonly { start: number; end: number }[],
+	/** Whether there is open water to both sides of the boat then: no hill stands there. */
+	open: (t: number) => boolean,
 ): Encounter[] {
 	const next = random(mixSeed(seed, 555));
 	const found: Encounter[] = [];
@@ -82,7 +95,7 @@ export function meet(
 	const wantWhale = next() < 0.45 || whaleless >= 2;
 	const wantDolphins = next() < 0.7;
 	/**
-	 * The animals swim at the boat's own height a little way out of the window: near the floor
+	 * The animals swim at the boat's own height a little way to its side: near the floor
 	 * they would pass through it or the sight, so they come in the open water before and after
 	 * it. Fish of the deep are small and keep near the boat, but out of the sight's way.
 	 */
@@ -103,9 +116,12 @@ export function meet(
 		return true;
 	};
 	const free = (start: number, end: number) =>
-		!found.some((e) => start < e.end + 4 && end > e.start - 4);
+		![...found, ...kept].some((e) => start < e.end + 4 && end > e.start - 4);
+	const roomy = (start: number, length: number) =>
+		[0.4, 0.55, 0.7, 0.85].every((share) => open(start + length * share));
 	const fits = (kind: EncounterKind, start: number, length: number) =>
 		start + length <= under.end - 2 &&
+		(!large.has(kind) || roomy(start, length)) &&
 		free(start, start + length) &&
 		clear(kind, start, start + length) &&
 		lives(kind, start, start + length);
@@ -140,8 +156,8 @@ export function meet(
 		const rooms: number[] = [];
 		for (let start = under.start + 3; start < under.end; start += 2)
 			if (fits("whale", start, length)) rooms.push(start);
-		const open = rooms.filter((start) => depthAt(start) > 45);
-		const from = open.length ? open : rooms;
+		const deeper = rooms.filter((start) => depthAt(start) > 45);
+		const from = deeper.length ? deeper : rooms;
 		if (from.length)
 			push("whale", from[Math.floor(next() * from.length)]!, length);
 	}
@@ -156,12 +172,14 @@ export function meet(
 		let kind: EncounterKind | undefined;
 		if (wantDolphins && can("dolphins")) kind = "dolphins";
 		else {
-			const open = optional.filter(can);
-			if (open.length) kind = open[Math.floor(next() * open.length)];
+			const able = optional.filter(can);
+			if (able.length) kind = able[Math.floor(next() * able.length)];
 		}
 		if (!kind) {
 			// Past an animal already in the window, or on a little.
-			const now = found.find((e) => t >= e.start - 4 && t < e.end + 4);
+			const now = [...found, ...kept].find(
+				(e) => t >= e.start - 4 && t < e.end + 4,
+			);
 			t = now ? now.end + between(next, [5, 12]) : t + 3;
 			continue;
 		}
