@@ -1,4 +1,5 @@
-import { DECK, Kind, Wall, type Writer } from "./parts";
+import { Kind, Wall, type Writer } from "../buildings/writer";
+import { DECK, STATION } from "./parts";
 import { mix, type Landscape, type LineEvent } from "./route";
 import { SignType } from "./station-signs";
 
@@ -7,10 +8,10 @@ const TOP = DECK + 1.05;
 const EDGE = -2.6;
 const BACK = -9.4;
 const CEIL = DECK + 4.6;
-const STATION_FLAG: [number, number, number, number] = [3, 3, 0, Wall.station];
+const STATION_FLAG: [number, number, number, number] = [3, 3, 0, STATION];
 const STEEL = [0.42, 0.45, 0.48] as const;
 const DARK_STEEL = [0.22, 0.24, 0.27] as const;
-const SIGN_CASE = [0.24, 0.27, 0.30] as const;
+const SIGN_CASE = [0.24, 0.27, 0.3] as const;
 
 type Scope = {
 	out: Writer;
@@ -51,7 +52,7 @@ function signBox(
 		[w, h, d, Kind.sign],
 		frame,
 		0,
-		[type, variant, glow, Wall.station],
+		[type, variant, glow, STATION],
 	);
 }
 
@@ -78,7 +79,7 @@ function rods(
 /** Platform slab, paving strip, tactile lines, car door marks, windscreen and end fences. */
 function platformAndWall(scope: Scope, mid: number, length: number) {
 	const { out, event, from, a, b } = scope;
-	// Main platform slab (tagged Wall.station for subtle terrazzo paving tiles).
+	// Main platform slab (tagged STATION for subtle terrazzo paving tiles).
 	out.put(
 		"box",
 		[mid, DECK, (EDGE + BACK) / 2, 0],
@@ -148,7 +149,7 @@ function platformAndWall(scope: Scope, mid: number, length: number) {
 		"box",
 		[mid, TOP + 0.86, BACK + 0.15, 0],
 		[length, 0.08, 0.28, Kind.plain],
-		[0.70, 0.70, 0.68],
+		[0.7, 0.7, 0.68],
 		0,
 		STATION_FLAG,
 	);
@@ -165,7 +166,7 @@ function platformAndWall(scope: Scope, mid: number, length: number) {
 		"box",
 		[mid, TOP + 1.68, BACK + 0.21, 0],
 		[length, 0.05, 0.05, Kind.plain],
-		[0.66, 0.68, 0.70],
+		[0.66, 0.68, 0.7],
 		0,
 		STATION_FLAG,
 	);
@@ -228,7 +229,8 @@ function canopy(scope: Scope, mid: number, length: number) {
 		);
 	// Twin luminaire fixtures with dark housing + warm-white diffuser every 10 m bay.
 	for (
-		let x = Math.ceil((a - scope.event.start - 5) / 10) * 10 + scope.event.start + 5;
+		let x =
+			Math.ceil((a - scope.event.start - 5) / 10) * 10 + scope.event.start + 5;
 		x < b;
 		x += 10
 	) {
@@ -262,7 +264,7 @@ function pillar(scope: Scope, worldX: number, bay: number) {
 		"box",
 		[x, TOP, -6.8, 0],
 		[0.32, 3.55, 0.32, Kind.plain],
-		[0.48, 0.50, 0.53],
+		[0.48, 0.5, 0.53],
 		0,
 		STATION_FLAG,
 	);
@@ -278,7 +280,7 @@ function pillar(scope: Scope, worldX: number, bay: number) {
 		"box",
 		[x, DECK + 4.36, -6.8, 0],
 		[0.52, 0.16, 0.52, Kind.plain],
-		[0.38, 0.40, 0.43],
+		[0.38, 0.4, 0.43],
 		0,
 		STATION_FLAG,
 	);
@@ -314,7 +316,7 @@ function bench(scope: Scope, worldX: number, z = -8.1) {
 	if (!inside(scope, worldX)) return;
 	const { out, from } = scope;
 	const x = worldX - from;
-	const seat = [0.56, 0.42, 0.30] as const;
+	const seat = [0.56, 0.42, 0.3] as const;
 	for (const dx of [-0.82, 0.82]) {
 		out.put(
 			"box",
@@ -401,7 +403,7 @@ function vendingArea(scope: Scope, worldX: number) {
 			SignType.vending,
 			0,
 			0.9,
-			[0.28, 0.30, 0.34],
+			[0.28, 0.3, 0.34],
 		);
 	}
 	const binX = worldX + 1.1;
@@ -426,7 +428,7 @@ function vendingArea(scope: Scope, worldX: number) {
 			"box",
 			[binX + 0.18 - from, TOP + 0.84, -8.72, 0],
 			[0.34, 0.12, 0.48, Kind.plain],
-			[0.34, 0.56, 0.40],
+			[0.34, 0.56, 0.4],
 			0,
 			STATION_FLAG,
 		);
@@ -453,7 +455,18 @@ function hangingNameBoard(scope: Scope, worldX: number, z = -5.8) {
 /** A standing backlit station name board on twin steel posts. */
 function standingNameBoard(scope: Scope, worldX: number, z = -7.2) {
 	const { out, from, variant } = scope;
-	signBox(scope, worldX, TOP + 1.18, z, 2.75, 0.86, 0.14, SignType.nameBoard, variant, 0.88);
+	signBox(
+		scope,
+		worldX,
+		TOP + 1.18,
+		z,
+		2.75,
+		0.86,
+		0.14,
+		SignType.nameBoard,
+		variant,
+		0.88,
+	);
 	if (!inside(scope, worldX)) return;
 	for (const dx of [-1.05, 1.05])
 		out.put(
@@ -468,7 +481,18 @@ function standingNameBoard(scope: Scope, worldX: number, z = -7.2) {
 
 /** An overhead backlit wayfinding sign on twin rods. */
 function wayfindingSign(scope: Scope, worldX: number, z = -5.4) {
-	signBox(scope, worldX, DECK + 3.16, z, 2.1, 0.65, 0.12, SignType.wayfinding, 0, 0.86);
+	signBox(
+		scope,
+		worldX,
+		DECK + 3.16,
+		z,
+		2.1,
+		0.65,
+		0.12,
+		SignType.wayfinding,
+		0,
+		0.86,
+	);
 	rods(scope, worldX, z, DECK + 3.81, [-0.72, 0.72]);
 }
 
@@ -476,14 +500,58 @@ function wayfindingSign(scope: Scope, worldX: number, z = -5.4) {
 function heroBay(scope: Scope, start: number) {
 	const { variant } = scope;
 	hangingNameBoard(scope, start + 88.2, -5.8);
-	signBox(scope, start + 91.6, DECK + 3.16, -5.4, 2.05, 0.64, 0.14, SignType.departure, 0, 0.95);
+	signBox(
+		scope,
+		start + 91.6,
+		DECK + 3.16,
+		-5.4,
+		2.05,
+		0.64,
+		0.14,
+		SignType.departure,
+		0,
+		0.95,
+	);
 	rods(scope, start + 91.6, -5.4, DECK + 3.8, [-0.72, 0.72]);
-	signBox(scope, start + 93.25, DECK + 3.2, -5.4, 0.56, 0.56, 0.12, SignType.clock, 0, 0.72);
+	signBox(
+		scope,
+		start + 93.25,
+		DECK + 3.2,
+		-5.4,
+		0.56,
+		0.56,
+		0.12,
+		SignType.clock,
+		0,
+		0.72,
+	);
 	rods(scope, start + 93.25, -5.4, DECK + 3.76, [0]);
 	bench(scope, start + 88.1, -8.1);
 	vendingArea(scope, start + 92.3);
-	signBox(scope, start + 86.2, TOP + 0.14, BACK + 0.28, 0.98, 0.7, 0.04, SignType.poster, variant, 0.25);
-	signBox(scope, start + 95.3, TOP + 0.14, BACK + 0.28, 0.98, 0.7, 0.04, SignType.poster, (variant + 1) % 4, 0.25);
+	signBox(
+		scope,
+		start + 86.2,
+		TOP + 0.14,
+		BACK + 0.28,
+		0.98,
+		0.7,
+		0.04,
+		SignType.poster,
+		variant,
+		0.25,
+	);
+	signBox(
+		scope,
+		start + 95.3,
+		TOP + 0.14,
+		BACK + 0.28,
+		0.98,
+		0.7,
+		0.04,
+		SignType.poster,
+		(variant + 1) % 4,
+		0.25,
+	);
 }
 
 /** A stair down from the platform with clean railings, glass head and overhead wayfinding sign. */
@@ -493,7 +561,12 @@ function stair(scope: Scope, worldX: number) {
 	const x = worldX - from;
 	const long = 14;
 	const z = -6.4;
-	out.put("box", [x, TOP, z, 0], [long, 0.012, 3.6, Kind.plain], [0.16, 0.16, 0.17]);
+	out.put(
+		"box",
+		[x, TOP, z, 0],
+		[long, 0.012, 3.6, Kind.plain],
+		[0.16, 0.16, 0.17],
+	);
 	for (let step = 0; step < 12; step++)
 		out.put(
 			"box",
@@ -502,14 +575,54 @@ function stair(scope: Scope, worldX: number) {
 			[0.62 - step * 0.035, 0.62 - step * 0.035, 0.6 - step * 0.035],
 		);
 	for (const side of [-1.55, -0.45])
-		out.put("box", [x, TOP, z + side, 0], [long, 0.02, 0.12, Kind.plain], [0.08, 0.08, 0.09]);
+		out.put(
+			"box",
+			[x, TOP, z + side, 0],
+			[long, 0.02, 0.12, Kind.plain],
+			[0.08, 0.08, 0.09],
+		);
 	for (const side of [-1.9, 1.9]) {
-		out.put("box", [x, TOP, z + side, 0], [long, 1.05, 0.12, Kind.plain], [0.68, 0.68, 0.66], 0, STATION_FLAG);
-		out.put("box", [x, TOP + 1.05, z + side, 0], [long, 0.06, 0.18, Kind.plain], STEEL, 0, STATION_FLAG);
+		out.put(
+			"box",
+			[x, TOP, z + side, 0],
+			[long, 1.05, 0.12, Kind.plain],
+			[0.68, 0.68, 0.66],
+			0,
+			STATION_FLAG,
+		);
+		out.put(
+			"box",
+			[x, TOP + 1.05, z + side, 0],
+			[long, 0.06, 0.18, Kind.plain],
+			STEEL,
+			0,
+			STATION_FLAG,
+		);
 	}
-	out.put("box", [x - long / 2, TOP, z, 0], [0.12, 1.05, 3.8, Kind.plain], [0.68, 0.68, 0.66], 0, STATION_FLAG);
-	out.put("box", [x + 1, TOP + 2.6, z, 0], [long + 2, 0.18, 4.2, Kind.plain], [0.54, 0.56, 0.59], 0, STATION_FLAG);
-	out.put("box", [x - long / 2 - 0.1, TOP + 1.05, z, 0], [0.08, 1.55, 3.8, Kind.glass], [0.6, 0.65, 0.68], 0, [1.55, 1.9, 0, Wall.clear]);
+	out.put(
+		"box",
+		[x - long / 2, TOP, z, 0],
+		[0.12, 1.05, 3.8, Kind.plain],
+		[0.68, 0.68, 0.66],
+		0,
+		STATION_FLAG,
+	);
+	out.put(
+		"box",
+		[x + 1, TOP + 2.6, z, 0],
+		[long + 2, 0.18, 4.2, Kind.plain],
+		[0.54, 0.56, 0.59],
+		0,
+		STATION_FLAG,
+	);
+	out.put(
+		"box",
+		[x - long / 2 - 0.1, TOP + 1.05, z, 0],
+		[0.08, 1.55, 3.8, Kind.glass],
+		[0.6, 0.65, 0.68],
+		0,
+		[1.55, 1.9, 0, Wall.clear],
+	);
 	wayfindingSign(scope, worldX - 9.6, -5.4);
 }
 
@@ -560,8 +673,30 @@ export function station(
 			bench(scope, px + 3.2);
 			vendingArea(scope, px + 7.2);
 		} else {
-			signBox(scope, px + 3.2, TOP + 0.14, BACK + 0.28, 0.98, 0.7, 0.04, SignType.poster, (bay + scope.variant) % 4, 0.25);
-			signBox(scope, px + 6.4, TOP + 0.14, BACK + 0.28, 0.98, 0.7, 0.04, SignType.poster, (bay + scope.variant + 2) % 4, 0.25);
+			signBox(
+				scope,
+				px + 3.2,
+				TOP + 0.14,
+				BACK + 0.28,
+				0.98,
+				0.7,
+				0.04,
+				SignType.poster,
+				(bay + scope.variant) % 4,
+				0.25,
+			);
+			signBox(
+				scope,
+				px + 6.4,
+				TOP + 0.14,
+				BACK + 0.28,
+				0.98,
+				0.7,
+				0.04,
+				SignType.poster,
+				(bay + scope.variant + 2) % 4,
+				0.25,
+			);
 		}
 	}
 	stair(scope, stairAt);

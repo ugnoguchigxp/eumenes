@@ -1,5 +1,5 @@
 import type { Year } from "./kinds";
-import { clamp } from "./vector";
+import { clamp } from "../vector";
 
 /** How a kind's foliage stands at a time of the year, each from 0 to 1. */
 export type Foliaged = {

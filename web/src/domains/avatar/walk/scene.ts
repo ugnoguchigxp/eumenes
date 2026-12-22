@@ -9,16 +9,18 @@ import {
 	Vector3,
 	WebGLRenderer,
 } from "three";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import type { TreeKit } from "../trees/kit";
 import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
-import { createGrass } from "./grass";
-import { REACH_MAX } from "./meadow-glsl";
+import { REACH_MAX } from "../grass/glsl";
+import { createGrass } from "../grass/three";
+import type { ScenePaths } from "../paths/three";
+import { meadowUnder } from "./meadow";
 import { createLooks, WHOLE } from "./looks";
-import { STEP, type Road } from "./road";
+import { STEP, VERGE_END, type Road } from "./road";
 import { buildStretch } from "./roadside";
-import { createWalkShadows } from "./shadows";
+import { createWalkShadows, walkShadowMap } from "./shadows";
 import { TREE_STRIDE, buildTile, rings, type Tile } from "./terrain";
 import type { Pose } from "./walker";
 
@@ -101,7 +103,7 @@ export function createWalkScene(
 		shared,
 		skyUniforms,
 		holes,
-		roadMaterial,
+		paths,
 		fixtureMaterial,
 		kit,
 		weather,
@@ -237,15 +239,12 @@ export function createWalkScene(
 		});
 	}
 
+	const meadow = meadowUnder(
+		(i, j) => tiles.get(`0:${i}:${j}`)?.tile,
+		rings[0]!.size,
+	);
 	const stretchesOf = (road: Road) =>
-		createStretches(
-			scene,
-			road,
-			roadMaterial,
-			fixtureMaterial,
-			place,
-			grass.weeds,
-		);
+		createStretches(scene, road, paths, fixtureMaterial, place, grass.placed);
 	let stretches = stretchesOf(road);
 
 	const shadows = createWalkShadows(renderer, shared, kit.draws);
@@ -300,17 +299,12 @@ export function createWalkScene(
 			const signature = looks.light(light, clock, world.placeAt(eye[0]));
 			mountains.skyline.come(clock, still);
 			camera.getWorldDirection(forward);
-			grass.update(
-				eye[0],
-				eye[2],
-				baseX,
-				baseZ,
-				forward.x,
-				forward.z,
-				light.season,
-				(i, j) => tiles.get(`0:${i}:${j}`)?.tile,
-				rings[0]!.size,
-			);
+			grass.update({
+				eye: [eye[0], eye[2]],
+				forward: [forward.x, forward.z],
+				base: [baseX, baseZ],
+				ground: meadow,
+			});
 			stretches.showWeeds(camera.position.x, camera.position.z);
 			kit.paint(signature, clock, still);
 			shadows.update(
@@ -384,7 +378,12 @@ function setUp(canvas: HTMLCanvasElement, trees: TreeStock) {
 	const scene = new Scene();
 	try {
 		const looks = createLooks(scene, renderer, trees);
-		const grass = createGrass(scene, looks.shared);
+		const grass = createGrass({
+			uniforms: looks.shared,
+			verge: VERGE_END,
+			shadow: walkShadowMap,
+		});
+		scene.add(...grass.meshes);
 		return { renderer, scene, looks, grass };
 	} catch (error) {
 		// Let the context go now, not when it is collected: a browser allows only a few at once.
@@ -398,7 +397,7 @@ function setUp(canvas: HTMLCanvasElement, trees: TreeStock) {
 function createStretches(
 	scene: Scene,
 	road: Road,
-	roadMaterial: Material,
+	paths: ScenePaths,
 	fixtureMaterial: Material,
 	place: (piece: Piece) => void,
 	weedsOf: (place: Float32Array, where: Float32Array) => Mesh | undefined,
@@ -407,7 +406,9 @@ function createStretches(
 	function drop(k: number) {
 		const piece = stretches.get(k);
 		if (!piece) return;
-		for (const mesh of piece.meshes) {
+		const [paved, ...beside] = piece.meshes;
+		paths.clear(paved!);
+		for (const mesh of beside) {
 			scene.remove(mesh);
 			mesh.geometry.dispose();
 		}
@@ -415,18 +416,7 @@ function createStretches(
 	}
 	function makeStretch(k: number) {
 		const data = buildStretch(road, k * STRETCH, (k + 1) * STRETCH);
-		const meshes: Mesh[] = [];
-		const asphalt = new BufferGeometry();
-		asphalt.setAttribute(
-			"position",
-			new BufferAttribute(data.asphalt.position, 3),
-		);
-		asphalt.setAttribute("normal", new BufferAttribute(data.asphalt.normal, 3));
-		asphalt.setAttribute("aRoad", new BufferAttribute(data.asphalt.road, 4));
-		asphalt.setAttribute("aEdge", new BufferAttribute(data.asphalt.edge, 4));
-		asphalt.setIndex(new BufferAttribute(data.asphalt.index, 1));
-		asphalt.computeBoundingSphere();
-		meshes.push(new Mesh(asphalt, roadMaterial));
+		const meshes: Mesh[] = [paths.build(data.road)];
 		let fixture: Mesh | undefined;
 		if (data.fixtures.index.length) {
 			const fixtures = new BufferGeometry();

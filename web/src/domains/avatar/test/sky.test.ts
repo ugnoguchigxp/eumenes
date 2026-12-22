@@ -15,8 +15,8 @@ import {
 } from "../sky/lamps";
 import { createModel, modelOf } from "../sky/model";
 import { landStars, starField, starsSeen } from "../sky/stars";
-import { defaultSceneryChoice } from "../train/environment";
-import { atmosphere, inputsOf } from "../train/sky";
+import { defaultSceneryChoice } from "../climate/choice";
+import { atmosphere, inputsOf } from "../climate/atmosphere";
 
 /** Towards `height` degrees up, `around` degrees clockwise from the window's own way (−z). */
 function towards(height: number, around = 0): Vec3 {

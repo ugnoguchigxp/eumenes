@@ -1,4 +1,4 @@
-import { tone } from "../space/looks";
+import { tone } from "../colour";
 import { expect, test } from "vitest";
 import {
 	DEBRIS_COUNT,

@@ -1,8 +1,8 @@
-import { greatDunes, smallDunes } from "../flight/dunes/kinds";
-import { rockStock } from "../flight/dunes/outcrops";
-import { picturesOf } from "../flight/dunes/pictures";
-import { grow } from "../flight/dunes/sand";
-import { greatNames } from "../flight/dunes/sea";
+import { greatDunes, smallDunes } from "../dunes/kinds";
+import { rockStock } from "../dunes/outcrops";
+import { picturesOf } from "../dunes/pictures";
+import { grow } from "../dunes/sand";
+import { greatNames } from "../dunes/sea";
 import { setDesert } from "../flight/ground";
 import { erode } from "../mountains/erosion";
 

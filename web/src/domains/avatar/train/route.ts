@@ -1,5 +1,6 @@
 import { createRandom } from "../backdrop-gl";
 import type { TrainLandscape } from "./environment";
+import { smooth } from "../vector";
 
 /** Metres and seconds throughout. The scenery is made and dropped in pieces of this length. */
 export const CHUNK = 80;
@@ -89,10 +90,6 @@ export function landscapeAt(
 	const kind = stretchOf(seed, k);
 	const prevKind = stretchOf(seed, k - 1);
 	const nextKind = stretchOf(seed, k + 1);
-	const smooth = (a: number, b: number, v: number) => {
-		const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-		return t * t * (3 - 2 * t);
-	};
 	const dPrev = x - boundary(seed, k);
 	const dNext = x - boundary(seed, k + 1);
 	const before = 1 - smooth(-BLEND / 2, BLEND / 2, dPrev);
@@ -106,7 +103,8 @@ export function landscapeAt(
 	// Buffer transitions between city and mountains/fields so skyscrapers never touch bare cliffs.
 	const cityEdge = (other: Landscape) =>
 		kind === "city" && (other === "mountains" || other === "fields");
-	const mtnEdge = (other: Landscape) => kind === "mountains" && other === "city";
+	const mtnEdge = (other: Landscape) =>
+		kind === "mountains" && other === "city";
 	const townBefore = cityEdge(prevKind)
 		? 1 - smooth(-BLEND / 2, BLEND * 0.15, dPrev)
 		: mtnEdge(prevKind)

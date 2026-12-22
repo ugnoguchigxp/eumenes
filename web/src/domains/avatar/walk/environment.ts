@@ -1,9 +1,9 @@
 import {
-	trainSeasons,
-	trainTimes,
-	trainWeathers,
+	scenerySeasons,
+	sceneryTimes,
+	sceneryWeathers,
 	type SceneryChoice,
-} from "../train/environment";
+} from "../climate/choice";
 import type { WalkLand } from "./world";
 
 export { walkLands, type WalkLand } from "./world";
@@ -15,9 +15,9 @@ export { walkLands, type WalkLand } from "./world";
  * `auto` follows the device's clock and date. Saved with the other general settings, apart from
  * the train window's.
  */
-export const walkTimes = trainTimes;
-export const walkSeasons = trainSeasons;
-export const walkWeathers = trainWeathers;
+export const walkTimes = sceneryTimes;
+export const walkSeasons = scenerySeasons;
+export const walkWeathers = sceneryWeathers;
 export const walkPaces = ["walk", "jog", "bike"] as const;
 export type WalkPace = (typeof walkPaces)[number];
 export type WalkChoice = SceneryChoice & { pace: WalkPace; land: WalkLand };

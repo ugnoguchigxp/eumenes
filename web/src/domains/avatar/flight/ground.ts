@@ -3,20 +3,20 @@ import {
 	everywhere,
 	mountainKinds,
 	rangeHeight,
-	siteIn,
 	type Layout,
 	type MountainName,
 	type Stock,
 } from "../mountains";
+import { TILE, noise, type Octave } from "../noise";
+import { smooth } from "../vector";
 import type { FlightCountry } from "./environment";
 import { iceAt } from "./ice";
 import {
 	ROCK_CELL,
-	rocksOver,
-	sandHeight,
-	withRock,
-	type DesertHeights,
-} from "./dunes";
+	createDuneLand,
+	type DuneHeights,
+	type DuneLand,
+} from "../dunes";
 import { bottomOf, isleHeight, isleStock, islesOver, seabed } from "./isles";
 import { OASIS_CELL, oasisAt, withOasis, type Oasis } from "./oasis";
 
@@ -24,84 +24,8 @@ import { OASIS_CELL, oasisAt, withOasis, type Oasis } from "./oasis";
  * The ground the flight crosses, as heights in metres. The same formulas run twice: here, for the
  * flight to keep clear of the ground ahead, and in the vertex shader (heights.ts), which draws it.
  * Only the large shapes are worked out here; the fine ones are allowed for by the clearance.
- *
- * Places are kept as a tile and a position in it, so the numbers stay small however far the flight
- * goes: each noise has a whole number of cells to a tile, and its cells are counted from the tile's.
+ * Places are kept as a tile and a position in it (../noise.ts).
  */
-export const TILE = 4096;
-
-/** The same 32 bits for the same cell, here and in GLSL (unsigned arithmetic). */
-export function hash(x: number, y: number) {
-	let h = (Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841)) >>> 0;
-	h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-	h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
-	return (h ^ (h >>> 15)) >>> 0;
-}
-
-function grad(ix: number, iy: number): [number, number] {
-	const h = hash(ix, iy);
-	return [(h & 0xffff) / 32767.5 - 1, (h >>> 16) / 32767.5 - 1];
-}
-
-/**
- * Gradient noise with `m` cells to a tile, at `x`, `z` metres into the tile `tx`, `tz`: its value,
- * then its slope per metre in x and z (the same sums as `noised` in GLSL).
- */
-export function noised(
-	x: number,
-	z: number,
-	tx: number,
-	tz: number,
-	m: number,
-): [number, number, number] {
-	const cell = TILE / m;
-	const px = x / cell;
-	const pz = z / cell;
-	const fx0 = Math.floor(px);
-	const fz0 = Math.floor(pz);
-	const fx = px - fx0;
-	const fz = pz - fz0;
-	const ix = fx0 + tx * m;
-	const iz = fz0 + tz * m;
-	const ga = grad(ix, iz);
-	const gb = grad(ix + 1, iz);
-	const gc = grad(ix, iz + 1);
-	const gd = grad(ix + 1, iz + 1);
-	const va = ga[0] * fx + ga[1] * fz;
-	const vb = gb[0] * (fx - 1) + gb[1] * fz;
-	const vc = gc[0] * fx + gc[1] * (fz - 1);
-	const vd = gd[0] * (fx - 1) + gd[1] * (fz - 1);
-	const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-	const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-	const dux = 30 * fx * fx * (fx * (fx - 2) + 1);
-	const duz = 30 * fz * fz * (fz * (fz - 2) + 1);
-	const k = va - vb - vc + vd;
-	const v = va + ux * (vb - va) + uz * (vc - va) + ux * uz * k;
-	const d = [0, 1].map(
-		(i) =>
-			ga[i]! +
-			ux * (gb[i]! - ga[i]!) +
-			uz * (gc[i]! - ga[i]!) +
-			ux * uz * (ga[i]! - gb[i]! - gc[i]! + gd[i]!),
-	);
-	const dx = d[0]! + dux * (uz * k + vb - va);
-	const dz = d[1]! + duz * (ux * k + vc - va);
-	return [v, dx / cell, dz / cell];
-}
-
-/** Gradient noise with `m` cells to a tile, at `x`, `z` metres into the tile `tx`, `tz`. */
-export function noise(x: number, z: number, tx: number, tz: number, m: number) {
-	return noised(x, z, tx, tz, m)[0];
-}
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
-
-/** One layer of noise: cells to a tile and metres of height. */
-export type Octave = { m: number; a: number };
-
 /**
  * The mountains (../mountains): those in stock, worn by rivers when the flight is first shown, and
  * how each country sets them down. The sea of clouds has all kinds, a volcano among them; the
@@ -163,7 +87,7 @@ export function setIsle(index: number, height: Float32Array) {
 }
 /** Whether the country's ground is known: the mountains and the dunes take a moment to be made. */
 export const groundReady = (land: FlightCountry) => {
-	if (land === "desert") return made !== undefined;
+	if (land === "desert") return sands !== undefined;
 	const [of, heights] = isMountainous(land)
 		? [stock, massifHeights]
 		: [isleStock, isleHeights];
@@ -286,63 +210,22 @@ export const isles = islesOver((x, z) => {
 });
 
 /**
- * A sand sea: dunes laid across the wind (./dunes), with rock standing out of them here and there
+ * A sand sea: dunes laid across the wind, with rock standing out of them here and there (../dunes)
  * and, seldom, an oasis in a hollow (./oasis.ts).
  */
-export const desert = {
-	/** The floor the sand lies on rolls gently. */
-	floor: { m: 3, a: 26 } as Octave,
-	/** Shifts the dunes a little, so a square of them repeated does not look the same. */
-	warp: [
-		{ m: 6, a: 44 },
-		{ m: 7, a: 44 },
-	] as const,
-	/** Shifts where the fields of dunes meet, so they do not along straight lines. */
-	border: [
-		{ m: 2, a: 2600 },
-		{ m: 3, a: 2600 },
-	] as const,
-};
-
-/** The desert's heights, once made, and what was found in it with them. */
-let made: (DesertHeights & { standing: Layout }) | undefined;
+let sands: DuneLand | undefined;
 const oasesFound = new Map<string, Oasis | undefined>();
 /** Takes the desert's heights, once made. */
-export function setDesert({ dunes, rocks }: DesertHeights) {
-	made = {
-		dunes,
-		rocks,
-		standing: rocksOver(
-			rocks,
-			(x, z) => {
-				const { floor, dunes } = sandAt(x, z);
-				return floor + dunes;
-			},
-			(x, z) => sandAt(x, z).floor,
-		),
-	};
+export function setDesert(heights: DuneHeights) {
+	sands = createDuneLand(heights);
 	oasesFound.clear();
 }
-/** Where the desert's rocks stand (./dunes/outcrops.ts), once it is made. */
-export function desertRocks() {
-	if (!made) throw new Error("The desert is not made yet");
-	return made.standing;
+/** The desert without its oases, once it is made. */
+export function desertLand() {
+	if (!sands) throw new Error("The desert is not made yet");
+	return sands;
 }
 
-/** The desert's floor and the great dunes' height over it, at absolute metres. */
-function sandAt(x: number, z: number) {
-	if (!made) throw new Error("The desert is not made yet");
-	const tx = Math.floor(x / TILE);
-	const tz = Math.floor(z / TILE);
-	const n = ({ m, a }: Octave) =>
-		a * noise(x - tx * TILE, z - tz * TILE, tx, tz, m);
-	const [wx, wz] = desert.warp;
-	const [bx, bz] = desert.border;
-	return {
-		floor: n(desert.floor),
-		dunes: sandHeight(made.dunes, x + n(wx), z + n(wz), x + n(bx), z + n(bz)),
-	};
-}
 const found = <T>(
 	kept: Map<string, T | undefined>,
 	i: number,
@@ -356,37 +239,24 @@ const found = <T>(
 	}
 	return kept.get(key);
 };
-/** The rock in one cell of the desert (./dunes/outcrops.ts), if it holds any. */
-export const desertRock = (i: number, j: number) => siteIn(desertRocks(), i, j);
 /** The oasis in one wide cell of the desert (./oasis.ts), if it holds one. */
 export const desertOasis = (i: number, j: number) =>
-	found(oasesFound, i, j, () =>
-		oasisAt(
-			i,
-			j,
-			(x, z) => {
-				const { floor, dunes } = sandAt(x, z);
-				return floor + dunes;
-			},
-			(x, z) => {
-				const ci = Math.floor(x / ROCK_CELL);
-				const cj = Math.floor(z / ROCK_CELL);
-				for (let b = -1; b <= 1; b++)
-					for (let a = -1; a <= 1; a++) {
-						const rock = desertRock(ci + a, cj + b);
-						if (rock && Math.hypot(rock.x - x, rock.z - z) < 950) return true;
-					}
-				return false;
-			},
-		),
-	);
+	found(oasesFound, i, j, () => {
+		const { sandAt, rockAt } = desertLand();
+		return oasisAt(i, j, sandAt, (x, z) => {
+			const ci = Math.floor(x / ROCK_CELL);
+			const cj = Math.floor(z / ROCK_CELL);
+			for (let b = -1; b <= 1; b++)
+				for (let a = -1; a <= 1; a++) {
+					const rock = rockAt(ci + a, cj + b);
+					if (rock && Math.hypot(rock.x - x, rock.z - z) < 950) return true;
+				}
+			return false;
+		});
+	});
 /** The desert's ground at absolute metres. */
 export function desertAt(x: number, z: number) {
-	const { floor, dunes } = sandAt(x, z);
-	const rock = desertRock(Math.floor(x / ROCK_CELL), Math.floor(z / ROCK_CELL));
-	const h = rock
-		? withRock(made!.standing, made!.rocks, rock, x, z, floor, dunes)
-		: floor + dunes;
+	const h = desertLand().heightAt(x, z);
 	const oasis = desertOasis(
 		Math.floor(x / OASIS_CELL),
 		Math.floor(z / OASIS_CELL),

@@ -1,4 +1,4 @@
-import { common } from "../train/shaders";
+import { common } from "../climate/glsl";
 import { GROWN, KEPT } from "./mesh";
 import { SIDE, VARIANTS } from "./sprays";
 

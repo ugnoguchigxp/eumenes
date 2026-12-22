@@ -3,14 +3,12 @@ import {
 	BufferGeometry,
 	InstancedBufferAttribute,
 	InstancedBufferGeometry,
-	Color,
 	DoubleSide,
 	Float32BufferAttribute,
 	Matrix4,
 	Mesh,
 	type Scene,
 	ShaderMaterial,
-	Vector3,
 	Vector4,
 	type WebGLRenderer,
 } from "three";
@@ -18,26 +16,29 @@ import { createTreeKit } from "../trees/kit";
 import { cardFragment, cardVertex } from "../trees/shaders";
 import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
-import type { Atmosphere } from "../train/sky";
-import { createHalfSky } from "../train/half-sky";
+import type { Atmosphere } from "../climate/atmosphere";
+import { createClimateUniforms } from "../climate/three";
+import { createMeadowUniforms } from "../grass/uniforms";
+import { createScenePaths } from "../paths/three";
+import { createHalfSky } from "../sky/half";
 import { createSceneSky } from "../sky/three";
-import { createWeather } from "../train/weather";
+import { createWeather } from "../weather/three";
 import { createSceneMountains } from "../mountains/three";
-import { bedUniforms } from "./flowers";
-import { createGrassFloor } from "./grass-floor";
 import { setWalkMassif, walkStock } from "./ranges";
 import {
 	fixtureFragment,
 	fixtureVertex,
 	groundFragment,
 	groundVertex,
-	roadFragment,
-	roadVertex,
 	skyFragment,
 	skyVertex,
+	vergeside,
 	waterFragment,
 	waterVertex,
 } from "./shaders";
+import { shape } from "./road";
+import { walkPavings } from "./roadside";
+import { walkShadowMap } from "./shadows";
 import { rings, TREE_STRIDE, type Tile } from "./terrain";
 import type { Place } from "./world";
 
@@ -55,48 +56,15 @@ export function createLooks(
 ) {
 	/** The sky every scene shares; its map colours all that is far off or shines (../sky). */
 	const heaven = createSceneSky(renderer);
-	const grassFloor = createGrassFloor();
+	const climate = createClimateUniforms();
+	const meadow = createMeadowUniforms();
 	const shared = {
 		...heaven.map,
-		uSunDir: { value: new Vector3(0, 1, 0) },
-		uSunColour: { value: new Color() },
-		uSunStrength: { value: 1 },
-		uSkyAmbient: { value: new Color() },
-		uGroundAmbient: { value: new Color() },
-		uFog: { value: new Color() },
-		uGlint: { value: 0 },
-		uFogDistance: { value: 3000 },
-		uNight: { value: 0 },
-		uLit: { value: 1 },
-		uWet: { value: 0 },
-		uCover: { value: 0 },
-		uCloud: { value: 0 },
-		uClock: { value: 0 },
-		uLeaf: { value: new Color() },
-		uEvergreen: { value: new Color() },
-		uBare: { value: 0 },
-		uBlossom: { value: 0 },
-		uAutumn: { value: 0 },
-		uSnowLine: { value: 9000 },
+		...climate.uniforms,
+		...meadow.uniforms,
 		uWaves: { value: 0 },
-		uRain: { value: 0 },
 		uBase: { value: [0, 0] },
 		uCardNear: { value: WHOLE },
-		uSeason: { value: 1 },
-		uGrassHeight: { value: 0.3 },
-		uGrassDry: { value: 0 },
-		uGrassYoung: { value: 0 },
-		uStubble: { value: 0 },
-		uGrassGreen: { value: new Vector3() },
-		uGrassStraw: { value: new Vector3() },
-		uDeadBlade: { value: new Vector4() },
-		uReedCard: { value: 0.5 },
-		uPlume: { value: new Vector4() },
-		uBloom: { value: new Vector3() },
-		uFarGrass: { value: new Vector3() },
-		uFarSilver: { value: new Vector3() },
-		...bedUniforms(() => new Vector4()),
-		uGrassFloor: { value: grassFloor },
 		uShadowMap: { value: null as unknown },
 		uShadowMatrix: { value: new Matrix4() },
 		uShadowStrength: { value: 0 },
@@ -149,11 +117,12 @@ export function createLooks(
 				polygonOffsetUnits: r * 4,
 			}),
 	);
-	const roadMaterial = new ShaderMaterial({
+	const paths = createScenePaths({
 		uniforms: shared,
-		vertexShader: roadVertex,
-		fragmentShader: roadFragment,
-		side: DoubleSide,
+		shape,
+		pavings: walkPavings,
+		beside: vergeside,
+		shadow: walkShadowMap,
 	});
 	const fixtureMaterial = new ShaderMaterial({
 		uniforms: shared,
@@ -193,7 +162,7 @@ export function createLooks(
 		mountains,
 		groundMaterials,
 		waterMaterials,
-		roadMaterial,
+		paths,
 		fixtureMaterial,
 		kit,
 		cardMaterials,
@@ -253,28 +222,10 @@ export function createLooks(
 		},
 		/** Lights everything for `light` here; returns what the trees' pictures are painted for. */
 		light(light: Atmosphere, clock: number, here: Place) {
-			shared.uSunDir.value.set(...light.sun);
-			shared.uSunColour.value.setRGB(...light.sunColour);
-			shared.uSunStrength.value = light.sunStrength;
-			shared.uSkyAmbient.value.setRGB(...light.skyAmbient);
-			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
-			shared.uFog.value.setRGB(...light.horizon);
-			shared.uNight.value = light.night;
-			shared.uGlint.value = light.glint;
-			shared.uLit.value = light.lit;
-			shared.uWet.value = light.wet;
-			shared.uCover.value = light.cover;
-			shared.uCloud.value = light.cloud;
-			shared.uClock.value = clock % 1e5;
-			shared.uLeaf.value.setRGB(...light.leaf);
-			shared.uEvergreen.value.setRGB(...light.evergreen);
-			shared.uBare.value = light.bare;
-			shared.uBlossom.value = light.blossom;
-			shared.uAutumn.value = light.autumn;
+			climate.set(light, clock);
+			meadow.set(light);
 			kit.season(light.season);
-			shared.uSnowLine.value = light.snowLine;
 			shared.uWaves.value = light.waves;
-			shared.uRain.value = light.rain;
 			// Out in the open clear air carries further than a town's: far views stay far. Rain, snow and
 			// mist close them in as they would in the town.
 			const clear = Math.min(1, Math.max(0, (light.visibility - 800) / 1200));
@@ -308,12 +259,12 @@ export function createLooks(
 			for (const material of [
 				...groundMaterials,
 				...waterMaterials,
-				roadMaterial,
 				fixtureMaterial,
 				...cardMaterials,
 			])
 				material.dispose();
-			grassFloor.dispose();
+			paths.dispose();
+			meadow.dispose();
 			mountains.dispose();
 			kit.dispose();
 			card.dispose();

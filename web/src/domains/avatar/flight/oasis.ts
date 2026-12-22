@@ -1,5 +1,6 @@
-import type { HeightAt } from "./dunes";
+import type { HeightAt } from "../dunes";
 import { cellHash } from "../mountains/erosion";
+import { smooth } from "../vector";
 
 /**
  * An oasis, seldom: where the sand lies lowest between the dunes the ground water shows, a small
@@ -98,11 +99,6 @@ export function shoreAt(o: Oasis, x: number, z: number) {
 				0.05 * Math.sin(7 * a + o.a))
 	);
 }
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 
 /** The ground `h` at `x`, `z` with the lake and its hollow in it. */
 export function withOasis(o: Oasis, x: number, z: number, h: number) {

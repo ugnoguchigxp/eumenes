@@ -1,6 +1,6 @@
 import { createRandom } from "../backdrop-gl";
 import { noise2, WATER, type Land } from "./land";
-import { Tree } from "./parts";
+import { Tree } from "../buildings/writer";
 import { mix } from "./route";
 
 /**
@@ -9,7 +9,7 @@ import { mix } from "./route";
  * changes neither where it stands nor which model it is. Past the cards the woods are the
  * ground's own canopy (see land-shaders.ts).
  */
-export { Tree } from "./parts";
+export { Tree } from "../buildings/writer";
 
 /** Bands back from the line, each with its own spacing: closer together near the window. */
 const bands: [number, number, number][] = [

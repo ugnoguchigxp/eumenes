@@ -1,6 +1,7 @@
 import { Scene, ShaderMaterial } from "three";
 import { expect, test } from "vitest";
-import { buildChunk, Kind, landOf, STRIDE } from "../train/city";
+import { Kind, STRIDE } from "../buildings/writer";
+import { buildChunk, landOf } from "../train/city";
 import { defaultTrainChoice, type TrainChoice } from "../train/environment";
 import { createGround } from "../train/ground";
 import { createLand, WATER } from "../train/land";
@@ -11,7 +12,7 @@ import {
 	landscapes,
 	reliefAt,
 } from "../train/route";
-import { atmosphere, inputsOf, lerpInputs } from "../train/sky";
+import { atmosphere, inputsOf, lerpInputs } from "../climate/atmosphere";
 import { buildTile, far, near } from "../train/terrain";
 import { CARDS, SHADES, Tree, trees } from "../train/trees";
 import { modelOf, species } from "../trees/species";

@@ -1,10 +1,13 @@
 import { beforeAll, expect, test } from "vitest";
+import type { Craft, ShoalPlan } from "../shoal/flock";
+import { shoalFish } from "../shoal/kinds";
+import { createShoal, FISH_STRIDE } from "../shoal/rules";
+import { CLEAR } from "../shoal/steer";
 import { bubblesAbout, springsOf } from "../submarine/bubbles";
 import type { Dive } from "../submarine/dive";
 import { floorAt } from "../submarine/ground";
 import { gardenHaunts, siteOf } from "../submarine/growth/site";
 import { poseAt } from "../submarine/journey";
-import { shoalBody } from "../submarine/shoal/body";
 import {
 	floorUnder,
 	MOST,
@@ -14,39 +17,12 @@ import {
 	type Passing,
 } from "../submarine/shoal/plan";
 import { ROOM } from "../submarine/shoal/layer";
-import {
-	CLEAR,
-	createShoal,
-	FISH_STRIDE,
-	shoalFish,
-	type Craft,
-	type ShoalPlan,
-} from "../submarine/shoal/rules";
 import { buildSight } from "../submarine/sights";
+import { away, none, plan, STEP } from "./shoals";
 import { dives, raiseSea } from "./submarine-voyage";
 
 beforeAll(raiseSea, 30_000);
 
-const STEP = 1 / 24;
-const none = new Float32Array(0);
-/** A craft too far off to be minded. */
-const away: Craft = { x: 1e4, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
-
-const plan = (over: Partial<ShoalPlan>): ShoalPlan => ({
-	key: "test",
-	fish: "sardine",
-	mood: "travel",
-	count: 600,
-	seed: 11,
-	at: [0, -40, 0],
-	when: 0,
-	course: [1, 0],
-	half: [6, 2.4, 2.6],
-	axis: [1, 0],
-	size: 0.2,
-	apart: 1.4,
-	...over,
-});
 const craftAt = (dive: Dive, time: number): Craft => {
 	const a = poseAt(dive, time);
 	const b = poseAt(dive, time + 0.25);
@@ -59,68 +35,6 @@ const craftAt = (dive: Dive, time: number): Craft => {
 		vz: (b.z - a.z) * 4,
 	};
 };
-
-test("a travelling shoal swims one way, a ball circles, and the fish of a reef go each their own", () => {
-	const run = (over: Partial<ShoalPlan>) => {
-		const shoal = createShoal(plan(over));
-		const seen: ReturnType<typeof shoal.measure>[] = [];
-		for (let k = 1; k <= 24 * 14; k++) {
-			shoal.step(STEP, k * STEP, away, none);
-			if (k > 24 * 6) seen.push(shoal.measure());
-		}
-		const middle = (list: number[]) =>
-			list.toSorted((a, b) => a - b)[list.length >> 1]!;
-		return {
-			order: middle(seen.map((m) => m.order)),
-			swirl: middle(seen.map((m) => m.swirl)),
-			spread: middle(seen.map((m) => m.spread)),
-		};
-	};
-	const travel = run({});
-	expect(travel.order).toBeGreaterThan(0.8);
-	const ball = run({
-		mood: "ball",
-		count: 1100,
-		half: [2.8, 2.8, 2.8],
-		apart: 1,
-	});
-	expect(ball.swirl).toBeGreaterThan(0.6);
-	expect(ball.order).toBeLessThan(0.3);
-	expect(ball.spread).toBeLessThan(3.5);
-	const reef = run({ mood: "reef", fish: "reef", count: 200, half: [5, 2, 4] });
-	expect(reef.order).toBeLessThan(0.5);
-	expect(reef.spread).toBeLessThan(6);
-});
-
-test("a fright runs through the shoal as a wave, from fish to fish", () => {
-	const shoal = createShoal(plan({ count: 1500, half: [7, 2.4, 2.4] }));
-	for (let k = 1; k <= 48; k++) shoal.step(STEP, k * STEP, away, none);
-	// All calm again, but for the few at one end.
-	shoal.since.fill(1e6);
-	const from = [
-		Math.max(...Array.from(shoal.places).filter((_, i) => i % 3 === 0)),
-		0,
-		0,
-	] as const;
-	expect(shoal.startle(...from, 1.6, [-1, 0.1, 0])).toBeGreaterThan(2);
-	let reached = 0;
-	for (let k = 1; k <= 12; k++) {
-		shoal.step(STEP, 2 + k * STEP, away, none);
-		shoal.since.forEach((since, i) => {
-			if (since > 40) return;
-			reached = Math.max(
-				reached,
-				Math.hypot(
-					shoal.places[i * 3]! - from[0],
-					shoal.places[i * 3 + 1]!,
-					shoal.places[i * 3 + 2]!,
-				),
-			);
-		});
-	}
-	// Half a second on it is metres away, much farther than any of them has swum.
-	expect(reached).toBeGreaterThan(3);
-});
 
 /** One passing, the craft going by: how near a fish comes to it, how many come near, and how many sink into the floor. */
 function pass(dive: Dive, { plan, level }: Passing) {
@@ -220,28 +134,6 @@ test("a shoal is the same for the same dive, and lies clear of the ends where on
 				-poseAt(dive, level).y > 180 ? "lantern" : "sardine",
 			);
 		}
-	}
-});
-
-test("a fish's body is whole: unit length, normals of length one, no corner missing", () => {
-	for (const fish of shoalFish) {
-		const body = shoalBody(fish);
-		const at = body.getAttribute("position");
-		const normal = body.getAttribute("normal");
-		const xs = Array.from({ length: at.count }, (_, i) => at.getX(i));
-		expect(Math.max(...xs)).toBeCloseTo(0.5, 5);
-		expect(Math.min(...xs)).toBeCloseTo(-0.5, 5);
-		for (let i = 0; i < at.count; i++)
-			expect(
-				Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)),
-			).toBeCloseTo(1, 5);
-		const index = Array.from(body.getIndex()!.array);
-		expect(Math.max(...index)).toBeLessThan(at.count);
-		expect(index.length % 3).toBe(0);
-		// Few enough that thousands of them are drawn at once; those that live by the way fewer.
-		expect(index.length / 3).toBeLessThanOrEqual(
-			fish === "bream" || fish === "rattail" ? 160 : 260,
-		);
 	}
 });
 

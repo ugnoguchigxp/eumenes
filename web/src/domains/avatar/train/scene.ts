@@ -1,53 +1,47 @@
 import {
-	BoxGeometry,
-	BufferGeometry,
 	Color,
-	CylinderGeometry,
 	DoubleSide,
-	Float32BufferAttribute,
-	IcosahedronGeometry,
-	InstancedBufferGeometry,
-	InstancedInterleavedBuffer,
-	InterleavedBufferAttribute,
+	Group,
 	Matrix4,
 	Mesh,
 	PerspectiveCamera,
 	Scene,
 	ShaderMaterial,
 	Vector2,
-	Vector3,
 	WebGLRenderer,
 } from "three";
 import {
-	EYE,
-	Kind,
-	STRIDE,
-	Wall,
-	buildChunk,
-	landOf,
-	shapes as shapeNames,
-	type Chunk,
-	type Shape,
-} from "./city";
+	createSceneBuildings,
+	sorted,
+	type SceneBuildings,
+	type Town,
+} from "../buildings/three";
+import { Kind } from "../buildings/writer";
+import type { Atmosphere } from "../climate/atmosphere";
+import { skyFragment, skyVertex } from "../climate/glsl";
+import { createClimateUniforms } from "../climate/three";
 import { createSceneMountains } from "../mountains/three";
-import { setTrainMassif, trainStock } from "./ranges";
-import { CHUNK, CRUISE, type Route } from "./route";
+import { createSceneRocks, type SceneRocks } from "../rocks/three";
+import { createHalfSky } from "../sky/half";
+import { createSceneSky } from "../sky/three";
 import type { TreeStock } from "../trees/stock";
+import { createWeather } from "../weather/three";
+import { createBreakwaters } from "./breakwater";
+import { buildChunk, landOf } from "./city";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
-import { createTrainShadows, type ShadowSource } from "./shadows";
-import { skyFragment, skyVertex } from "./shaders";
-import { solidFragment, solidVertex } from "./solid-shaders";
+import { EYE, STATION, type Chunk } from "./parts";
+import { setTrainMassif, trainStock } from "./ranges";
+import { CHUNK, CRUISE, type Route } from "./route";
+import { createTrainShadows, trainShadowMap } from "./shadows";
+import { shoreLight } from "./shore-light";
+import { alongTheLine } from "./station-light";
 import {
 	createStationSignAtlas,
 	stationSignFragment,
 	stationSignVertex,
 } from "./station-signs";
-import type { Atmosphere } from "./sky";
-import { createHalfSky } from "./half-sky";
-import { createSceneSky } from "../sky/three";
 import { createTrainWater } from "./water";
-import { createWeather } from "./weather";
 
 /**
  * The camera looks level, so walls stand upright, over a field of view taller than the picture;
@@ -59,55 +53,6 @@ const FOV = 56;
 const CROP = 0.78;
 /** Chunks this far either side of the window are kept. */
 const REACH = 260;
-
-/** A unit box, prism and cylinder standing on y = 0, and a faceted ball, shared by every chunk. */
-function bases(): Record<Shape, BufferGeometry> {
-	const box = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-	const prism = new BufferGeometry();
-	// A gable roof: ridge along x, the slopes facing +z and -z, ends closed.
-	const v = [
-		[-0.5, 0, 0.5],
-		[0.5, 0, 0.5],
-		[0.5, 1, 0],
-		[-0.5, 1, 0],
-		[0.5, 0, -0.5],
-		[-0.5, 0, -0.5],
-		[-0.5, 1, 0],
-		[0.5, 1, 0],
-		[-0.5, 0, -0.5],
-		[-0.5, 0, 0.5],
-		[-0.5, 1, 0],
-		[0.5, 0, 0.5],
-		[0.5, 0, -0.5],
-		[0.5, 1, 0],
-	];
-	const index = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 11, 12, 13];
-	prism.setAttribute("position", new Float32BufferAttribute(v.flat(), 3));
-	prism.setIndex(index);
-	const flat = prism.toNonIndexed();
-	flat.computeVertexNormals();
-	prism.dispose();
-	// Angular coastal boulders displaced by deterministic noise, flat-faceted per face.
-	const blob = new IcosahedronGeometry(1, 2).toNonIndexed();
-	const pos = blob.getAttribute("position") as Float32BufferAttribute;
-	for (let i = 0; i < pos.count; i++) {
-		const x = pos.getX(i);
-		const y = pos.getY(i);
-		const z = pos.getZ(i);
-		const n =
-			0.86 +
-			0.16 * Math.sin(x * 3.1 + y * 2.4 + z * 1.9) +
-			0.1 * Math.cos(x * 5.7 - z * 4.3 + y * 2.1);
-		pos.setXYZ(i, x * n, y * n, z * n);
-	}
-	blob.computeVertexNormals();
-	const cylinder = new CylinderGeometry(0.5, 0.5, 1, 20, 1).translate(
-		0,
-		0.5,
-		0,
-	);
-	return { box, prism: flat, cylinder, blob };
-}
 
 function shelterAt(route: Route, distance: number) {
 	const events = route.between(distance - 10, distance + 10);
@@ -132,27 +77,9 @@ function shelterAt(route: Route, distance: number) {
 	};
 }
 
-function createSharedUniforms() {
+/** What the train's shaders ask for besides the land's light (../climate/three.ts). */
+function createOwnUniforms() {
 	return {
-		uSunDir: { value: new Vector3(0, 1, 0) },
-		uSunColour: { value: new Color() },
-		uSunStrength: { value: 1 },
-		uSkyAmbient: { value: new Color() },
-		uGroundAmbient: { value: new Color() },
-		uFog: { value: new Color() },
-		uGlint: { value: 0 },
-		uFogDistance: { value: 1900 },
-		uNight: { value: 0 },
-		uLit: { value: 1 },
-		uWet: { value: 0 },
-		uCover: { value: 0 },
-		uCloud: { value: 0 },
-		uClock: { value: 0 },
-		uLeaf: { value: new Color() },
-		uEvergreen: { value: new Color() },
-		uBare: { value: 0 },
-		uBlossom: { value: 0 },
-		uAutumn: { value: 0 },
 		uField: { value: new Color() },
 		uFieldWater: { value: 0 },
 		uRows: { value: 0 },
@@ -168,128 +95,77 @@ function createSharedUniforms() {
 	};
 }
 
+/** Further along the line than this from the middle of the shadows' map, a chunk casts none on it. */
+const SHADE = 160;
+const isStationSign = (kind: number, flags: number) =>
+	kind === Kind.sign && (flags & STATION) !== 0;
+
+/** The chunks near the window, each made whole and moved past it. */
 function createChunkStore(
 	scene: Scene,
+	casters: Scene,
 	initialRoute: Route,
-	shapes: Record<Shape, BufferGeometry>,
-	materials: Record<Shape, ShaderMaterial>,
-	clearMaterial: ShaderMaterial,
-	stationSignMaterial: ShaderMaterial,
+	buildings: SceneBuildings,
+	stationSigns: ShaderMaterial,
+	breakwaters: ReturnType<typeof createBreakwaters>,
+	rocks: SceneRocks,
 ) {
 	let route = initialRoute;
 	const chunks = new Map<
 		number,
-		{ meshes: Mesh[]; shadows: ShadowSource[]; data: Chunk }
+		{ town: Town; own: Mesh[]; shore: Group; data: Chunk }
 	>();
-	function makeInstanced(
-		shape: Shape,
-		values: Float32Array,
-		material: ShaderMaterial,
-		renderOrder = 0,
-	) {
-		const count = values.length / STRIDE;
-		if (!count) return null;
-		const geometry = new InstancedBufferGeometry();
-		const base = shapes[shape];
-		if (base.index) geometry.setIndex(base.index.clone());
-		geometry.setAttribute("position", base.getAttribute("position").clone());
-		geometry.setAttribute("normal", base.getAttribute("normal").clone());
-		const buffer = new InstancedInterleavedBuffer(values, STRIDE);
-		geometry.setAttribute("aAt", new InterleavedBufferAttribute(buffer, 4, 0));
-		geometry.setAttribute(
-			"aSize",
-			new InterleavedBufferAttribute(buffer, 4, 4),
-		);
-		geometry.setAttribute(
-			"aLook",
-			new InterleavedBufferAttribute(buffer, 4, 8),
-		);
-		geometry.setAttribute(
-			"aGrid",
-			new InterleavedBufferAttribute(buffer, 4, 12),
-		);
-		geometry.instanceCount = count;
-		const mesh = new Mesh(geometry, material);
-		mesh.frustumCulled = false;
-		mesh.renderOrder = renderOrder;
-		scene.add(mesh);
-		return mesh;
-	}
 	function make(index: number) {
 		const data = buildChunk(route, index);
-		const meshes: Mesh[] = [];
-		const shadowSources: ShadowSource[] = [];
-		for (const shape of shapeNames) {
-			const values = data[shape];
-			if (!values.length) continue;
-			if (shape === "box") {
-				const opaque: number[] = [];
-				const clear: number[] = [];
-				const signs: number[] = [];
-				for (let i = 0; i < values.length; i += STRIDE) {
-					const kind = values[i + 7];
-					const flags = Math.round(values[i + 15]!);
-					const dest =
-						kind === Kind.glass && (flags & Wall.clear) !== 0
-							? clear
-							: kind === Kind.sign && (flags & Wall.station) !== 0
-								? signs
-								: opaque;
-					for (let k = 0; k < STRIDE; k++) dest.push(values[i + k]!);
-				}
-				const opaqueMesh = makeInstanced(
-					"box",
-					Float32Array.from(opaque),
-					materials.box,
-				);
-				if (opaqueMesh) {
-					meshes.push(opaqueMesh);
-					shadowSources.push({ mesh: opaqueMesh });
-				}
-				const signMesh = makeInstanced(
-					"box",
-					Float32Array.from(signs),
-					stationSignMaterial,
-					1,
-				);
-				if (signMesh) meshes.push(signMesh);
-				const clearMesh = makeInstanced(
-					"box",
-					Float32Array.from(clear),
-					clearMaterial,
-					2,
-				);
-				if (clearMesh) meshes.push(clearMesh);
-			} else {
-				const mesh = makeInstanced(shape, values, materials[shape]);
-				if (mesh) {
-					meshes.push(mesh);
-					if (shape === "prism" || shape === "cylinder")
-						shadowSources.push({ mesh, prism: shape === "prism" });
-				}
-			}
+		const [box, signs] = sorted(data.box, isStationSign);
+		const town = buildings.build({ ...data, box });
+		const own: Mesh[] = [];
+		if (signs.length) {
+			const mesh = buildings.instanced("box", signs, stationSigns);
+			mesh.renderOrder = 1;
+			own.push(mesh);
 		}
-		chunks.set(index, { meshes, shadows: shadowSources, data });
+		const blocks = breakwaters.place(data.blocks);
+		if (blocks) own.push(blocks);
+		const shore = rocks.place(data.rocks);
+		scene.add(town.group, ...own, shore);
+		casters.add(town.casters);
+		chunks.set(index, { town, own, shore, data });
 	}
 	function drop(index: number) {
 		const chunk = chunks.get(index);
 		if (!chunk) return;
-		for (const mesh of chunk.meshes) {
+		buildings.clear(chunk.town);
+		rocks.clear(chunk.shore);
+		for (const mesh of chunk.own) {
 			scene.remove(mesh);
 			mesh.geometry.dispose();
 		}
 		chunks.delete(index);
 	}
-	function restart(nextRoute: Route) {
-		for (const index of chunks.keys()) drop(index);
-		route = nextRoute;
-	}
-	return { chunks, make, drop, restart };
+	return {
+		chunks,
+		make,
+		drop,
+		/** Moves every chunk to where it stands with the window at `distance`. */
+		move(distance: number) {
+			for (const [index, { town, own, shore }] of chunks) {
+				const x = index * CHUNK - distance;
+				for (const each of [town.group, town.casters, ...own, shore])
+					each.position.x = x;
+				town.casters.visible = Math.abs(x + CHUNK / 2) <= SHADE;
+			}
+		},
+		restart(nextRoute: Route) {
+			for (const index of chunks.keys()) drop(index);
+			route = nextRoute;
+		},
+	};
 }
 
 /**
- * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is four
- * instanced draws (boxes, roofs, cylinders, trees and hills); the sky and the ground are one draw each.
+ * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is a few
+ * instanced draws (boxes, roofs, cylinders); the sky and the ground are one draw each.
  */
 export function createTrainScene(
 	canvas: HTMLCanvasElement,
@@ -309,31 +185,18 @@ export function createTrainScene(
 	const camera = new PerspectiveCamera(FOV, 1, 0.5, 12000);
 	camera.position.set(0, EYE, 0);
 	camera.rotation.set(PITCH, 0, 0);
-	const shapes = bases();
 	/** The sky every scene shares; its map colours all that is far off or shines (../sky). */
 	const heaven = createSceneSky(renderer);
-	const shared = { ...createSharedUniforms(), ...heaven.map };
-	const solid = (defines: Record<string, string>) =>
-		new ShaderMaterial({
-			uniforms: shared,
-			defines,
-			vertexShader: solidVertex,
-			fragmentShader: solidFragment,
-		});
-	const materials: Record<Shape, ShaderMaterial> = {
-		box: solid({}),
-		prism: solid({ PRISM: "1" }),
-		cylinder: solid({ CYLINDER: "1" }),
-		blob: solid({ ROCK: "1" }),
+	const climate = createClimateUniforms();
+	const shared = {
+		...climate.uniforms,
+		...createOwnUniforms(),
+		...heaven.map,
 	};
-	const clearMaterial = new ShaderMaterial({
+	const buildings = createSceneBuildings({
 		uniforms: shared,
-		defines: { CLEAR_GLASS: "1" },
-		vertexShader: solidVertex,
-		fragmentShader: solidFragment,
-		transparent: true,
-		depthWrite: false,
-		side: DoubleSide,
+		shadow: trainShadowMap,
+		surroundings: alongTheLine,
 	});
 	const stationSignAtlas = createStationSignAtlas(renderer);
 	const stationSignMaterial = new ShaderMaterial({
@@ -382,19 +245,18 @@ export function createTrainScene(
 	const shadows = createTrainShadows(renderer, shared, forest.draws);
 	const weather = createWeather(renderer);
 
-	const {
-		chunks,
-		make: makeChunk,
-		drop: dropChunk,
-		restart: restartChunks,
-	} = createChunkStore(
+	const breakwaters = createBreakwaters(shared);
+	const rocks = createSceneRocks({ uniforms: shared, light: shoreLight });
+	const store = createChunkStore(
 		scene,
+		shadows.casters,
 		route,
-		shapes,
-		materials,
-		clearMaterial,
+		buildings,
 		stationSignMaterial,
+		breakwaters,
+		rocks,
 	);
+	const { chunks } = store;
 
 	let width = 1;
 	let height = 1;
@@ -436,7 +298,7 @@ export function createTrainScene(
 			const first = Math.floor((distance - REACH) / CHUNK);
 			const last = Math.floor((distance + REACH) / CHUNK);
 			for (const index of chunks.keys())
-				if (index < first || index > last) dropChunk(index);
+				if (index < first || index > last) store.drop(index);
 			// Nearest the window first, and at most two a frame while moving, so no frame stalls.
 			const missing: number[] = [];
 			for (let index = first; index <= last; index++)
@@ -445,29 +307,10 @@ export function createTrainScene(
 				Math.abs((index + 0.5) * CHUNK - distance);
 			missing.sort((a, b) => away(a) - away(b));
 			for (const index of still ? missing : missing.slice(0, 2))
-				makeChunk(index);
-			for (const [index, chunk] of chunks)
-				for (const mesh of chunk.meshes)
-					mesh.position.x = index * CHUNK - distance;
+				store.make(index);
+			store.move(distance);
 
-			shared.uSunDir.value.set(...light.sun);
-			shared.uSunColour.value.setRGB(...light.sunColour);
-			shared.uSunStrength.value = light.sunStrength;
-			shared.uSkyAmbient.value.setRGB(...light.skyAmbient);
-			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
-			shared.uFog.value.setRGB(...light.horizon);
-			shared.uNight.value = light.night;
-			shared.uGlint.value = light.glint;
-			shared.uLit.value = light.lit;
-			shared.uWet.value = light.wet;
-			shared.uCover.value = light.cover;
-			shared.uCloud.value = light.cloud;
-			shared.uClock.value = clock % 1e5;
-			shared.uLeaf.value.setRGB(...light.leaf);
-			shared.uEvergreen.value.setRGB(...light.evergreen);
-			shared.uBare.value = light.bare;
-			shared.uBlossom.value = light.blossom;
-			shared.uAutumn.value = light.autumn;
+			climate.set(light, clock);
 			shared.uField.value.setRGB(...light.field);
 			shared.uFieldWater.value = light.water;
 			shared.uRows.value = light.rows;
@@ -484,7 +327,6 @@ export function createTrainScene(
 			if (tu)
 				shared.uTunnelSpan.value.set(tu.start - distance, tu.end - distance);
 			else shared.uTunnelSpan.value.set(1e5, -1e5);
-			shared.uFogDistance.value = light.visibility;
 			skyUniforms.uTravel.value = distance % 1e6;
 			skyline.come(clock, still);
 			skyUniforms.uThick.value = light.thick;
@@ -521,10 +363,7 @@ export function createTrainScene(
 					still,
 				},
 			);
-			const shadowSources: ShadowSource[] = [];
-			for (const chunk of chunks.values())
-				for (const src of chunk.shadows) shadowSources.push(src);
-			shadows.update(distance, light, shadowSources);
+			shadows.update(distance, light);
 			camera.position.y = EYE + sway;
 			// The ray through each point of the picture, the top of a taller one (see skyFragment).
 			const tan = Math.tan((FOV * Math.PI) / 360);
@@ -550,14 +389,14 @@ export function createTrainScene(
 		},
 		restart(nextRoute: Route) {
 			route = nextRoute;
-			restartChunks(nextRoute);
+			store.restart(nextRoute);
 			ground.restart(landOf(nextRoute));
 		},
 		dispose() {
-			for (const index of chunks.keys()) dropChunk(index);
-			for (const shape of Object.values(shapes)) shape.dispose();
-			for (const material of Object.values(materials)) material.dispose();
-			clearMaterial.dispose();
+			for (const index of chunks.keys()) store.drop(index);
+			buildings.dispose();
+			breakwaters.dispose();
+			rocks.dispose();
 			stationSignMaterial.dispose();
 			stationSignAtlas.dispose();
 			shadows.dispose();

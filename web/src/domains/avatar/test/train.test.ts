@@ -1,14 +1,9 @@
 import { expect, test } from "vitest";
-import {
-	DECK,
-	EYE,
-	Kind,
-	STRIDE,
-	buildChunk,
-	walledKinds,
-} from "../train/city";
+import { Kind, STRIDE, walledKinds } from "../buildings/writer";
+import { buildChunk } from "../train/city";
+import { DECK, EYE } from "../train/parts";
 import { CHUNK, CRUISE, DWELL, createRide, createRoute } from "../train/route";
-import { daylight } from "../train/sky";
+import { daylight } from "../climate/atmosphere";
 
 test("the line's stations, rivers and tunnels follow the seed, never overlap, and the first comes soon", () => {
 	const route = createRoute(42);

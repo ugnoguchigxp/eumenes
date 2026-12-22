@@ -1,4 +1,4 @@
-import type { HeightAt } from "./dunes";
+import type { HeightAt } from "../dunes";
 import { PALM, PALMS, SHADE_SPAN, palmsOf, type Oasis } from "./oasis";
 import { air, header, shadowGlsl } from "./shaders";
 

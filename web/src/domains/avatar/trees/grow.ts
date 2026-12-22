@@ -13,7 +13,7 @@ import {
 	sub,
 	unit,
 	type V,
-} from "./vector";
+} from "../vector";
 
 /**
  * How a kind of tree grows, in a few numbers. One algorithm (`grow`) serves every kind, from a

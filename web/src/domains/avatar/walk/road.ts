@@ -1,4 +1,7 @@
-import { mixSeed, random } from "../submarine/noise";
+import { countryRoad } from "../paths/kinds";
+import type { PathPoint } from "../paths/lay";
+import { edgeOf as edgeOut, surfaceAt as surfaceOf } from "../paths/section";
+import { mixSeed, random } from "../value-noise";
 import type { Place, World } from "./world";
 
 /**
@@ -9,40 +12,28 @@ import type { Place, World } from "./world";
  * long legs across the slope, joined by tight turns.
  */
 export const STEP = 2;
-/** Half the road's width: two lanes of 2.75 m and a strip outside each edge line. */
-export const HALF = 3.4;
+/** The road across (../paths): on its right, the walker's side, a kerb and a pavement; on its left a ditch. */
+export const shape = countryRoad;
+export const {
+	half: HALF,
+	apron: APRON,
+	kerb: KERB,
+	pavement: PAVEMENT,
+	ditch: DITCH,
+} = shape;
 /** Past the asphalt: the pavement or the ditch, and a strip beyond, as far as the ground stays at the road's level. */
 export const VERGE = 2.8;
-/**
- * Across the road beyond the asphalt. On its right (the walker's side): the gutter's apron, a kerb
- * and the pavement. On its left: the apron, then a ditch, open or with lids on.
- */
-export const APRON = 0.3;
-export const KERB = 0.15;
-export const PAVEMENT = 2;
-export const DITCH = 0.45;
+/** Metres from its middle to where the verge ends and the meadow begins. */
+export const VERGE_END = HALF + VERGE;
 /** How far the road leans into a bend at `p`: the fall across it for each metre. */
 export const bankOf = (p: RoadPoint) => clamp(p.curve * 3.5, -0.06, 0.06);
-/**
- * The road's surface `u` metres right of its centre at `p`, over the centre line's height: the
- * asphalt's crown and bank, out to its edge, and on the right the pavement up on its kerb.
- */
-export function surfaceAt(p: RoadPoint, u: number) {
-	const at = clamp(u, -HALF, HALF);
-	const asphalt = 0.03 - 0.02 * Math.abs(at) - bankOf(p) * at;
-	return u > HALF + APRON ? asphalt + KERB + 0.015 : asphalt;
-}
+/** The road's surface `u` metres right of its centre at `p`, over the centre line's height. */
+export const surfaceAt = (p: RoadPoint, u: number) =>
+	surfaceOf(shape, u, bankOf(p));
 /** How far out the road's hard edge is on `side` (1: its right, with the pavement). */
-export const edgeOf = (side: number) =>
-	side > 0 ? HALF + APRON + PAVEMENT + 0.1 : HALF + APRON + DITCH + 0.12;
+export const edgeOf = (side: number) => edgeOut(shape, side);
 
-export type RoadPoint = {
-	s: number;
-	x: number;
-	z: number;
-	y: number;
-	/** Radians from +x towards +z. */
-	heading: number;
+export type RoadPoint = PathPoint & {
 	/** 1/m; positive bends towards +z (to the right going +x). */
 	curve: number;
 	grade: number;

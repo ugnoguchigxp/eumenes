@@ -1,6 +1,6 @@
 import type { FlightCountry } from "./environment";
 import { clouds } from "./ground";
-import { RIPPLES } from "./dunes";
+import { sandSkinGlsl } from "../dunes";
 import { desertLandGlsl, landGlsl, seaStateGlsl, swellGlsl } from "./heights";
 import { iceSurfaceGlsl } from "./ice";
 import { isleGlsl } from "./isles";
@@ -14,21 +14,6 @@ import { waterGlsl, waterKinds } from "../waters";
  */
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
-
-/** Turns n by a height pattern whose slope is `slope` (per metre, in x and z). */
-export const bendGlsl = /* glsl */ `
-vec3 bent(vec3 n, vec2 slope) {
-	return normalize(n + vec3(-slope.x, 0.0, -slope.y));
-}
-/** Turns n by a height pattern laid on the surface, whose slope in 3D is \`slope\`. */
-vec3 bent3(vec3 n, vec3 slope) {
-	return normalize(n - (slope - dot(slope, n) * n));
-}
-/** How much of a pattern of this wavelength (metres) still shows, given the pixel's footprint. */
-float shows(float wavelength, float footprint) {
-	return 1.0 - smoothstep(0.15, 0.35, footprint / wavelength);
-}
-`;
 
 /**
  * Where snow lies on the mountains, metres: lower over the sea of clouds, whose peaks stand out
@@ -376,36 +361,7 @@ uniform float uTime;
 /** The palms' shade over the nearest oasis (./palms.ts), and where that lies (z: 0 when there is none). */
 uniform sampler2D uShade;
 uniform vec3 uShadeAt;
-uniform highp sampler2DArray uRipples;
-/**
- * Soft streaks along \`way\` (in the field's frame), \`wide\` metres across and \`far\` long: how much
- * there (-1 to 1), then the same as a slope across them. The way is one of sixteen, two blended, so
- * a streak keeps its place while the slope it runs down turns.
- */
-vec3 streaks(vec2 way, float wide, float far, vec2 dx, vec2 dy) {
-	float turn = atan(way.y, way.x) * ${(8 / Math.PI).toFixed(5)};
-	float k = floor(turn);
-	float w = smoothstep(0.25, 0.75, turn - k);
-	vec3 sum = vec3(0.0);
-	for (int i = 0; i < 2; i++) {
-		float share = i == 0 ? 1.0 - w : w;
-		if (share <= 0.0) continue;
-		float a = (k + float(i)) * ${(Math.PI / 8).toFixed(6)};
-		vec2 d = vec2(cos(a), sin(a));
-		mat2 on = mat2(-d.y / wide, d.x / far, d.x / wide, d.y / far);
-		float s = textureGrad(uRipples, vec3(on * inField * 0.01, 0.0), on * dx * 0.01, on * dy * 0.01).w;
-		sum += share * s * vec3(1.0, -d.y, d.x);
-	}
-	return sum;
-}
-/** Sand of one colour, a shade paler or redder from place to place. */
-vec3 sandColour(vec2 q, float dunes, float slope) {
-	float patches = noised(q, 23).x;
-	vec3 c = mix(vec3(0.44, 0.255, 0.13), vec3(0.475, 0.3, 0.17), smoothstep(-0.45, 0.45, patches));
-	// Between the dunes it is coarser and greyer; on the slip faces loose and pale.
-	c = mix(c, vec3(0.385, 0.275, 0.19), 0.55 * (1.0 - smoothstep(0.5, 11.0, dunes + 3.0 * patches)));
-	return c * (1.0 + 0.06 * smoothstep(0.45, 0.6, slope));
-}
+${sandSkinGlsl}
 /** Metres from the lake's shore, below 0 on the water. */
 float offShore = 0.0;
 /** The sky, and what stands on the shore the ray comes to, as high up as it is there. */
@@ -453,58 +409,9 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	}
 	sun *= 1.0 - 0.8 * grove;
 	if (shore < 0.0) return lake(q, dx, dy, view, dist, footprint, sun, shore);
-	float slope = length(land.yz);
-	float rock = smoothstep(-1.8, 0.4, bare + 1.5 * noised(q, 331).x);
-	// The sand banked up against a rock lies gently, however steep the rock goes on under it.
-	float most = mix(1.0, min(1.0, 0.15 / max(slope, 1e-3)), smoothstep(-5.0, -3.0, bare) * (1.0 - rock));
-	land.yz *= most;
-	slope *= most;
-	vec3 n = normalize(vec3(-land.y, 1.0, -land.z));
-	vec3 albedo = sandColour(q, dunes, slope);
-	float loose = (1.0 - rock) * smoothstep(6.0, 30.0, shore);
-	if (loose > 0.0 && footprint < 3.0) {
-		dx = fieldTurn * dx;
-		dy = fieldTurn * dy;
-		float sliding = smoothstep(0.46, 0.56, slope);
-		// (Where two fields of dunes run into each other there are none: each has its own.)
-		float within = smoothstep(0.55, 0.8, ofField);
-		vec2 on = vec2(0.0);
-		// The wind draws long, faint streaks over the open sand.
-		vec3 drawn = streaks(vec2(1.0, 0.0), 2.4, 34.0, dx, dy) + 1.4 * streaks(vec2(1.0, 0.2), 9.0, 120.0, dx, dy);
-		on += drawn.yz * 0.011 * (1.0 - sliding) * within;
-		albedo *= 1.0 + 0.02 * drawn.x * (1.0 - sliding) * within;
-		// Down the slip faces it has run in tongues.
-		if (sliding > 0.0) {
-			vec3 run = streaks(fieldTurn * land.yz, 0.55, 16.0, dx, dy) + 0.8 * streaks(fieldTurn * land.yz, 2.2, 40.0, dx, dy);
-			on += run.yz * 0.025 * sliding * within;
-			albedo *= 1.0 + 0.02 * run.x * sliding * within;
-		}
-		// Ripples across the wind, bending a little: in some reaches the sand is covered with them, in
-		// others there is hardly a trace.
-		float reach = smoothstep(-0.12, 0.4, noised(q, 9).x + 0.35 * noised(q, 37).x);
-		float rippled = (0.06 + 0.94 * reach) * (1.0 - smoothstep(0.38, 0.5, slope)) * within;
-		if (rippled > 0.0 && footprint < 0.9) {
-			vec2 bend = 5.0 * vec2(noised(q, 41).x, noised(q, 29).x);
-			vec4 r = textureGrad(uRipples, vec3((inField + bend) / ${RIPPLES}.0, 0.0), dx / ${RIPPLES}.0, dy / ${RIPPLES}.0);
-			on += r.yz * rippled;
-			albedo *= 1.0 + (3.0 * r.x + 0.04 * r.w) * rippled;
-		}
-		n = bent(n, (on * loose) * fieldTurn);
-	}
-	if (rock > 0.0) {
-		// Bare rock: dark beds with paler ones between, cracks taken across the face they are on, and
-		// sand on every ledge that holds it.
-		vec4 r1 = sided(vPos, n, 199);
-		vec4 r2 = sided(vPos, n, 683);
-		vec4 r3 = sided(vPos, n, 1777);
-		vec3 face = bent3(n, (-sign(r1.x) * r1.yzw * 3.0 * shows(20.0, footprint) - sign(r2.x) * r2.yzw * 1.3 * shows(6.0, footprint) + r3.yzw * 0.45 * shows(2.3, footprint)) * rock);
-		float beds = sin((vPos.y + 4.0 * r1.x) * 0.62) * 0.5 + 0.5;
-		vec3 stone = mix(vec3(0.105, 0.07, 0.05), vec3(0.2, 0.135, 0.09), 0.55 * beds + 0.45 * smoothstep(-0.4, 0.5, r1.x + 0.5 * r2.x));
-		stone *= 0.8 + 0.4 * smoothstep(-0.5, 0.5, r2.x);
-		float held = smoothstep(0.72, 0.9, n.y + 0.12 * r1.x) * (1.0 - smoothstep(20.0, 60.0, bare) * 0.6);
-		albedo = mix(albedo, mix(stone, albedo * 0.94, held * 0.85), rock);
-		n = normalize(mix(n, face, 1.0 - 0.7 * held));
-	}
+	Sand on = sandSkin(vPos, land, bare, dunes, dx, dy, footprint, smoothstep(6.0, 30.0, shore));
+	vec3 albedo = on.colour;
+	vec3 n = on.normal;
 	if (shore < 130.0) {
 		// Round the water: damp sand, reeds at its edge, then grass in tufts, thinning out.
 		float b1 = noised(q, 331).x;
@@ -519,14 +426,14 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	float ndl = max(dot(n, uSunDir), 0.0);
 	// A slip face that falls away from the sun lies in the shade of its own crest, which is sharper
 	// than the map the shadows are cast by.
-	float away = smoothstep(0.44, 0.52, slope) * (1.0 - rock) * smoothstep(0.1, 0.5, dot(land.yz, uSunDir.xz) / max(slope * length(uSunDir.xz), 1e-3));
+	float away = smoothstep(0.44, 0.52, on.steep) * (1.0 - on.rock) * smoothstep(0.1, 0.5, dot(on.slope, uSunDir.xz) / max(on.steep * length(uSunDir.xz), 1e-3));
 	sun *= mix(1.0, smoothstep(0.02, 0.3, ndl), away);
 	// The sky's light, and the sun's thrown back up off sand all round: warm in the shade.
 	vec3 c = albedo * (sunLight() * ndl * sun
 		+ ambientOn(n) * 0.62 * (1.0 - 0.5 * under) * (1.0 + 0.7 * dot(n.xz, uSunDir.xz))
 		+ sunLight() * smoothstep(0.0, 0.45, uSunDir.y) * vec3(0.44, 0.29, 0.16) * (0.62 - 0.4 * n.y) * 0.62);
 	// Grazing light picks out the crests.
-	float rim = pow(1.0 - max(dot(n, view), 0.0), 4.0) * 0.08 * (1.0 - rock);
+	float rim = pow(1.0 - max(dot(n, view), 0.0), 4.0) * 0.08 * (1.0 - on.rock);
 	return c + sunLight() * sun * rim * albedo * max(ndl + 0.3, 0.0);
 }
 `,

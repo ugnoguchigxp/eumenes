@@ -1,6 +1,6 @@
 import type { FlightCountry } from "./environment";
+import { TILE } from "../noise";
 import {
-	TILE,
 	clouds,
 	desertOasis,
 	footing,
@@ -11,6 +11,7 @@ import {
 } from "./ground";
 import { greatIsles } from "./isles";
 import { OASIS_CELL } from "./oasis";
+import { smooth } from "../vector";
 
 /**
  * How each country is flown: metres a second, the height kept over the ground ahead, the lowest
@@ -110,10 +111,6 @@ export const flying: Record<
  */
 export function overDeck(t: number, phase = 0) {
 	const ph = ((((t + 63) % 90) + 90) % 90) / 90;
-	const smooth = (a: number, b: number, x: number) => {
-		const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
-		return u * u * (3 - 2 * u);
-	};
 	const down = smooth(0.05, 0.15, ph) * (1 - smooth(0.3, 0.42, ph));
 	return 70 + 60 * Math.sin(t / 27 + phase) - 260 * down;
 }
@@ -126,10 +123,6 @@ export function overDeck(t: number, phase = 0) {
  */
 export function overSea(t: number, phase = 0) {
 	const ph = ((((t + 95) % 110) + 110) % 110) / 110;
-	const smooth = (a: number, b: number, x: number) => {
-		const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
-		return u * u * (3 - 2 * u);
-	};
 	const up = smooth(0.0, 0.18, ph) * (1 - smooth(0.36, 0.52, ph));
 	return 16 + 4 * Math.sin(t / 11 + phase) + 44 * up;
 }
@@ -140,10 +133,6 @@ export function overSea(t: number, phase = 0) {
  */
 export function overFjord(t: number, phase = 0) {
 	const ph = ((((t + 60) % 130) + 130) % 130) / 130;
-	const smooth = (a: number, b: number, x: number) => {
-		const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
-		return u * u * (3 - 2 * u);
-	};
 	const up = smooth(0.0, 0.16, ph) * (1 - smooth(0.24, 0.42, ph));
 	return 60 + 15 * Math.sin(t / 17 + phase) + 560 * up;
 }

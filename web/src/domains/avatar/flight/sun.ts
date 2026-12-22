@@ -1,6 +1,6 @@
-import { WIND } from "./dunes";
+import { WIND } from "../dunes";
 import { landLamp, moonOn } from "../sky/lamps";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import type { FlightCountry } from "./environment";
 
 /**
@@ -13,7 +13,7 @@ const SUN_HIGHEST = (40 * Math.PI) / 180;
 
 /**
  * Over the desert it stands lower still, and always in the same quarter, 40 degrees off the line
- * the wind blows along (./dunes/sea.ts): the wind lays every slip face on the lee side, so those
+ * the wind blows along (../dunes/sea.ts): the wind lays every slip face on the lee side, so those
  * lie in shade while the long windward slopes are lit aslant, dunes and ripples alike. Were the two
  * in one line, or square to each other, there would be no light and shade to tell the dunes by.
  */

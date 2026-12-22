@@ -4,7 +4,7 @@ import { Skin, type GrowthShape, type Tuft } from "./growth/kinds";
 import { mixSeed, random } from "./noise";
 import { vary, type Options, type Part, type Parts } from "./parts";
 import type { Rgb } from "./optics/kinds";
-import type { ShoalFish } from "./shoal/flock";
+import type { ShoalFish } from "../shoal/kinds";
 
 /** What every sight is built with: the kinds of thing a build holds, its colours, and growth. */
 

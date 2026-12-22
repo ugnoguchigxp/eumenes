@@ -8,7 +8,7 @@ import { MIDDLE_END } from "./order";
 
 /**
  * The larger animals round the boat, moved every frame (the shoals of small fish have their own
- * thread, ./shoal): a school of tuna that swerves from the boat, a pod of dolphins, a whale, jellyfish drifting, the odd
+ * thread, ../shoal): a school of tuna that swerves from the boat, a pod of dolphins, a whale, jellyfish drifting, the odd
  * fish of the deep crossing the lamps. Each kind is drawn in one instanced draw; this fills its
  * numbers: where (and how large), which way it swims, its colour and how fast it beats its tail.
  */

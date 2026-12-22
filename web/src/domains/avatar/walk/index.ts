@@ -1,5 +1,5 @@
 import { drawingRatio } from "../pixels";
-import { createSceneryClock } from "../scenery-clock";
+import { createSceneryClock } from "../climate/clock";
 import { defaultWalkChoice, type WalkChoice } from "./environment";
 import { createRoad } from "./road";
 import type { WalkScene } from "./scene";

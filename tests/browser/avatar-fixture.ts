@@ -27,7 +27,7 @@ export function buildAvatarFixture() {
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
  b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
- const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","flight/dunes/dune-worker.ts","submarine/shoal/shoal-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
+ const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","dunes/dune-worker.ts","shoal/shoal-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
 		],
 		{ stdio: "pipe" },

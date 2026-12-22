@@ -14,7 +14,7 @@ import {
 	sub,
 	unit,
 	type V,
-} from "./vector";
+} from "../vector";
 
 /** How a kind bears its foliage: leafy twigs ("sprays"), each a picture (sprays.ts) growing out of a branch. */
 export type Foliage = {

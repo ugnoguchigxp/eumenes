@@ -1,0 +1,335 @@
+# 背景テーマの部品
+
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・草と花・道・砂丘・魚群・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+
+場所は `web/src/domains/avatar/` です。
+
+## 決まり
+
+- 部品はテーマを知らない。テーマは他のテーマを知らない。`test/parts-boundary.test.ts` が import を読んで確かめる。
+- 1つの部品は「数値の表（`kinds.ts`）→ 形の計算 → 描画の入口（`three.ts`）」に分かれる。形の計算は three.js も画面も使わないので、固定試験や Web Worker、three.js を使わないテーマ（飛行）からも呼べる。
+- 単位はメートル、+y が上。
+- 乱数は使う側が渡す。同じ番号からは同じ形ができる。
+- 作ったものは `dispose()` で消す。
+
+## 一覧
+
+| 部品 | 入口 | 渡すもの | 返るもの |
+| --- | --- | --- | --- |
+| 時刻・季節・天候 | `climate/clock.ts` の `createSceneryClock()` | 選択（`SceneryChoice`）と経過秒 | その時の光と天候の値（`Atmosphere`）。切り替えは6秒かけてつなぐ |
+| 陸の光 | `climate/three.ts` の `createClimateUniforms()`、`climate/glsl.ts` の `common` | `Atmosphere` | 材質に入れる uniforms と、光・かすみ・濡れ・積雪の GLSL |
+| 空 | `sky/three.ts` の `createSceneSky(renderer)`・`createSceneStars()` | 太陽と月の状態 | 空を描く uniforms、色を拾う地図、星 |
+| 空と雲と遠い山を半分の細かさで描く | `sky/half.ts` の `createHalfSky(renderer, sky, material)` | 空の材質 | 場面に入れる mesh と、毎コマの `render` |
+| 雲 | `clouds/sky.ts` の `createSkyClouds(renderer)` | 見る向き・場所・天候 | 雲の絵 |
+| 山 | `mountains/three.ts` の `createSceneMountains(renderer, stock, made)` | 山の種類と番号の一覧 | 地面の高さの uniforms と、空に描く遠い山並み |
+| 水 | `waters/three.ts` の `createSceneWaters(renderer)` | 水の種類（`waterKinds`） | 波と泡の uniforms |
+| 木 | `trees/stock.ts` の `treeStock()`、`trees/kit.ts` の `createTreeKit(...)` | 木の並び（1本が8個の数値） | 幹・葉・影・遠くの札 |
+| 雨・雪・窓の水滴 | `weather/three.ts` の `createWeather(renderer, glass)` | `Atmosphere` と見る側の速さ | 場面を描いたあとの仕上げまで |
+| 岩 | `rocks/scatter.ts` の `scatter(...)`、`rocks/three.ts` の `createSceneRocks(...)` | 種類・置き方・地面の高さ | [岩](#岩) |
+| 建物 | `buildings/town.ts` の `layBlocks(...)`、`buildings/three.ts` の `createSceneBuildings(...)` | 地区・長さ・奥行き | [建物](#建物) |
+| 草と花 | `grass/uniforms.ts` の `createMeadowUniforms()`、`grass/three.ts` の `createGrass(...)`、`grass/glsl.ts` の `meadowGround(verge)` | 季節、道の端の位置、地面の高さ | [草と花](#草と花) |
+| 道 | `paths/lay.ts` の `layPath(...)`、`paths/three.ts` の `createScenePaths(...)` | 道筋、舗装の種類、道ばたの地面の色 | [道](#道) |
+| 砂丘 | `dunes/three.ts` の `createSceneDunes(renderer)`、`dunes/index.ts` の GLSL | 見る場所 | [砂丘](#砂丘) |
+| 魚群 | `shoal/three.ts` の `createSceneShoals(...)` | 群れの並び、水中の光、いちばん多いときの数 | [魚群](#魚群) |
+| 宇宙船と施設 | `craft/three.ts` の `buildCraft(kind, design)` | 種類と番号 | [宇宙船と施設](#宇宙船と施設) |
+| 影 | `sun-shadows.ts` の `createSunShadows(renderer, uniforms, map)` | 影の地図の大きさ | 影を落とすものを入れる `casters` |
+
+## 岩
+
+岩は、かたまりを平面で切って作ります。切った面がそのまま形になるので、1つの岩は多くて90頂点、岩の山は多くて170頂点です。種類ごとに、1つの岩が4形、積み重なった山が3形あり、向き・大きさ・高さ・明るさを変えて使い回します。形は最初に使うときに作られ、4種類の全部で約40 ms です。
+
+| 種類 | 見え方 |
+| --- | --- |
+| `granite` 花崗岩 | 角の丸い灰色の岩。黒い粒 |
+| `basalt` 玄武岩 | 角の鋭い、背の高い暗い岩 |
+| `sandstone` 砂岩 | 平たい赤茶の岩。層ごとに段がつく |
+| `limestone` 石灰岩 | 淡い灰色の丸い岩。穴としみ |
+
+| 置き方 | |
+| --- | --- |
+| `single` | 1つだけ |
+| `heap` | 崩れて積もった山と、まわりへ転がった石 |
+| `outcrop` | 地面から生えた岩場。傾きと割れ目の向きがそろう |
+| `pebbles` | 小石を散らす |
+
+```ts
+const rocks = createSceneRocks({
+	uniforms,
+	// 岩は色・凹凸の向き・粗さを出し、光はテーマが当てる
+	light: /* glsl */ `
+${common}
+vec3 lit(Rock rock, vec3 world) {
+	float sun = max(dot(rock.normal, uSunDir), 0.0) * uSunStrength;
+	return rock.colour * (uSkyAmbient * rock.open + uSunColour * sun);
+}`,
+});
+const heap = scatter({
+	kind: "granite",
+	pattern: "heap",
+	at: [12, -30], // 中心の x と z
+	across: 6, // 全体の幅
+	ground: (x, z) => land.height(x, z),
+	random,
+});
+const group = rocks.place(heap);
+scene.add(group); // 動かしてよいが、回さない
+rocks.clear(group); // 使い終わったら
+```
+
+岩の上に何かを置くとき：
+
+- `topAt(rocks, x, z)`：その場所で一番上の岩の面の高さと向き。岩がなければ `null`。描いた面と同じ三角形から求めるので、ずれは1 mm 以内。
+- `pointsOn(rock, count, ground, random)`：地面から出ていて上を向き、上に岩がかぶさっていない面に、むらなく散らした場所。
+
+自分の描き方を持つテーマは、`rockShape(kind, number)` の形と `rockGlsl(kind)` の表面だけを使えます。影は、`geometryOf(rocks)` を影用の材質で `casters` に入れると落ちます。
+
+## 建物
+
+街は「地区 → 通りと街区 → 敷地 → 建てるもの → 箱・屋根・円柱の並び」の順に決まります。窓・部屋・看板の絵は形を作らず、壁の面に描きます。陸の光は部品が当てます（窓の映り込みと夜の明かりが空の色と一体のため）。
+
+地区は `office`（オフィス）・`shopping`（商店）・`dense`（密集）・`redevelop`（再開発）・`suburb`（郊外）・`works`（工場）・`country`（田園）の7つです。
+
+```ts
+const out = createWriter();
+// 長さ120 m、奥行き60 m の街区。場所と向きはここで付ける
+const here = out.turned({ at: [x, ground, z], yaw });
+for (const lot of layBlocks({
+	from: 0,
+	to: 120,
+	front: [2, 4], // 手前の端から最初の敷地まで
+	back: 60,
+	district: "suburb",
+	urban: () => 0.4, // 街の込み具合。0〜1
+	random,
+})) {
+	const own = createRandom(lot.seed);
+	const plan = planOf(lot, { random: own, near: true });
+	if (plan) building(here, plan, own);
+}
+
+const buildings = createSceneBuildings({ uniforms, shadow: shadowMap });
+const town = buildings.build(out.values);
+scene.add(town.group);
+shadows.casters.add(town.casters);
+buildings.clear(town); // 使い終わったら
+```
+
+- 街は x に沿って並び、手前の通りが +z 側、奥が −z 側です。`turned` は重ねて使えます。
+- `near: true` は、手すり・室外機・配管まで形で作ります。遠くの建物は `false` にします。
+- 庭の木は `out.trees` に入ります。木の部品へ渡します。
+- 建てられない敷地（川・線路・斜面）を飛ばす判断は、使う側がします。
+- `surroundings` に GLSL を渡すと、テーマの明かりや床の模様を足せます。車窓は駅とトンネルの灯り、ホームの床と天井に使っています（`train/station-light.ts`）。
+
+## 草と花
+
+草原は、近くの草株と、草が届かない遠くの地面の絵がひと続きに見えるように、地面の材質と草の mesh の両方で描きます。どちらも同じ季節の値を読みます。道に沿った草原を前提にしているので、道の中心からの距離を渡します。
+
+| 季節 | 草 | 花壇の花（道から少し離れた群れ） | 道ばた |
+| --- | --- | --- | --- |
+| 春（4月中ごろ） | 低い若草、たんぽぽ | 菜の花、ネモフィラ | |
+| 夏（7月） | 背の高い緑、ねこじゃらし、ハルジオン | ひまわり、紫陽花 | |
+| 秋（10月） | 枯れはじめ、すすき | コスモス | 9月後半は彼岸花 |
+| 冬（1月） | 刈り株 | | 水仙 |
+
+```ts
+const VERGE = 1.8; // 道の中心から、道ばたが終わって草原が始まる所まで
+const meadow = createMeadowUniforms();
+// 陸の光・空の地図・影の値と、季節の値
+const uniforms = { ...climate.uniforms, ...sky.map, ...shadowValues, ...meadow.uniforms };
+const grass = createGrass({ uniforms, verge: VERGE, shadow: shadowMap });
+scene.add(...grass.meshes);
+
+// 毎コマ
+meadow.set(light); // Atmosphere。季節・雪の高さ・雨
+grass.update({
+	eye: [x, z],
+	forward: [dx, dz],
+	base: [baseX, baseZ], // 場面の座標の原点。動かさないなら [0, 0]
+	ground(x, z, into) {
+		into[0] = land.height(x, z);
+		into[1] = distanceToPath(x, z); // 道の中心からの距離
+		into[2] = 0; // 木の下なら1
+		into[3] = 1; // 草が生えるなら1、道や水の上は0
+		return true; // 地面がまだできていない所は false。あとでもう一度聞かれる
+	},
+});
+```
+
+地面の材質には `meadowGround(VERGE)` を入れ、`meadowGround(...)` の色を使います。足もとは `grassFloor` の草の敷き藁を重ねます。書き方は見本の `showMeadow` にあります。
+
+- 花壇は、道の中心から `verge` + 約22 m までに出ます。道のない草原では、どこでも同じ距離（例えば `verge + 5`）を返すと、全体に花壇が散ります。
+- `grass.placed(place, where)` は、道の割れ目や縁の雑草のように、1株ずつ場所を決めて植えるときに使います。
+- 地面を作り直したときは `grass.reset()` を呼びます。
+
+## 道
+
+車道と、人が歩く道です。舗装は4種類あり、車道の横の歩道にも、草原などを通る1本の道にも使えます。雨で濡れて空を映します。雪は、車道では車の通った跡、1本の道では人の歩いた跡だけ薄くなり、車道の横の歩道には一面に積もります。陸の光は部品が当てます。
+
+| 舗装 | 見え方 | 1本の道のとき |
+| --- | --- | --- |
+| `asphalt` アスファルト | 車道より細かい粒の、淡い灰色 | 幅2 m、縁石あり |
+| `tiles` タイル調 | 20×10 cm のブロックを半分ずつずらして敷く | 幅2 m、縁石あり |
+| `stones` 石畳 | 大きさのそろわない切り石。目地と、人の踏まない端に苔 | 幅1.8 m、縁石あり |
+| `earth` 土 | 踏み固められた真ん中が淡く、端は暗い。小石が混じり、雨で水たまりができる | 幅1.1 m、縁石なし。草が端から入り込む |
+
+車道は2車線で、継ぎ当て・ひび・タイヤの跡・白線があります。左右それぞれに、歩道（`pavement`）・側溝（`ditch`）・何もない道ばた（`verge`）を選べます。中央線は破線・黄色の実線・白の実線、側溝はふたの有無を、場所ごとに変えられます。
+
+```ts
+const shape = footpath("stones"); // 車道は { ...countryRoad, left: "pavement" } など
+const line = pathThrough([[-24, y0, 9], [7, y1, -2], [70, y2, -14]]); // 通る場所。x, y, z
+const paths = createScenePaths({
+	uniforms, // 陸の光・空の地図・影の値と、beside が読む値
+	shape, // 車道なら pavings: ["tiles"] のように、歩道の舗装も渡す
+	shadow: shadowMap,
+	// 道ばたの地面の色。道の端へ入り込む。草原ならこの2つ
+	beside: `${meadowGround(VERGE)}${verge}`,
+});
+const mesh = paths.build(layPath(line, () => footpathSection(shape)));
+scene.add(mesh);
+paths.clear(mesh); // 使い終わったら
+
+// 地面は、道の下で沈め、道の端で道の高さに合わせる
+const bed = createBed(line, shape);
+const y = bed.ground(x, z, land.height(x, z));
+bed.nearest(x, z).away; // 道の中心からの距離。草の部品へ渡す
+```
+
+車道の断面は、場所ごとに変えられます。
+
+```ts
+layPath(points, (p) =>
+	roadSection(countryRoad, {
+		bank: 0.03, // 曲がりでの傾き。右へ1 m で下がる高さ
+		line: Line.yellow,
+		lidded: true,
+		paving: p.s < 1200 ? "tiles" : "asphalt",
+	}),
+);
+```
+
+- 車道では、歩道に使う種類を `createScenePaths` の `pavings` に全部入れます。入れた種類だけがシェーダーに入ります。1本の道では、その道の舗装が入るので省けます。
+- 1本の道の途中で舗装を変えられるのは、縁石の有無と幅が同じときだけです（このときも `pavings` に全部入れます）。石畳から土の細道へ変えるときは、道を2本に分けて端を合わせます。
+- `pathThrough` は通る場所を滑らかにつなぎ、約1 m ごとの点にします。進路を自分で決めるテーマは、`PathPoint` の並びをそのまま渡します（散歩）。道幅よりきつい曲がりでは、内側の縁が折れ重なります。
+- 高さ `y` は道の中心線の高さです。まわりの地面は、1本の道で5 cm、車道で18 cm 低くなります。歩く人の足もとは `surfaceAt(shape, u, bank)` で求めます。`bank` は車道だけに効きます。
+- `createBed` は道の点を全部調べます。長い道では、近くの点だけを渡します。
+- 進路の決め方、ガードレール、橋、標識、割れ目の雑草は散歩だけのものです。部品には入っていません。
+
+## 砂丘
+
+果てのない砂漠です。大きな砂丘3種類（波・背・三日月）と小さな砂丘を重ね、所々に岩場が立ちます。最初の1回だけ、別スレッドで数秒かけて作ります。
+
+```ts
+const dunes = createSceneDunes(renderer);
+dunes.make(() => start(), () => giveUp()); // 途中で消すときは dispose() だけでよい
+// 毎コマ。すべて絶対位置（メートル）。原点は場面の座標の原点
+dunes.aim(eyeX, eyeZ, originX, originZ);
+dunes.land.heightAt(x, z); // 計算側の高さ。make が終わってから
+```
+
+材質には `dunes.uniforms` と、`landNoiseGlsl`・`bendGlsl`（`noise.ts`）、`duneLandGlsl`・`sandSkinGlsl`（`dunes/index.ts`）をこの順で入れます。
+
+```glsl
+vec2 q = vWorld.xz + uDunesAt;
+vec2 dx = dFdx(q), dy = dFdy(q);
+float bare, dunes;
+vec3 land = dunesAt(q, dx, dy, bare, dunes); // 高さと傾き
+Sand sand = sandSkin(vec3(q.x, vWorld.y, q.y), land, bare, dunes, dx, dy, footprint, 1.0);
+// sand.colour（線形の色）と sand.normal に、テーマが光を当てる
+```
+
+- `heightAt` と `dunesAt` は同じ高さを返します。地面の mesh は、どちらで作ってもかまいません。
+- `createSceneDunes` は画像を WebGL へ直接送るので、送ったあとに `renderer.resetState()` を呼びます。
+- three.js を使わないテーマは、`createDuneTextures(gl, ...)` をそのまま使います（飛行）。
+- オアシスとヤシの木は飛行だけのものです。部品には入っていません。
+
+## 魚群
+
+群れは1匹ずつ周りを見て泳ぎます。動きは別スレッドで計算し、画面は届いた並びを描くだけです。
+
+| 魚 `fish` | 見え方 | ふつうの長さ |
+| --- | --- | --- |
+| `sardine` | 銀色の細い魚 | 0.2 m |
+| `lantern` | 暗い体に青い光の点が並ぶ深海魚 | 0.12 m |
+| `reef` | 5色の礁の魚。縞があるものもいる | 0.17 m |
+| `bream` | 体高のある縞の魚 | 0.34 m |
+| `rattail` | 尾が細く伸びた深海魚 | 0.62 m |
+
+| 動き `mood` | |
+| --- | --- |
+| `travel` | そろって1方向へ進む |
+| `ball` | 玉になって回る |
+| `reef` | それぞれ好きな方へ泳ぐ |
+| `hover` | 流れに頭を向けて、床の近くにとどまる |
+
+```ts
+const shoals = createSceneShoals({
+	uniforms, // light が読む値
+	light: {
+		// 体の頂点ごとに計算する分。varying で下へ渡す
+		vertex: "void fishLight(vec3 world, vec3 fromEye) { ... }",
+		// fish.colour・normal・silver（鏡のように映す度合い）・glow（自分の光）に水中の光を当てる
+		fragment: "vec4 fishLit(Fish fish, vec3 fromEye) { ... }",
+	},
+	room: { sardine: 1100, lantern: 0, reef: 0, bream: 0, rattail: 0, tuna: 0 },
+});
+scene.add(...shoals.meshes);
+
+// 毎コマ
+shoals.update({
+	here: plans, // 今いる群れ（ShoalPlan）。key が同じなら続きを泳ぐ
+	floorUnder: (plan) => undefined, // 群れの下の床の高さ。なければ床を気にしない
+	craft: { x, y, z, vx, vy, vz }, // よけて通る相手
+	hunters: new Float32Array(0), // 逃げる相手の x, y, z
+	time,
+	step, // 前のコマからの秒。0 なら止まった絵で、別スレッドを使わない
+});
+```
+
+- 水面は y = 0 です。魚は −0.5 m より上へ出ません。
+- `room` を超えた分は描きません。
+- `put("tuna", data, count)` は、自分で動かした魚を同じ体で描きます。`"tuna"` は `put` だけで使う種類です。海中のまぐろがこれです。
+
+## 宇宙船と施設
+
+`buildCraft(kind, design)` は、番号ごとに形・色・外板の模様が違う three.js の Group を1つ返します。同じ番号なら同じ船です。材質は three.js の標準の材質なので、場面のライトで照らします。
+
+| 種類 | |
+| --- | --- |
+| 施設 | `Station`（宇宙ステーション）・`Colony`（居住筒）・`Gate`（門）・`Swarm`（恒星を囲む集光器） |
+| 船 | `Cruiser`（巡洋艦）・`Shuttle`（連絡船）・`Freighter`（貨物船）・`Courier`（快速船）・`Tug`（曳船） |
+
+```ts
+const craft = buildCraft("Station", 7);
+craft.scale.setScalar(200); // 作ったままでは一番長い辺が2
+scene.add(craft);
+craft.userData.style; // 選ばれた形の名前
+```
+
+- +y が上、−z が前です。`Gate` は開口部の中心、`Swarm` は恒星の位置が原点になり、一番遠い所が1です。
+- 消すときは、Group の中の mesh の `geometry` と `material`（貼った絵も）を `dispose()` します。
+
+## 見本
+
+`tests/browser/avatar-parts.fixture.ts` は、部品を地面に1つずつ置いて描くページです。サーバーは要りません。
+
+```sh
+bunx playwright test tests/browser/avatar-parts.spec.ts
+```
+
+岩4種類の形と置き方、同じ街区を0°・30°・90°に建てた絵、夜の郊外とオフィス街、土の道のある春と秋の草原、舗装4種類の道（晴れ・雨・雪）と車道、砂丘、魚5種類と泳ぐ群れ、宇宙船と施設9種類を `verification-reports/images/avatar-parts/` に出します。種類や置き方を変えて見るときは、`avatar-parts.spec.ts` の中で `showRocks`・`showTown`・`showMeadow`・`showDunes`・`showShoals`・`showCraft` に渡す値を変えます。
+
+## 検証
+
+`bunx vitest run` に次のファイルを渡します（場所は `web/src/domains/avatar/test/`）。
+
+| ファイル | 確かめること |
+| --- | --- |
+| `parts-boundary.test.ts` | 部品とテーマの境界、three.js を使うファイル、形の計算が乱数と時刻に頼らないこと |
+| `rocks.test.ts` | 穴・裏返りがない、同じ番号で同じ形、底が地面より下、`topAt` と描いた面の一致 |
+| `buildings.test.ts` | 敷地が重ならない、建物が自分の敷地に収まる、回した街が元の街と同じ形 |
+| `grass.test.ts` | 草の高さと枯れ方、月ごとの花、日ごとの変化に飛びがないこと |
+| `paths.test.ts` | 断面のつながり、歩道の高さ、道筋、道の下の地面、頼んだ舗装だけがシェーダーに入ること |
+| `dunes.test.ts` | 砂丘の形、つなぎ目、計算側の高さ |
+| `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、体の形 |
+| `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
+| `climate.test.ts` | 時刻・天候の切り替え |

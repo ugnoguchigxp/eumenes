@@ -1,4 +1,4 @@
-import { trainTimes, type TrainTime } from "../train/environment";
+import { sceneryTimes, type SceneryTime } from "../climate/choice";
 
 /**
  * What the flight flies over: any in turn, or one kind all the way. A sea of clouds with a peak
@@ -26,7 +26,7 @@ export const flightCountries: readonly FlightCountry[] = [
  * over. There is no weather or season: the sky is always clear. Saved with the other general
  * settings, apart from the other scenes'.
  */
-export const flightTimes = trainTimes;
-export type FlightChoice = { time: TrainTime; land: FlightLand };
+export const flightTimes = sceneryTimes;
+export type FlightChoice = { time: SceneryTime; land: FlightLand };
 /** The device's time, over any country. */
 export const defaultFlightChoice: FlightChoice = { time: "auto", land: "auto" };

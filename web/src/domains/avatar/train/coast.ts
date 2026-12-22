@@ -1,9 +1,47 @@
+import { createRandom } from "../backdrop-gl";
+import { Kind, shade, type Writer } from "../buildings/writer";
+import { mix } from "../vector";
+import { scatter } from "../rocks/scatter";
+import type { Rock } from "../rocks/surface";
 import { noise2, WATER, type Land } from "./land";
-import { Kind, shade, type Writer } from "./parts";
+
+/** Metres from the line past which nothing is built at the shore. */
+const FAR = 900;
+/** Rocks further out than this stand in water: only their tops, a little under its face, count. */
+const SHALLOW = WATER - 0.9;
+
+/** Rocks along the water's edge (../rocks), fallen together or grown out of the shore; x from `from`. */
+export function shoreRocks(land: Land, from: number, to: number): Rock[] {
+	if (!(land.shore((from + to) / 2) < FAR)) return [];
+	const random = createRandom(land.seed * 31 + Math.round(from) * 7 + 5);
+	const ground = (x: number, z: number) =>
+		Math.max(land.height(x + from, z), SHALLOW);
+	const rocks: Rock[] = [];
+	for (let x = from + random() * 12; x < to; x += 10 + random() * 16) {
+		const edge = land.shore(x);
+		if (!Number.isFinite(edge) || random() < 0.4) continue;
+		const z = -(edge + (random() - 0.3) * 18);
+		const y = land.height(x, z);
+		if (y > 2 || y < WATER - 3) continue;
+		const how = random();
+		rocks.push(
+			...scatter({
+				kind: "granite",
+				pattern: how < 0.5 ? "heap" : how < 0.8 ? "outcrop" : "single",
+				at: [x - from, z],
+				across: how < 0.8 ? mix(5, 10, random()) : mix(2, 5, random()),
+				ground,
+				random,
+			}),
+		);
+	}
+	return rocks;
+}
 
 /**
  * What stands where the land meets the sea, and the gate of a shrine's grove among the fields:
- * built whole in the town's chunks (see city.ts).
+ * built whole in the town's chunks (see city.ts). Answers the blocks before the breakwaters, as
+ * ./breakwater.ts draws them.
  */
 export function coast(
 	out: Writer,
@@ -11,34 +49,11 @@ export function coast(
 	from: number,
 	to: number,
 	random: () => number,
-) {
+): number[] {
+	const blocks: number[] = [];
 	const middle = (from + to) / 2;
 	const edge = land.shore(middle);
-	if (Number.isFinite(edge) && edge < 900) {
-		// Rock outcrops along the water's edge: clusters of 2-4 angular boulders.
-		for (let x = from + random() * 12; x < to; x += 10 + random() * 16) {
-			const at = land.shore(x);
-			if (!Number.isFinite(at) || random() < 0.4) continue;
-			const z = -(at + (random() - 0.3) * 18);
-			const y = land.height(x, z);
-			if (y > 2 || y < WATER - 3) continue;
-			const count = 2 + Math.floor(random() * 3);
-			for (let k = 0; k < count; k++) {
-				const spread = k === 0 ? 0 : 1.4 + random() * 2.4;
-				const ang = random() * Math.PI * 2;
-				const rx = x + Math.cos(ang) * spread;
-				const rz = z + Math.sin(ang) * spread;
-				const ry = land.height(rx, rz);
-				const r = (k === 0 ? 1.4 + random() * 2.2 : 0.7 + random() * 1.4);
-				out.put(
-					"blob",
-					[rx - from, Math.max(ry, WATER - 0.9) + r * 0.14, rz, random() * 6],
-					[r * (1.1 + random() * 0.5), r * (0.58 + random() * 0.35), r * (0.9 + random() * 0.4), Kind.plain],
-					shade([0.38, 0.37, 0.36], random, 0.12),
-					Math.floor(random() * 997),
-				);
-			}
-		}
+	if (Number.isFinite(edge) && edge < FAR) {
 		// Now and then a breakwater out in the water, with blocks heaped on its sea side.
 		if (random() < 0.3) {
 			const length = 50 + random() * 60;
@@ -52,11 +67,15 @@ export function coast(
 					[0.6, 0.6, 0.58],
 				);
 				for (let along = -length / 2 + 2; along < length / 2 - 2; along += 2.4)
-					out.put(
-						"blob",
-						[x + along, WATER + 0.6, z - 3 - random() * 0.6, random() * 6],
-						[1.3, 1.1, 1.3, Kind.plain],
-						shade([0.56, 0.56, 0.54], random, 0.06),
+					blocks.push(
+						x + along,
+						WATER + 0.6,
+						z - 3 - random() * 0.6,
+						random() * 6,
+						1.3,
+						1.1,
+						1.3,
+						...shade([0.56, 0.56, 0.54], random, 0.06),
 					);
 			}
 		}
@@ -77,6 +96,7 @@ export function coast(
 		torii(out, x - from, z, y);
 		break;
 	}
+	return blocks;
 }
 
 /** Two posts, a lintel and a top beam, in a muted red. */

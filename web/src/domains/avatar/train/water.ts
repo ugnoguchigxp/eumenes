@@ -9,8 +9,8 @@ import { tiledNoiseGlsl } from "../noise";
 import { waterGlsl, waterKinds } from "../waters";
 import { REPEAT } from "../waters/kinds";
 import { createSceneWaters } from "../waters/three";
-import { common } from "./shaders";
-import type { Atmosphere } from "./sky";
+import { common } from "../climate/glsl";
+import type { Atmosphere } from "../climate/atmosphere";
 
 /**
  * The water the train passes: the sea along the coast, and the rivers and pools, each a kind of
@@ -141,7 +141,7 @@ const linear = (c: readonly number[]) =>
 /** How far off the nearest water of each part is, metres; Infinity where there is none. */
 export type WaterNear = Record<WaterPart, number>;
 
-/** `picture`: the sky as last drawn for the whole window (./half-sky.ts). */
+/** `picture`: the sky as last drawn for the whole window (../sky/half.ts). */
 export function createTrainWater(
 	renderer: WebGLRenderer,
 	shared: Record<string, { value: unknown }>,

@@ -7,7 +7,7 @@ import {
 	rangeUniforms,
 	type RangeTextures,
 } from "../mountains";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import { createWaters, waterKinds, waterUniforms } from "../waters";
 import type { Air } from "../sky/air";
 import { createDome, setSky, skyUniforms } from "../sky/dome";
@@ -16,15 +16,11 @@ import { createStars } from "../sky/stars";
 import { cloudLayers } from "./cloud-layers";
 import type { FlightPose } from "./course";
 import { flightCountries, type FlightCountry } from "./environment";
+import { createDuneTextures, duneUniforms, type DuneTextures } from "../dunes";
+import { TILE } from "../noise";
 import {
-	createDesertTextures,
-	desertUniforms,
-	type DesertTextures,
-} from "./dunes";
-import {
-	TILE,
 	desertOasis,
-	desertRocks,
+	desertLand,
 	footing,
 	groundReady,
 	desertAt,
@@ -204,7 +200,7 @@ const groundUniforms = [
 	"uWater",
 	"uReflection",
 	...rangeUniforms,
-	...desertUniforms,
+	...duneUniforms,
 	"uOases",
 	"uShade",
 	"uShadeAt",
@@ -377,7 +373,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			"uNoiseTile",
 			"uOases",
 			...rangeUniforms,
-			...desertUniforms,
+			...duneUniforms,
 		]);
 	const sky = finish(gl, start(gl, skyVertex, skyFragment), [
 		"uSkyRay",
@@ -435,9 +431,9 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	const waters = createWaters(gl, anisotropy);
 	const range = createRangeTextures(gl, stock, anisotropy, setMassif);
 	const drowned = createRangeTextures(gl, isleStock, anisotropy, setIsle);
-	const dunes = createDesertTextures(gl, anisotropy, setDesert);
+	const dunes = createDuneTextures(gl, anisotropy, setDesert);
 	/** What a country's ground is made of, off the page's thread, before it can be drawn. */
-	const groundsOf: Record<FlightCountry, RangeTextures | DesertTextures> = {
+	const groundsOf: Record<FlightCountry, RangeTextures | DuneTextures> = {
 		clouds: range,
 		glacier: range,
 		ocean: drowned,
@@ -446,7 +442,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	/** The desert for a program that draws it, on units 9 to 12. */
 	function setDunes(at: Program["at"], { tile, x, z }: FlightPose) {
 		const from = [tile[0] * TILE, tile[1] * TILE] as const;
-		dunes.set(at, desertRocks(), x, z, ...from, 9);
+		dunes.set(at, desertLand().standing, x, z, ...from, 9);
 		gl.uniform4fv(
 			at.uOases!,
 			oasesAround(desertOasis, from[0] + x, from[1] + z, ...from).data,

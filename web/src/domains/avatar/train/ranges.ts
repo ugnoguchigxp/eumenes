@@ -6,6 +6,7 @@ import {
 	type Stock,
 } from "../mountains";
 import type { Landscape } from "./land";
+import { smooth } from "../vector";
 
 /**
  * The hills, mountains and islands seen from the train (../mountains), small ones: the window sees
@@ -32,11 +33,6 @@ const heights: (Float32Array | undefined)[] = [];
 export function setTrainMassif(index: number, height: Float32Array) {
 	heights[index] = height;
 }
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 
 /**
  * Where the mountains stand along a line: `along` tells the country at x, `clear` how far from the

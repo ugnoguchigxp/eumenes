@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type {
-	TrainSeason,
-	TrainTime,
-	TrainWeather,
+	ScenerySeason,
+	SceneryTime,
+	SceneryWeather,
 } from "../../../domains/avatar";
 
 /** Plain line drawings in the text colour: the shape says the value, never a colour. */
@@ -22,7 +22,7 @@ const highCloud = (
 	<path d="M7.5 13.5a3.2 3.2 0 0 1-.3-6.4 4.5 4.5 0 0 1 8.7 1 2.7 2.7 0 0 1-.1 5.4Z" />
 );
 
-const times: Record<TrainTime, ReactNode> = {
+const times: Record<SceneryTime, ReactNode> = {
 	auto: (
 		<>
 			<circle cx="12" cy="12" r="8.5" />
@@ -69,7 +69,7 @@ const times: Record<TrainTime, ReactNode> = {
 	),
 };
 
-const seasons: Record<TrainSeason, ReactNode> = {
+const seasons: Record<ScenerySeason, ReactNode> = {
 	auto: (
 		<>
 			<rect x="4" y="5.5" width="16" height="14" rx="2" />
@@ -98,7 +98,7 @@ const seasons: Record<TrainSeason, ReactNode> = {
 	),
 };
 
-const weathers: Record<TrainWeather, ReactNode> = {
+const weathers: Record<SceneryWeather, ReactNode> = {
 	// A sun and a cloud going round each other: the weather changes by itself.
 	auto: (
 		<>

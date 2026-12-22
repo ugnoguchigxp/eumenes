@@ -1,5 +1,8 @@
+import { FOLD, layPath, type LaidPath } from "../paths/lay";
+import { Line, roadSection } from "../paths/section";
 import {
 	APRON,
+	bankOf,
 	BRIDGE,
 	DITCH,
 	edgeOf,
@@ -8,6 +11,7 @@ import {
 	PAVEMENT,
 	STEP,
 	segmentsNear,
+	shape,
 	shapeGround,
 	surfaceAt,
 	type Road,
@@ -27,15 +31,7 @@ export type Stretch = {
 	/** The stretch's points are relative to here. */
 	x: number;
 	z: number;
-	asphalt: {
-		position: Float32Array;
-		normal: Float32Array;
-		/** Across (metres, right positive), along (metres from a multiple of FOLD), whether the centre line is whole, bridge. */
-		road: Float32Array;
-		/** The band (Part), whether the ditch is lidded, how far down the ditch, whether the centre line is yellow. */
-		edge: Float32Array;
-		index: Uint32Array;
-	};
+	road: LaidPath;
 	fixtures: {
 		position: Float32Array;
 		normal: Float32Array;
@@ -76,28 +72,6 @@ const along = (p: RoadPoint): V => [
 	Math.sin(p.heading),
 ];
 
-/** What a band across the road is: see roadFragment. */
-export const Part = {
-	asphalt: 0,
-	apron: 1,
-	kerb: 2,
-	pavement: 3,
-	ditch: 4,
-	lip: 5,
-} as const;
-/** How the centre line is painted: broken white, whole yellow (no overtaking), whole white. */
-export const Line = { broken: 0, yellow: 1, white: 2 } as const;
-
-type Corner = {
-	u: number;
-	lift: number;
-	part: number;
-	line: number;
-	lidded: number;
-	/** How far down a ditch's wall or floor is, 0 at its top to 1 at its floor. */
-	depth: number;
-};
-
 /**
  * A guardrail's W-beam across: 35 cm of steel pressed into two ridges that stand towards the road,
  * its edges turned back. Out (towards the road) and up, in metres, from its back at 0.55 m high.
@@ -110,87 +84,6 @@ const BEAM: [number, number][] = [
 	}),
 	[-0.012, 0.9],
 ];
-
-/**
- * The road's patterns along it repeat every FOLD metres (a whole number of every period the road's
- * shader draws: lids, grates, dashes, joints, patches), so a stretch's distances along the road
- * are given from a multiple of it and stay small enough for the GPU's numbers to be exact.
- */
-export const FOLD = 10920;
-
-/** Where the asphalt's own points lie across it. */
-const asphalt = [-HALF, -2.4, -1.2, 0, 1.2, 2.4, HALF];
-
-/**
- * The road across at `p`, as bands from its left edge to its right: the ditch (open, or with
- * lids on; always lidded on a bridge), the aprons of the gutters, the asphalt, the kerb and the
- * pavement, and either side a lip of gravel down to the verge. Lifts are over the centre line.
- */
-function profileOf(
-	p: RoadPoint,
-	line: number,
-	lidded: boolean,
-): [Corner, Corner][] {
-	const lid = lidded || p.bridge > 0;
-	const corner = (
-		u: number,
-		lift: number,
-		part: number,
-		depth = 0,
-	): Corner => ({
-		u,
-		lift,
-		part,
-		line,
-		lidded: lid ? 1 : 0,
-		depth,
-	});
-	const left = surfaceAt(p, -HALF);
-	const right = surfaceAt(p, HALF);
-	const bands: [Corner, Corner][] = [];
-	const run = (part: number, ...corners: [number, number, number?][]) => {
-		for (let i = 0; i + 1 < corners.length; i++) {
-			const [u0, l0, d0] = corners[i]!;
-			const [u1, l1, d1] = corners[i + 1]!;
-			bands.push([corner(u0, l0, part, d0), corner(u1, l1, part, d1)]);
-		}
-	};
-	// The left: lip, the ditch's outer edge and walls (flat lids when covered), the apron.
-	const ditchOut = -(HALF + APRON + DITCH);
-	const ditchIn = -(HALF + APRON);
-	const floor = lid ? left - 0.02 : left - 0.42;
-	run(Part.lip, [ditchOut - 0.52, -0.2], [ditchOut - 0.12, left - 0.05]);
-	run(Part.ditch, [ditchOut - 0.12, left - 0.02], [ditchOut, left - 0.02]);
-	// The ditch itself, open or covered: the shader tells them apart by `lidded`, which (unlike a
-	// part's number) changes cleanly between two points.
-	run(
-		Part.ditch,
-		[ditchOut, left - 0.02],
-		[ditchOut, floor, 1],
-		[ditchIn, floor, 1],
-		[ditchIn, left - 0.02],
-	);
-	run(Part.apron, [ditchIn, left - 0.02], [-HALF, left]);
-	run(
-		Part.asphalt,
-		...asphalt.map((u) => [u, surfaceAt(p, u)] as [number, number]),
-	);
-	// The right: apron, kerb, pavement, the pavement's back edge, lip.
-	const kerb = HALF + APRON;
-	const top = right + KERB;
-	const back = HALF + APRON + PAVEMENT;
-	run(Part.apron, [HALF, right], [kerb, right - 0.03]);
-	run(Part.kerb, [kerb, right - 0.03], [kerb, top], [kerb + 0.18, top]);
-	run(Part.pavement, [kerb + 0.18, top], [back, top + 0.03]);
-	run(
-		Part.kerb,
-		[back, top + 0.03],
-		[back + 0.1, top + 0.03],
-		[back + 0.1, right - 0.12],
-	);
-	run(Part.lip, [back + 0.1, right - 0.12], [back + 0.5, -0.2]);
-	return bands;
-}
 
 /**
  * The centre line at point `n`: broken white on the whole; whole yellow where overtaking is not
@@ -209,6 +102,26 @@ function lineAt(road: Road, n: number) {
 /** Whether the ditch is covered along here: in stretches, as the road was built. */
 function ditchLidded(world: World, p: RoadPoint) {
 	return world.noise(p.s / 260, 7.5, 6) > 0.5;
+}
+
+/**
+ * The pavement is of blocks from here to here, in metres of every FOLD along the road, and of fine
+ * asphalt between: stretches some hundreds of metres long, as it was laid.
+ */
+const BLOCKS = [
+	[0, 1232],
+	[2372, 2912],
+	[3804, 4590],
+	[6916, 7714],
+	[8488, 9136],
+	[10266, FOLD],
+] as const;
+export const walkPavings = ["asphalt", "tiles"] as const;
+function pavingAt(s: number) {
+	const at = ((s % FOLD) + FOLD) % FOLD;
+	return BLOCKS.some(([from, to]) => at >= from && at < to)
+		? "tiles"
+		: "asphalt";
 }
 
 /** Points of the stretch numbered `from` to `to` (inclusive), and some either side for what spans them. */
@@ -232,57 +145,18 @@ export function buildStretch(road: Road, from: number, to: number): Stretch {
 			p.z + across(p)[2] * side * out,
 		]);
 
-	// The road across: the asphalt with its crown and bank, then either side what profileOf gives.
-	const position: number[] = [];
-	const normal: number[] = [];
-	const roadInfo: number[] = [];
-	const edgeInfo: number[] = [];
-	const index: number[] = [];
-	const profiles = own.map((p) => {
-		const n = Math.round(p.s / STEP);
-		return profileOf(p, lineAt(road, n), ditchLidded(world, p));
-	});
-	const fold = Math.floor((from * STEP) / FOLD) * FOLD;
-	const bands = profiles[0]?.length ?? 0;
-	for (let band = 0; band < bands; band++) {
-		const first = position.length / 3;
-		for (let i = 0; i < own.length; i++) {
-			const p = own[i]!;
-			const profile = profiles[i]!;
-			const [a, b] = profile[band]!;
-			const side = across(p);
-			// The band's face, square to it across the road: up, or towards the road or away.
-			// Bands run left to right, walls up or down: (−rise, across) faces out of the solid.
-			const du = b.u - a.u;
-			const dl = b.lift - a.lift;
-			const l = Math.hypot(du, dl) || 1;
-			const nu = -dl / l;
-			const nv = du / l;
-			for (const c of [a, b]) {
-				position.push(
-					...rel([p.x + side[0] * c.u, p.y + c.lift, p.z + side[2] * c.u]),
-				);
-				normal.push(side[0] * nu, nv, side[2] * nu);
-				// Along the road from the stretch's own fold, so the numbers stay small (see FOLD).
-				roadInfo.push(
-					c.u,
-					p.s - fold,
-					c.line === Line.broken ? 0 : 1,
-					p.bridge,
-				);
-				edgeInfo.push(
-					c.part,
-					c.lidded,
-					c.depth,
-					c.line === Line.yellow ? 1 : 0,
-				);
-			}
-		}
-		for (let i = 0; i + 1 < own.length; i++) {
-			const v = first + i * 2;
-			index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-		}
-	}
+	const laid = layPath(
+		own,
+		(p) =>
+			roadSection(shape, {
+				bank: bankOf(p),
+				line: lineAt(road, Math.round(p.s / STEP)),
+				// The ditch is always covered on a bridge.
+				lidded: ditchLidded(world, p) || p.bridge > 0,
+				paving: pavingAt(p.s),
+			}),
+		[ox, oz],
+	);
 
 	const out = builder();
 	// The ground as the road (and any other leg of it near by) has left it.
@@ -497,13 +371,7 @@ export function buildStretch(road: Road, from: number, to: number): Stretch {
 	return {
 		x: ox,
 		z: oz,
-		asphalt: {
-			position: new Float32Array(position),
-			normal: new Float32Array(normal),
-			road: new Float32Array(roadInfo),
-			edge: new Float32Array(edgeInfo),
-			index: new Uint32Array(index),
-		},
+		road: laid,
 		fixtures: out.finish(),
 		weeds: weedsOf(own, rel),
 	};

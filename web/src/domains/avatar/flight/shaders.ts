@@ -5,7 +5,8 @@ import type { FlightCountry } from "./environment";
 import { groundGlsl, noiseGlsl } from "./heights";
 import { iceSurfaceGlsl } from "./ice";
 import { ISLES_HIGH } from "./isles";
-import { bendGlsl, surfaceGlsl } from "./surfaces";
+import { surfaceGlsl } from "./surfaces";
+import { bendGlsl } from "../noise";
 
 /**
  * The rings of ground round the eye: metres from the finest one's centre to its edge, each next

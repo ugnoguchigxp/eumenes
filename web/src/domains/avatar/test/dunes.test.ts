@@ -1,11 +1,11 @@
 import { beforeAll, expect, test, vi } from "vitest";
 import { createCourse } from "../flight/course";
-import { smallDunes } from "../flight/dunes/kinds";
-import { ROCK_CELL, acrossOf } from "../flight/dunes/outcrops";
-import { picturesOf } from "../flight/dunes/pictures";
-import { facesOf } from "../flight/dunes/edges";
-import { RIPPLES, RIPPLE_CELLS, ripplePicture } from "../flight/dunes/ripples";
-import { grow, type Dunes } from "../flight/dunes/sand";
+import { smallDunes } from "../dunes/kinds";
+import { ROCK_CELL, acrossOf } from "../dunes/outcrops";
+import { picturesOf } from "../dunes/pictures";
+import { facesOf } from "../dunes/edges";
+import { RIPPLES, RIPPLE_CELLS, ripplePicture } from "../dunes/ripples";
+import { grow, type Dunes } from "../dunes/sand";
 import {
 	FIELD,
 	FIELDS,
@@ -15,15 +15,9 @@ import {
 	greatNames,
 	sandHeight,
 	WIND,
-} from "../flight/dunes/sea";
-import {
-	TILE,
-	desertAt,
-	desertOasis,
-	desertRock,
-	desertRocks,
-	unseen,
-} from "../flight/ground";
+} from "../dunes/sea";
+import { TILE } from "../noise";
+import { desertAt, desertLand, desertOasis, unseen } from "../flight/ground";
 import { sunOf } from "../flight/sun";
 import { SITES, sitesAround } from "../mountains/layout";
 import { half } from "../mountains/maps";
@@ -317,7 +311,7 @@ test("about a third of the cells hold one rock, which stands out of the sand and
 	const cells = 24;
 	for (let j = 0; j < cells; j++)
 		for (let i = 0; i < cells; i++) {
-			const rock = desertRock(100 + i, 100 + j);
+			const rock = desertLand().rockAt(100 + i, 100 + j);
 			if (!rock) continue;
 			held++;
 			const across = acrossOf(rock);
@@ -359,13 +353,13 @@ test("the shaders get the same rocks and oases, counted from the eye's tile", ()
 		Math.floor(x / TILE) * TILE,
 		Math.floor(z / TILE) * TILE,
 	];
-	const { data } = sitesAround(desertRocks(), x, z, fromX, fromZ);
+	const { data } = sitesAround(desertLand().standing, x, z, fromX, fromZ);
 	const i0 = Math.floor(x / ROCK_CELL) - SITES / 2;
 	const j0 = Math.floor(z / ROCK_CELL) - SITES / 2;
 	let seen = 0;
 	for (let j = 0; j < SITES; j++)
 		for (let i = 0; i < SITES; i++) {
-			const rock = desertRock(i0 + i, j0 + j);
+			const rock = desertLand().rockAt(i0 + i, j0 + j);
 			const at = (j * SITES + i) * 8;
 			if (!rock) {
 				expect(data[at + 5]).toBe(-1);
@@ -416,7 +410,7 @@ test("an oasis is a rare thing: still water in a hollow of the sand, away from r
 		);
 		for (let b = -1; b <= 1; b++)
 			for (let a = -1; a <= 1; a++) {
-				const rock = desertRock(
+				const rock = desertLand().rockAt(
 					Math.floor(oasis.x / ROCK_CELL) + a,
 					Math.floor(oasis.z / ROCK_CELL) + b,
 				);

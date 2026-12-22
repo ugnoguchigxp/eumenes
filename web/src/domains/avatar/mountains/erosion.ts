@@ -1,4 +1,5 @@
 import type { MountainKind } from "./kinds";
+import { smooth } from "../vector";
 
 /**
  * One mountain, made by the two things that make real ones: land rising, and rivers cutting into
@@ -26,11 +27,6 @@ const steepness = Float32Array.from({ length: 90 * 4 }, (_, i) =>
 );
 /** The land's own differences (uplift, hardness) are worked out this fine and read between. */
 const FIELD = 256;
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 
 /** 0 up to 1 for a cell, the same for the same cell and seed. */
 export function cellHash(x: number, y: number, seed: number) {

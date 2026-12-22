@@ -2,7 +2,8 @@ import type { Scene, WebGLRenderer } from "three";
 import { createTreeKit } from "../trees/kit";
 import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
-import { type Chunk, TREE_STRIDE } from "./parts";
+import { TREE_STRIDE } from "../buildings/writer";
+import type { Chunk } from "./parts";
 
 /** Instance x is kept relative to a point this often moved, so it stays exact far down the line. */
 const ORIGIN = 4000;

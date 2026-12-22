@@ -6,6 +6,7 @@ import {
 	type Stock,
 } from "../mountains";
 import type { Place } from "./world";
+import { smooth } from "../vector";
 
 /**
  * The big mountains standing off to either side of the walk (../mountains), far enough to be seen
@@ -33,11 +34,6 @@ const heights: (Float32Array | undefined)[] = [];
 export function setWalkMassif(index: number, height: Float32Array) {
 	heights[index] = height;
 }
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 
 /** How much of the mountains' height stands at (x, z), 0 to 1: none by the road, none on the sea's side. */
 export function rangeShare(x: number, z: number, place: Place) {

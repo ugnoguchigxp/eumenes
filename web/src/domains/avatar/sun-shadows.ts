@@ -13,6 +13,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "./climate/atmosphere";
+import { smooth } from "./vector";
 
 /** A square of land seen from the sun: how the map lies, and how its shadows' edges look. */
 export type ShadowMap = {
@@ -95,11 +96,6 @@ float shadowAt(vec3 worldPos, vec3 n) {
 }
 `;
 
-function smoothstep(a: number, b: number, x: number) {
-	const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-}
-
 /** The land's depths as the sun sees them; null where it cannot be drawn. */
 function depthTarget(renderer: WebGLRenderer, size: number) {
 	if (!renderer.capabilities.isWebGL2) return null;
@@ -171,7 +167,7 @@ export function createSunShadows(
 		aim(light: Atmosphere, focus: Vector3, origin: Vector3) {
 			const clarity = Math.max(0, 1 - light.cloud * 0.82);
 			const strength =
-				clarity * (1 - light.night) * smoothstep(0.03, 0.11, light.sun[1]);
+				clarity * (1 - light.night) * smooth(0.03, 0.11, light.sun[1]);
 			const shown = made !== null && strength >= 0.03;
 			shared.uShadowStrength!.value = shown ? strength : 0;
 			if (!shown) return false;

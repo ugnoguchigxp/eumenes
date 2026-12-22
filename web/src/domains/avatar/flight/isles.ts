@@ -7,7 +7,7 @@ import {
 	type Stock,
 } from "../mountains";
 import { MASSIF, cellHash } from "../mountains/erosion";
-import type { Octave } from "./ground";
+import type { Octave } from "../noise";
 
 /**
  * The lonely islands of the open ocean. The sea's bottom rolls gently, with wide shallow banks;

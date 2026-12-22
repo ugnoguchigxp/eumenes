@@ -1,13 +1,7 @@
 import { beforeAll, expect, test } from "vitest";
 import { createCourse } from "../flight/course";
-import {
-	TILE,
-	heightAt,
-	isles,
-	ocean,
-	setIsle,
-	unseen,
-} from "../flight/ground";
+import { TILE } from "../noise";
+import { heightAt, isles, ocean, setIsle, unseen } from "../flight/ground";
 import { ISLES_HIGH, isleStock } from "../flight/isles";
 import { siteIn } from "../mountains";
 import { MASSIF } from "../mountains/erosion";

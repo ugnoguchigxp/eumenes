@@ -1,7 +1,8 @@
 import { createRandom } from "../backdrop-gl";
 
 import { unit, type Vec3 } from "./camera";
-import { calm, look, tone } from "./looks";
+import { calm, tone } from "../colour";
+import { look } from "./looks";
 import {
 	WORLD_COUNT,
 	landmarkKinds,

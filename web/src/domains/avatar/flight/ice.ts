@@ -1,4 +1,5 @@
-import type { Octave } from "./ground";
+import type { Octave } from "../noise";
+import { smooth } from "../vector";
 
 /**
  * The glaciers of the fjord country: bodies of ice of their own lying in the valleys, not a shape
@@ -21,11 +22,6 @@ export const ice = {
 	inland: 0.6,
 	/** Its top broken into towers toward the front, gone by `calm` into the ice. */
 	seracs: { m: 149, a: 50, calm: 0.35 },
-};
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
 };
 
 /** How far into the ice a place lies (noise units, below 0 outside), the place being `noise`'s. */

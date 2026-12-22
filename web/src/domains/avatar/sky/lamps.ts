@@ -1,5 +1,6 @@
 import { plainAir, type Air, type Rgb, type Vec3 } from "./air";
 import { modelOf, type Model } from "./model";
+import { smooth } from "../vector";
 
 /** What the weather does to a clear sky: how far cloud greys it, how white the mist low down, and the share under cloud. */
 export type Overcast = { grey: number; mist: number; cloud: number };
@@ -43,10 +44,6 @@ const luma = (c: readonly number[]) =>
 const weight = (c: readonly number[]) =>
 	0.3 * c[0]! + 0.59 * c[1]! + 0.11 * c[2]!;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
-const smooth = (a: number, b: number, x: number) => {
-	const t = clamp((x - a) / (b - a));
-	return t * t * (3 - 2 * t);
-};
 const heightOf = (v: Vec3) => Math.asin(Math.max(-1, Math.min(1, v[1]))) / rad;
 
 /**

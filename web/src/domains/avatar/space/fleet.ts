@@ -20,7 +20,8 @@ import {
 import { pause } from "../compile-ahead";
 import { disposeObject } from "../../../components/domains/glb-scene";
 import { ballAxes, minus, unit, type SpaceCamera, type Vec3 } from "./camera";
-import { buildCraft, type CraftKind } from "./craft";
+import type { CraftKind } from "../craft/kinds";
+import { buildCraft } from "../craft/three";
 import { SWARM_STAR, lit, shown, type Layout } from "./layout";
 import type { StarSystem } from "./systems";
 import { othersInView, passage, type Pose, type Traffic } from "./traffic";

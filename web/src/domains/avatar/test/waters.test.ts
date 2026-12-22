@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TILE } from "../flight/ground";
+import { TILE } from "../noise";
 import { groundFragment, groundVertex } from "../flight/shaders";
 import { waterFragment } from "../train/water";
 import { FROTH_SIZE, foamGlsl, frothPattern } from "../waters/foam";

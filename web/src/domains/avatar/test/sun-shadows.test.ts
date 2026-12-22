@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 import { createSunShadows } from "../sun-shadows";
 import { defaultTrainChoice } from "../train/environment";
 import { trainShadowMap } from "../train/shadows";
-import { atmosphere, inputsOf } from "../train/sky";
+import { atmosphere, inputsOf } from "../climate/atmosphere";
 import { walkShadowMap } from "../walk/shadows";
 
 const at = (hour: number, minute = 0, second = 0) =>

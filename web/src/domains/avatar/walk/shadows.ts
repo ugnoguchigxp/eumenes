@@ -6,7 +6,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { createSunShadows, type ShadowMap } from "../sun-shadows";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import type { TreeKit } from "../trees/kit";
 
 /** The road ahead of the walker, a texel to 4.7 cm. */

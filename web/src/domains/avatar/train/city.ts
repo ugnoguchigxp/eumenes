@@ -1,34 +1,21 @@
 import { createRandom } from "../backdrop-gl";
-import { building, mast, type Plan } from "./buildings";
-import { coast } from "./coast";
-import { createLayout, within, type Layout, type Lot } from "./layout";
+import { building, mast } from "../buildings/build";
+import { planOf, type Lot } from "../buildings/town";
+import {
+	Kind,
+	Tree,
+	createWriter,
+	tree,
+	type Writer,
+} from "../buildings/writer";
+import { coast, shoreRocks } from "./coast";
+import { createLayout, within, type Layout } from "./layout";
 import { createLand, WATER, type Land } from "./land";
 import { bridge, tunnel } from "./line";
 import { station } from "./station";
-import {
-	DECK,
-	Kind,
-	Tree,
-	between,
-	createWriter,
-	tree,
-	type Chunk,
-	type Writer,
-} from "./parts";
+import { DECK, type Chunk } from "./parts";
 import { CHUNK, landscapeAt, mix, type LineEvent, type Route } from "./route";
 import { CARDS, SHADES, trees } from "./trees";
-
-export {
-	DECK,
-	EYE,
-	Kind,
-	STRIDE,
-	Wall,
-	shapes,
-	walledKinds,
-	type Chunk,
-	type Shape,
-} from "./parts";
 
 const layouts = new WeakMap<Route, Layout>();
 function layoutOf(route: Route) {
@@ -73,55 +60,6 @@ function settledAt(land: Land, lot: Lot) {
 	return land.cover(x, z, land.height(x, z)).village;
 }
 
-/** Gaps either side of a building and how far it stands back from its street, by district. */
-const spacing: Record<
-	Lot["district"],
-	{ gap: [number, number]; setback: [number, number] }
-> = {
-	office: { gap: [0.6, 3], setback: [0, 3] },
-	shopping: { gap: [0.1, 0.5], setback: [0, 0.3] },
-	dense: { gap: [0.4, 1.2], setback: [0.5, 2] },
-	redevelop: { gap: [0, 0], setback: [0, 0] },
-	suburb: { gap: [1.5, 4], setback: [2, 4] },
-	works: { gap: [3, 8], setback: [3, 8] },
-	country: { gap: [3, 6], setback: [3, 6] },
-};
-
-/**
- * How tall a plot's building may be: by district, taller where the town is denser, and the
- * further back the taller, so the skyline rises behind the near streets.
- */
-function floorsFor(lot: Lot, random: () => number) {
-	const floors = floorsBy(lot, random);
-	// Along the line most buildings are low, so the eye sees over them; now and then a tall one
-	// stands right there and fills the window.
-	return lot.band === 0 && random() > 0.2
-		? Math.max(3, Math.round(floors * 0.6))
-		: floors;
-}
-function floorsBy(lot: Lot, random: () => number) {
-	const dense = 0.6 + 0.6 * lot.u;
-	const back = Math.min(1, -lot.front / 250);
-	switch (lot.district) {
-		case "office":
-			if (random() < 0.62 - back * 0.25)
-				return Math.round(between([4, 9], random) * (0.85 + 0.2 * lot.u));
-			return Math.round(
-				(between([7, 15], random) + back * between([0, 14], random)) * dense,
-			);
-		case "shopping":
-			return Math.round(between([3, 7], random) * (0.85 + 0.2 * lot.u));
-		case "dense":
-			return Math.round(
-				between([4, 9], random) + back * between([0, 6], random),
-			);
-		case "suburb":
-			return Math.round(between([3, 6], random));
-		default:
-			return 3;
-	}
-}
-
 /** Where the town makes way: rivers and their banks, and the hill round a tunnel near the line. */
 function cleared(events: LineEvent[], lot: Lot) {
 	return (
@@ -158,38 +96,8 @@ function plot(
 	// Room for the platform beside a station.
 	if (lot.band === 0 && within(events, "station", lot.x0, 30, lot.x1))
 		front = Math.min(front, -13);
-	const { gap, setback } = spacing[lot.district];
-	const left = between(gap, random) / 2;
-	const right = between(gap, random) / 2;
-	const back = between(setback, random);
-	const w = lot.x1 - lot.x0 - left - right;
-	const depth = front - lot.back - back;
-	if (w < 3 || depth < 4) return;
-	// A plot on the line's side stands back from the street in front; one behind, from its back street.
-	const d = Math.min(
-		depth,
-		lot.district === "dense" || lot.district === "suburb" ? 14 : depth,
-	);
-	const z = lot.rear ? lot.back + back + d / 2 : front - back - d / 2;
-	const plan: Plan = {
-		x: lot.x0 + left + w / 2 - from,
-		z,
-		w,
-		d,
-		floors: floorsFor(lot, random),
-		style: lot.style,
-		district: lot.district,
-		shop:
-			!lot.rear &&
-			(lot.district === "shopping" ||
-				(lot.district !== "suburb" &&
-					lot.district !== "country" &&
-					lot.band === 0 &&
-					random() < 0.4)),
-		near: lot.front > -60,
-		rear: lot.rear,
-	};
-	building(out, plan, random);
+	const plan = planOf(lot, { random, near: lot.front > -60, front, from });
+	if (plan) building(out, plan, random);
 }
 
 /** Trees along the strip between the viaduct and the first street of town, their crowns at the window. */
@@ -337,6 +245,7 @@ export function buildChunk(route: Route, index: number): Chunk {
 	const to = from + CHUNK;
 	const random = createRandom(mix(route.seed, index + 1000003));
 	const out = createWriter();
+	const shades: number[] = [];
 	const events = route.between(from - 200, to + 200);
 	const layout = layoutOf(route);
 	const lots = layout.lots(from, to);
@@ -345,7 +254,7 @@ export function buildChunk(route: Route, index: number): Chunk {
 	lineTrees(out, layout.lots(from - 60, to + 60), from, random, events, land);
 	// Woods near the line, built whole; further back they are cards on the ground (see ground.ts).
 	for (const t of trees(land, from, to, 0, SHADES))
-		(-t.z < CARDS ? out.trees : out.shades).push(
+		(-t.z < CARDS ? out.trees : shades).push(
 			t.x - from,
 			t.y - 0.2,
 			t.z,
@@ -355,7 +264,7 @@ export function buildChunk(route: Route, index: number): Chunk {
 			t.species,
 			t.shade,
 		);
-	coast(out, land, from, to, random);
+	const blocks = coast(out, land, from, to, random);
 	// Now and then a radio tower stands over the far town.
 	const middle = from + CHUNK / 2;
 	if (
@@ -386,8 +295,9 @@ export function buildChunk(route: Route, index: number): Chunk {
 		box: Float32Array.from(out.values.box),
 		prism: Float32Array.from(out.values.prism),
 		cylinder: Float32Array.from(out.values.cylinder),
-		blob: Float32Array.from(out.values.blob),
 		trees: Float32Array.from(out.trees),
-		shades: Float32Array.from(out.shades),
+		shades: Float32Array.from(shades),
+		rocks: shoreRocks(land, from, to),
+		blocks: Float32Array.from(blocks),
 	};
 }

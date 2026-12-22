@@ -8,7 +8,7 @@ import {
 	type Texture,
 	type WebGLRenderer,
 } from "three";
-import { common } from "./shaders";
+import { common } from "../climate/glsl";
 
 const ATLAS_SIZE = 1024;
 const PAPER = "#e5e7e3";

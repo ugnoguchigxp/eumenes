@@ -8,8 +8,8 @@ import {
 	cloudOffsets,
 } from "../clouds/volume";
 import { defaultTrainChoice, type TrainChoice } from "../train/environment";
-import { skyFragment as trainSky } from "../train/shaders";
-import { atmosphere, inputsOf } from "../train/sky";
+import { skyFragment as trainSky } from "../climate/glsl";
+import { atmosphere, inputsOf } from "../climate/atmosphere";
 import { skyFragment as walkSky } from "../walk/shaders";
 
 const noon = new Date(2026, 6, 1, 12);

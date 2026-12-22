@@ -48,17 +48,19 @@ export {
 } from "./flight/environment";
 export {
 	defaultSceneryChoice,
+	scenerySeasons,
+	sceneryTimes,
+	sceneryWeathers,
+	type SceneryChoice,
+	type ScenerySeason,
+	type SceneryTime,
+	type SceneryWeather,
+} from "./climate/choice";
+export {
 	defaultTrainChoice,
 	trainLandscapes,
-	trainSeasons,
-	trainTimes,
-	trainWeathers,
-	type SceneryChoice,
 	type TrainChoice,
 	type TrainLandscape,
-	type TrainSeason,
-	type TrainTime,
-	type TrainWeather,
 } from "./train/environment";
 export {
 	defaultSubmarineChoice,

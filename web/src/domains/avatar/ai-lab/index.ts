@@ -1,5 +1,5 @@
 import { drawingRatio } from "../pixels";
-import { createSceneryClock } from "../scenery-clock";
+import { createSceneryClock } from "../climate/clock";
 import type { LabScene } from "./scene";
 
 /** The camera stays centred on the hologram. The stage owns the only frame loop. */

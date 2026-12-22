@@ -2,7 +2,7 @@ import { rangeGlsl } from "../mountains/glsl";
 import { shadowGlsl } from "../sun-shadows";
 import { FOOT, WATER } from "./land";
 import { MEET } from "./ranges";
-import { common } from "./shaders";
+import { common, groundNoise } from "../climate/glsl";
 import { trainShadowMap } from "./shadows";
 
 /**
@@ -34,19 +34,7 @@ uniform vec3 uField;
 uniform float uFieldWater;
 uniform float uRows;
 uniform float uSnowLine;
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = p - i;
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash(vec3(i, 4.0));
-	float b = hash(vec3(i + vec2(1.0, 0.0), 4.0));
-	float c = hash(vec3(i + vec2(0.0, 1.0), 4.0));
-	float d = hash(vec3(i + vec2(1.0, 1.0), 4.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm2(vec2 p) {
-	return 0.55 * noise2(p) + 0.3 * noise2(p * 2.1 + 3.1) + 0.15 * noise2(p * 4.3 + 7.7);
-}
+${groundNoise}
 ${shadowGlsl(trainShadowMap)}
 /** Rich mixed mountain forest canopy: evergreen cedar blocks + broadleaf autumn patches. */
 vec3 woods(vec2 p) {

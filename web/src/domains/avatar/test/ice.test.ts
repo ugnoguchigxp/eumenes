@@ -1,12 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-	TILE,
-	heightAt,
-	noise,
-	setMassif,
-	stock,
-	unseen,
-} from "../flight/ground";
+import { TILE, noise } from "../noise";
+import { heightAt, setMassif, stock, unseen } from "../flight/ground";
 import { iceDepth } from "../flight/ice";
 import { ICE_HIGH, PATCH, icePatch } from "../flight/ice-mesh";
 

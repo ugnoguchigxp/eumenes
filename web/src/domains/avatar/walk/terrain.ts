@@ -2,6 +2,7 @@ import { Kind } from "../trees/species";
 import { HALF, VERGE, segmentsNear, shapeGround, type Road } from "./road";
 import { rangeShare, walkRangeAt } from "./ranges";
 import type { Place, World } from "./world";
+import { smooth } from "../vector";
 
 /**
  * The ground as tiles of a height grid in four rings round the walker: fine near the road, coarse
@@ -50,11 +51,6 @@ export type Tile = {
 	/** The highest and lowest ground, for culling. */
 	low: number;
 	high: number;
-};
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
 };
 
 /** How wooded the land is at a point, 0 to 1, before what stands there (road, rock, water) is taken out. */

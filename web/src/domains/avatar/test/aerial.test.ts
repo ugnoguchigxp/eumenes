@@ -3,12 +3,10 @@ import { createAerial } from "../flight";
 import { createCourse, flying, overSea } from "../flight/course";
 import { sunOf } from "../flight/sun";
 import { flightCountries, type FlightCountry } from "../flight/environment";
+import { TILE, hash, noise } from "../noise";
 import {
-	TILE,
 	footing,
-	hash,
 	heightAt,
-	noise,
 	plans,
 	setIsle,
 	setMassif,

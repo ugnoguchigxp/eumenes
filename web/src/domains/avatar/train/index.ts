@@ -2,7 +2,7 @@ import { drawingRatio } from "../pixels";
 import { defaultTrainChoice, type TrainChoice } from "./environment";
 import { CRUISE, createRide, createRoute } from "./route";
 import type { TrainScene } from "./scene";
-import { createSceneryClock } from "../scenery-clock";
+import { createSceneryClock } from "../climate/clock";
 
 /** The light that falls through the window on the figure: the day's, or the tunnel lamps'. */
 const dayShare = 0.36;

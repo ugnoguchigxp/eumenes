@@ -1,6 +1,6 @@
 import { drawingRatio } from "../pixels";
-import { createSceneryClock } from "../scenery-clock";
-import type { SceneryChoice } from "../train/environment";
+import { createSceneryClock } from "../climate/clock";
+import type { SceneryChoice } from "../climate/choice";
 import { createCourse, type Course, type FlightPose } from "./course";
 import {
 	defaultFlightChoice,

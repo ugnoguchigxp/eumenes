@@ -2,42 +2,17 @@ import { rangeGlsl } from "../mountains";
 import type { FlightCountry } from "./environment";
 import { iceShapeGlsl } from "./ice";
 import { isleGlsl } from "./isles";
-import { outcropGlsl, sandGlsl } from "./dunes";
+import { duneLandGlsl } from "../dunes";
 import { oasisGlsl } from "./oasis";
-import { tiledNoiseGlsl } from "../noise";
+import { TILE, landNoiseGlsl } from "../noise";
 import { waterKinds, waveGlsl } from "../waters";
-import {
-	TILE,
-	desert,
-	fjord,
-	footing,
-	ocean,
-	plans,
-	type MountainCountry,
-} from "./ground";
+import { fjord, footing, ocean, plans, type MountainCountry } from "./ground";
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
 
 /** GLSL shared by the ground's shaders: the noise with its slope, counted from the tile. */
 export const noiseGlsl = /* glsl */ `
-${tiledNoiseGlsl(TILE)}
-uniform ivec2 uNoiseTile;
-vec3 noised(vec2 q, int m) {
-	return noisedIn(q, m, uNoiseTile);
-}
-/**
- * Noise laid on a surface from three sides (on the ground, and on faces turned east-west and
- * north-south), so it does not stretch down steep faces: value, then its slope in x, y and z.
- */
-vec4 sided(vec3 p, vec3 n, int m) {
-	vec3 w = pow(abs(n), vec3(4.0));
-	w /= w.x + w.y + w.z;
-	vec4 r = vec4(0.0);
-	if (w.y > 0.01) { vec3 a = noised(p.xz, m); r += w.y * vec4(a.x, a.y, 0.0, a.z); }
-	if (w.x > 0.01) { vec3 a = noisedIn(p.zy, m, ivec2(uNoiseTile.y, 0)); r += w.x * vec4(a.x, 0.0, a.z, a.y); }
-	if (w.z > 0.01) { vec3 a = noisedIn(p.xy, m, ivec2(uNoiseTile.x, 0)); r += w.z * vec4(a.x, a.y, a.z, 0.0); }
-	return r;
-}
+${landNoiseGlsl}
 /** A shape finer than about four grid steps is not drawn: it would only flicker and saw the ridges. */
 float keep(int m, float spacing) {
 	return smoothstep(3.0, 6.0, TILE / float(m) / spacing);
@@ -164,29 +139,14 @@ float coarse(vec2 q) {
 `;
 
 /**
- * The sand sea with its rocks and lakes: `vec3 desertAt(p, dx, dy, bare, shore, dunes)`, read as
- * finely as the step dx, dy asks for: height and slope; how far the rock stands above the sand
- * (below 0 under it), the way to the nearest shore, and the dunes' height over their floor.
+ * The sand sea with its rocks (../dunes) and lakes: `vec3 desertAt(p, dx, dy, bare, shore, dunes)`,
+ * as `dunesAt`, and the way to the nearest shore.
  */
 export const desertLandGlsl = /* glsl */ `
-${sandGlsl}
-${outcropGlsl}
+${duneLandGlsl}
 ${oasisGlsl}
-const float BANK = 5.0;
 vec3 desertAt(vec2 p, vec2 dx, vec2 dy, out float bare, out float shore, out float dunes) {
-	vec3 low = noised(p, ${desert.floor.m});
-	vec2 warp = vec2(${desert.warp.map(({ m, a }) => `${f(a)} * noised(p, ${m}).x`).join(", ")});
-	vec2 border = vec2(${desert.border.map(({ m, a }) => `${f(a)} * ${m === desert.floor.m ? "low" : `noised(p, ${m})`}.x`).join(", ")});
-	vec4 s = sandAt(p + warp, p + border, dx, dy);
-	float left = sandLeft(p);
-	vec4 rock = massifs(p, dx, dy);
-	vec3 h = ${f(desert.floor.a)} * low + s.xyz * left;
-	dunes = s.x * left;
-	bare = rock.x - h.x;
-	// Sand banks up against the rock over a few metres.
-	float t = clamp(0.5 + 0.5 * bare / BANK, 0.0, 1.0);
-	h = mix(h, rock.xyz, t) + vec3(BANK * t * (1.0 - t), 0.0, 0.0);
-	return hollowed(p, h, shore);
+	return hollowed(p, dunesAt(p, dx, dy, bare, dunes), shore);
 }
 `;
 

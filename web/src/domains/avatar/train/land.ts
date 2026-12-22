@@ -1,5 +1,6 @@
 import { trainRangeAt, trainRanges } from "./ranges";
 import { landscapeAt, mix, noise, reliefAt, type Route } from "./route";
+import { smooth } from "../vector";
 
 /**
  * The land the line crosses, as values that change smoothly along it, and one height for every
@@ -49,10 +50,6 @@ function fbm(seed: number, x: number, z: number, octaves: number) {
 		amp *= 0.5;
 	}
 	return sum / total;
-}
-function smooth(a: number, b: number, x: number) {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
 }
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 

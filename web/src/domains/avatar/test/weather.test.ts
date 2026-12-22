@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createGlassDropField } from "../train/glass-drops";
+import { createGlassDropField } from "../weather/glass-drops";
 
 test("cruising glass drops race backward under wind and shed wakes", () => {
 	const field = createGlassDropField(42);

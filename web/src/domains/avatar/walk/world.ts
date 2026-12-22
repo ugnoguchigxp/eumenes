@@ -1,5 +1,6 @@
-import { fbm2, mixSeed, noise2, random } from "../submarine/noise";
+import { fbm2, mixSeed, noise2, random } from "../value-noise";
 import { rangeShare, walkRangeAt, walkRanges } from "./ranges";
+import { smooth } from "../vector";
 
 /**
  * The land the walk goes through, made up from a seed as far as it is wanted: a line of regions
@@ -204,11 +205,6 @@ function landRidge(
 		(fine * crest(m, scale / 2.1) ** 2 + (1 - fine) * 0.3) * 0.3
 	);
 }
-
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 
 export type Place = Character & {
 	/** The ground's general height here. */

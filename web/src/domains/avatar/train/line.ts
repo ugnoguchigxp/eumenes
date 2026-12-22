@@ -1,4 +1,5 @@
-import { DECK, Kind, type Writer } from "./parts";
+import { Kind, type Writer } from "../buildings/writer";
+import { DECK } from "./parts";
 import type { LineEvent } from "./route";
 
 /** What stands on and beside the line itself: tunnel walls and hills, river bridges, stations. */

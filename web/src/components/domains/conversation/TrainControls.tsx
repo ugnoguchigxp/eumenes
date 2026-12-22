@@ -2,9 +2,9 @@ import {
 	defaultTrainChoice,
 	defaultWalkChoice,
 	trainLandscapes,
-	trainSeasons,
-	trainTimes,
-	trainWeathers,
+	scenerySeasons,
+	sceneryTimes,
+	sceneryWeathers,
 	walkLands,
 	walkPaces,
 	type SceneryChoice,
@@ -94,14 +94,14 @@ const rows: readonly SceneryRow[] = [
 	{
 		key: "time",
 		title: "時刻",
-		values: trainTimes,
+		values: sceneryTimes,
 		labels: timeLabels,
 		icon: (value, size) => <TrainIcon kind="time" value={value} size={size} />,
 	},
 	{
 		key: "season",
 		title: "季節",
-		values: trainSeasons,
+		values: scenerySeasons,
 		labels: seasonLabels,
 		icon: (value, size) => (
 			<TrainIcon kind="season" value={value} size={size} />
@@ -110,7 +110,7 @@ const rows: readonly SceneryRow[] = [
 	{
 		key: "weather",
 		title: "天候",
-		values: trainWeathers,
+		values: sceneryWeathers,
 		labels: weatherLabels,
 		icon: (value, size) => (
 			<TrainIcon kind="weather" value={value} size={size} />

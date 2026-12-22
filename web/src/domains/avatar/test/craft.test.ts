@@ -7,12 +7,8 @@ import {
 	Vector3,
 } from "three";
 import { expect, test } from "vitest";
-import {
-	SWARM_INNER,
-	buildCraft,
-	craftKinds,
-	type CraftKind,
-} from "../space/craft";
+import { craftKinds, type CraftKind } from "../craft/kinds";
+import { SWARM_INNER, buildCraft } from "../craft/three";
 import { SWARM_STAR } from "../space/layout";
 
 function meshes(kind: CraftKind, design: number) {

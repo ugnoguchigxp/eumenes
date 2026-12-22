@@ -1,4 +1,5 @@
-import { TILE, footing, heightAt, noise } from "./ground";
+import { TILE, noise } from "../noise";
+import { footing, heightAt } from "./ground";
 import { ice, iceDepth, iceTop } from "./ice";
 
 /**

@@ -1,10 +1,11 @@
+import type { ShoalFloor, ShoalPlan } from "../../shoal/flock";
+import { usualLength } from "../../shoal/kinds";
 import type { Dive } from "../dive";
 import { CRUISE } from "../course";
 import { floorAt } from "../ground";
 import { poseAt } from "../journey";
 import { mixSeed, random } from "../noise";
 import type { Haunt } from "../sight-kit";
-import type { ShoalFish, ShoalFloor, ShoalPlan } from "./rules";
 
 /**
  * Where the shoals of a dive are: those that live at its sight, and those of the open water, laid
@@ -157,15 +158,6 @@ export function shoalsMet(dive: Dive): Passing[] {
 	return met.sort((a, b) => a.level - b.level);
 }
 
-/** How long the fish are that live somewhere, by kind, where its place does not say. */
-const homeSize: Record<ShoalFish, number> = {
-	sardine: 0.2,
-	lantern: 0.12,
-	reef: 0.17,
-	bream: 0.34,
-	rattail: 0.62,
-};
-
 /** The shoals that live at a dive's sight and in the gardens by its way. */
 export function shoalsAt(dive: Dive, haunts: readonly Haunt[]): ShoalPlan[] {
 	/** The way the current comes from, the same all over the dive: those that hover head into it. */
@@ -189,7 +181,7 @@ export function shoalsAt(dive: Dive, haunts: readonly Haunt[]): ShoalPlan[] {
 							number,
 						],
 						axis: dive.sight.axis,
-						size: size ?? homeSize[fish],
+						size: size ?? usualLength[fish],
 						apart: 1.6,
 					},
 				]

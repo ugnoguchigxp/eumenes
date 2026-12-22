@@ -16,12 +16,12 @@ import {
 	type Material,
 } from "three";
 import { createSceneSkyline } from "../mountains/three";
-import { skyFragment } from "../train/shaders";
-import { createWeather } from "../train/weather";
+import { skyFragment } from "../climate/glsl";
+import { createWeather } from "../weather/three";
 import { parseLabModel } from "./model";
 import { createLabPerformance } from "./performance";
 import { createLabView } from "./view";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import { plainAir, type Vec3 } from "../sky/air";
 import { skyOf } from "../sky/lamps";
 import { createSceneSky } from "../sky/three";

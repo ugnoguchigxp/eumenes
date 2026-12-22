@@ -1,21 +1,18 @@
 import { ExternalTexture, type Matrix4, type WebGLRenderer } from "three";
-import type { Atmosphere } from "../train/sky";
+import type { Atmosphere } from "../climate/atmosphere";
 import { createClouds } from "./march";
 import { COVER, SHAPE, cloudWind, type CloudLayer } from "./volume";
+import { smooth } from "../vector";
 
 /** At most this many rays are marched for the clouds, as the flight does at full HD. */
 const MOST = 640 * 360;
 /** The clouds pass this many times faster than the flight's wind: seen from the ground, so that one sees them move. */
 const HURRY = 3;
-/** Metres one sees through a clear day's air up to the clouds; Atmosphere's visibility then (../train/sky.ts). */
+/** Metres one sees through a clear day's air up to the clouds; Atmosphere's visibility then (../climate/atmosphere.ts). */
 const CLEAR_AIR = 24000;
 const CLEAR_DAY = 1900;
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const smooth = (a: number, b: number, x: number) => {
-	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-	return t * t * (3 - 2 * t);
-};
 /** The sky's colours come for the screen; the clouds are lit in linear light. */
 const linear = (c: readonly number[]) =>
 	c.map((v) => Math.max(0, v) ** 2.2) as [number, number, number];

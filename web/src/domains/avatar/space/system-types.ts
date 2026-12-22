@@ -1,6 +1,5 @@
+import type { Rgb } from "../colour";
 import type { Vec3 } from "./camera";
-
-export type Rgb = readonly [number, number, number];
 
 /** A system shows at most this many worlds at once. */
 export const WORLD_COUNT = 3;
