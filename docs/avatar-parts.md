@@ -1,6 +1,6 @@
 # 背景テーマの部品
 
-会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・草と花・道・砂丘・魚群・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
 
 場所は `web/src/domains/avatar/` です。
 
@@ -32,6 +32,7 @@
 | 砂丘 | `dunes/three.ts` の `createSceneDunes(renderer)`、`dunes/index.ts` の GLSL | 見る場所 | [砂丘](#砂丘) |
 | 魚群 | `shoal/three.ts` の `createSceneShoals(...)` | 群れの並び、水中の光、いちばん多いときの数 | [魚群](#魚群) |
 | 宇宙船と施設 | `craft/three.ts` の `buildCraft(kind, design)` | 種類と番号 | [宇宙船と施設](#宇宙船と施設) |
+| 錆と付着 | `corrosion/three.ts` の `createCorrosion(...)`・`createBarnacles(...)`、`corrosion/glsl.ts` の `corrosionGlsl(...)` | 機能の入切と量 | [錆と付着](#錆と付着) |
 | 影 | `sun-shadows.ts` の `createSunShadows(renderer, uniforms, map)` | 影の地図の大きさ | 影を落とすものを入れる `casters` |
 
 ## 岩
@@ -308,6 +309,90 @@ craft.userData.style; // 選ばれた形の名前
 - +y が上、−z が前です。`Gate` は開口部の中心、`Swarm` は恒星の位置が原点になり、一番遠い所が1です。
 - 消すときは、Group の中の mesh の `geometry` と `material`（貼った絵も）を `dispose()` します。
 
+## 錆と付着
+
+沈没船・船体・配管などの鉄に、錆・塗装の剥がれ・錆ダレ・貫通穴・フジツボ・藻・塩・緑青を重ねる部品です。模様はすべてその場で計算するので、画像も UV も要りません。物体の座標（メートル）で模様を読むため、継ぎ目は出ません。
+
+three.js の `MeshStandardMaterial`・`MeshPhysicalMaterial` に後から足します。光・影・環境光・フォグ・法線マップ・骨・インスタンスはそのまま働きます。
+
+```ts
+import { createBarnacles, createCorrosion } from "./corrosion/three";
+import { corrosionPresets } from "./corrosion/kinds";
+
+const corrosion = createCorrosion(corrosionPresets["Ship Hull (Waterline)"]);
+corrosion.apply(hull.material);
+hull.customDepthMaterial = corrosion.depth; // 影も穴を通す
+const barnacles = createBarnacles(corrosion, hull, { most: 1500, seed: 7 });
+
+corrosion.set({ weatheringAmount: 0.4, waterlineHeight: 1.2 }); // 次の1コマから効く
+corrosion.turn({ corrosionHoles: false }); // シェーダーを作り直す
+barnacles.update(); // 量・機能・喫水線・物体の位置を変えたあとに呼ぶ
+```
+
+### 機能
+
+錆は常にあります。ほかは1つずつ入切でき、切った機能はシェーダーのコードに含まれません。
+
+| 機能 | 見え方 | 主な値 |
+| --- | --- | --- |
+| （常にあり） | 暗褐色から橙までの錆。窪みと上を向いた面に多い | `weatheringAmount`・`rustAmount`・`rustScale`・`rustColorDeep`・`rustColorBright`・`bumpStrength` |
+| `paintPeeling` | 塗装が白っぽく古び、ひびで欠片に分かれ、欠片ごとに浮いて落ちる。落ちたばかりの所に鈍い地金が出る | `peelContrast` |
+| `streaks` | 錆から下へ流れる筋。薄い染みの中に濃い糸が通り、1本ずつ長さ・太さ・濃さが違う。下ほど広がって薄く黄色くなる | `streakIntensity` |
+| `corrosionHoles` | 板が抜けて向こうが見える。縁は欠けて明るい錆が出て、板の厚みが見える | `holeThreshold`（1で穴なし） |
+| `barnacles` | 群れで付くフジツボ。小さいものは面の凹凸、大きいものは立体 | `barnacleAmount`・`barnacleScale`・`barnacleClusterScale`・`barnacleHeight` |
+| `marineSurface` | 糸が垂れた房の藻とその縁の薄いぬめり、濡れ、乾いた塩の粉 | `algaeAmount`・`wetness`・`saltCrustAmount` |
+| `waterline` | 水面の上は乾いた錆と塩、境目は藻の帯、下はフジツボと重い腐食 | `waterlineHeight`（世界の高さ、メートル） |
+| `verdigris` | 錆の代わりに、銅・真鍮の緑青 | `verdigrisAmount` |
+
+`globalScale` は模様全体の大きさです。1がメートルで作った物に合います。`weatheringAmount` が0なら、どの機能を入れても無傷です。
+
+- 値の変更（`set`）は軽く、毎コマ呼べます。
+- 入切（`turn`）は、その組み合わせを初めて使うときにシェーダーを作るため、0.5〜1.2秒かかります。滑らかに消すには、量を0まで下げてから切ります。
+- 材質に `aoMap` があれば、窪みとして読み、錆を増やします。
+- `corrosion.dispose()` で、足した材質はすべて元に戻ります。
+- `corrosionPresets` に5つの組み合わせがあります：Clean、Dry Rust、Peeling Industrial、Ship Hull (Waterline)、Sunken Relic。
+
+### 自前のシェーダーで使う
+
+`corrosion/glsl.ts` の `corrosionGlsl(features, values)` が GLSL を返します。`values` を渡すと定数として埋め込み、渡さなければ uniform になります。入口は `corrode(place, colour, metal, rough)` です。海中探索の沈没船は `submarine/wear.ts` でこの形を使い、錆・塗装の剥がれ・錆ダレ・フジツボを入れています。藻や海綿などの付着は `submarine/growth/` が受け持ちます。
+
+`place` に渡す画素の大きさは、画素シェーダーの中で `corrosionPixel(dFdx(p), dFdy(p))` で求めます（`p` は模様を読む座標）。斜めから見る面で、模様がぼけすぎず、ちらつきもしない大きさになります。`corrode` の中では微分を使わないので、頂点シェーダーからも呼べます。遠くから見る大きな物には `corrosionSpeck(p, pixel)` で、距離によらず数画素の大きさに見える粒を足せます。
+
+光が目のそばにだけある場面（潜水艇の灯りなど）では、`slope` で傾けた面が目の反対側へ倒れると真っ黒になります。浅い角度の面では `slope` を弱めてください。
+
+### 負荷
+
+画面いっぱい（1920×1080）を1枚の錆びた面で埋めたときに、何も計算しない面より増える時間です。Apple GPU、2回測った最小値の範囲。
+
+| 状態 | 増える時間 |
+| --- | --- |
+| 錆だけ | 0.4〜0.5 ms |
+| ＋錆ダレ、または＋フジツボ | さらに約0.2 ms |
+| ＋塗装、または＋藻・濡れ・塩 | さらに約0.1 ms |
+| ＋貫通穴、喫水線、緑青 | 測定の揺れより小さい |
+| 全部 | 0.7〜0.9 ms |
+| プリセット | Clean 0.4〜0.5、Dry Rust 0.5〜0.7、Peeling Industrial 0.7〜1.0、Ship Hull と Sunken Relic 0.8〜1.1 ms |
+
+`corrosionHoles` は、これとは別に、陰に隠れる面まで計算が必要になります。第1版の見本の場面では、錆だけのときの1.5〜2倍かかりました。穴の要らない物では切ってください。
+
+### 制限
+
+- 立体のフジツボ（`createBarnacles`）は、骨で曲がる物と `InstancedMesh` には使えません。面の凹凸としてのフジツボは使えます。
+- 点光源の影は穴を通りません。平行光源とスポットライトの影は通ります。
+- 錆は面の色と凹凸だけを変えます。穴の縁を除き、輪郭は変わりません。
+- 画素より細かくなる模様は平均の色に近づけて消します。遠くでは、代わりに数画素の大きさの粒を出します。
+- 物の角や端の位置は分かりません。角だけが先に錆びることはなく、錆ダレが、錆の見えない上端から始まることがあります。
+- 浅い角度から見る面では、模様が横に伸びて見えます。
+- Windows（Direct3D）での速さは測っていません。
+
+### 見本で試す
+
+```sh
+bun tests/browser/avatar-corrosion-page.ts
+```
+
+`verification-reports/avatar-corrosion.html` に1つのファイルで書き出します。サーバーは要りません。機能の入切、値、プリセット、見る場所を画面で選べます。
+
 ## 見本
 
 `tests/browser/avatar-parts.fixture.ts` は、部品を地面に1つずつ置いて描くページです。サーバーは要りません。
@@ -332,4 +417,5 @@ bunx playwright test tests/browser/avatar-parts.spec.ts
 | `dunes.test.ts` | 砂丘の形、つなぎ目、計算側の高さ |
 | `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、体の形 |
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
+| `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |
 | `climate.test.ts` | 時刻・天候の切り替え |

@@ -220,7 +220,11 @@ void main() {
 	// Nothing that has lain in the sea is of one even colour.
 	if (glow <= 0.0) albedo *= 0.84 + 0.32 * noise2(vLocal.xz * 2.3 + vLocal.y * vec2(1.7, -1.3), 31u);
 	albedo *= pits;
-	if (vCrust.x > 0.0 && vCrust.y > 0.5) albedo = grownOver(albedo, n, mat2x3(px, py), skinX, skinY);
+	if (vCrust.x > 0.0 && vCrust.y > 0.5) {
+		vec3 grown = grownOver(albedo, n, mat2x3(px, py), skinX, skinY);
+		// Rust comes through what grows on it, or that looks like paper cut out and pasted on.
+		albedo = wear > 0.0 && wear <= 1.0 ? mix(albedo, grown, mix(0.12, 0.38, smoothstep(0.5, 0.9, n.y))) : grown;
+	}
 	// Silt on what looks up, and little light in the cracks of a heap and at its foot.
 	if (stony) albedo = mix(albedo, vec3(0.4, 0.375, 0.33), 0.2 * smoothstep(0.7, 0.97, n.y)) * vStone.w;
 	vec3 colour = lightWater(albedo, n, vWorld, emit);
