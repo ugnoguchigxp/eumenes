@@ -13,8 +13,8 @@ import {
 } from "../train/route";
 import { atmosphere, inputsOf, lerpInputs } from "../train/sky";
 import { buildTile, far, near } from "../train/terrain";
-import { growModels, modelOf, modelsOf } from "../train/tree-models";
 import { CARDS, Tree, trees } from "../train/trees";
+import { modelOf, species } from "../trees/species";
 
 const noon = new Date(2026, 11, 18, 12, 0);
 const choose = (choice: Partial<TrainChoice>) =>
@@ -217,38 +217,21 @@ test("ground tiles are made as the train comes and freed once passed", () => {
 	expect(CARDS).toBeGreaterThan(0);
 }, 60_000);
 
-test("each kind of tree has whole models: a trunk from the ground, branches, and leaves above", () => {
-	const models = growModels();
-	for (const species of Object.values(Tree)) {
-		const list = modelsOf[species]!;
-		expect(list.length).toBeGreaterThan(0);
-		for (let seed = 0; seed < 20; seed++)
-			expect(models[modelOf(species, seed)]!.species).toBe(species);
+test("larch stands on the high ground alone, and every kind planted has its models", () => {
+	const kinds = new Map<number, number>();
+	for (const seed of [11, 42]) {
+		const land = landOf(createRoute(seed, "mountains"));
+		for (let x = 0; x < 12000; x += 1500)
+			for (const tree of trees(land, x, x + 200, 0, 1300)) {
+				kinds.set(tree.species, (kinds.get(tree.species) ?? 0) + 1);
+				if (tree.species === Tree.larch) expect(tree.y).toBeGreaterThan(70);
+				expect(species[modelOf(tree.species, tree.seed)]!.kind).toBe(
+					tree.species,
+				);
+			}
 	}
-	let vertices = 0;
-	for (const model of models) {
-		const count = model.position.length / 3;
-		vertices += count;
-		let barkLow = Infinity;
-		let leafLow = Infinity;
-		let leaves = 0;
-		for (let v = 0; v < count; v++) {
-			const y = model.position[v * 3 + 1]!;
-			if (model.part[v * 4] === 1) {
-				leaves++;
-				leafLow = Math.min(leafLow, y);
-			} else barkLow = Math.min(barkLow, y);
-		}
-		// The trunk rises from the ground (a leaning one dips a little into it).
-		expect(Math.abs(barkLow)).toBeLessThan(0.3);
-		expect(leaves).toBeGreaterThan(count / 4);
-		// Leaves grow on the branches, above the foot of the trunk.
-		expect(leafLow).toBeGreaterThan(1);
-		expect(model.height).toBeGreaterThan(7);
-		expect(model.height).toBeLessThan(15);
-	}
-	// Few enough corners that hundreds of copies cost little.
-	expect(vertices).toBeLessThan(12000);
+	for (const kind of [Tree.larch, Tree.cedar, Tree.broad, Tree.maple])
+		expect(kinds.get(kind) ?? 0).toBeGreaterThan(0);
 });
 
 test("farmhouses stand among the fields, each with its windbreak", () => {

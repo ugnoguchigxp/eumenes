@@ -76,13 +76,17 @@ void main() {
 	vec4 look = aLook;
 #endif
 	float grown = 1.0;
+	// Bare twigs hide nothing behind them, so that every one drawn costs: far off fewer do.
+	float kept = mix(${number(KEPT)}, 0.2, smoothstep(0.92, 1.0, uPhase.x));
 #ifdef FULL
 	// Going away, the last-ranked sprays shrink to nothing and the others grow to cover for them,
 	// until what is left is the light model's.
 	vec3 foot = (modelMatrix * vec4(tree.xyz, 1.0)).xyz;
 	float far = smoothstep(uThin.x, uThin.y, length(cameraPosition.xz - foot.xz));
-	float last = mix(1.0, ${number(KEPT)}, far);
+	float last = mix(1.0, kept, far);
 	grown = mix(1.0, ${number(GROWN)}, far) * clamp(1.0 - (aStem.w - last) / 0.08, 0.0, 1.0);
+#elif !defined(PICTURE)
+	grown = clamp(1.0 - (aStem.w - kept) / 0.08, 0.0, 1.0);
 #endif
 	vec4 world = modelMatrix * vec4(placed(tree, look, grown), 1.0);
 	float c = cos(look.x);
@@ -120,7 +124,7 @@ vec2 coverOf(vec4 picture, float level) {
 	float gone = mix(-soft, 1.0 + soft, vSpray.z);
 	float kept = smoothstep(gone - soft, gone + soft, dueOf(picture));
 	// Thin twigs fade in the averaging, far off altogether; give them that back.
-	return vec2(picture.a * kept, picture.b * (1.0 + 0.15 * level + 0.032 * level * level * level));
+	return vec2(picture.a * kept, picture.b * min(3.2, 1.0 + 0.15 * level + 0.032 * level * level * level));
 }
 `;
 
@@ -261,7 +265,8 @@ void main() {
 		if (alpha < 0.12) discard;
 		float sun = max(dot(n, uSunDir) * 0.86 + 0.14, 0.0) * uSunStrength * mix(0.12, 1.0, lit);
 		float shade = 0.32 + 0.68 * lit;
-		vec3 wood = uBarkUpper * 0.62 * (sky * shade + uSunColour * sun * 0.8);
+		// (Fine twigs far off run together into a haze that takes the light all through.)
+		vec3 wood = uBarkUpper * mix(0.62, 1.0, smoothstep(2.0, 5.0, level)) * (sky * shade + uSunColour * sun * 0.8);
 		bool flower = vSpray.w < 0.0;
 		vec3 green = flower ? uFlower : leafColour(dueOf(picture), picture.g);
 		vec3 light = sky * shade + uSunColour * sun;
@@ -328,6 +333,7 @@ attribute vec4 aAt;
 attribute vec4 aKind;
 uniform vec4 uFrames[MODELS];
 uniform vec2 uCellUv;
+/** Nearer than this, or in this square of ground, another draws the tree. (Left unset they cut none.) */
 uniform float uCardNear;
 uniform vec4 uHole;
 varying vec2 vUv;
@@ -369,6 +375,7 @@ void main() {
 	vec3 colour = picture.rgb / max(picture.a, 0.14);
 	colour *= vec3(1.0 + vTint * 0.12, 1.0, 1.0 - vTint * 0.1);
 	float alpha = clamp(picture.a * (1.0 + distance / 260.0), 0.0, 1.0);
-	gl_FragColor = vec4(fogged(colour * vShade, distance), alpha);
+	float up = (vWorld.y - cameraPosition.y) / distance;
+	gl_FragColor = vec4(hillFogged(colour * vShade, distance, up), alpha);
 }
 `;

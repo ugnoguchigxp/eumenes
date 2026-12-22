@@ -1,3 +1,8 @@
+import { Kind as Tree } from "../trees/species";
+
+/** Kinds of tree (../trees). */
+export { Tree };
+
 /**
  * One instance is 16 numbers, read by the shader as four vec4s:
  * - x, base y, z, and a turn (radians about z for boxes; for prisms, 1 lays the ridge across);
@@ -115,21 +120,10 @@ export function seedOf(random: () => number) {
 	return Math.floor(random() * 997);
 }
 
-/** Kinds of tree. */
-export const Tree = {
-	broad: 0,
-	cedar: 1,
-	cherry: 2,
-	pine: 3,
-	bamboo: 4,
-	maple: 5,
-	birch: 6,
-	ginkgo: 7,
-} as const;
 /** Each tree is eight numbers: x, the ground's height, z, height, turn, seed, kind, shade. */
 export const TREE_STRIDE = 8;
 
-/** A tree of kind `species` standing at `ground`, about `scale` times 7 m tall (see tree-models.ts). */
+/** A tree of kind `species` standing at `ground`, about `scale` times 7 m tall (see ../trees). */
 export function tree(
 	out: Writer,
 	x: number,

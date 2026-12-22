@@ -80,10 +80,11 @@ export function createTrain(
 		scene?.resize(host.clientWidth, host.clientHeight, pixels);
 	}
 	// Load three.js only for this theme; until then the area's own background shows.
-	void import("./scene")
-		.then(({ createTrainScene }) => {
+	void Promise.all([import("./scene"), import("../trees/stock")])
+		.then(async ([{ createTrainScene }, { treeStock }]) => {
+			const trees = await treeStock();
 			if (disposed || lost) return;
-			scene = createTrainScene(canvas, route);
+			scene = createTrainScene(canvas, route, trees);
 			size();
 			// A loop resting under reduced motion would never draw the town.
 			onLost?.();

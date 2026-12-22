@@ -32,6 +32,7 @@ import {
 import { createSceneMountains } from "../mountains/three";
 import { setTrainMassif, trainStock } from "./ranges";
 import { CHUNK, CRUISE, type Route } from "./route";
+import type { TreeStock } from "../trees/stock";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
 import { createTrainShadows, type ShadowSource } from "./shadows";
@@ -291,6 +292,7 @@ function createChunkStore(
 export function createTrainScene(
 	canvas: HTMLCanvasElement,
 	initialRoute: Route,
+	trees: TreeStock,
 ) {
 	let route = initialRoute;
 	const renderer = new WebGLRenderer({
@@ -361,7 +363,7 @@ export function createTrainScene(
 		}),
 	);
 	scene.add(sky.mesh);
-	const forest = createForest(scene, renderer, shared);
+	const forest = createForest(scene, renderer, shared, trees);
 	const ground = createGround(
 		scene,
 		landOf(route),
@@ -369,7 +371,7 @@ export function createTrainScene(
 		range.uniforms,
 		forest,
 	);
-	const shadows = createTrainShadows(renderer, shared, forest.meshes);
+	const shadows = createTrainShadows(renderer, shared, forest.draws);
 	const weather = createWeather(renderer);
 
 	const {
@@ -485,7 +487,7 @@ export function createTrainScene(
 				Math.tan((FOV * Math.PI) / 360) * camera.aspect * CROP * 1.05;
 			range.aim(landOf(route).ranges, distance, 0, distance, 0);
 			ground.update(distance, spread, still);
-			// The far trees' pictures are drawn again when the light or the season has moved on.
+			// The far trees' pictures are drawn again when the light has moved on (or the season: see the kit).
 			const r = (x: number) => Math.round(x * 20);
 			const signature = [
 				...light.sun,
@@ -495,11 +497,6 @@ export function createTrainScene(
 				light.sunStrength,
 				...light.skyAmbient,
 				...light.groundAmbient,
-				...light.leaf,
-				...light.evergreen,
-				light.bare,
-				light.blossom,
-				light.autumn,
 				light.cover,
 				light.wet,
 			]
@@ -510,6 +507,7 @@ export function createTrainScene(
 				{
 					distance,
 					spread,
+					season: light.season,
 					signature,
 					clock,
 					still,

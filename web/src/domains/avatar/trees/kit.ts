@@ -234,13 +234,19 @@ export function createTreeKit(
 		draws: draws as readonly { mesh: Mesh; shadow: ShaderMaterial }[],
 		/**
 		 * Puts these trees up as the near ones, `PLANTED` numbers each: model (place in species.ts),
-		 * x, ground, z, scale of the model, turn, seed, shade. (x, z) is where the eye is.
+		 * x, ground, z, scale of the model, turn, seed, shade. (x, z) is where the eye is, and
+		 * `ahead` how far along x it will go before the next listing: a tree is drawn as finely as it
+		 * will be near.
 		 */
-		plant(trees: ArrayLike<number>, x: number, z: number) {
+		plant(trees: ArrayLike<number>, x: number, z: number, ahead = 0) {
 			// The nearest first: what they hide need not be coloured.
 			const row: { from: number; far: number; draw: number }[] = [];
 			for (let from = 0; from < trees.length; from += PLANTED) {
-				const far = Math.hypot(trees[from + 1]! - x, trees[from + 3]! - z);
+				const along = trees[from + 1]! - x;
+				const far = Math.hypot(
+					along - Math.min(ahead, Math.max(0, along)),
+					trees[from + 3]! - z,
+				);
 				const size = far < CLOSE ? 0 : far < FULL ? 1 : 2;
 				row.push({ from, far, draw: trees[from]! * sizes.length + size });
 			}

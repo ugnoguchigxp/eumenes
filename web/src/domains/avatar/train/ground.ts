@@ -8,6 +8,8 @@ import {
 	type Scene,
 	ShaderMaterial,
 } from "three";
+import { cardFragment, cardVertex } from "../trees/shaders";
+import { modelOf } from "../trees/species";
 import type { Land } from "./land";
 import {
 	groundFragment,
@@ -16,8 +18,6 @@ import {
 	waterVertex,
 } from "./land-shaders";
 import { buildTile, far, near, type Ring } from "./terrain";
-import { modelOf } from "./tree-models";
-import { cardFragment, cardVertex } from "./tree-shaders";
 import { CARDS, trees } from "./trees";
 
 /** The furthest a card stands; past it the woods are the ground's canopy. */

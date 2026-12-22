@@ -13,8 +13,8 @@ import {
 	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
+import type { TreeKit } from "../trees/kit";
 import type { Atmosphere } from "./sky";
-import { treeShadowFragment, treeShadowVertex } from "./tree-shaders";
 
 const SHADOW_SIZE = 768;
 const FRUSTUM_HALF = 78;
@@ -77,7 +77,7 @@ export type ShadowSource = {
 export function createTrainShadows(
 	renderer: WebGLRenderer,
 	shared: Record<string, { value: unknown }>,
-	treeMeshes: Mesh[],
+	trees: TreeKit["draws"],
 ) {
 	let supported = renderer.capabilities.isWebGL2;
 	let target: WebGLRenderTarget | null = null;
@@ -140,15 +140,9 @@ export function createTrainShadows(
 		fragmentShader: solidShadowFragment,
 		side: DoubleSide,
 	});
-	const treeMat = new ShaderMaterial({
-		uniforms: shared,
-		vertexShader: treeShadowVertex,
-		fragmentShader: treeShadowFragment,
-		side: DoubleSide,
-	});
 
-	const treeWrappers = treeMeshes.map((src) => {
-		const dst = new Mesh(src.geometry, treeMat);
+	const treeWrappers = trees.map(({ mesh: src, shadow }) => {
+		const dst = new Mesh(src.geometry, shadow);
 		dst.frustumCulled = false;
 		dst.visible = src.visible;
 		shadowScene.add(dst);
@@ -253,7 +247,6 @@ export function createTrainShadows(
 			solidWrappers.clear();
 			boxMat.dispose();
 			prismMat.dispose();
-			treeMat.dispose();
 			target?.dispose();
 			depthTexture?.dispose();
 		},

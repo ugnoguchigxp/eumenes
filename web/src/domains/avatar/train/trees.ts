@@ -21,7 +21,9 @@ const bands: [number, number, number][] = [
 	[850, 1300, 26],
 ];
 /** Nearer than this a tree is built whole; further, it is a card. */
-export const CARDS = 150;
+export const CARDS = 100;
+/** No tree stands among a village's houses nearer than this: they would hide them. */
+const HOUSES = 150;
 
 export type Planted = {
 	x: number;
@@ -58,8 +60,7 @@ export function trees(
 				const y = land.height(x, z, at);
 				if (y < WATER + 0.4) continue;
 				const cover = land.cover(x, z, y, at);
-				// Among a village's houses the trees are drawn only from further off, as cards.
-				if (d < CARDS && cover.village > 0.2) continue;
+				if (d < HOUSES && cover.village > 0.2) continue;
 				// Not in the town, nor among the houses scattered on the plain by it.
 				if (cover.town > 0.35 || (cover.town > 0.1 && d < at.flat)) continue;
 				// The woods by the line are thinned, so they do not wall off the view.
@@ -96,6 +97,7 @@ const heights: Record<number, readonly [number, number]> = {
 	[Tree.maple]: [7, 6],
 	[Tree.birch]: [9, 6],
 	[Tree.ginkgo]: [10, 7],
+	[Tree.larch]: [13, 8],
 };
 
 function plant(
@@ -125,6 +127,8 @@ function plant(
 	if (roll > cover.forest * (y > 10 ? 2.1 : 1.75)) return null;
 	// Cedar is planted in blocks on the slopes; bamboo creeps from the edges of the woods.
 	if (noise2(seed + 56, x / 260, z / 260) > 0.55) return Tree.cedar;
+	// Larch in blocks of its own on the high ground: gold in autumn, bare in winter.
+	if (y > 70 && noise2(seed + 59, x / 240, z / 240) > 0.56) return Tree.larch;
 	if (cover.forest < 0.55 && noise2(seed + 57, x / 60, z / 60) > 0.78)
 		return Tree.bamboo;
 	if (y > 260 && roll < 0.12) return Tree.pine;
