@@ -210,7 +210,12 @@ export function queueChunks(
 						});
 				};
 				let skipped = false;
-				await deps.controller()?.play(bytes, ended, {
+				const controller = deps.controller();
+				if (!controller) {
+					fail(new Error("audio_controller_unavailable"));
+					return;
+				}
+				await controller.play(bytes, ended, {
 					assistantSpeech: true,
 					speechText: text,
 					pcm,

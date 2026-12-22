@@ -22,13 +22,20 @@ export const actionBudgetMigration: Migration = {
  CREATE INDEX goals_action_methods ON goals_action_reservations(principal,method_key);
 `,
 };
+export const actionBudgetReadLimitMigration: Migration = {
+	id: "goals/0007-action-budget-read-limit",
+	after: ["goals/0006-action-budget"],
+	sql: `ALTER TABLE goals_action_reservations ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0;`,
+};
 export type ActionLimits = {
 	timeZone: string;
 	maxConcurrent: number;
 	dailyLimit: number;
+	readDailyLimit?: number;
 	dailyCostLimit: number;
 	runCostLimit: number;
 	durationMs: number;
+	maxDurationMs?: number;
 };
 export type ActionIdentity = { principal: string; operationId: string };
 export type ActionRequest = ActionIdentity & {
@@ -39,6 +46,7 @@ export type ActionRequest = ActionIdentity & {
 	evidence: string;
 	cost: number;
 	durationMs: number;
+	readOnly?: boolean;
 };
 type Run = {
 	started: number;
@@ -131,13 +139,14 @@ function beginRun(
 	limits: ActionLimits,
 	now: number,
 ) {
+	const maxDuration = limits.maxDurationMs ?? 90_000;
 	db.query(
 		"INSERT INTO goals_action_runs(principal,run_key,started,deadline,cost_cap) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
 	).run(
 		principal,
 		key,
 		now,
-		now + Math.min(90_000, limits.durationMs),
+		now + Math.min(maxDuration, limits.durationMs),
 		limits.runCostLimit,
 	);
 	return actionRun(db, principal, key)!;
@@ -227,7 +236,12 @@ export function reserveActionInTransaction(
 		![r.durationMs, limits.durationMs].every(duration) ||
 		![limits.maxConcurrent, limits.dailyLimit].every(
 			(n) => Number.isSafeInteger(n) && n >= 0,
-		)
+		) ||
+		(limits.readDailyLimit !== undefined &&
+			!(
+				Number.isSafeInteger(limits.readDailyLimit) &&
+				limits.readDailyLimit >= 0
+			))
 	)
 		return { status: "refused", reason: "configuration" };
 	const basis = actionBasis(r);
@@ -247,11 +261,21 @@ export function reserveActionInTransaction(
 	if (pendingActions(db, principal) >= Math.min(1, limits.maxConcurrent))
 		return { status: "refused", reason: "busy" };
 	const daily = db
-		.query<{ n: number; cost: number }, string[]>(
-			"SELECT count(*) AS n,coalesce(sum(cost),0) AS cost FROM goals_action_reservations WHERE principal=? AND day=? AND state!='released'",
+		.query<
+			{ n: number; readN: number; writeN: number; cost: number },
+			string[]
+		>(
+			"SELECT count(*) AS n,coalesce(sum(read_only=1),0) AS readN,coalesce(sum(read_only=0),0) AS writeN,coalesce(sum(cost),0) AS cost FROM goals_action_reservations WHERE principal=? AND day=? AND state!='released'",
 		)
 		.get(principal, day)!;
-	if (daily.n >= limits.dailyLimit)
+	if (limits.readDailyLimit !== undefined) {
+		if (
+			r.readOnly
+				? daily.readN >= limits.readDailyLimit
+				: daily.writeN >= limits.dailyLimit
+		)
+			return { status: "refused", reason: "daily" };
+	} else if (daily.n >= limits.dailyLimit)
 		return { status: "refused", reason: "daily" };
 	const used = db
 		.query<{ cost: number }, string[]>(
@@ -273,8 +297,18 @@ export function reserveActionInTransaction(
 		now + limits.durationMs,
 	);
 	db.query(
-		"INSERT INTO goals_action_reservations VALUES(?,?,?,?,?,?,?,?,'reserved',NULL)",
-	).run(principal, operationId, runKey, basis, method, day, cost, expires);
+		"INSERT INTO goals_action_reservations (principal,operation_id,run_key,basis,method_key,day,cost,expires,state,receipt,read_only) VALUES(?,?,?,?,?,?,?,?,'reserved',NULL,?)",
+	).run(
+		principal,
+		operationId,
+		runKey,
+		basis,
+		method,
+		day,
+		cost,
+		expires,
+		r.readOnly ? 1 : 0,
+	);
 	return { status: "reserved", reservation: actionReservation(db, r)! };
 }
 

@@ -62,6 +62,8 @@ export function createTurnLog() {
 		pending.delete(id);
 		if (reason === "disconnected")
 			log.warn("voice.playback_disconnected", { ...item.fields, reason });
+		if (reason === "speech_timeout")
+			log.warn("voice.speech_interrupted", { ...item.fields, reason });
 		if (reason === "playback_failed")
 			log.error("voice.playback_failed", { ...item.fields, reason });
 		log.info("voice.turn_summary", {

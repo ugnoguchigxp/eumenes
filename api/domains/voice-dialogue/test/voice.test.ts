@@ -818,3 +818,58 @@ test("linking a run to a cancelled turn rolls the run back", async () => {
 		await f.close();
 	}
 });
+
+test("a ready voice turn without playback acknowledgements times out and releases busy state", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-voice-watchdog-"));
+	const larm = withVoiceAuthority({
+		answer: async () => "最初の句です。二番目の句です。",
+		transcribe: async () => "テスト",
+		speak: async () => wav,
+	});
+	const store = openStore(join(dir, "db.sqlite3"), schemaMigrations());
+	const conversation = createConversationService(store);
+	const queue = createQueue(store);
+	queue.start();
+	const dialogue = createDialogueService({
+		conversationAgent: testConversationAgent,
+		store,
+		continuity: createContinuityService(),
+		conversation,
+		larm,
+		queue,
+	});
+	const voice = createVoiceDialogue(
+		store,
+		dialogue,
+		voiceInference(larm),
+		() => new Date().toISOString(),
+		() => false,
+		undefined,
+		{ idleMs: 80, maxMs: 500 },
+	);
+	try {
+		const sessionId = crypto.randomUUID();
+		const id = crypto.randomUUID();
+		voice.start(sessionId, 1);
+		await voice.accept(sessionId, 1, 1, id, wav);
+		await commitWhenReady(voice, id);
+		for (let i = 0; i < 100 && voice.get(id)?.status !== "ready"; i++)
+			await pause(15);
+		expect(voice.get(id)?.status).toBe("ready");
+		const firstIndex = voice.get(id)!.audioChunks[0]!.index;
+		// First chunk report resets the idle watchdog; the turn stays ready past 50ms.
+		await pause(45);
+		await voice.played(id, firstIndex, true);
+		await pause(45);
+		expect(voice.get(id)?.status).toBe("ready");
+		// No second chunk report: watchdog cancels the stuck turn.
+		for (let i = 0; i < 40 && voice.get(id)?.status === "ready"; i++)
+			await pause(20);
+		expect(voice.get(id)?.status).toBe("cancelled");
+	} finally {
+		await voice.close();
+		await queue.close(100);
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

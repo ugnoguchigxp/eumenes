@@ -290,6 +290,16 @@ export function createGoalClaude(ports: {
 	});
 
 	const worker: GoalOwnerPort = {
+		quoteInTransaction(db, row, attempt, permit) {
+			const mode = modeInTransaction(
+				db,
+				goalExecutionSource(row, attempt, permit),
+			);
+			if (!mode) return null;
+			return mode === "analysis"
+				? { cost: 0, durationMs: 600_000, readOnly: true }
+				: { cost: 0, durationMs: 1_800_000, readOnly: false };
+		},
 		startInTransaction(db, row, attempt, permit) {
 			const source = goalExecutionSource(row, attempt, permit);
 			if (!modeInTransaction(db, source))

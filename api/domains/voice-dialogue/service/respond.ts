@@ -244,6 +244,7 @@ export function createVoiceResponder({
 	audio,
 	linkRunInTransaction,
 	clock,
+	onReady,
 }: {
 	summary: TurnLog;
 	store: SqliteStore;
@@ -268,6 +269,7 @@ export function createVoiceResponder({
 		text?: string,
 	) => void;
 	clock: () => string;
+	onReady?: (id: string) => void;
 }) {
 	async function follow(
 		turn: VoiceTurn,
@@ -439,11 +441,12 @@ export function createVoiceResponder({
 						playbackPosition(turn.sessionId, live.speech!.played),
 					),
 				);
-			await advance(
+			const moved = await advance(
 				turn.utteranceId,
 				live.speech.chunks.size ? "ready" : "played",
 			);
 			if (!live.speech.chunks.size) audio.delete(turn.utteranceId);
+			else if (moved) onReady?.(turn.utteranceId);
 		} catch (error) {
 			live.speechController.abort();
 			// An adopted answer whose speech failed reached the user only as far as it was played.

@@ -206,7 +206,11 @@ export function createGoalSupervision(ports: {
 				limits.durationMs !== permit.scope.limits.durationMs
 			)
 				return null;
-			return { cost: limits.maxCost, durationMs: limits.durationMs };
+			return {
+				cost: limits.maxCost,
+				durationMs: limits.durationMs,
+				readOnly: permit.impact === "read",
+			};
 		},
 		startInTransaction(db, row, attempt, permit) {
 			const bound = ports.binding(db);

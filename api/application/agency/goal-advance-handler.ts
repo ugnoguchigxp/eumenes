@@ -1,5 +1,5 @@
 import { settleGoalDecision } from "./goal-settlement";
-import { limitedGoalThoughts } from "./goal-budget";
+import { goalBudgetHold, limitedGoalThoughts } from "./goal-budget";
 import type { Database } from "bun:sqlite";
 import type {
 	GoalAttempt,
@@ -270,7 +270,9 @@ function prepareGoalAdvance(
 /** A turn whose run reached the model is not tried again by the queue: it counts once, and the goal waits. */
 const classify = (error: unknown) =>
 	error instanceof Error &&
-	(error.message === invalidGoalCriterionQuote || thoughtCounted(error.message))
+	(error.message === invalidGoalCriterionQuote ||
+		error.message.startsWith(goalBudgetHold) ||
+		thoughtCounted(error.message))
 		? ("fail" as const)
 		: ("retry" as const);
 
@@ -515,6 +517,7 @@ async function executeGoalAdvance(
 			input.snapshot.context.progressVersion,
 			input.adoption,
 		);
+		let held: string | null = null;
 		const deliberation: Deliberation = input.resume
 			? {
 					kind: "step",
@@ -525,7 +528,9 @@ async function executeGoalAdvance(
 			: await (ports.deliberate ?? deliberateGoal)({
 					// The same call shape; the two packages only carry their own zod type definitions.
 					llm: (input.limited
-						? limitedGoalThoughts(ports, input.limited, base)
+						? limitedGoalThoughts(ports, input.limited, base, (reason) => {
+								held = reason;
+							})
 						: base) as unknown as ThoughtPlanLlm,
 					ledger: ports.thoughtLedger ?? createLedger(null, "off"),
 					snapshot: input.snapshot,
@@ -533,6 +538,12 @@ async function executeGoalAdvance(
 					signal,
 					verificationFailed: input.verificationFailed,
 					answered: input.answered,
+				}).catch((error) => {
+					if (held)
+						throw Object.assign(new Error(held), {
+							code: held,
+						});
+					throw error;
 				});
 		// One line per turn: which goal, what it concluded, nothing of the goal's text.
 		log.info("agency.goal_cycle", {

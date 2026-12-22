@@ -538,6 +538,52 @@ test("a session past its rounds waits without the model", async () => {
 	store.close();
 });
 
+test("a session that gains new evidence opens a fresh session past four rounds instead of stopping", async () => {
+	const store = openLedgerStore(":memory:");
+	const ledger = createLedger(store);
+	const { llm, asked } = model({
+		recall,
+		judge: judge("continue"),
+		devise: procedure(verify),
+		reflect: reflect("replan"),
+	});
+	let ctx = context({
+		evidence: [{ ref: "words", version: "1", summary: goalText }],
+	});
+	let state = after(cycle(), await turn(llm, ctx, cycle(), ledger));
+	const firstRun = state.runId;
+	for (let round = 2; round <= goalThoughtPlan.rounds!.max; round++) {
+		ctx = context({
+			evidence: [
+				{ ref: "words", version: "1", summary: goalText },
+				...Array.from({ length: round - 1 }, (_, i) => ({
+					ref: `note:${i + 1}`,
+					version: "1",
+					summary: `調査結果 ${i + 1}`,
+				})),
+			],
+		});
+		state = after(state, await turn(llm, ctx, state, ledger));
+	}
+	const callsBeforeRollover = asked.length;
+	const progressedCtx = context({
+		evidence: [
+			{ ref: "words", version: "1", summary: goalText },
+			...Array.from({ length: goalThoughtPlan.rounds!.max }, (_, i) => ({
+				ref: `note:${i + 1}`,
+				version: "1",
+				summary: `調査結果 ${i + 1}`,
+			})),
+		],
+	});
+	const next = await turn(llm, progressedCtx, state, ledger);
+	expect(next.kind).toBe("step");
+	expect(next.cycle?.runId).not.toBe(firstRun);
+	expect(next.cycle?.thoughts).toBe(1);
+	expect(asked.length).toBeGreaterThan(callsBeforeRollover);
+	store.close();
+});
+
 test("a call the host preempted, or an unusable answer, is tried again rather than stopping the goal", async () => {
 	const preempted: LlmPort = {
 		async complete() {
@@ -611,10 +657,10 @@ test("a step outside what the turn was shown is never applied", () => {
 	).toBe(false);
 });
 
-test("a stopped goal is looked at again after 1, 2, 4 … hours, at most 24", () => {
+test("a stopped goal is looked at again after 2, 5, 15 minutes, then every hour", () => {
 	expect(
-		[0, 1, 2, 5, 9].map((parks) => parkDelayMs(parks) / 3_600_000),
-	).toEqual([1, 2, 4, 24, 24]);
+		[0, 1, 2, 3, 5, 9].map((parks) => parkDelayMs(parks) / 60_000),
+	).toEqual([2, 5, 15, 60, 60, 60]);
 	expect(cycleOf({ state: {} } as never)).toEqual(cycle());
 });
 

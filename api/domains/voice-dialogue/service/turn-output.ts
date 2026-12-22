@@ -32,6 +32,7 @@ export function createVoiceTurnOutput(deps: {
 	sessions: ReadonlyMap<string, number>;
 	externalActive: () => boolean;
 	closing: AbortSignal;
+	onPlayed?: (id: string, done: boolean) => void;
 }) {
 	const {
 		store,
@@ -151,7 +152,10 @@ export function createVoiceTurnOutput(deps: {
 				audible,
 				(turn, state) => permitsChunk(turn, state, owner),
 			);
-			if (done !== undefined) deps.summary.speech(id)?.played(audible, timing);
+			if (done !== undefined) {
+				deps.onPlayed?.(id, done);
+				deps.summary.speech(id)?.played(audible, timing);
+			}
 			if (done) deps.summary.finish(id, "played");
 			return this.get(id);
 		},

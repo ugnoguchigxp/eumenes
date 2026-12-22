@@ -107,7 +107,7 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 - `mode=stream` または `wav`。録音長 `audioMs` はプリロールと無音を含み、統合した入力は計測できた長さを足します。区間分割・句の追加・同じ再生報告の再送では行を増やしません。
 - `asrMs` は最後の録音終了（WAV は受付）から認識結果の採用までの時間です。`llmMs` は入力確定から会話処理完了までで、ジョブの待機やツール処理を含みます。
 - `ttsMs` と `count` は合成が成功した句の所要時間の合計と句数です。`playedCount` は音量が正で再生報告を受理した句数、`playbackMs` はその句のブラウザでの再生時間の合計、`gapMs` は句間の最長無音です。再生時刻を測れない場合は所要時間を省きます。各工程は重なるため足しても全体の経過時間にはなりません。
-- `status` に再生済み・完了・取消・中断・失敗の別を残し、`reason` で `interrupted`（割り込み）、`cancel_requested`（取消）、`empty_transcript`（認識結果なし）などを区別します。入力の採用前に取り消すと `runId` はありません。テキスト回答など独立した自動読み上げは `voice.speech_summary` を1件記録します。
+- `status` に再生済み・完了・取消・中断・失敗の別を残し、`reason` で `interrupted`（割り込み）、`cancel_requested`（取消）、`speech_timeout`（再生準備完了後に再生進捗の報告が90秒途切れたことによる中断、`voice.speech_interrupted`）、`empty_transcript`（認識結果なし）などを区別します。入力の採用前に取り消すと `runId` はありません。テキスト回答など独立した自動読み上げは `voice.speech_summary` を1件記録します。
 - `--json` では集計の全項目と相関 ID を確認できます。`bun scripts/voice-latency.ts` も集計を表示します。音声 HTTP の成功、各句、ASR・LLM・TTS の内部工程、音声セッションの開始・終了は `debug` です。既定の設定で保存しなかった詳細は後から取得できません。
 
 ## LARM正式計数の診断

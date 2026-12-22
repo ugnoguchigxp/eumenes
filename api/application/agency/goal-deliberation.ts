@@ -4,7 +4,6 @@ import {
 	type GoalStep,
 	type GoalStepContext,
 } from "eumenes-agency/agenda";
-import type { GoalProgress } from "eumenes-agency/agenda/runtime";
 import {
 	continuePlan,
 	loadPlan,
@@ -18,11 +17,34 @@ import document from "eumenes-thought-plan/plans/goal-pursuit.json" with { type:
 import { portForTurn } from "./goal-thought-port";
 import type { GoalCapability } from "./goal-progress-context";
 import {
+	answeredRefs,
+	budgetOf,
+	cycleOf,
+	freshGoalCycle,
+	ownRun,
+	parkDelayMs,
+	progressDigestOf,
 	THOUGHT_LIMIT,
 	thoughtLimitReached,
-	type ThoughtBudget,
+	withCycle,
+	type Current,
+	type GoalCycle,
+	type GoalThoughtRound,
+	type PlannedStep,
 } from "./goal-thought-budget";
-import { isWorkQuestion } from "./goal-work-confirmation";
+export {
+	answeredRefs,
+	budgetOf,
+	cycleOf,
+	freshGoalCycle,
+	ownRun,
+	parkDelayMs,
+	progressDigestOf,
+	withCycle,
+	type GoalCycle,
+	type GoalThoughtRound,
+	type PlannedStep,
+};
 
 /**
  * A registered goal's thinking (spec/goal-thought-session-2026-11-26.md). One autonomous run of a goal is one
@@ -35,121 +57,6 @@ export const goalThoughtPlan = loadPlan(document);
 
 /** The ledger subject of a goal's thinking: one per goal, so a forget removes all of it. */
 export const goalSubject = (goalId: string) => `goal:${goalId}`;
-
-/** A step of the procedure, kept until it is carried out. */
-export type PlannedStep =
-	| {
-			readonly kind: "act";
-			readonly capabilityRef: string;
-			readonly request: string;
-			readonly expectedObservation: string;
-			readonly criterionIds: readonly string[];
-	  }
-	| {
-			readonly kind: "verify";
-			readonly checkRef: string;
-			readonly criterionId: string;
-			readonly evidenceRefs: readonly string[];
-	  };
-
-/** What the goal did last, so the next turn knows whose result it reads. */
-type Current = {
-	readonly step: string;
-	readonly kind: "act" | "verify" | "wait";
-};
-
-export type GoalThoughtRound = {
-	readonly runId: string;
-	readonly round: number;
-};
-
-/**
- * What the host keeps between turns, under `state.cycle` of the goal's progress: the session this autonomous run
- * thinks in, the step carried out last and the rest of the procedure, the steps that went as expected since the
- * last round, a decided step still waiting for a free worker, and how often the goal stopped in a row.
- */
-export type GoalCycle = {
-	/** The thought-plan run (one session) of this autonomous run; null until its first round. */
-	readonly runId: string | null;
-	readonly current: Current | null;
-	readonly remaining: readonly PlannedStep[];
-	readonly since: readonly { step: string; observed: string | null }[];
-	readonly pending: PlannedStep | null;
-	readonly pendingThought?: GoalThoughtRound | null;
-	/** Digest of the last operation actually reserved and the inputs selected for it. */
-	readonly lastWork?: string;
-	/** Documents and independent checks available at that reservation. */
-	readonly workInputs?: readonly string[];
-	readonly adoptedThought?:
-		(GoalThoughtRound & { readonly revision: number }) | null;
-	readonly parks: number;
-	/** The latest finished attempt when the goal last took a step or read a result: older ones are not news. */
-	readonly consumed: string | null;
-} & ThoughtBudget;
-
-const emptyCycle: GoalCycle = {
-	runId: null,
-	current: null,
-	remaining: [],
-	since: [],
-	pending: null,
-	parks: 0,
-	consumed: null,
-	thoughts: 0,
-	answers: [],
-	reason: null,
-};
-
-export function cycleOf(progress: GoalProgress): GoalCycle {
-	const saved = (progress.state as { cycle?: Partial<GoalCycle> }).cycle;
-	const cycle = { ...emptyCycle, ...saved };
-	// A cycle saved before answers were kept by question counts nothing: it starts as if nothing were answered.
-	return Array.isArray(cycle.answers) ? cycle : { ...cycle, answers: [] };
-}
-
-/** The questions of the goal the owner has answered. */
-export const answeredRefs = (progress: GoalProgress) =>
-	progress.state.questions
-		.filter((question) => question.answeredBy && !isWorkQuestion(question))
-		.map(({ ref }) => ref);
-
-export const freshGoalCycle = (progress: GoalProgress): GoalCycle => ({
-	...emptyCycle,
-	answers: answeredRefs(progress),
-});
-
-/** An answer the run has not seen begins a new autonomous run: a new session and its own bound of thinking. */
-export function ownRun(
-	cycle: GoalCycle,
-	answered: readonly string[],
-): GoalCycle {
-	return answered.some((ref) => !cycle.answers.includes(ref))
-		? { ...emptyCycle, answers: [...answered] }
-		: cycle;
-}
-
-/** What a turn that did not take its step still leaves: the session, the count of thinking, the result read. */
-export const budgetOf = (cycle: Partial<GoalCycle>): Partial<GoalCycle> => ({
-	...(cycle.runId !== undefined && { runId: cycle.runId }),
-	...(cycle.thoughts !== undefined && { thoughts: cycle.thoughts }),
-	...(cycle.answers !== undefined && { answers: cycle.answers }),
-	...(cycle.reason !== undefined && { reason: cycle.reason }),
-	...(cycle.consumed !== undefined && { consumed: cycle.consumed }),
-	remaining: [],
-	since: [],
-});
-
-export function withCycle<S extends GoalProgress["state"]>(
-	state: S,
-	cycle: GoalCycle,
-): S {
-	return { ...state, cycle } as S;
-}
-
-/** A goal that stopped is looked at again after 1 hour, then 2, 4, … up to 24 hours. */
-export function parkDelayMs(parks: number) {
-	return Math.min(24, 2 ** Math.max(0, parks)) * 60 * 60 * 1000;
-}
 
 /** What a turn concludes, and the cycle it leaves for the caller to store. */
 export type Deliberation = (
@@ -284,7 +191,7 @@ export function planInputs(snapshot: Snapshot) {
 			{
 				ref: RECHECK_WATCH,
 				condition:
-					"すぐに届く事実はない。時間を置いて（1時間から、続けて止まるほど長く）見直す。",
+					"すぐに届く事実はない。時間を置いて（2分から、続けて止まるほど長く最大1時間）見直す。",
 			},
 		],
 		openQuestions: context.openQuestions.map(({ ref, question }) => ({
@@ -493,6 +400,14 @@ export async function deliberateGoal(input: {
 	const { snapshot, ledger } = input;
 	const { context } = snapshot;
 	let cycle = ownRun(input.cycle, input.answered ?? []);
+	const progressDigest = progressDigestOf(context);
+	const progressed =
+		cycle.progressDigest !== undefined &&
+		cycle.progressDigest !== null &&
+		cycle.progressDigest !== progressDigest;
+	if (progressed) cycle = { ...cycle, thoughts: 0, parks: 0, progressDigest };
+	else if (cycle.progressDigest === undefined)
+		cycle = { ...cycle, progressDigest };
 	const open = context.criteria
 		.filter(({ status }) => status === "open")
 		.map(({ id }) => id);
@@ -565,12 +480,13 @@ export async function deliberateGoal(input: {
 	const exhausted = (): Deliberation => ({
 		kind: "pause",
 		reason: thoughtLimitReached,
-		cycle: { ...cycle, ...budgetOf(cycle), consumed },
+		cycle: { ...cycle, ...budgetOf(cycle), consumed, progressDigest },
 	});
 	if (cycle.thoughts >= THOUGHT_LIMIT) return exhausted();
 
 	// Think: the next round of this run's session with what the last step returned, or a new run's first round.
-	// The thought ledger also contains diagnostic rounds that never committed a decision.
+	// When the goal progressed (new evidence or passed criteria) and the session hit its round cap, open a fresh
+	// session carrying the updated evidence instead of stopping.
 	const selected = cycle.adoptedThought;
 	const saved =
 		selected &&
@@ -579,8 +495,11 @@ export async function deliberateGoal(input: {
 		result
 			? loadRunState(goalThoughtPlan, ledger, selected.runId)
 			: null;
+	const maxRounds = goalThoughtPlan.rounds?.max ?? THOUGHT_LIMIT;
+	const shouldRollover = !!saved && saved.round >= maxRounds && progressed;
 	const state =
 		saved &&
+		!shouldRollover &&
 		saved.subjectRef === goalSubject(context.goal.id) &&
 		saved.round === selected?.round
 			? saved
@@ -646,6 +565,7 @@ export async function deliberateGoal(input: {
 		thoughts: cycle.thoughts + 1,
 		reason,
 		consumed,
+		progressDigest,
 		since: [],
 		remaining: [],
 	};

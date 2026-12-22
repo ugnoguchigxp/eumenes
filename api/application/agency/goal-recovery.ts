@@ -226,11 +226,11 @@ export function createGoalRecovery(
 		const legacy = new Set(
 			open.filter(isLegacyThoughtQuestion).map(({ ref }) => ref),
 		);
-		if (
-			!legacy.size &&
-			!(changed && before.state.problem === thoughtLimitReached)
-		)
-			return false;
+		const recoverable =
+			before.state.problem === thoughtLimitReached ||
+			before.state.problem === "goal_cycle_stage_llm_failed" ||
+			before.state.problem === "goal_action_hold_configuration";
+		if (!legacy.size && !(changed && recoverable)) return false;
 		return (
 			advance(db, row, (current) => {
 				const preserve =

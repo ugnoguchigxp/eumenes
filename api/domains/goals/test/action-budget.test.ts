@@ -224,3 +224,88 @@ test("a preempted planner retains its charge and unused time across a reboot", a
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("separate readDailyLimit allows ten reads without spending the write quota, and maxDurationMs permits long runs", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "read-limit-")),
+		path = join(dir, "db");
+	const store = openStore(path, migrations);
+	const splitLimits = {
+		timeZone: "Asia/Tokyo",
+		maxConcurrent: 1,
+		dailyLimit: 2,
+		readDailyLimit: 10,
+		dailyCostLimit: 0,
+		runCostLimit: 0,
+		durationMs: 900_000,
+		maxDurationMs: 1_800_000,
+	};
+	const at = Date.parse("2026-12-22T03:00:00.000Z");
+	try {
+		await store.write((db) => {
+			for (let i = 0; i < 10; i++) {
+				const req = {
+					...request,
+					operationId: `read-${i}`,
+					runKey: `read-run-${i}`,
+					target: `t-${i}`,
+					method: `web-note-${i}`,
+					cost: 0,
+					durationMs: 900_000,
+					readOnly: true,
+				};
+				const claimed = reserveActionInTransaction(db, req, splitLimits, at);
+				expect(claimed.status).toBe("reserved");
+				if (claimed.status === "reserved") {
+					expect(actionRun(db, "owner", req.runKey)?.deadline).toBe(
+						at + 900_000,
+					);
+					expect(
+						advanceActionInTransaction(db, req, {
+							state: "sent",
+							now: at,
+							basis: claimed.reservation.basis,
+						}),
+					).toBe(true);
+					expect(
+						advanceActionInTransaction(db, req, {
+							state: "done",
+							receipt: `rcpt-${i}`,
+						}),
+					).toBe(true);
+				}
+			}
+			const eleventh = reserveActionInTransaction(
+				db,
+				{
+					...request,
+					operationId: "read-10",
+					runKey: "read-run-10",
+					target: "t-10",
+					method: "web-note-10",
+					cost: 0,
+					durationMs: 900_000,
+					readOnly: true,
+				},
+				splitLimits,
+				at,
+			);
+			expect(eleventh).toMatchObject({ status: "refused", reason: "daily" });
+			const writeReq = {
+				...request,
+				operationId: "write-0",
+				runKey: "write-run-0",
+				target: "w-0",
+				method: "claude-edit-0",
+				cost: 0,
+				durationMs: 1_800_000,
+				readOnly: false,
+			};
+			expect(
+				reserveActionInTransaction(db, writeReq, splitLimits, at).status,
+			).toBe("reserved");
+		});
+	} finally {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

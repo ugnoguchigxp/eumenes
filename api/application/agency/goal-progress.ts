@@ -82,7 +82,7 @@ export interface GoalOwnerPort {
 		row: GoalProgress,
 		attempt: GoalAttempt,
 		permit: GoalPermit,
-	): { cost: number; durationMs: number } | null;
+	): { cost: number; durationMs: number; readOnly?: boolean } | null;
 	startInTransaction(
 		db: Database,
 		progress: GoalProgress,
@@ -329,7 +329,8 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 		const hold =
 			note === thoughtLimitReached ||
 			note === workDeclined ||
-			note.startsWith("goal_action_hold");
+			(note.startsWith("goal_action_hold") &&
+				note !== "goal_action_hold_daily");
 		// The step is cleared below; this line keeps which step could not go on, for the goal's later reading.
 		log.warn("agency.goal_parked", {
 			reason: note,
@@ -343,8 +344,13 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 			row,
 			(current) => ({
 				phase: "waiting",
-				// Looked at again later even if nothing changes: 1 hour, then twice as long each time, up to 24 hours.
-				dueAtMs: hold ? null : now() + parkDelayMs(cycleOf(current).parks),
+				// Looked at again later even if nothing changes: 2, 5, 15 minutes, then hourly.
+				dueAtMs: hold
+					? null
+					: now() +
+						(note === "goal_action_hold_daily"
+							? 60 * 60_000
+							: parkDelayMs(cycleOf(current).parks)),
 				state: {
 					...withCycle(withGoalProof(current.state, proof), {
 						...parkedCycle(current, note, cycle),

@@ -96,6 +96,7 @@ export function goalInferenceConfiguration(configured: Settings) {
 		route.fallbackId,
 	].flatMap((id) => configured.resources.filter((item) => item.id === id));
 	return [
+		"goal-budget:v2",
 		route,
 		configured.general.reasoningEffort,
 		configured.agency.goalWorkMode ?? "automatic",

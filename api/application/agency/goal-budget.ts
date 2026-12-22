@@ -31,6 +31,11 @@ export function goalProgressEnabled(agency: Settings["agency"]) {
 	);
 }
 
+export const READ_DAILY_LIMIT = 10;
+export const ACTION_MAX_DURATION_MS = 1_800_000;
+export const THOUGHT_CALL_TIMEOUT_MS = 90_000;
+export const THOUGHT_TURN_DURATION_MS = 270_000;
+
 /** A missing limit never means unlimited. Local method units must be quoted by the owner. */
 export function initiativeLimits(
 	agency: Settings["agency"],
@@ -40,22 +45,34 @@ export function initiativeLimits(
 	const allowed = agency.actions?.enabled ? agency.actions : undefined;
 	return {
 		timeZone: stage.timeZone ?? "",
-		durationMs: 90_000,
+		durationMs: ACTION_MAX_DURATION_MS,
+		maxDurationMs: ACTION_MAX_DURATION_MS,
 		maxConcurrent: allowed?.maxConcurrent ?? 0,
 		dailyLimit: allowed?.dailyLimit ?? 0,
+		readDailyLimit: allowed ? READ_DAILY_LIMIT : 0,
 		dailyCostLimit: stage.dailyCostLimit,
 		runCostLimit: stage.runCostLimit,
 	};
 }
 
-function runKey(row: GoalProgress) {
+function thoughtRunKey(row: GoalProgress) {
 	return goalDigest([
-		"goal",
+		"goal-turn",
 		row.principal,
 		row.ledgerScope,
 		row.goalId,
 		row.goalRevision,
-		answeredRefs(row).sort(),
+		row.progressVersion,
+	]);
+}
+function actionRunKey(row: GoalProgress, a: GoalAttempt) {
+	return goalDigest([
+		"goal-action",
+		row.principal,
+		row.ledgerScope,
+		row.goalId,
+		row.goalRevision,
+		a.id,
 	]);
 }
 const key = (a: GoalAttempt) => ({
@@ -98,9 +115,10 @@ function quote(
 		return null;
 	return {
 		...key(a),
-		runKey: runKey(row),
+		runKey: actionRunKey(row, a),
 		cost: estimate.cost,
 		durationMs: estimate.durationMs,
+		readOnly: estimate.readOnly ?? p.impact === "read",
 		target: goalDigest([
 			row.goalId,
 			row.goalRevision,
@@ -230,6 +248,7 @@ export function limitedGoalThoughts(
 	ports: GoalProgressPorts,
 	row: GoalProgress,
 	base: LlmPort,
+	onHold?: (reason: string) => void,
 ): LlmPort {
 	return {
 		async complete(request, signal) {
@@ -254,21 +273,38 @@ export function limitedGoalThoughts(
 				return reserveThoughtInTransaction(
 					db,
 					row.principal,
-					runKey(row),
-					limits,
+					thoughtRunKey(row),
+					{
+						...limits,
+						durationMs: Math.min(limits.durationMs, THOUGHT_TURN_DURATION_MS),
+						maxDurationMs: THOUGHT_TURN_DURATION_MS,
+					},
 					clock(),
 				);
 			});
-			if (!slot || slot.deadline <= clock()) throw Error(goalBudgetHold);
+			if (!slot || slot.deadline <= clock()) {
+				onHold?.(goalBudgetHold);
+				throw Object.assign(new Error(goalBudgetHold), {
+					code: goalBudgetHold,
+				});
+			}
 			const bound = AbortSignal.any([
 				signal,
 				AbortSignal.timeout(
-					Math.max(1, Math.min(slot.deadline - clock(), 90000)),
+					Math.max(
+						1,
+						Math.min(slot.deadline - clock(), THOUGHT_CALL_TIMEOUT_MS),
+					),
 				),
 			]);
 			const output = await base.complete(request, bound);
 			bound.throwIfAborted();
-			if (clock() >= slot.deadline) throw Error(goalBudgetHold);
+			if (clock() >= slot.deadline) {
+				onHold?.(goalBudgetHold);
+				throw Object.assign(new Error(goalBudgetHold), {
+					code: goalBudgetHold,
+				});
+			}
 			return output;
 		},
 	};

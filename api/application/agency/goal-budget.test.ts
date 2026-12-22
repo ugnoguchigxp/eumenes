@@ -241,3 +241,199 @@ test("rolling back a metered goal reconciles a sent receipt but never starts or 
 		await f.close();
 	}
 });
+
+test("goal thoughts and action reservations keep running past 90 seconds from the first thought", async () => {
+	const started: string[] = [];
+	let completeFirst = false;
+	const longLimits = {
+		...limits,
+		durationMs: 1_800_000,
+		maxDurationMs: 1_800_000,
+		readDailyLimit: 10,
+	};
+	const observation = (
+		attempt: { id: string; dispatchId: string; owner: string },
+		n: number,
+		outcome: "running" | "succeeded",
+	) => ({
+		producer: attempt.owner,
+		ref: attempt.dispatchId,
+		version: outcome === "running" ? "1" : "2",
+		digest: `d-${n}-${outcome}`,
+		evidence:
+			outcome === "succeeded"
+				? [
+						{
+							ref: `ev-${n}`,
+							version: "1",
+							digest: `evd-${n}`,
+							summary: `調査メモ ${n}`,
+							sources: [],
+						},
+					]
+				: [],
+		attempt: {
+			id: attempt.id,
+			dispatchId: attempt.dispatchId,
+			ownerWorkId: `work-${n}`,
+			ownerRevision: outcome === "running" ? 1 : 2,
+			outcome,
+			observed: outcome === "succeeded" ? `完了 ${n}` : null,
+			resultRef: outcome === "succeeded" ? `work-${n}` : null,
+		},
+	});
+	const f = fixture(() => choice("read"), {
+		actionLimits: () => longLimits,
+		initiative: active,
+		deliberate: async ({ llm, snapshot, signal }) => {
+			await llm.complete(
+				{ system: "s", prompt: "p", schema: {} } as never,
+				signal,
+			);
+			const context = snapshot.context;
+			if (context.attempts.length >= 2)
+				return { kind: "pause", reason: "two_steps_done" };
+			return {
+				kind: "step",
+				step: {
+					contextId: context.contextId,
+					progressVersion: context.progressVersion,
+					criterionIds: ["root"],
+					reason: "次の調査",
+					review: null,
+					...choice("read"),
+					kind: "act" as const,
+					request: `許可内作業を進める #${context.attempts.length + 1}`,
+					evidenceRefs: context.evidence.map(({ ref }) => ref),
+				},
+				planned: null,
+			};
+		},
+		llm: () => ({
+			async complete() {
+				return { text: "{}" } as never;
+			},
+		}),
+		surface: () => ({
+			capabilities: [capability("read")],
+			watches: [],
+			checks: [],
+		}),
+		owners: {
+			runner: {
+				quoteInTransaction: () => ({
+					cost: 0,
+					durationMs: 900_000,
+					readOnly: true,
+				}),
+				startInTransaction(_db, _row, attempt) {
+					started.push(attempt.dispatchId);
+					return {
+						status: "known",
+						observation: observation(attempt, started.length, "running"),
+					};
+				},
+				lookupInTransaction(_db, _row, attempt) {
+					const idx = started.indexOf(attempt.dispatchId);
+					if (idx < 0) return { status: "absent" };
+					if (idx === 0 && completeFirst)
+						return {
+							status: "known",
+							observation: observation(attempt, idx + 1, "succeeded"),
+						};
+					return {
+						status: "known",
+						observation: observation(attempt, idx + 1, "running"),
+					};
+				},
+				cancelInTransaction: () => true,
+				wake() {},
+			},
+		},
+	});
+	try {
+		const key = await f.register(1);
+		await f.store.write((db) => {
+			const grant = f.goals.authorizeWorkInTransaction(db, access, key, {
+				operationKey: "read-1",
+				toolchainRevisionId: "test:1",
+				workspace: "local",
+				impact: "read",
+				scope: workScope(),
+			});
+			f.progress.submitInTransaction(db, grant.progress);
+		});
+		await f.until(() => started.length === 1);
+		// Move clock well past the old 90-second run deadline before finishing attempt 1.
+		completeFirst = true;
+		f.advance(180_000);
+		await f.until(() => started.length === 2);
+		expect(f.state(key).state.problem).toBeNull();
+		expect(started.length).toBe(2);
+	} finally {
+		await f.close();
+	}
+});
+
+test("goal_action_hold is not converted into goal_cycle_stage_llm_failed or counted as a thought", async () => {
+	const f = fixture(() => choice("read"), {
+		actionLimits: () => ({
+			...limits,
+			durationMs: 0,
+		}),
+		initiative: active,
+		deliberate: async ({ llm, signal }) => {
+			// Mimic eumenes-thought-plan wrapping any LLM rejection into stage_llm_failed.
+			try {
+				await llm.complete(
+					{ system: "s", prompt: "p", schema: {} } as never,
+					signal,
+				);
+			} catch {
+				throw Object.assign(new Error("goal_cycle_stage_llm_failed"), {
+					code: "goal_cycle_stage_llm_failed",
+				});
+			}
+			return { kind: "pause", reason: "unexpected" };
+		},
+		surface: () => ({
+			capabilities: [capability("read")],
+			watches: [],
+			checks: [],
+		}),
+		owners: {
+			runner: {
+				quoteInTransaction: () => ({
+					cost: 0,
+					durationMs: 60_000,
+					readOnly: true,
+				}),
+				startInTransaction: () => ({ status: "absent" }),
+				lookupInTransaction: () => ({ status: "absent" }),
+				cancelInTransaction: () => true,
+				wake() {},
+			},
+		},
+	});
+	try {
+		const key = await f.register(1);
+		await f.store.write((db) => {
+			const grant = f.goals.authorizeWorkInTransaction(db, access, key, {
+				operationKey: "read-hold",
+				toolchainRevisionId: "test:1",
+				workspace: "local",
+				impact: "read",
+				scope: workScope(),
+			});
+			f.progress.submitInTransaction(db, grant.progress);
+		});
+		await f.until(() => f.state(key).state.problem !== null);
+		expect(f.state(key).state.problem).toBe("goal_action_hold");
+		expect(
+			(f.state(key).state as { cycle?: { thoughts?: number } }).cycle
+				?.thoughts ?? 0,
+		).toBe(0);
+	} finally {
+		await f.close();
+	}
+});

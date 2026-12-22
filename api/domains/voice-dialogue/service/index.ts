@@ -89,7 +89,53 @@ function advanceVoiceTurn(
 
 const LIVE_STATUSES = ["responding", "synthesizing", "ready"];
 const AUDIO_STALE_MS = 600_000;
+const PLAYBACK_IDLE_TIMEOUT_MS = 90_000;
+const PLAYBACK_MAX_TIMEOUT_MS = 600_000;
 const MAX_AUDIO = 8;
+
+function createPlaybackWatchdog(
+	onTimeout: (id: string) => void,
+	options?: { idleMs?: number; maxMs?: number },
+) {
+	const idleMs = options?.idleMs ?? PLAYBACK_IDLE_TIMEOUT_MS;
+	const maxMs = options?.maxMs ?? PLAYBACK_MAX_TIMEOUT_MS;
+	const timers = new Map<
+		string,
+		{ idle: ReturnType<typeof setTimeout>; max: ReturnType<typeof setTimeout> }
+	>();
+	const clear = (id: string) => {
+		const entry = timers.get(id);
+		if (!entry) return;
+		clearTimeout(entry.idle);
+		clearTimeout(entry.max);
+		timers.delete(id);
+	};
+	const fire = (id: string) => {
+		clear(id);
+		onTimeout(id);
+	};
+	return {
+		arm(id: string) {
+			clear(id);
+			const idle = setTimeout(() => fire(id), idleMs);
+			const max = setTimeout(() => fire(id), maxMs);
+			idle.unref?.();
+			max.unref?.();
+			timers.set(id, { idle, max });
+		},
+		touch(id: string) {
+			const entry = timers.get(id);
+			if (!entry) return;
+			clearTimeout(entry.idle);
+			entry.idle = setTimeout(() => fire(id), idleMs);
+			entry.idle.unref?.();
+		},
+		clear,
+		clearAll() {
+			for (const id of timers.keys()) clear(id);
+		},
+	};
+}
 /** Frees one audio slot: a finished entry first, then a stale waiting one; else refuses. */
 function makeRoomForSpeech(
 	store: SqliteStore,
@@ -98,6 +144,7 @@ function makeRoomForSpeech(
 	audio: Map<string, Speech>,
 	controllers: Map<string, AbortController>,
 	summary: TurnLog,
+	onEvict?: (id: string) => void,
 ) {
 	if (audio.size < MAX_AUDIO) return;
 	const nowMs = Date.parse(clock());
@@ -117,6 +164,7 @@ function makeRoomForSpeech(
 	}
 	if (!stale) throw new Error("voice_audio_capacity");
 	const victim = stale;
+	onEvict?.(victim);
 	audio.delete(victim);
 	void store
 		.write((db) => {
@@ -162,8 +210,13 @@ export function createVoiceDialogue(
 	clock: () => string = () => new Date().toISOString(),
 	externalActive: () => boolean = () => false,
 	protectedInput?: () => boolean,
+	watchdogOptions?: { idleMs?: number; maxMs?: number },
 ) {
 	const summary = createTurnLog();
+	const watchdog = createPlaybackWatchdog(
+		(id) => void cancel(id, "speech_timeout").catch(() => {}),
+		watchdogOptions,
+	);
 	const sessions = new Map<string, number>();
 	const owners = new Map<string, { screenId: string; committed?: string }>();
 	const closing = new AbortController();
@@ -234,7 +287,15 @@ export function createVoiceDialogue(
 		clock,
 		canSpeak,
 		makeRoomForSpeech: () =>
-			makeRoomForSpeech(store, dialogue, clock, audio, controllers, summary),
+			makeRoomForSpeech(
+				store,
+				dialogue,
+				clock,
+				audio,
+				controllers,
+				summary,
+				watchdog.clear,
+			),
 	});
 	const advance = advanceVoiceTurn(summary, store, turns, clock);
 	const input = createInputCollector({
@@ -267,6 +328,7 @@ export function createVoiceDialogue(
 			linkRunInTransaction: (db, id, runId, text) =>
 				linkVoiceRun(db, id, runId, sessions, clock(), text),
 			clock,
+			onReady: watchdog.arm,
 		}),
 		clock,
 	});
@@ -292,6 +354,7 @@ export function createVoiceDialogue(
 		sessions,
 		externalActive,
 		closing: closing.signal,
+		onPlayed: (id, done) => (done ? watchdog.clear(id) : watchdog.touch(id)),
 	});
 	function readTurn(id: string) {
 		const turn = output.get(id);
@@ -301,8 +364,10 @@ export function createVoiceDialogue(
 	}
 	async function cancel(
 		id: string,
-		reason?: "interrupted" | "playback_failed" | "disconnected",
+		reason?:
+			"interrupted" | "playback_failed" | "disconnected" | "speech_timeout",
 	) {
+		watchdog.clear(id);
 		const advanceCancelled = () =>
 			advance(id, "cancelled", { error: "cancel_requested" }, reason);
 		if (!(await cancelHeard(store, dialogue, audio, id, advanceCancelled)))
@@ -425,6 +490,7 @@ export function createVoiceDialogue(
 			closing.abort();
 			runSpeech.close();
 			disconnectAnnouncementDelivery?.();
+			watchdog.clearAll();
 			for (const c of controllers.values()) c.abort();
 			controllers.clear();
 			for (const c of warming.values()) c.abort();

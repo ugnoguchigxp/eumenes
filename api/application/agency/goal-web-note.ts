@@ -186,6 +186,11 @@ export function createGoalWebNote(ports: {
 		},
 	};
 	const worker: GoalOwnerPort = {
+		quoteInTransaction(db, row, attempt, permit) {
+			const source = goalExecutionSource(row, attempt, permit);
+			if (!subject(db, source)) return null;
+			return { cost: 0, durationMs: 900_000, readOnly: true };
+		},
 		startInTransaction(db, row, attempt, permit) {
 			const source = goalExecutionSource(row, attempt, permit);
 			if (!subject(db, source))

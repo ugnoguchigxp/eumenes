@@ -29,7 +29,7 @@ const registry = z.array(
 		limits: z
 			.strictObject({
 				maxCost: z.int().nonnegative().max(1000000),
-				durationMs: z.int().positive().max(90000),
+				durationMs: z.int().positive().max(1_800_000),
 			})
 			.optional(),
 		policyCheckRefs: z.array(z.string().min(1)).default([]),

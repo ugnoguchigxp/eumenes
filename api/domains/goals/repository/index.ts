@@ -1,4 +1,7 @@
-import { actionBudgetMigration } from "./action-budget";
+import {
+	actionBudgetMigration,
+	actionBudgetReadLimitMigration,
+} from "./action-budget";
 import { goalMemoryMigration } from "./memory";
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
@@ -425,4 +428,5 @@ export const migrations: readonly Migration[] = [
 	},
 	goalMemoryMigration,
 	actionBudgetMigration,
+	actionBudgetReadLimitMigration,
 ];
