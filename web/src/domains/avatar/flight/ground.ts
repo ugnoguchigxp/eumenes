@@ -250,7 +250,7 @@ export const clouds = {
  * The open ocean's swell (its islands: ./isles.ts). The swell is whole waves to a tile (no seam between
  * tiles): `n` waves along x and z, `a` metres high, crests the sharper the higher `s`. A long
  * swell from a far storm in three near lengths, so it comes in groups, and a cross swell from
- * another quarter. The wind's own sea on it is drawn from a spectrum (./ocean.ts), higher where
+ * another quarter. The wind's own waves on it are the water's (../waters), higher where
  * the sea runs rough (`roughSea`).
  */
 export const ocean = {

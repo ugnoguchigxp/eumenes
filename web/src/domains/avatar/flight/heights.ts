@@ -1,10 +1,11 @@
 import { rangeGlsl } from "../mountains";
 import type { FlightCountry } from "./environment";
-import { SEA_CHOP, oceanSampleGlsl } from "./ocean";
 import { iceShapeGlsl } from "./ice";
 import { isleGlsl } from "./isles";
 import { outcropGlsl, sandGlsl } from "./dunes";
 import { oasisGlsl } from "./oasis";
+import { tiledNoiseGlsl } from "../noise";
+import { waterKinds, waveGlsl } from "../waters";
 import {
 	TILE,
 	desert,
@@ -19,44 +20,8 @@ const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
 
 /** GLSL shared by the ground's shaders: the noise with its slope, counted from the tile. */
 export const noiseGlsl = /* glsl */ `
-const float TILE = ${f(TILE)};
+${tiledNoiseGlsl(TILE)}
 uniform ivec2 uNoiseTile;
-uint hash2(ivec2 p) {
-	uint h = (uint(p.x) * 0x8da6b343u) ^ (uint(p.y) * 0xd8163841u);
-	h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
-	h = (h ^ (h >> 12u)) * 0x297a2d39u;
-	return h ^ (h >> 15u);
-}
-vec2 grad2(ivec2 p) {
-	uint h = hash2(p);
-	return vec2(float(h & 0xffffu), float(h >> 16u)) / 32767.5 - 1.0;
-}
-/**
- * Gradient noise with m cells to a tile at q (metres into the noise's tile \`tile\`): value, then
- * slope per metre.
- */
-vec3 noisedIn(vec2 q, int m, ivec2 tile) {
-	float cell = TILE / float(m);
-	vec2 x = q / cell;
-	vec2 fl = floor(x);
-	vec2 f = x - fl;
-	ivec2 i = ivec2(fl) + tile * m;
-	vec2 ga = grad2(i);
-	vec2 gb = grad2(i + ivec2(1, 0));
-	vec2 gc = grad2(i + ivec2(0, 1));
-	vec2 gd = grad2(i + ivec2(1, 1));
-	float va = dot(ga, f);
-	float vb = dot(gb, f - vec2(1.0, 0.0));
-	float vc = dot(gc, f - vec2(0.0, 1.0));
-	float vd = dot(gd, f - vec2(1.0, 1.0));
-	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-	vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-	float k = va - vb - vc + vd;
-	float v = va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k;
-	vec2 d = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd)
-		+ du * (u.yx * k + vec2(vb, vc) - va);
-	return vec3(v, d / cell);
-}
 vec3 noised(vec2 q, int m) {
 	return noisedIn(q, m, uNoiseTile);
 }
@@ -175,7 +140,7 @@ const oceanGlsl = () => /* glsl */ `
 uniform float uTime;
 ${swellGlsl("swellOf", (l) => `smoothstep(3.0, 6.0, ${l} / size)`)}
 ${seaStateGlsl}
-${oceanSampleGlsl}
+${waveGlsl(waterKinds.sea)}
 ${isleGlsl}
 /** How much of the sea's waves show here: set for each point of the grid by its distance. */
 float seaNear = 1.0;
@@ -187,10 +152,10 @@ float seaNear = 1.0;
 vec3 ground(vec2 p, float sEff, out vec4 mark) {
 	vec3 land = isleAt(p, vec2(sEff, 0.0), vec2(0.0, sEff), sEff, true).xyz;
 	vec3 sea = swellOf(p, sEff) * seaNear;
-	vec3 shift = seaNear > 0.0 ? seaShift(p, sEff, seaAmount(seaState(p), -land.x) * seaNear) : vec3(0.0);
+	vec3 shift = seaNear > 0.0 ? waveShift(p, sEff, seaAmount(seaState(p), -land.x) * seaNear) : vec3(0.0);
 	sea.x += shift.y;
 	bool dry = land.x > sea.x;
-	mark = vec4(land.x, 0.0, dry ? vec2(0.0) : shift.xz * ${f(SEA_CHOP)});
+	mark = vec4(land.x, 0.0, dry ? vec2(0.0) : shift.xz * ${f(waterKinds.sea.chop)});
 	return dry ? land : sea;
 }
 float coarse(vec2 q) {

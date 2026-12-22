@@ -4,9 +4,8 @@ import { RIPPLES } from "./dunes";
 import { desertLandGlsl, landGlsl, seaStateGlsl, swellGlsl } from "./heights";
 import { iceSurfaceGlsl } from "./ice";
 import { isleGlsl } from "./isles";
-import { foamGlsl, foamReach, foamShows } from "./foam";
-import { cascades, oceanSampleGlsl, slopeBetween } from "./ocean";
 import { SHADE_SPAN } from "./oasis";
+import { waterGlsl, waterKinds } from "../waters";
 
 /**
  * Each country's surface, worked out per pixel: its colour (albedo, in linear light) and how the
@@ -50,12 +49,14 @@ const greenLine = -120;
  */
 const mountain = (land: "clouds" | "glacier") => /* glsl */ `
 ${landGlsl(land)}
-${stillWater(land)}
+${land === "glacier" ? fjordWater : valleyLakes}
 ${land === "glacier" ? iceSurfaceGlsl : ""}
 vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	vec2 q = vPos.xz;
 	float y = vPos.y;
-	vec4 m = landAt(q, dFdx(q), dFdy(q));
+	vec2 dx = dFdx(q);
+	vec2 dy = dFdy(q);
+	vec4 m = landAt(q, dx, dy);
 	float relief = m.w;
 	vec3 n = normalize(vec3(-m.y, 1.0, -m.z));
 	vec3 m1 = noised(q, 9);
@@ -71,32 +72,25 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 		land === "glacier"
 			? `vec2 body = iceAt(q);
 	if (m.x < WATER && vMark.w > 0.0 && y > WATER + 0.6)
-		return glacierIce(q, body.x, facet, view, footprint, sun);`
-			: ""
-	}
+		return glacierIce(q, body.x, facet, view, footprint, sun);
 	if (m.x < WATER) {
-		// Where the grid still slopes over the water's edge, it is shore; in the fjords, whose long
-		// shores show the grid's steps, it is water all the same.
-		if (${land === "glacier" ? "true" : "y < WATER + 0.6"}) {
-			vec3 c = water(view, dist, footprint, sun, WATER - m.x);
-			${
-				land === "glacier"
-					? `// Broken ice drifting before the glacier's front.
-			// (The white ice all round pales the sky's blue on it.)
-			vec3 paled = mix(uSkyAmbient, vec3(dot(uSkyAmbient, vec3(0.3, 0.45, 0.25))), 0.75) * 1.3;
-			float bits = noised(q, 331).x + 0.6 * noised(q, 907).x * shows(4.5, footprint);
-			float drift = smoothstep(-0.16, 0.0, body.x) * 0.55;
-			float bit = smoothstep(0.62 - drift, 0.7 - drift, bits + 0.25 * m2.x);
-			// Farther out thin sea ice, broken into plates, in wide fields with open water between.
-			float field = smoothstep(-0.12, 0.22, noised(q, 13).x + 0.35 * m1.x + 0.5 * smoothstep(60.0, 0.0, WATER - m.x));
-			float crack = min(abs(m2.x + 0.3 * bits), abs(noised(q + 700.0, 97).x + 0.2 * bits));
-			float plate = smoothstep(0.015, 0.05 + footprint * 0.012, crack) * smoothstep(0.42, 0.47 + footprint * 0.01, field + 0.55 * noised(q, 151).x + 0.12 * bits);
-			c = mix(c, vec3(0.5, 0.58, 0.65) * (0.85 + 0.3 * bits) * (sunLight() * max(uSunDir.y, 0.0) * sun + paled), plate * 0.8);
-			c = mix(c, vec3(0.62, 0.72, 0.77) * (sunLight() * max(uSunDir.y, 0.0) * sun + paled), bit * 0.9);`
-					: ""
-			}
-			return c;
-		}
+		vec3 c = stillWater(q, dx, dy, view, dist, footprint, sun, WATER - m.x);
+		// Broken ice drifting before the glacier's front.
+		// (The white ice all round pales the sky's blue on it.)
+		vec3 paled = mix(uSkyAmbient, vec3(dot(uSkyAmbient, vec3(0.3, 0.45, 0.25))), 0.75) * 1.3;
+		float bits = noised(q, 331).x + 0.6 * noised(q, 907).x * shows(4.5, footprint);
+		float drift = smoothstep(-0.16, 0.0, body.x) * 0.55;
+		float bit = smoothstep(0.62 - drift, 0.7 - drift, bits + 0.25 * m2.x);
+		// Farther out thin sea ice, broken into plates, in wide fields with open water between.
+		float field = smoothstep(-0.12, 0.22, noised(q, 13).x + 0.35 * m1.x + 0.5 * smoothstep(60.0, 0.0, WATER - m.x));
+		float crack = min(abs(m2.x + 0.3 * bits), abs(noised(q + 700.0, 97).x + 0.2 * bits));
+		float plate = smoothstep(0.015, 0.05 + footprint * 0.012, crack) * smoothstep(0.42, 0.47 + footprint * 0.01, field + 0.55 * noised(q, 151).x + 0.12 * bits);
+		c = mix(c, vec3(0.5, 0.58, 0.65) * (0.85 + 0.3 * bits) * (sunLight() * max(uSunDir.y, 0.0) * sun + paled), plate * 0.8);
+		c = mix(c, vec3(0.62, 0.72, 0.77) * (sunLight() * max(uSunDir.y, 0.0) * sun + paled), bit * 0.9);
+		return c;
+	}`
+			: `vec4 lake = lakeSeen(m, dx, dy, view, dist, footprint, sun);
+	if (lake.w >= 1.0) return lake.rgb;`
 	}
 	// Crags too small for the mountain's own shape, sharper near by.
 	// Each is worked out only where it still shows.
@@ -172,58 +166,89 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	vec3 c = albedo * (sunLight() * ndl * sun + sky * open);
 	vec3 r = reflect(-view, ln);
 	c += sunLight() * sun * ice * 0.05 * pow(max(dot(r, uSunDir), 0.0), 40.0);
-	return c;
+	return ${land === "clouds" ? "mix(c, lake.rgb, lake.w)" : "c"};
 }
 `;
 
 /**
- * Still water, the fjord's and the lakes' under the clouds: the mountains and the sky mirrored in it (drawn upside down beforehand
- * into uReflection), broken a little by small ripples, dark green-blue where one looks down into it.
+ * The fjord's still water (../waters): the mountains and the sky mirrored in it, drawn upside down
+ * beforehand into uReflection, over grey-green meltwater and the pale silt of its shores.
  */
-const stillWater = (land: "clouds" | "glacier") => /* glsl */ `
-${land === "glacier" ? "uniform sampler2D uReflection;\nuniform vec2 uScreen;" : ""}
-vec3 water(vec3 view, float dist, float footprint, float sun, float depth) {
-	// Ripples drawn out across the view, as on still water a breath of wind wrinkles.
-	vec2 q = vPos.xz * vec2(0.87, 3.3);
-	vec3 a = noised(q + vec2(uTime * 0.48, -uTime * 0.34), 613);
-	vec3 b = noised(q * 4.0 - vec2(uTime * 0.48, -uTime * 0.34), 613);
-	vec3 g = noised(vPos.xz, 47);
-	float calm = 0.35 + 0.65 * smoothstep(-0.35, 0.35, g.x);
-	vec2 wave = (a.yz * 2.0 * shows(6.7, footprint) + b.yz * 0.6 * shows(1.7, footprint)) * calm;
-	vec3 wn = normalize(vec3(wave.x * 0.6, 1.0, wave.y * 0.5));
-	vec3 r = reflect(-view, wn);
-	vec3 mirrored;
-${
-	land === "glacier"
-		? `	vec2 uv = gl_FragCoord.xy / uScreen + wave * vec2(0.006, 0.016) * 4.0;
-	vec4 back = texture(uReflection, clamp(uv, 0.001, 0.999));
-	mirrored = back.rgb;
+const fjordWater = /* glsl */ `
+uniform sampler2D uReflection;
+uniform mat4 uViewProj;
+/** Off flat water each point gives back what stands in the picture where it is itself; off a wave, what stands that much to the side, for things some way off. */
+vec3 mirrored(vec3 r) {
+	vec4 at = uViewProj * vec4(vPos + vec3(r.x, -r.y, r.z) * 1500.0 - uCam, 1.0);
+	vec4 back = texture(uReflection, clamp(at.xy / max(at.w, 1.0) * 0.5 + 0.5, 0.001, 0.999));
 	// Where the sky shows in the water (its distance is the sky's), so do the clouds' grey
 	// undersides, read from how much cloud stands there only (the full shape costs too much here).
 	if (back.a > 30000.0 && r.y > 0.02) {
-		vec3 at = vPos + r * ((uLayer.x + 120.0 - vPos.y) / r.y);
-		float cloud = smoothstep(0.3, 0.6, coverAt(at.xz).x) * smoothstep(0.02, 0.12, r.y);
-		mirrored = mix(mirrored, sunLight() * 0.09 + uSkyAmbient * 0.9, cloud);
+		vec3 over = vPos + r * ((uLayer.x + 120.0 - vPos.y) / r.y);
+		float cloud = smoothstep(0.3, 0.6, coverAt(over.xz).x) * smoothstep(0.02, 0.12, r.y);
+		return mix(back.rgb, sunLight() * 0.2 + uSkyAmbient * 1.4, cloud * 0.8);
 	}
-`
-		: `	r.y = max(r.y, 0.02);
-	mirrored = skyColour(r);
+	return back.rgb;
+}
+vec3 bedAt(vec2 b, float depth, float footprint) {
+	return vec3(0.2, 0.225, 0.23);
+}
+${waterGlsl(waterKinds.fjord)}
+vec3 stillWater(vec2 q, vec2 dx, vec2 dy, vec3 view, float dist, float footprint, float sun, float depth) {
+	Wet w;
+	w.at = q;
+	w.laid = q;
+	w.dx = dx;
+	w.dy = dy;
+	w.under = vec2(0.0);
+	w.state = gustAt(q);
+	w.amount = mix(0.12, 0.7, w.state);
+	w.depth = depth;
+	return waterLit(w, view, dist, footprint, sun * uGlint);
+}`;
+
+/**
+ * The lakes in the valleys under the clouds: a pond's water (../waters), with the undersides of
+ * the clouds over it mirrored in it, and mud and weed for a bottom.
+ */
+const valleyLakes = /* glsl */ `
+vec3 mirrored(vec3 r) {
+	r.y = max(r.y, 0.02);
 	vec3 at = vPos + r * ((uLayer.x + 120.0 - vPos.y) / r.y);
-	mirrored = mix(mirrored, sunLight() * 0.12 + uSkyAmbient * 0.9, 0.35 + 0.5 * smoothstep(0.0, 0.9, coverAt(at.xz).x));
-`
-}	float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(view, wn), 0.0), 5.0);
-	float shore = (1.0 - smoothstep(0.0, 18.0, depth));
-	vec3 body = ${
-		// A glacier's meltwater is clouded with the rock it has ground to flour.
-		land === "glacier"
-			? "mix(vec3(0.05, 0.095, 0.115), vec3(0.11, 0.16, 0.175), shore * 0.6)"
-			: "mix(vec3(0.002, 0.008, 0.014), vec3(0.02, 0.045, 0.045), shore * 0.6)"
-	};
-	body *= sunLight() * 0.4 * sun + uSkyAmbient * 1.4;
-	vec3 c = mix(body, mirrored, 0.1 + 0.75 * fresnel);
-	vec3 hv = normalize(uSunDir + view);
-	c += sunLight() * sun * pow(max(dot(wn, hv), 0.0), 1800.0) * 4.0;
-	return c;
+	return mix(skyColour(r), sunLight() * 0.12 + uSkyAmbient * 0.9, 0.35 + 0.5 * smoothstep(0.0, 0.9, coverAt(at.xz).x));
+}
+vec3 bedAt(vec2 b, float depth, float footprint) {
+	return mix(vec3(0.13, 0.115, 0.07), vec3(0.045, 0.06, 0.03), smoothstep(-0.3, 0.3, noised(b, 151).x));
+}
+${waterGlsl(waterKinds.pond)}
+vec3 stillWater(vec2 q, vec2 dx, vec2 dy, vec3 view, float dist, float footprint, float sun, float depth) {
+	Wet w;
+	w.at = q;
+	w.laid = q;
+	w.dx = dx;
+	w.dy = dy;
+	w.under = vec2(0.0);
+	w.state = gustAt(q);
+	w.amount = mix(0.45, 1.0, w.state);
+	w.depth = depth;
+	return waterLit(w, view, dist, footprint, sun * uGlint);
+}
+/**
+ * The lake as seen at vPos, where the land is m: its light, and how much of the picture element it
+ * fills. The grid cuts across the shore in steps of 32 m and far more. So where it stands over the
+ * land, the ray goes on down to the water's level, and the land read there tells water from shore.
+ */
+vec4 lakeSeen(vec4 m, vec2 dx, vec2 dy, vec3 view, float dist, float footprint, float sun) {
+	float over = vPos.y - WATER;
+	bool level = over < 0.01;
+	if (!level && (over > 90.0 || m.x > vPos.y)) return vec4(0.0);
+	vec2 at = vPos.xz - view.xz * (over / max(view.y, 0.05));
+	vec4 bed = level ? m : landAt(at, dx, dy);
+	// Within the picture element the shore runs through, the two mix: a line without steps.
+	float blend = max(0.05, 0.6 * (abs(dot(bed.yz, dx)) + abs(dot(bed.yz, dy))));
+	float wet = clamp(0.5 - 0.5 * (bed.x - WATER) / blend, 0.0, 1.0);
+	if (wet <= 0.0) return vec4(0.0);
+	return vec4(stillWater(at, dx, dy, view, dist, footprint, sun, max(WATER - bed.x, 0.05)), wet);
 }`;
 
 /**
@@ -280,29 +305,39 @@ const shade: Record<FlightCountry, () => string> = {
 uniform float uTime;
 ${swellGlsl("swellAt", (l) => `shows(${l}, size)`)}
 ${seaStateGlsl}
-${oceanSampleGlsl}
-${foamGlsl}
 ${islandGlsl}
+/** The sky and the clouds over the sea, blurred by the moving facets of the waves: the clouds' amount alone, no fine edges (which, swept across by the facets, would draw lines on the water). */
+vec3 mirrored(vec3 r) {
+	vec3 seen = skyColour(r);
+	vec4 high = cirrusAt(vPos, r, 1.0);
+	seen = mix(seen, high.rgb, high.a);
+	if (r.y > 0.02) {
+		vec3 at = vPos + r * ((uLayer.x + 120.0 - vPos.y) / r.y);
+		float cloud = smoothstep(0.1, 0.7, coverAt(at.xz).x);
+		vec3 belly = sunLight() * 0.09 + uSkyAmbient * 0.9;
+		seen = mix(seen, belly, cloud * smoothstep(0.02, 0.12, r.y));
+	}
+	return seen;
+}
+/** Pale sand in ripples; dark beds of weed in patches; coral heads and rock in the shallows. */
+vec3 bedAt(vec2 b, float depth, float footprint) {
+	vec3 b1 = noised(b, 467);
+	vec3 b2 = noised(b, 1777);
+	vec3 b3 = noised(b, 89);
+	vec3 bed = mix(vec3(0.58, 0.53, 0.41), vec3(0.45, 0.41, 0.31), smoothstep(-0.4, 0.4, b2.x));
+	bed *= 1.0 + 0.12 * sin(dot(b, vec2(0.33, 0.944)) * 7.0 + b1.x * 6.0) * shows(0.9, footprint);
+	float weed = smoothstep(0.12, 0.42, b3.x + 0.35 * b1.x) * smoothstep(3.0, 9.0, depth);
+	bed = mix(bed, vec3(0.045, 0.06, 0.03), weed * 0.85);
+	float coral = smoothstep(0.32, 0.6, b1.x + 0.4 * b2.x) * (1.0 - smoothstep(6.0, 20.0, depth));
+	return mix(bed, mix(vec3(0.2, 0.15, 0.11), vec3(0.06, 0.05, 0.045), smoothstep(-0.2, 0.3, b2.x)), coral);
+}
+${waterGlsl(waterKinds.sea)}
 vec3 shade(vec3 n, vec3 view, float dist, float footprint, float sun) {
 	vec2 p = vPos.xz;
 	/** Metres over the sea; below 0 the water's depth. */
 	float e = vMark.x;
-	vec3 m1 = noised(p, 233);
-	// Where this point of the water was before the waves shifted it: the sea's patterns are laid
-	// there. Each patch's place, and how fast it changes across the picture (for how finely the
-	// patch is read), found before any branch, where every picture element still has them.
+	// Where this point of the water was before the waves shifted it.
 	vec2 q = p - vMark.zw;
-	// Read coarser the farther off (three times as coarse by the middle distance): what a picture
-	// element there would catch of the small waves flickers from one to the next, so it goes into
-	// the roughness instead, which keeps the light the same without the speckle.
-	float blur = 1.0 + 2.0 * smoothstep(40.0, 500.0, dist);
-	${cascades
-		.map(
-			(_, i) => `vec2 uv${i} = seaAt${i}(q);
-	vec2 ux${i} = dFdx(uv${i}) * blur;
-	vec2 uy${i} = dFdy(uv${i}) * blur;`,
-		)
-		.join("\n\t")}
 	vec2 qx = dFdx(q);
 	vec2 qy = dFdy(q);
 	// Near a shore and on land the island is read again for each picture element, finer than the
@@ -321,131 +356,18 @@ vec3 shade(vec3 n, vec3 view, float dist, float footprint, float sun) {
 		if (dry >= 1.0) return shore;
 		e = min(e, 0.0);
 	}
-	float state = seaState(q);
-	float amount = seaAmount(state, -e);
-	// Where the wind blows harder, in patches, the shortest waves are rougher (far off, paler
-	// and darker reaches of the sea).
-	float gust = smoothstep(-0.45, 0.55, 0.7 * noised(q, 23).x + 0.5 * noised(q, 61).x);
-	// The swell, worked out again here for each picture element, so its light is not the grid's;
-	// then the wind's sea from the patches, each read as finely as the picture element allows.
-	// What a coarser level of a patch averages away it still gives as roughness: the mean square
-	// of the slopes, less the square of their mean. Past a patch's reach it is not read at all,
-	// and all its waves are roughness.
-	// Near by the waves whole, in the middle distance lower, far off none: there all of them are
-	// roughness.
-	float nearby = seaShown(length(q - uCam.xz));
-	vec3 sw = swellAt(q, footprint) * nearby;
-	vec2 slope = sw.yz;
-	float variance = 0.0;
-	float foamed = 0.0;
-	float lift = 0.0;
-	${cascades
-		.map(
-			({ from, to, reach, lit }, i) => `{
-		float shown = (1.0 - smoothstep(${f(Math.round(reach * 0.67))}, ${f(reach)}, dist)) * nearby;
-		float whole = ${f(slopeBetween(from, to) * lit * lit)} * amount * amount;
-		variance += whole * (1.0 - shown);
-		if (shown > 0.0) {
-		vec4 s = textureGrad(uSlope${i}, uv${i}, ux${i}, uy${i});
-		slope += seaBack${i}(s.xy) * amount * ${f(lit)} * shown;
-		variance += ((max(s.z - s.x * s.x, 0.0) + max(s.w - s.y * s.y, 0.0)) * amount * amount * ${f(lit * lit)}
-			+ dot(s.xy, s.xy) * amount * amount * ${f(lit * lit)} * (1.0 - shown)) * shown;
-		${
-			i < 2
-				? `if (dist < ${f(foamReach.far)}) {
-			vec4 d = textureGrad(uShift${i}, uv${i}, ux${i} / blur, uy${i} / blur);
-			foamed += d.w * ${i === 0 ? "1.0" : "0.5"};
-			lift += d.y * amount;
-		}`
-				: ""
-		}
-		}
-	}`,
-		)
-		.join("\n\t")}
-	vec3 nw = normalize(vec3(-slope.x, 1.0, -slope.y));
-	// The foam the waves left where they broke (gathered in the patches, ./ocean.ts). They are
-	// worked out for a sea of one height: the higher it runs here, and in the gusts, the less must
-	// have gathered before the water shows white, so a quiet sea has a white crest here and there
-	// and a rough one is streaked all over.
-	float least = mix(${f(foamShows.quiet)}, ${f(foamShows.rough)}, smoothstep(0.35, 1.5, amount)) - 0.06 * gust;
-	float reached = 1.0 - smoothstep(${f(foamReach.fade)}, ${f(foamReach.far)}, dist);
-	float left = clamp((foamed - least) / ${f(foamShows.whole)}, 0.0, 1.0) * reached;
-	vec2 caps = left > 0.0 ? frothed(q, qx, qy, left) : vec2(0.0);
-	// Below the shortest wave the patches hold, the spectrum's shorter waves and then the
-	// ripples down to the smallest, as roughness: rougher in the gusts and the rougher the sea.
-	// All told, about what Cox and Munk measured off the sun's glitter for this wind
-	// (0.003 + 0.00512 U, about 0.08 for 15 m/s), so the sea far off is no pond.
-	float s2 = ${f(slopeBetween(cascades[cascades.length - 1]!.to, 0.28))} * amount * amount
-		+ (0.014 + 0.022 * gust) * (0.45 + 0.55 * state) + variance;
-	float crestN = clamp(lift / (0.9 * amount + 0.1), 0.0, 1.0) * (1.0 - smoothstep(${CRESTS_NEAR * 0.6}.0, ${CRESTS_NEAR}.0, dist));
-
-	// The light off the surface: the sky and the clouds, and the sun's glitter. A rough sea's
-	// facets tilt toward the eye, so far off it mirrors less than a calm one would, and higher sky.
-	float cv = max(dot(view, nw), 0.0);
-	float fresnel = 0.02 + 0.98 * pow(1.0 - max(cv, sqrt(s2) * 0.9), 5.0);
-	vec3 r = reflect(-view, nw);
-	r.y = max(abs(r.y), sqrt(s2) * 0.6);
-	r = normalize(r);
-	vec3 seen = skyColour(r);
-	${cloudReflection()}
-	vec3 hv = normalize(uSunDir + view);
-	float ch = max(dot(hv, nw), 1e-3);
-	float ch2 = ch * ch;
-	float glints = exp(-(1.0 - ch2) / (ch2 * s2)) / (3.14159 * s2 * ch2 * ch2);
-	float fh = 0.02 + 0.98 * pow(1.0 - max(dot(view, hv), 0.0), 5.0);
-	float spec = fh * glints / (4.0 * max(view.y, 0.06)) * smoothstep(-0.02, 0.03, uSunDir.y);
-
-	// The light from under the surface: the deep's own blue, and over the banks the bottom,
-	// seen bent through the waves, its red taken first by the water.
-	vec3 ext = vec3(0.33, 0.058, 0.028);
-	vec3 deep = vec3(0.0016, 0.011, 0.034);
-	float sy = max(uSunDir.y, 0.05);
-	vec3 scatter = deep * (sunLight() * sun * (0.25 + 0.75 * sy) + uSkyAmbient * 1.6);
-	vec3 body = scatter;
-	float depth = -e;
-	if (depth < 60.0) {
-		depth = max(0.4, depth + 2.4 * noised(p, 467).x + 0.9 * noised(p, 1229).x);
-		vec3 tr = refract(-view, nw, 0.75);
-		float path = min(depth / max(-tr.y, 0.15), 90.0);
-		vec2 b = p + tr.xz * path;
-		vec3 b1 = noised(b, 467);
-		vec3 b2 = noised(b, 1777);
-		vec3 b3 = noised(b, 89);
-		// Pale sand in ripples; dark beds of weed in patches; coral heads and rock in the shallows.
-		vec3 bed = mix(vec3(0.58, 0.53, 0.41), vec3(0.45, 0.41, 0.31), smoothstep(-0.4, 0.4, b2.x));
-		bed *= 1.0 + 0.12 * sin(dot(b, vec2(0.33, 0.944)) * 7.0 + b1.x * 6.0) * shows(0.9, footprint);
-		float weed = smoothstep(0.12, 0.42, b3.x + 0.35 * b1.x) * smoothstep(3.0, 9.0, depth);
-		bed = mix(bed, vec3(0.045, 0.06, 0.03), weed * 0.85);
-		float coral = smoothstep(0.32, 0.6, b1.x + 0.4 * b2.x) * (1.0 - smoothstep(6.0, 20.0, depth));
-		bed = mix(bed, mix(vec3(0.2, 0.15, 0.11), vec3(0.06, 0.05, 0.045), smoothstep(-0.2, 0.3, b2.x)), coral);
-		// The light the waves gather into bright, moving lines on the bottom.
-		float c1 = noised(b + uTime * vec2(0.45, 0.2), 1531).x;
-		float c2 = noised(b - uTime * vec2(0.25, -0.4), 1201).x;
-		float caustic = pow(max(0.0, 1.0 - abs(c1 + c2) * 2.4), 5.0) * shows(2.6, footprint) * exp(-depth / 12.0);
-		vec3 inSun = sunLight() * sun * sy * (0.6 + 2.4 * caustic) * exp(-ext * depth / max(sy * 1.15, 0.35));
-		vec3 inSky = uSkyAmbient * 0.9 * exp(-ext * depth);
-		vec3 through = exp(-ext * path);
-		body = scatter * (1.0 - through) + bed * (inSun + inSky) * through;
-	}
-	// The bubbles driven under where a wave broke turn the water round the foam a milky green-blue.
-	float milky = smoothstep(-0.24, 0.48, foamed - least) * reached;
-	body += vec3(0.006, 0.05, 0.056) * (sunLight() * sun * (0.2 + 0.8 * sy) * 0.7 + uSkyAmbient) * milky;
-	vec3 c = mix(body, seen, fresnel);
-	c += sunLight() * sun * spec * (1.0 - uNight * 0.6);
-	// Sunlight through the thin top of a wave, green-blue, brightest looking toward the sun.
-	float back = 0.25 + 0.75 * pow(max(-dot(view, uSunDir), 0.0), 3.0);
-	c += vec3(0.0, 0.05, 0.045) * sunLight() * sun * sy * back * smoothstep(0.55, 0.95, crestN) * shows(6.0, footprint);
-	// Surf where the bottom shoals.
-	float surf = (1.0 - smoothstep(0.5, 2.0, depth)) * (0.5 + 0.5 * sin(depth * 2.1 - uTime * 1.3 + m1.x * 4.0));
-	surf *= smoothstep(-0.1, 0.3, m1.x + 0.3);
-	// Foam is lit as the wave it lies on is, the light going some way round in it; whitest where it
-	// lies thick, on a crest just broken, and greyer as a thin, wet film.
-	float foam = clamp(max(caps.x * 0.96, surf * 0.68), 0.0, 1.0);
-	vec3 up = normalize(vec3(-slope.x, 1.0, -slope.y) * vec3(1.3, 1.0, 1.3));
-	vec3 white = mix(vec3(0.27, 0.33, 0.36), vec3(0.8, 0.81, 0.82), max(caps.y, surf * 0.8))
-		* (sunLight() * 0.7 * sun * max(dot(up, uSunDir) + 0.2, 0.0) / 1.2 + ambientOn(up));
-	return mix(mix(c, white, foam), shore, dry);
+	Wet w;
+	w.at = p;
+	w.laid = q;
+	w.dx = qx;
+	w.dy = qy;
+	// The swell, worked out again here for each picture element, so its light is not the grid's.
+	w.under = swellAt(q, footprint).yz * wavesShown(length(q - uCam.xz));
+	w.state = seaState(q);
+	w.amount = seaAmount(w.state, -e);
+	w.depth = -e;
+	if (w.depth < ${waterKinds.sea.clear}.0) w.depth = max(0.4, w.depth + 2.4 * noised(p, 467).x + 0.9 * noised(p, 1229).x);
+	return mix(waterLit(w, view, dist, footprint, sun * uGlint), shore, dry);
 }
 `,
 	desert: () => /* glsl */ `
@@ -484,31 +406,44 @@ vec3 sandColour(vec2 q, float dunes, float slope) {
 	c = mix(c, vec3(0.385, 0.275, 0.19), 0.55 * (1.0 - smoothstep(0.5, 11.0, dunes + 3.0 * patches)));
 	return c * (1.0 + 0.06 * smoothstep(0.45, 0.6, slope));
 }
-/** Still water with the sky in it, palms along the far shore, and the lake's bed near this one. */
-vec3 lake(vec2 q, vec3 view, float footprint, float sun, float shore) {
-	vec3 w1 = noised(q + uTime * vec2(0.35, 0.2), 1777);
-	vec3 w2 = noised(q - uTime * vec2(0.2, 0.3), 3571);
-	vec3 n = normalize(vec3(0.0, 1.0, 0.0) - vec3(w1.y, 0.0, w1.z) * 0.02 * shows(2.3, footprint) - vec3(w2.y, 0.0, w2.z) * 0.008 * shows(1.1, footprint));
-	float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, view), 0.0), 5.0);
-	vec3 r = reflect(-view, n);
-	r.y = abs(r.y);
+/** Metres from the lake's shore, below 0 on the water. */
+float offShore = 0.0;
+/** The sky, and what stands on the shore the ray comes to, as high up as it is there. */
+vec3 mirrored(vec3 r) {
 	vec3 seen = skyColour(r);
 	seen = mix(seen, vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), 0.35);
-	// What stands on the shore the ray comes to, as high up as it is there.
-	float up = r.y / max(length(r.xz), 1e-3) * (18.0 - shore * 1.6);
-	float grove = 1.0 - smoothstep(6.0, 15.0, up + 5.0 * noised(q + r.xz * 40.0, 331).x);
-	seen = mix(seen, vec3(0.05, 0.062, 0.03) * (sunLight() * 0.5 + ambientOn(vec3(0.0, 1.0, 0.0))), grove * 0.75);
-	vec3 deep = mix(vec3(0.012, 0.045, 0.045), vec3(0.17, 0.15, 0.09), exp(shore * 0.28));
-	vec3 body = deep * (sunLight() * 0.55 * sun * max(uSunDir.y, 0.0) + ambientOn(vec3(0.0, 1.0, 0.0)));
-	vec3 c = mix(body, seen, fresnel);
-	return c + sunLight() * sun * 0.5 * pow(max(dot(reflect(-uSunDir, n), view), 0.0), 400.0);
+	float up = r.y / max(length(r.xz), 1e-3) * (18.0 - offShore * 1.6);
+	float grove = 1.0 - smoothstep(6.0, 15.0, up + 5.0 * noised(vPos.xz + r.xz * 40.0, 331).x);
+	return mix(seen, vec3(0.05, 0.062, 0.03) * (sunLight() * 0.5 + ambientOn(vec3(0.0, 1.0, 0.0))), grove * 0.75);
+}
+/** Wet sand, and dark weed in patches where it is deeper. */
+vec3 bedAt(vec2 b, float depth, float footprint) {
+	float weed = smoothstep(-0.1, 0.35, noised(b, 331).x + 0.4 * noised(b, 1201).x) * smoothstep(0.4, 1.4, depth);
+	return mix(vec3(0.3, 0.235, 0.14), vec3(0.05, 0.065, 0.03), weed * 0.8);
+}
+${waterGlsl(waterKinds.pond)}
+/** The lake at q: shallow by the shore, and sheltered there by the palms. */
+vec3 lake(vec2 q, vec2 dx, vec2 dy, vec3 view, float dist, float footprint, float sun, float shore) {
+	offShore = shore;
+	Wet w;
+	w.at = q;
+	w.laid = q;
+	w.dx = dx;
+	w.dy = dy;
+	w.under = vec2(0.0);
+	w.state = gustAt(q) * smoothstep(0.0, 30.0, -shore);
+	w.amount = mix(0.45, 1.0, w.state);
+	w.depth = 3.4 * (1.0 - exp(shore * 0.06));
+	return waterLit(w, view, dist, footprint, sun * uGlint);
 }
 vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	vec2 q = vPos.xz;
 	float bare;
 	float shore;
 	float dunes;
-	vec3 land = desertAt(q, dFdx(q), dFdy(q), bare, shore, dunes);
+	vec2 dx = dFdx(q);
+	vec2 dy = dFdy(q);
+	vec3 land = desertAt(q, dx, dy, bare, shore, dunes);
 	float grove = 0.0;
 	float under = 0.0;
 	vec2 g = (q - uShadeAt.xy) / ${SHADE_SPAN}.0 + 0.5;
@@ -517,7 +452,7 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 		under = textureLod(uShade, g, 3.5).r * uShadeAt.z;
 	}
 	sun *= 1.0 - 0.8 * grove;
-	if (shore < 0.0) return lake(q, view, footprint, sun, shore);
+	if (shore < 0.0) return lake(q, dx, dy, view, dist, footprint, sun, shore);
 	float slope = length(land.yz);
 	float rock = smoothstep(-1.8, 0.4, bare + 1.5 * noised(q, 331).x);
 	// The sand banked up against a rock lies gently, however steep the rock goes on under it.
@@ -527,8 +462,6 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 	vec3 n = normalize(vec3(-land.y, 1.0, -land.z));
 	vec3 albedo = sandColour(q, dunes, slope);
 	float loose = (1.0 - rock) * smoothstep(6.0, 30.0, shore);
-	vec2 dx = dFdx(q);
-	vec2 dy = dFdy(q);
 	if (loose > 0.0 && footprint < 3.0) {
 		dx = fieldTurn * dx;
 		dy = fieldTurn * dy;
@@ -598,27 +531,6 @@ vec3 shade(vec3 grid, vec3 view, float dist, float footprint, float sun) {
 }
 `,
 };
-
-/** The underside of the clouds over the sea, mirrored on the water. */
-/**
- * Metres from the eye that the light through the sea's crests is drawn to, fading out over its
- * last two fifths.
- */
-const CRESTS_NEAR = 300;
-
-function cloudReflection() {
-	return /* glsl */ `
-	// Mirrored in the moving facets of the waves the clouds are blurred: their amount alone, no
-	// fine edges (which, swept across by the facets, would draw lines on the water).
-	vec4 high = cirrusAt(vPos, r, 1.0);
-	seen = mix(seen, high.rgb, high.a);
-	if (r.y > 0.02) {
-		vec3 at = vPos + r * ((uLayer.x + 120.0 - vPos.y) / r.y);
-		float cloud = smoothstep(0.1, 0.7, coverAt(at.xz).x);
-		vec3 belly = sunLight() * 0.09 + uSkyAmbient * 0.9;
-		seen = mix(seen, belly, cloud * smoothstep(0.02, 0.12, r.y));
-	}`;
-}
 
 export function surfaceGlsl(land: FlightCountry) {
 	return shade[land]();

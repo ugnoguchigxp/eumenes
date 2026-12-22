@@ -2,12 +2,12 @@ import type { Scene, WebGLRenderer } from "three";
 import { createTreeKit } from "../trees/kit";
 import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
-import { TREE_STRIDE } from "./parts";
+import { type Chunk, TREE_STRIDE } from "./parts";
 
 /** Instance x is kept relative to a point this often moved, so it stays exact far down the line. */
 const ORIGIN = 4000;
 /** Trees are listed again after the train has gone this far: those out of the window's view are left out. */
-const REFILL = 20;
+const REFILL = 10;
 
 /**
  * The train window's near trees (../trees): those of the town's chunks in view, listed again as
@@ -24,7 +24,7 @@ export function createForest(
 	let filledFor: unknown[] = [];
 	let filledAt = Number.NaN;
 	function fill(
-		lists: { index: number; trees: Float32Array }[],
+		lists: Pick<Chunk, "index" | "trees" | "shades">[],
 		from: number,
 		distance: number,
 		spread: number,
@@ -37,7 +37,7 @@ export function createForest(
 			Math.abs(index * 80 + trees[i]! - distance) <
 			spread * -trees[i + 2]! + REFILL + 20;
 		const planted: number[] = [];
-		for (const { index, trees } of lists)
+		const list = (index: number, trees: Float32Array) => {
 			for (let i = 0; i < trees.length; i += TREE_STRIDE) {
 				if (!seen(index, trees, i)) continue;
 				const m = modelOf(trees[i + 6]!, trees[i + 5]!);
@@ -52,7 +52,11 @@ export function createForest(
 					trees[i + 7]!,
 				);
 			}
-		kit.plant(planted, distance - origin, 0, REFILL);
+		};
+		for (const { index, trees } of lists) list(index, trees);
+		const drawn = planted.length;
+		for (const { index, shades } of lists) list(index, shades);
+		kit.plant(planted, distance - origin, 0, REFILL, drawn);
 	}
 
 	return {
@@ -65,7 +69,7 @@ export function createForest(
 		 * ones' pictures in today's light.
 		 */
 		update(
-			lists: { index: number; trees: Float32Array }[],
+			lists: Pick<Chunk, "index" | "trees" | "shades">[],
 			at: {
 				distance: number;
 				spread: number;

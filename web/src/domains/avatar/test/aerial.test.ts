@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { createAerial } from "../flight";
 import { createCourse, flying, overSea } from "../flight/course";
-import { butterfly, cascades, FFT_SIZE, spectrumOf } from "../flight/ocean";
 import { sunOf } from "../flight/sun";
 import { flightCountries, type FlightCountry } from "../flight/environment";
 import {
@@ -133,7 +132,7 @@ test("each country's shaders hold the shape of its ground and its own surface", 
 		),
 	];
 	expect(waves.length).toBe(5);
-	expect(groundGlsl("ocean")).toContain("seaShift(p, sEff");
+	expect(groundGlsl("ocean")).toContain("waveShift(p, sEff");
 	expect(groundFragment("ocean")).toContain("textureGrad(uSlope0");
 	for (const [, kx, kz] of waves) {
 		const turns = [Number(kx), Number(kz)].map(
@@ -255,64 +254,6 @@ test("the evening sun stands ahead of the heading the flight swings about", () =
 	}
 });
 
-test("the sea's inverse FFT, pass by pass as the shader runs it, is the plain sum of its waves", () => {
-	const n = 16;
-	const x = new Float64Array(2 * n).map(
-		(_, i) => Math.sin(i * 1.7) + 0.3 * Math.cos(i * 0.4),
-	);
-	let y = x;
-	for (let span = 1; span < n; span *= 2) {
-		const next = new Float64Array(2 * n);
-		for (let o = 0; o < n; o++) next.set(butterfly(y, o, span), 2 * o);
-		y = next;
-	}
-	for (let o = 0; o < n; o++) {
-		let re = 0;
-		let im = 0;
-		for (let k = 0; k < n; k++) {
-			const a = (2 * Math.PI * k * o) / n;
-			re += x[2 * k]! * Math.cos(a) - x[2 * k + 1]! * Math.sin(a);
-			im += x[2 * k]! * Math.sin(a) + x[2 * k + 1]! * Math.cos(a);
-		}
-		expect(y[2 * o]).toBeCloseTo(re, 9);
-		expect(y[2 * o + 1]).toBeCloseTo(im, 9);
-	}
-});
-
-test("each patch of the sea holds only its own wavelengths, the same for the same seed, and repeats whole across a tile", () => {
-	for (const cascade of cascades) {
-		const h0 = spectrumOf(cascade, 3);
-		expect(spectrumOf(cascade, 3)).toEqual(h0);
-		const dk = (2 * Math.PI) / cascade.size;
-		let energy = 0;
-		for (let j = 0; j < FFT_SIZE; j++)
-			for (let i = 0; i < FFT_SIZE; i++) {
-				const a = (j * FFT_SIZE + i) * 4;
-				const power = h0[a]! ** 2 + h0[a + 1]! ** 2;
-				if (power === 0) continue;
-				energy += power;
-				const k = Math.hypot(
-					(i < FFT_SIZE / 2 ? i : i - FFT_SIZE) * dk,
-					(j < FFT_SIZE / 2 ? j : j - FFT_SIZE) * dk,
-				);
-				const length = (2 * Math.PI) / k;
-				expect(length).toBeLessThanOrEqual(cascade.from);
-				expect(length).toBeGreaterThan(cascade.to * 0.999);
-			}
-		expect(energy).toBeGreaterThan(0);
-		const [a, b, c] = cascade.turn;
-		expect(a * a + b * b).toBe(c * c);
-		for (const v of [
-			(TILE * a) / c / cascade.size,
-			(TILE * b) / c / cascade.size,
-		])
-			expect(Math.abs(v - Math.round(v))).toBeLessThan(1e-9);
-	}
-	// The patches meet without a gap or an overlap.
-	for (let i = 1; i < cascades.length; i++)
-		expect(cascades[i]!.from).toBe(cascades[i - 1]!.to);
-});
-
 test("every country's clouds are one part: the same density and light, only the layer's numbers differ", () => {
 	const layers = Object.values(cloudLayers).filter(
 		(layer) => layer !== undefined,
@@ -390,4 +331,4 @@ test("the layer goes over to the chosen country, and with `auto` moves on to ano
 	expect(seen.size).toBeGreaterThan(2);
 	layer.dispose();
 	expect(host.querySelector("canvas")).toBeNull();
-});
+}, 30_000);

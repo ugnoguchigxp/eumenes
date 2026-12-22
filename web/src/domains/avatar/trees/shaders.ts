@@ -227,7 +227,12 @@ vec3 leafColour(float due, float mine) {
 	colour = mix(colour, uTurn[1], smoothstep(0.3, 0.72, at));
 	colour = mix(colour, uTurn[2], smoothstep(0.92, 1.35, at));
 	// No two trees, nor two leaves, quite alike.
+#ifdef PICTURE
+	// (A picture is of no one tree: each card has its own share of this, see cardVertex.)
+	float tree = 0.5;
+#else
 	float tree = own(vSpray.y);
+#endif
 	float warm = (fract(mine * 11.0) - 0.5) * 0.16 + (tree - 0.5) * 0.14;
 	return colour * vec3(1.0 + warm, 1.0 + warm * 0.25, 1.0 - warm * 0.7);
 }
@@ -260,7 +265,8 @@ void main() {
 		vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
 		alpha *= smoothstep(0.02, 0.09, abs(dot(face, view)));
 #else
-		alpha = smoothstep(0.14, 0.86, alpha);
+		// A leaf hides what is behind it or is not there: half there, it would leave a hole in the crown.
+		alpha = leaf > twig ? step(0.5, alpha) : smoothstep(0.14, 0.86, alpha);
 #endif
 		if (alpha < 0.12) discard;
 		float sun = max(dot(n, uSunDir) * 0.86 + 0.14, 0.0) * uSunStrength * mix(0.12, 1.0, lit);
@@ -300,7 +306,7 @@ void main() {
 #ifdef PICTURE
 	gl_FragColor = vec4(colour * alpha, alpha);
 #else
-	gl_FragColor = vec4(sunFogged(colour, distance, view), alpha);
+	gl_FragColor = vec4(fogged(colour, distance, view), alpha);
 #endif
 }
 `;
@@ -339,7 +345,7 @@ uniform vec4 uHole;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
-varying float vTint;
+varying float vWarm;
 void main() {
 	vec4 frame = uFrames[int(aKind.x + 0.5)];
 	vec3 base = (modelMatrix * vec4(aAt.xyz, 1.0)).xyz;
@@ -356,7 +362,8 @@ void main() {
 	vUv = frame.xy + at * uCellUv;
 	vWorld = world;
 	vShade = aKind.z;
-	vTint = fract(aKind.y * 0.29) - 0.5;
+	// How warm this tree's green is, as leafColour has it.
+	vWarm = (fract(sin(aKind.y * 7.233) * 9127.31) - 0.5) * 0.14;
 	gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -367,15 +374,15 @@ uniform sampler2D uSheet;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
-varying float vTint;
+varying float vWarm;
 void main() {
 	vec4 picture = texture2D(uSheet, vUv);
 	if (picture.a < 0.05) discard;
-	float distance = length(cameraPosition - vWorld);
+	vec3 toEye = cameraPosition - vWorld;
+	float distance = length(toEye);
 	vec3 colour = picture.rgb / max(picture.a, 0.14);
-	colour *= vec3(1.0 + vTint * 0.12, 1.0, 1.0 - vTint * 0.1);
+	colour *= vec3(1.0 + vWarm, 1.0 + vWarm * 0.25, 1.0 - vWarm * 0.7);
 	float alpha = clamp(picture.a * (1.0 + distance / 260.0), 0.0, 1.0);
-	float up = (vWorld.y - cameraPosition.y) / distance;
-	gl_FragColor = vec4(hillFogged(colour * vShade, distance, up), alpha);
+	gl_FragColor = vec4(fogged(colour * vShade, distance, toEye / distance), alpha);
 }
 `;

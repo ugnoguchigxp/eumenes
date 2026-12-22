@@ -1,4 +1,4 @@
-import { Scene } from "three";
+import { Scene, ShaderMaterial } from "three";
 import { expect, test } from "vitest";
 import { buildChunk, Kind, landOf, STRIDE } from "../train/city";
 import { defaultTrainChoice, type TrainChoice } from "../train/environment";
@@ -13,7 +13,7 @@ import {
 } from "../train/route";
 import { atmosphere, inputsOf, lerpInputs } from "../train/sky";
 import { buildTile, far, near } from "../train/terrain";
-import { CARDS, Tree, trees } from "../train/trees";
+import { CARDS, SHADES, Tree, trees } from "../train/trees";
 import { modelOf, species } from "../trees/species";
 
 const noon = new Date(2026, 11, 18, 12, 0);
@@ -190,19 +190,40 @@ test("no tree or house stands in a paddy, and none in the water", () => {
 	expect(inPaddies / houses).toBeLessThan(0.03);
 }, 60_000);
 
+const waterMaterials = {
+	sea: new ShaderMaterial(),
+	river: new ShaderMaterial(),
+};
+
+test("water is the sea's or a river's, or both where one runs into the other", () => {
+	const coast = landOf(createRoute(2, "sea"));
+	const fields = landOf(createRoute(2, "fields"));
+	// A river crosses the line at 10561 m in both: into the sea, and through the fields.
+	const index = Math.floor(10561 / near.length);
+	const mouth = buildTile(coast, near, index).water!;
+	const inland = buildTile(fields, near, index).water!;
+	expect(inland.parts.sea.indices.length).toBe(0);
+	expect(inland.parts.sea.near).toBe(Number.POSITIVE_INFINITY);
+	expect(inland.parts.river.indices.length).toBeGreaterThan(0);
+	expect(inland.parts.river.near).toBe(0);
+	expect(inland.sea.every((x) => x === 0)).toBe(true);
+	expect(mouth.parts.sea.indices.length).toBeGreaterThan(0);
+	expect(mouth.parts.river.indices.length).toBeGreaterThan(0);
+	// The one gives way to the other over some squares, drawn in both.
+	expect(mouth.sea.some((x) => x > 0.2 && x < 0.8)).toBe(true);
+	// The river's bed stops at the shore: out at sea the floor lies as deep before it as beside it.
+	const out = -(coast.shore(10561) + 200);
+	expect(coast.height(10561, out)).toBeCloseTo(coast.height(10961, out), 0);
+	expect(coast.height(10561, out)).toBeLessThan(WATER - 4);
+});
+
 test("ground tiles are made as the train comes and freed once passed", () => {
 	const scene = new Scene();
 	const route = createRoute(3);
-	const ground = createGround(
-		scene,
-		landOf(route),
-		{},
-		{},
-		{
-			count: 9,
-			heightOf: () => 10,
-		},
-	);
+	const ground = createGround(scene, landOf(route), {}, {}, waterMaterials, {
+		count: 9,
+		heightOf: () => 10,
+	});
 	let most = 0;
 	for (let distance = 0; distance < 60000; distance += 150) {
 		ground.update(distance, 0.8, false);
@@ -232,6 +253,30 @@ test("larch stands on the high ground alone, and every kind planted has its mode
 	}
 	for (const kind of [Tree.larch, Tree.cedar, Tree.broad, Tree.maple])
 		expect(kinds.get(kind) ?? 0).toBeGreaterThan(0);
+});
+
+test("past the whole trees a card shows the very tree whose shadow is cast", () => {
+	const route = createRoute(42, "mountains");
+	const land = landOf(route);
+	let shades = 0;
+	for (let index = 30; index < 60; index++) {
+		const chunk = buildChunk(route, index);
+		const from = index * 80;
+		const cards = trees(land, from, from + 80, CARDS, SHADES);
+		expect(chunk.shades.length).toBe(cards.length * 8);
+		cards.forEach((card, i) => {
+			const [x, , z, tall, turn, seed, kind, shade] = chunk.shades.slice(i * 8);
+			expect(x! + from).toBeCloseTo(card.x, 1);
+			expect(z).toBeCloseTo(card.z, 3);
+			expect(-z!).toBeGreaterThanOrEqual(CARDS);
+			expect([tall, turn, shade].map((n) => n!.toFixed(3))).toEqual(
+				[card.tall, card.turn, card.shade].map((n) => n.toFixed(3)),
+			);
+			expect(modelOf(kind!, seed!)).toBe(modelOf(card.species, card.seed));
+		});
+		shades += cards.length;
+	}
+	expect(shades).toBeGreaterThan(100);
 });
 
 test("farmhouses stand among the fields, each with its windbreak", () => {
@@ -286,6 +331,7 @@ test("a chosen landscape stays that kind along the whole line, and ground.restar
 		landOf(createRoute(3, "city")),
 		{},
 		{},
+		waterMaterials,
 		{ count: 9, heightOf: () => 10 },
 	);
 	ground.update(0, 0.8, true);

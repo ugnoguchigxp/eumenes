@@ -45,6 +45,8 @@ import {
 } from "./station-signs";
 import type { Atmosphere } from "./sky";
 import { createHalfSky } from "./half-sky";
+import { createSceneSky } from "../sky/three";
+import { createTrainWater } from "./water";
 import { createWeather } from "./weather";
 
 /**
@@ -138,7 +140,7 @@ function createSharedUniforms() {
 		uSkyAmbient: { value: new Color() },
 		uGroundAmbient: { value: new Color() },
 		uFog: { value: new Color() },
-		uSkyTop: { value: new Color() },
+		uGlint: { value: 0 },
 		uFogDistance: { value: 1900 },
 		uNight: { value: 0 },
 		uLit: { value: 1 },
@@ -308,7 +310,9 @@ export function createTrainScene(
 	camera.position.set(0, EYE, 0);
 	camera.rotation.set(PITCH, 0, 0);
 	const shapes = bases();
-	const shared = createSharedUniforms();
+	/** The sky every scene shares; its map colours all that is far off or shines (../sky). */
+	const heaven = createSceneSky(renderer);
+	const shared = { ...createSharedUniforms(), ...heaven.map };
 	const solid = (defines: Record<string, string>) =>
 		new ShaderMaterial({
 			uniforms: shared,
@@ -354,6 +358,7 @@ export function createTrainScene(
 	};
 	const sky = createHalfSky(
 		renderer,
+		heaven,
 		new ShaderMaterial({
 			uniforms: skyUniforms,
 			vertexShader: skyVertex,
@@ -361,15 +366,17 @@ export function createTrainScene(
 			side: DoubleSide,
 		}),
 	);
-	scene.add(sky.mesh);
+	scene.add(...sky.meshes);
 	const skyRay = new Matrix4();
 	const turned = new Matrix4();
 	const forest = createForest(scene, renderer, shared, trees);
+	const water = createTrainWater(renderer, shared, sky.picture);
 	const ground = createGround(
 		scene,
 		landOf(route),
 		shared,
 		range.uniforms,
+		water.materials,
 		forest,
 	);
 	const shadows = createTrainShadows(renderer, shared, forest.draws);
@@ -450,7 +457,7 @@ export function createTrainScene(
 			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
 			shared.uFog.value.setRGB(...light.horizon);
 			shared.uNight.value = light.night;
-			shared.uSkyTop.value.setRGB(...light.skyTop);
+			shared.uGlint.value = light.glint;
 			shared.uLit.value = light.lit;
 			shared.uWet.value = light.wet;
 			shared.uCover.value = light.cover;
@@ -487,6 +494,7 @@ export function createTrainScene(
 				Math.tan((FOV * Math.PI) / 360) * camera.aspect * CROP * 1.05;
 			range.aim(landOf(route).ranges, distance, 0, distance, 0);
 			ground.update(distance, spread, still);
+			water.update(distance, EYE + sway, clock, light, ground.waterNear);
 			// The far trees' pictures are drawn again when the light has moved on (or the season: see the kit).
 			const r = (x: number) => Math.round(x * 20);
 			const signature = [
@@ -555,6 +563,7 @@ export function createTrainScene(
 			shadows.dispose();
 			mountains.dispose();
 			ground.dispose();
+			water.dispose();
 			forest.dispose();
 			weather.dispose();
 			sky.dispose();

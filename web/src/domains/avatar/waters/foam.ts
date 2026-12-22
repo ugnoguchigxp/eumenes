@@ -1,9 +1,9 @@
-import { TILE } from "./ground";
+import { REPEAT } from "./kinds";
 
 /**
- * The sea's foam. Where the wind's waves break, the patches gather it (./ocean.ts): thick on a
- * breaking crest, then left behind it on the water, thinning. Here is how it looks: how much of it
- * shows for how rough the sea runs, and the pattern it tears into as it thins, a web of bubbles
+ * The foam on water whose waves break (./kinds.ts). Where they do, the patches gather it
+ * (./waves.ts): thick on a breaking crest, then left behind it on the water, thinning. Here is how it
+ * looks: the pattern it tears into as it thins, a web of bubbles
  * round holes of dark water that grow until only scraps are left.
  */
 
@@ -91,7 +91,7 @@ export function frothPattern() {
 }
 
 /**
- * How the pattern lies on the water, as whole turns across a tile of ground along x and z, so it
+ * How the pattern lies on the water, as whole turns across REPEAT along x and z, so it
  * has no seam between tiles: once about 34 m along the wind and 14 m across it, drawn out as the
  * wind draws foam; once larger and aslant, to make it thicker here and thinner there; and once
  * very long and narrow, for the rows a strong wind lays old foam in.
@@ -111,21 +111,12 @@ const laid = {
 	],
 } as const;
 
-/**
- * How much foam must have gathered (./ocean.ts `seaFoam`) before the water shows any, over a quiet
- * sea and a rough one; and how much more hides it whole.
- */
-export const foamShows = { quiet: 0.46, rough: 0.1, whole: 0.8 };
-
-/** Metres from the eye that the foam is drawn to, fading out from `fade` on. */
-export const foamReach = { fade: 260, far: 620 };
-
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
 const onWater = (
 	name: string,
 	[[a, b], [c, d]]: (typeof laid)[keyof typeof laid],
 ) =>
-	`vec2 ${name}(vec2 q) { return vec2(dot(q, vec2(${f(a)}, ${f(b)})), dot(q, vec2(${f(c)}, ${f(d)}))) / ${f(TILE)}; }`;
+	`vec2 ${name}(vec2 q) { return vec2(dot(q, vec2(${f(a)}, ${f(b)})), dot(q, vec2(${f(c)}, ${f(d)}))) / ${f(REPEAT)}; }`;
 
 export const foamGlsl = /* glsl */ `
 uniform sampler2D uFroth;

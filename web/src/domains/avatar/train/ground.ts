@@ -11,19 +11,15 @@ import {
 import { cardFragment, cardVertex } from "../trees/shaders";
 import { modelOf } from "../trees/species";
 import type { Land } from "./land";
-import {
-	groundFragment,
-	groundVertex,
-	waterFragment,
-	waterVertex,
-} from "./land-shaders";
+import { groundFragment, groundVertex } from "./land-shaders";
 import { buildTile, far, near, type Ring } from "./terrain";
 import { CARDS, trees } from "./trees";
+import type { TrainWater, WaterNear, WaterPart } from "./water";
 
 /** The furthest a card stands; past it the woods are the ground's canopy. */
 const CARD_FAR = 1300;
 
-type Piece = { meshes: Mesh[] };
+type Piece = { meshes: Mesh[]; near: WaterNear };
 
 /**
  * The ground under and beyond the town: height tiles in two rings, the water over their dips, and
@@ -36,6 +32,7 @@ export function createGround(
 	uniforms: Record<string, { value: unknown }>,
 	/** The mountains' own, for the ground alone (../mountains/three.ts). */
 	rangeUniforms: Record<string, { value: unknown }>,
+	waterMaterials: TrainWater["materials"],
 	/** How many tree models there are, and each one's own height, so a card is scaled as the tree. */
 	models: { count: number; heightOf: (model: number) => number },
 ) {
@@ -44,11 +41,6 @@ export function createGround(
 		uniforms: { ...uniforms, ...rangeUniforms },
 		vertexShader: groundVertex,
 		fragmentShader: groundFragment,
-	});
-	const waterMaterial = new ShaderMaterial({
-		uniforms,
-		vertexShader: waterVertex,
-		fragmentShader: waterFragment,
 	});
 	const cardMaterial = new ShaderMaterial({
 		uniforms,
@@ -78,6 +70,10 @@ export function createGround(
 	function make(ring: Ring, index: number): Piece {
 		const tile = buildTile(land, ring, index);
 		const meshes: Mesh[] = [];
+		const nearest: WaterNear = {
+			sea: Number.POSITIVE_INFINITY,
+			river: Number.POSITIVE_INFINITY,
+		};
 		const geometry = new BufferGeometry();
 		geometry.setAttribute("position", new BufferAttribute(tile.position, 3));
 		geometry.setAttribute("normal", new BufferAttribute(tile.normal, 3));
@@ -87,15 +83,20 @@ export function createGround(
 		geometry.setIndex(new BufferAttribute(tile.indices, 1));
 		meshes.push(new Mesh(geometry, groundMaterial));
 		if (tile.water) {
-			const water = new BufferGeometry();
-			water.setAttribute(
-				"position",
-				new BufferAttribute(tile.water.position, 3),
-			);
-			water.setAttribute("aDepth", new BufferAttribute(tile.water.depth, 1));
-			water.setAttribute("aAlong", new BufferAttribute(tile.water.along, 1));
-			water.setIndex(new BufferAttribute(tile.water.indices, 1));
-			meshes.push(new Mesh(water, waterMaterial));
+			const position = new BufferAttribute(tile.water.position, 3);
+			const depth = new BufferAttribute(tile.water.depth, 1);
+			const sea = new BufferAttribute(tile.water.sea, 1);
+			for (const part of ["sea", "river"] as const satisfies WaterPart[]) {
+				const { indices, near } = tile.water.parts[part];
+				if (!indices.length) continue;
+				const water = new BufferGeometry();
+				water.setAttribute("position", position);
+				water.setAttribute("aDepth", depth);
+				water.setAttribute("aSea", sea);
+				water.setIndex(new BufferAttribute(indices, 1));
+				meshes.push(new Mesh(water, waterMaterials[part]));
+				nearest[part] = near;
+			}
 		}
 		if (ring === near) {
 			const start = index * ring.length;
@@ -117,7 +118,7 @@ export function createGround(
 						],
 						i * 4,
 					);
-					kind.set([model, tree.seed, 0.88 + (tree.seed % 25) / 100, 0], i * 4);
+					kind.set([model, tree.seed, tree.shade, 0], i * 4);
 				});
 				const geometry = new InstancedBufferGeometry();
 				geometry.setIndex(card.index!.clone());
@@ -128,14 +129,17 @@ export function createGround(
 				geometry.setAttribute("aAt", new InstancedBufferAttribute(at, 4));
 				geometry.setAttribute("aKind", new InstancedBufferAttribute(kind, 4));
 				geometry.instanceCount = planted.length;
-				meshes.push(new Mesh(geometry, cardMaterial));
+				const cards = new Mesh(geometry, cardMaterial);
+				// Before the ground, that need not be coloured where they hide it.
+				cards.renderOrder = -0.5;
+				meshes.push(cards);
 			}
 		}
 		for (const mesh of meshes) {
 			mesh.frustumCulled = false;
 			scene.add(mesh);
 		}
-		return { meshes };
+		return { meshes, near: nearest };
 	}
 	function drop(key: string) {
 		const piece = pieces.get(key);
@@ -177,6 +181,17 @@ export function createGround(
 				for (const mesh of piece.meshes)
 					mesh.position.x = piece.index * piece.ring.length - distance;
 		},
+		/** How far from the line the nearest water of each part is, among the tiles in sight. */
+		get waterNear(): WaterNear {
+			const all = [...pieces.values()].map(({ near }) => near);
+			return {
+				sea: Math.min(Number.POSITIVE_INFINITY, ...all.map(({ sea }) => sea)),
+				river: Math.min(
+					Number.POSITIVE_INFINITY,
+					...all.map(({ river }) => river),
+				),
+			};
+		},
 		/** How many tiles are kept, for tests. */
 		get tiles() {
 			return pieces.size;
@@ -189,7 +204,6 @@ export function createGround(
 		dispose() {
 			for (const key of pieces.keys()) drop(key);
 			groundMaterial.dispose();
-			waterMaterial.dispose();
 			cardMaterial.dispose();
 			card.dispose();
 		},

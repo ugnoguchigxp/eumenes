@@ -1,4 +1,5 @@
 import { ICE_HIGH, PATCH, createIceMesh } from "./ice-mesh";
+import { finish, start, type Program, type Started } from "../backdrop-gl";
 import { cloudUniforms, createClouds } from "../clouds/march";
 import { fullVertex, type CloudLayer } from "../clouds/volume";
 import {
@@ -7,7 +8,12 @@ import {
 	type RangeTextures,
 } from "../mountains";
 import type { Atmosphere } from "../train/sky";
-import { cloudLayers, wisps } from "./cloud-layers";
+import { createWaters, waterKinds, waterUniforms } from "../waters";
+import type { Air } from "../sky/air";
+import { createDome, setSky, skyUniforms } from "../sky/dome";
+import { skyOf, type SkyState } from "../sky/lamps";
+import { createStars } from "../sky/stars";
+import { cloudLayers } from "./cloud-layers";
 import type { FlightPose } from "./course";
 import { flightCountries, type FlightCountry } from "./environment";
 import {
@@ -30,17 +36,6 @@ import {
 	stock,
 } from "./ground";
 import { ISLES_HIGH, isleStock } from "./isles";
-import {
-	FFT_SIZE,
-	SEA_CHOP,
-	SEA_PERIOD,
-	butterflyFragment,
-	cascades,
-	evolveFragment,
-	resolveFragment,
-	seaFoam,
-	spectrumOf,
-} from "./ocean";
 import { oasesAround } from "./oasis";
 import {
 	PALMS_SEEN,
@@ -51,8 +46,7 @@ import {
 	shadeFragment,
 	shadeVertex,
 } from "./palms";
-import { sunOf } from "./sun";
-import { FROTH_SIZE, frothPattern } from "./foam";
+import { lampOf, moonOf, opened, sunOf } from "./sun";
 import {
 	MAP_SIZE,
 	MAP_SPAN,
@@ -77,97 +71,111 @@ const FAR = RING_FAR * 0.94;
 const VIEW = (52 * Math.PI) / 180;
 
 /**
- * Each country's air: how far one sees through the haze low down and how fast it thins upwards,
- * its tint, the haze on the horizon, the glare round the sun, how pale the sky is and how
- * deep its blue (the clean air over the sea), how strong the sun, the heat's shimmer, and the
+ * Each country's air: what its sky is worked out for (../sky), how far one sees through the haze
+ * low down and how fast it thins upwards, how strong the sun, the heat's shimmer, and the
  * picture's exposure and warmth.
  */
-type Air = {
+type CountryAir = {
+	sky: Air;
 	visibility: number;
 	thins: number;
 	from: number;
-	tint: [number, number, number];
-	haze: number;
-	glare: number;
-	pale: number;
-	blue: number;
 	sun: number;
 	heat: number;
 	exposure: number;
 	grade: [number, number, number];
 };
-const airs: Record<FlightCountry, Air> = {
+const airs: Record<FlightCountry, CountryAir> = {
+	// Thin, clean air, high over the haze.
 	clouds: {
+		sky: {
+			mie: 1.2e-6,
+			mieHeight: 1200,
+			mieAbsorb: [1e-7, 1e-7, 1e-7],
+			g: 0.8,
+			ozone: 1,
+			ground: [0.6, 0.6, 0.6],
+			eye: 3000,
+		},
 		visibility: 30000,
 		thins: 1800,
 		from: -600,
-		tint: [1, 1, 1.02],
-		haze: 0.3,
-		glare: 0.5,
-		pale: 0,
-		blue: 0,
 		sun: 1,
 		heat: 0,
 		exposure: 1.05,
 		grade: [1, 1, 1],
 	},
+	// Clean, with a little salt low down.
 	ocean: {
+		sky: {
+			mie: 2e-6,
+			mieHeight: 900,
+			mieAbsorb: [1e-7, 1e-7, 1e-7],
+			g: 0.8,
+			ozone: 1,
+			ground: [0.06, 0.08, 0.1],
+			eye: 30,
+		},
 		visibility: 26000,
 		thins: 900,
 		from: 0,
-		tint: [0.97, 1, 1.03],
-		haze: 0.3,
-		glare: 0.6,
-		pale: 0,
-		blue: 0.45,
 		sun: 1,
 		heat: 0,
 		exposure: 1.1,
 		grade: [1, 1, 1],
 	},
+	// Dust, which takes some of the blue, under a deep sky.
 	desert: {
+		sky: {
+			mie: 1.2e-5,
+			mieHeight: 2000,
+			mieAbsorb: [0.3e-6, 0.55e-6, 1.2e-6],
+			g: 0.76,
+			ozone: 1,
+			ground: [0.45, 0.36, 0.25],
+			eye: 60,
+		},
 		visibility: 14000,
 		thins: 650,
 		from: 0,
-		tint: [1.07, 0.98, 0.86],
-		haze: 0.45,
-		glare: 1,
-		pale: 0.04,
-		blue: 0.3,
 		sun: 1.25,
 		heat: 1,
 		exposure: 0.92,
 		grade: [1.05, 1, 0.94],
 	},
+	// Clean and cold, over a white land.
 	glacier: {
+		sky: {
+			mie: 3e-6,
+			mieHeight: 1500,
+			mieAbsorb: [1e-7, 1e-7, 1e-7],
+			g: 0.8,
+			ozone: 1,
+			ground: [0.75, 0.78, 0.8],
+			eye: 300,
+		},
 		visibility: 15000,
 		thins: 1500,
 		from: -300,
-		tint: [0.9, 0.98, 1.08],
-		haze: 0.55,
-		glare: 0.6,
-		pale: 0.38,
-		blue: -0.25,
 		sun: 0.85,
 		heat: 0,
 		exposure: 1,
 		grade: [0.92, 1, 1.09],
 	},
 };
+/** The texture unit the sky's map is on, for every program that takes its colour: the last of the sixteen, clear of the dunes' (up to 14). */
+const SKY_UNIT = 15;
 
 const airUniforms = [
 	"uSunDir",
 	"uSunColour",
 	"uSunStrength",
-	"uSkyTop",
-	"uHorizon",
+	"uGlint",
 	"uSkyAmbient",
 	"uGroundAmbient",
 	"uNight",
-	"uHazeTint",
-	"uHaze",
-	"uGlare",
 	"uFog",
+	"uSkyMap",
 ] as const;
 /** The country's mountains, or its islands', for a program that draws them, on units 9 and 10. */
 function setRange(
@@ -195,71 +203,16 @@ const groundUniforms = [
 	"uMirror",
 	"uWater",
 	"uReflection",
-	"uScreen",
 	...rangeUniforms,
 	...desertUniforms,
 	"uOases",
 	"uShade",
 	"uShadeAt",
 	"uGroveAt",
-	...cascades.flatMap((_, i) => [`uShift${i}`, `uSlope${i}`]),
-	"uFroth",
+	...waterUniforms,
 	...airUniforms,
 	...cloudUniforms,
 ] as const;
-
-type Program = {
-	program: WebGLProgram;
-	at: Record<string, WebGLUniformLocation | null>;
-};
-
-/** A program sent off to compile and link, not yet asked whether it did: that waits for it. */
-type Started = { program: WebGLProgram; shaders: WebGLShader[] };
-
-function start(
-	gl: WebGL2RenderingContext,
-	vertex: string,
-	fragment: string,
-): Started {
-	const program = gl.createProgram();
-	if (!program) throw new Error("Flight unavailable");
-	const shaders = (
-		[
-			[gl.VERTEX_SHADER, vertex],
-			[gl.FRAGMENT_SHADER, fragment],
-		] as const
-	).map(([type, source]) => {
-		const shader = gl.createShader(type);
-		if (!shader) throw new Error("Flight unavailable");
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		gl.attachShader(program, shader);
-		return shader;
-	});
-	gl.linkProgram(program);
-	return { program, shaders };
-}
-
-/** Waits for a started program and says why when it failed. */
-function finish(
-	gl: WebGL2RenderingContext,
-	{ program, shaders }: Started,
-	uniforms: readonly string[],
-): Program {
-	const linked = gl.getProgramParameter(program, gl.LINK_STATUS);
-	const log = linked
-		? ""
-		: shaders.map((shader) => gl.getShaderInfoLog(shader)).join("\n") ||
-			gl.getProgramInfoLog(program);
-	for (const shader of shaders) gl.deleteShader(shader);
-	if (!linked) {
-		gl.deleteProgram(program);
-		throw new Error(`Flight unavailable: ${log || "program did not link"}`);
-	}
-	const at: Program["at"] = {};
-	for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
-	return { program, at };
-}
 
 /** A ring's grid is cut into BLOCKS × BLOCKS squares, so the parts out of sight are not drawn. */
 const BLOCKS = 8;
@@ -428,10 +381,10 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		]);
 	const sky = finish(gl, start(gl, skyVertex, skyFragment), [
 		"uSkyRay",
-		"uCam",
-		...airUniforms,
-		...cloudUniforms,
+		...skyUniforms,
 	]);
+	const dome = createDome(gl, true);
+	const stars = createStars(gl);
 	const clouds = createClouds(gl, { air, airUniforms });
 	const bright = finish(gl, start(gl, fullVertex, brightFragment), [
 		"uScene",
@@ -447,11 +400,9 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		"uGlow3",
 		"uClouded",
 		"uSkyRay",
-		"uSunDir",
-		"uSunColour",
-		"uSunStrength",
-		"uNight",
-		"uSunAt",
+		"uLamp",
+		"uGlare",
+		"uLampAt",
 		"uHeat",
 		"uTime",
 		"uExposure",
@@ -480,252 +431,8 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	);
 	const empty = gl.createVertexArray();
 
-	/**
-	 * The wind's sea (./ocean.ts), made the first time the ocean is drawn: each patch's starting
-	 * spectrum; two pairs of float pictures the FFT passes go back and forth between; and each
-	 * patch's fields for drawing, with their smaller levels, the shift in two that take turns so
-	 * the foam can be carried on from the last picture; and the pattern the foam tears into.
-	 */
-	type Sea = {
-		froth: WebGLTexture;
-		starts: WebGLTexture[];
-		work: { textures: WebGLTexture[]; frame: WebGLFramebuffer }[];
-		shifts: WebGLTexture[][];
-		slopes: WebGLTexture[];
-		frames: WebGLFramebuffer[][];
-		evolve: Program;
-		pass: Program;
-		resolve: Program;
-		turn: number;
-		last: number;
-	};
-	let sea: Sea | undefined;
-	// The sea's programs are put to the driver now with the others, and taken the first time.
-	const seaStarted = {
-		evolve: start(gl, fullVertex, evolveFragment),
-		pass: start(gl, fullVertex, butterflyFragment),
-		resolve: start(gl, fullVertex, resolveFragment),
-	};
 	const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
-	const seaTexture = (format: number, levels: number, size = FFT_SIZE) => {
-		const texture = gl.createTexture();
-		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texStorage2D(gl.TEXTURE_2D, levels, format, size, size);
-		const filtered = levels > 1;
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-		gl.texParameteri(
-			gl.TEXTURE_2D,
-			gl.TEXTURE_MIN_FILTER,
-			filtered ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST,
-		);
-		gl.texParameteri(
-			gl.TEXTURE_2D,
-			gl.TEXTURE_MAG_FILTER,
-			filtered ? gl.LINEAR : gl.NEAREST,
-		);
-		if (filtered && anisotropy)
-			gl.texParameterf(
-				gl.TEXTURE_2D,
-				anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
-				Math.min(
-					8,
-					gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number,
-				),
-			);
-		return texture;
-	};
-	const frameOf = (textures: WebGLTexture[]) => {
-		const frame = gl.createFramebuffer();
-		gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-		textures.forEach((texture, i) =>
-			gl.framebufferTexture2D(
-				gl.FRAMEBUFFER,
-				gl.COLOR_ATTACHMENT0 + i,
-				gl.TEXTURE_2D,
-				texture,
-				0,
-			),
-		);
-		gl.drawBuffers(textures.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
-		return frame;
-	};
-	function makeSea(): Sea {
-		const levels = Math.log2(FFT_SIZE) + 1;
-		const starts = cascades.map((cascade, i) => {
-			const texture = seaTexture(gl.RGBA32F, 1);
-			gl.texSubImage2D(
-				gl.TEXTURE_2D,
-				0,
-				0,
-				0,
-				FFT_SIZE,
-				FFT_SIZE,
-				gl.RGBA,
-				gl.FLOAT,
-				spectrumOf(cascade, 7919 * (i + 1)),
-			);
-			return texture;
-		});
-		const work = [0, 1].map(() => {
-			const textures = [seaTexture(gl.RGBA32F, 1), seaTexture(gl.RGBA32F, 1)];
-			return { textures, frame: frameOf(textures) };
-		});
-		const shifts = cascades.map(() => [
-			seaTexture(gl.RGBA16F, levels),
-			seaTexture(gl.RGBA16F, levels),
-		]);
-		const slopes = cascades.map(() => seaTexture(gl.RGBA16F, levels));
-		const frames = cascades.map((_, i) =>
-			[0, 1].map((turn) => frameOf([shifts[i]![turn]!, slopes[i]!])),
-		);
-		// The foam starts with none.
-		for (const pair of frames)
-			for (const frame of pair) {
-				gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-				gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-			}
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		const froth = seaTexture(gl.RG8, Math.log2(FROTH_SIZE) + 1, FROTH_SIZE);
-		gl.texSubImage2D(
-			gl.TEXTURE_2D,
-			0,
-			0,
-			0,
-			FROTH_SIZE,
-			FROTH_SIZE,
-			gl.RG,
-			gl.UNSIGNED_BYTE,
-			frothPattern(),
-		);
-		gl.generateMipmap(gl.TEXTURE_2D);
-		return {
-			froth,
-			starts,
-			work,
-			shifts,
-			slopes,
-			frames,
-			evolve: finish(gl, seaStarted.evolve, ["uStart", "uSize", "uTime"]),
-			pass: finish(gl, seaStarted.pass, ["uA", "uB", "uSpan", "uAcross"]),
-			resolve: finish(gl, seaStarted.resolve, [
-				"uA",
-				"uB",
-				"uFoam",
-				"uFade",
-				"uAdd",
-				"uBias",
-				"uChop",
-			]),
-			turn: 0,
-			last: Number.NaN,
-		};
-	}
-	/** Moves the wind's sea on to `seconds`. */
-	function moveSea(seconds: number) {
-		sea ??= makeSea();
-		const { last } = sea;
-		// Come upon anew, it already has the foam of the waves that broke before: gathered over the
-		// last few seconds at once, so that the first picture (and a still one) shows it.
-		if (!(seconds >= last && seconds - last < seaFoam.lasts))
-			for (let back = seaFoam.lasts * 2; back > 0; back -= 0.25)
-				stepSea(sea, seconds - back, 0.25);
-		stepSea(sea, seconds, Math.min(0.25, Math.max(0, seconds - last) || 0));
-	}
-	/** For each patch, the sea at `seconds`, back from the frequencies, and its fields; its foam `step` seconds on. */
-	function stepSea(s: Sea, seconds: number, step: number) {
-		s.last = seconds;
-		s.turn = 1 - s.turn;
-		gl.disable(gl.DEPTH_TEST);
-		gl.disable(gl.CULL_FACE);
-		gl.bindVertexArray(empty);
-		gl.viewport(0, 0, FFT_SIZE, FFT_SIZE);
-		const bind = (unit: number, texture: WebGLTexture) => {
-			gl.activeTexture(gl.TEXTURE0 + unit);
-			gl.bindTexture(gl.TEXTURE_2D, texture);
-		};
-		cascades.forEach((cascade, i) => {
-			gl.bindFramebuffer(gl.FRAMEBUFFER, s.work[0]!.frame);
-			gl.useProgram(s.evolve.program);
-			bind(0, s.starts[i]!);
-			gl.uniform1i(s.evolve.at.uStart!, 0);
-			gl.uniform1f(s.evolve.at.uSize!, cascade.size);
-			gl.uniform1f(s.evolve.at.uTime!, seconds % SEA_PERIOD);
-			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			gl.useProgram(s.pass.program);
-			gl.uniform1i(s.pass.at.uA!, 0);
-			gl.uniform1i(s.pass.at.uB!, 1);
-			let from = 0;
-			for (const across of [1, 0])
-				for (let span = 1; span < FFT_SIZE; span *= 2) {
-					gl.bindFramebuffer(gl.FRAMEBUFFER, s.work[1 - from]!.frame);
-					bind(0, s.work[from]!.textures[0]!);
-					bind(1, s.work[from]!.textures[1]!);
-					gl.uniform1i(s.pass.at.uSpan!, span);
-					gl.uniform1i(s.pass.at.uAcross!, across);
-					gl.drawArrays(gl.TRIANGLES, 0, 3);
-					from = 1 - from;
-				}
-			gl.bindFramebuffer(gl.FRAMEBUFFER, s.frames[i]![s.turn]!);
-			gl.useProgram(s.resolve.program);
-			bind(0, s.work[from]!.textures[0]!);
-			bind(1, s.work[from]!.textures[1]!);
-			bind(2, s.shifts[i]![1 - s.turn]!);
-			gl.uniform1i(s.resolve.at.uA!, 0);
-			gl.uniform1i(s.resolve.at.uB!, 1);
-			gl.uniform1i(s.resolve.at.uFoam!, 2);
-			gl.uniform1f(s.resolve.at.uFade!, Math.exp(-step / seaFoam.lasts));
-			gl.uniform1f(s.resolve.at.uAdd!, step * seaFoam.gathers);
-			gl.uniform1f(s.resolve.at.uBias!, cascade.breaks);
-			gl.uniform1f(s.resolve.at.uChop!, SEA_CHOP);
-			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			for (const texture of [s.shifts[i]![s.turn]!, s.slopes[i]!]) {
-				gl.bindTexture(gl.TEXTURE_2D, texture);
-				gl.generateMipmap(gl.TEXTURE_2D);
-			}
-		});
-		gl.activeTexture(gl.TEXTURE0);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-	}
-	/** The sea's fields for the ground's program, on units 4 and up, and the foam's pattern on 11. */
-	function setSea(at: Program["at"]) {
-		if (!sea || !at.uShift0) return;
-		cascades.forEach((_, i) => {
-			gl.activeTexture(gl.TEXTURE4 + i * 2);
-			gl.bindTexture(gl.TEXTURE_2D, sea!.shifts[i]![sea!.turn]!);
-			gl.uniform1i(at[`uShift${i}`]!, 4 + i * 2);
-			gl.activeTexture(gl.TEXTURE5 + i * 2);
-			gl.bindTexture(gl.TEXTURE_2D, sea!.slopes[i]!);
-			gl.uniform1i(at[`uSlope${i}`]!, 5 + i * 2);
-		});
-		gl.activeTexture(gl.TEXTURE11);
-		gl.bindTexture(gl.TEXTURE_2D, sea.froth);
-		gl.uniform1i(at.uFroth!, 11);
-		gl.activeTexture(gl.TEXTURE0);
-	}
-	function dropSea() {
-		if (!sea) {
-			for (const { program, shaders } of Object.values(seaStarted)) {
-				for (const shader of shaders) gl.deleteShader(shader);
-				gl.deleteProgram(program);
-			}
-			return;
-		}
-		for (const texture of [
-			sea.froth,
-			...sea.starts,
-			...sea.work.flatMap((w) => w.textures),
-			...sea.shifts.flat(),
-			...sea.slopes,
-		])
-			gl.deleteTexture(texture);
-		for (const frame of [...sea.work.map((w) => w.frame), ...sea.frames.flat()])
-			gl.deleteFramebuffer(frame);
-		for (const program of [sea.evolve, sea.pass, sea.resolve])
-			gl.deleteProgram(program.program);
-		sea = undefined;
-	}
-
+	const waters = createWaters(gl, anisotropy);
 	const range = createRangeTextures(gl, stock, anisotropy, setMassif);
 	const drowned = createRangeTextures(gl, isleStock, anisotropy, setIsle);
 	const dunes = createDesertTextures(gl, anisotropy, setDesert);
@@ -887,30 +594,18 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		sunDir: readonly number[],
 	) {
 		const own = airs[land];
-		// Deeper blue: each colour moved away from its own grey.
-		const deeper = (c: number[], by: number) => {
-			const grey = 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
-			return c.map((v) => Math.max(0, grey + (v - grey) * (1 + by)));
-		};
-		const horizon = deeper(linear(light.horizon), own.blue * 0.35);
-		const top = deeper(
-			linear(light.skyTop).map(
-				(c, i) => c + (horizon[i]! * own.tint[i]! - c) * own.pale,
-			),
-			own.blue,
-		);
 		gl.uniform3fv(at.uSunDir!, sunDir);
 		gl.uniform3fv(at.uSunColour!, linear(light.sunColour));
 		gl.uniform1f(at.uSunStrength!, light.sunStrength * own.sun);
-		gl.uniform3fv(at.uSkyTop!, top);
-		gl.uniform3fv(at.uHorizon!, horizon);
+		gl.uniform1f(at.uGlint!, light.glint);
 		gl.uniform3fv(at.uSkyAmbient!, linear(light.skyAmbient));
 		gl.uniform3fv(at.uGroundAmbient!, linear(light.groundAmbient));
 		gl.uniform1f(at.uNight!, light.night);
-		gl.uniform3fv(at.uHazeTint!, own.tint);
-		gl.uniform1f(at.uHaze!, own.haze);
-		gl.uniform1f(at.uGlare!, own.glare);
 		gl.uniform3f(at.uFog!, 1 / own.visibility, 1 / own.thins, own.from);
+		gl.activeTexture(gl.TEXTURE0 + SKY_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, dome.map);
+		gl.uniform1i(at.uSkyMap ?? null, SKY_UNIT);
+		gl.activeTexture(gl.TEXTURE0);
 	}
 
 	/** Which clouds stand over the country, and where the flight is in them. */
@@ -942,13 +637,22 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			pose: FlightPose,
 			light: Atmosphere,
 			seconds: number,
+			/** One picture that stays: the stars do not twinkle. */
+			still: boolean,
 		) {
 			if (gl.isContextLost()) return;
 			const aspect = width / height;
 			const tanY = Math.tan(VIEW / 2);
 			const tanX = tanY * aspect;
 			const { right, up, forward } = eyeBasis(pose.yaw, pose.pitch, pose.roll);
-			const sunDir = sunOf(light.sun, pose.centre, land);
+			const sunDir = lampOf(light, pose.centre, land);
+			const { month } = light.sky;
+			const heaven: SkyState = skyOf(airs[land].sky, {
+				sun: sunOf(light.sky.sun, pose.centre, land),
+				moon: moonOf(light.sky.moon, month, pose.centre, land),
+				month,
+			});
+			dome.update(heaven);
 			const near = 2;
 			const far = FAR * 1.6;
 			// Projection × rotation, column-major; the eye sits at the origin.
@@ -1040,8 +744,13 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				mapDrawn = { land, at: over };
 			}
 
-			if (land === "ocean") moveSea(seconds);
-			// (The lakes under the clouds are seen from high up: the sky alone in them is enough.)
+			if (land === "ocean") waters.move(waterKinds.sea, seconds);
+			if (land === "clouds")
+				waters.move(waterKinds.pond, seconds, pose.y - footing.clouds.water);
+			if (land === "glacier")
+				waters.move(waterKinds.fjord, seconds, pose.y - footing.glacier.water);
+			// (The lakes under the clouds are seen from high up: the clouds alone in them are enough, and
+			// nothing is drawn upside down for them.)
 			const water = land === "glacier" ? footing.glacier.water : undefined;
 			if (land === "glacier") iceMesh.follow(pose.x, pose.z, pose.tile);
 			/** The nearest oasis, and how far off it is. */
@@ -1058,6 +767,8 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			const toOasis = oasis
 				? Math.hypot(oasis.x - from[0] - pose.x, oasis.z - from[1] - pose.z)
 				: Number.POSITIVE_INFINITY;
+			if (oasis)
+				waters.move(waterKinds.pond, seconds, toOasis - oasis.radius * 1.4);
 			if (oasis && toOasis < PALMS_SEEN) {
 				palms.plant(oasis, desertAt);
 				if (toOasis < SHADED) {
@@ -1122,6 +833,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				setRange(land === "ocean" ? drowned : range, at, land, pose);
 				if (land === "desert") {
 					setDunes(at, pose);
+					waters.set(at, waterKinds.pond, 4, 11);
 					gl.activeTexture(gl.TEXTURE13);
 					gl.bindTexture(gl.TEXTURE_2D, palms.shade);
 					gl.uniform1i(at.uShade!, 13);
@@ -1133,12 +845,13 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 					);
 				}
 				if (at.uTime) gl.uniform1f(at.uTime, seconds);
-				if (land === "ocean") setSea(at);
+				if (land === "ocean") waters.set(at, waterKinds.sea, 4, 11);
+				if (land === "clouds") waters.set(at, waterKinds.pond, 4, 11);
+				if (land === "glacier") waters.set(at, waterKinds.fjord, 5, 11);
 				if (at.uReflection) {
 					gl.activeTexture(gl.TEXTURE4);
 					gl.bindTexture(gl.TEXTURE_2D, mirror ? null : reflectTexture);
 					gl.uniform1i(at.uReflection, 4);
-					gl.uniform2f(at.uScreen!, width, height);
 				}
 				gl.activeTexture(gl.TEXTURE0);
 				const { reach, half } = rings[land];
@@ -1202,11 +915,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				// The sky only where no ground was drawn.
 				gl.depthMask(false);
 				gl.useProgram(sky.program);
-				setAir(sky.at, light, land, sunDir);
-				clouds.set(sky.at, cloudsOf(cloudLayers[land] ?? wisps, pose));
-				// Where there are clouds, their own pass draws the high ones too.
-				if (cloudLayers[land]) gl.uniform1f(sky.at.uCirrus!, 0);
-				gl.uniform3f(sky.at.uCam!, pose.x, pose.y, pose.z);
+				setSky(gl, sky.at, dome.dome, heaven, SKY_UNIT);
 				if (mirror) {
 					mirrorRay.set(skyRay);
 					for (const i of [1, 5, 9]) mirrorRay[i] = -mirrorRay[i]!;
@@ -1218,6 +927,8 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				);
 				gl.bindVertexArray(empty);
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
+				// (Ruffled water shows no stars. Past the clouds, their own pass hides them.)
+				if (!mirror) stars.draw(viewProj, height, heaven, seconds, still);
 				gl.depthMask(true);
 			};
 			if (water !== undefined && pose.y > water) {
@@ -1298,27 +1009,35 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.activeTexture(gl.TEXTURE0);
 			gl.uniform1i(post.at.uClouded!, clouded ? 1 : 0);
 			gl.uniformMatrix4fv(post.at.uSkyRay!, false, skyRay);
-			gl.uniform3fv(post.at.uSunDir!, sunDir);
-			gl.uniform3fv(post.at.uSunColour!, linear(light.sunColour));
-			gl.uniform1f(post.at.uSunStrength!, light.sunStrength * airs[land].sun);
-			gl.uniform1f(post.at.uNight!, light.night);
-			// The sun in the picture: its direction through the projection.
-			const [sx, sy, sz] = sunDir;
+			// The sun in the picture, or once it is down the moon: its direction through the projection.
+			const bySun = heaven.sunDisc[0] > 0;
+			const lamp = bySun ? heaven.sun : heaven.moon;
+			const glare = bySun
+				? light.sunStrength * airs[land].sun * light.glint
+				: 0.05 * light.sunStrength * heaven.moonShows;
+			gl.uniform3fv(post.at.uLamp!, lamp);
+			gl.uniform3fv(
+				post.at.uGlare!,
+				linear(light.sunColour).map((c) => c * glare),
+			);
+			const [sx, sy, sz] = lamp;
 			const cw = viewProj[3]! * sx + viewProj[7]! * sy + viewProj[11]! * sz;
 			const cx = viewProj[0]! * sx + viewProj[4]! * sy + viewProj[8]! * sz;
 			const cy = viewProj[1]! * sx + viewProj[5]! * sy + viewProj[9]! * sz;
 			gl.uniform3f(
-				post.at.uSunAt!,
+				post.at.uLampAt!,
 				cw > 0 ? (cx / cw) * 0.5 + 0.5 : 0,
 				cw > 0 ? (cy / cw) * 0.5 + 0.5 : 0,
 				cw > 0 && sy > -0.02 ? 1 : 0,
 			);
 			gl.uniform1f(
 				post.at.uHeat!,
-				airs[land].heat * Math.max(0, Math.min(1, sy * 3)),
+				airs[land].heat *
+					Math.max(0, Math.min(1, sunDir[1] * 3)) *
+					(1 - light.night),
 			);
 			gl.uniform1f(post.at.uTime!, seconds);
-			gl.uniform1f(post.at.uExposure!, airs[land].exposure);
+			gl.uniform1f(post.at.uExposure!, airs[land].exposure * opened(light));
 			gl.uniform3fv(post.at.uGrade!, airs[land].grade);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
 			gl.bindVertexArray(null);
@@ -1339,6 +1058,8 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				gl.deleteProgram(program);
 			}
 			clouds.dispose();
+			dome.dispose();
+			stars.dispose();
 			for (const program of [sky, bright, kawase, post])
 				gl.deleteProgram(program.program);
 			for (const glow of glows) {
@@ -1351,7 +1072,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				gl.deleteVertexArray(vao);
 			}
 			gl.deleteVertexArray(empty);
-			dropSea();
+			waters.dispose();
 			gl.deleteTexture(sceneTexture);
 			gl.deleteTexture(heightMap);
 			gl.deleteTexture(reflectTexture);

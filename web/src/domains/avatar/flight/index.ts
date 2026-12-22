@@ -10,7 +10,7 @@ import {
 } from "./environment";
 import { groundReady } from "./ground";
 import type { FlightScene } from "./scene";
-import { sunOf } from "./sun";
+import { lampOf } from "./sun";
 
 /** The light of the day on the figure, a little less by night. */
 const dayShare = 0.36;
@@ -224,7 +224,7 @@ export function createAerial(
 			}
 			try {
 				pose = course.pose();
-				scene.draw(country, pose, sky, seconds - begun);
+				scene.draw(country, pose, sky, seconds - begun, still);
 				drawn = true;
 			} catch {
 				// The context still lives: give it back now, which also marks the layer lost.
@@ -237,7 +237,7 @@ export function createAerial(
 			}
 			// The figure is lit from where the flight's sun stands, seen from the heading; low sun
 			// or night throws less light on it.
-			const [sx, sy, sz] = sunOf(sky.sun, pose?.centre ?? 0, country);
+			const [sx, sy, sz] = lampOf(sky, pose?.centre ?? 0, country);
 			const yaw = pose?.yaw ?? 0;
 			const dirX = Math.max(
 				-1,

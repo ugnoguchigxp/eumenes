@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createLand, WATER } from "../train/land";
+import { createLand, FOOT, WATER } from "../train/land";
 import { setTrainMassif, trainStock } from "../train/ranges";
 import { createRoute, landscapes } from "../train/route";
 import { buildTile as buildTrainTile, far, near } from "../train/terrain";
@@ -138,3 +138,26 @@ test("mountains close in on the line in the mountains, stand low and far off els
 	expect(islands / all).toBeGreaterThan(0.02);
 	expect(steepest).toBeLessThan(2);
 }, 30_000);
+
+test("no town, field or village climbs the hills seen from the train", () => {
+	let hills = 0;
+	let plain = 0;
+	for (const landscape of ["city", "suburb", "fields"] as const) {
+		const land = createLand(createRoute(3, landscape));
+		for (let x = 0; x < 12_000; x += 240) {
+			const column = land.column(x);
+			for (let z = -40; z > -3000; z -= 60) {
+				const h = land.height(x, z, column);
+				const { town, farm, village } = land.cover(x, z, h, column);
+				if (h < FOOT[0]) {
+					if (Math.max(town, farm, village) > 0.35) plain++;
+				} else if (h >= FOOT[1]) {
+					hills++;
+					expect(Math.max(town, farm, village)).toBe(0);
+				}
+			}
+		}
+	}
+	expect(hills).toBeGreaterThan(500);
+	expect(plain).toBeGreaterThan(3000);
+});

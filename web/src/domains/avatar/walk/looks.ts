@@ -20,6 +20,7 @@ import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
 import type { Atmosphere } from "../train/sky";
 import { createHalfSky } from "../train/half-sky";
+import { createSceneSky } from "../sky/three";
 import { createWeather } from "../train/weather";
 import { createSceneMountains } from "../mountains/three";
 import { setWalkMassif, walkStock } from "./ranges";
@@ -50,14 +51,17 @@ export function createLooks(
 	renderer: WebGLRenderer,
 	trees: TreeStock,
 ) {
+	/** The sky every scene shares; its map colours all that is far off or shines (../sky). */
+	const heaven = createSceneSky(renderer);
 	const shared = {
+		...heaven.map,
 		uSunDir: { value: new Vector3(0, 1, 0) },
 		uSunColour: { value: new Color() },
 		uSunStrength: { value: 1 },
 		uSkyAmbient: { value: new Color() },
 		uGroundAmbient: { value: new Color() },
 		uFog: { value: new Color() },
-		uSkyTop: { value: new Color() },
+		uGlint: { value: 0 },
 		uFogDistance: { value: 3000 },
 		uNight: { value: 0 },
 		uLit: { value: 1 },
@@ -86,7 +90,6 @@ export function createLooks(
 	const skyUniforms = {
 		...shared,
 		...mountains.skyline.uniforms,
-		uFog: { value: new Color() },
 		uUnproject: { value: new Matrix4() },
 		uThick: { value: 0 },
 		uHaze: { value: 0 },
@@ -95,6 +98,7 @@ export function createLooks(
 	};
 	const sky = createHalfSky(
 		renderer,
+		heaven,
 		new ShaderMaterial({
 			uniforms: skyUniforms,
 			vertexShader: skyVertex,
@@ -102,7 +106,7 @@ export function createLooks(
 			side: DoubleSide,
 		}),
 	);
-	scene.add(sky.mesh);
+	scene.add(...sky.meshes);
 
 	// Each ring has its own hole, where the finer ring lies; the coarser rings sit a little back,
 	// so where two overlap the finer one shows.
@@ -238,20 +242,9 @@ export function createLooks(
 			shared.uSunStrength.value = light.sunStrength;
 			shared.uSkyAmbient.value.setRGB(...light.skyAmbient);
 			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
-			// The far land fades into the horizon's colour, which the sky shows low down whatever the
-			// clouds (they thin away into it): so less the blue that fogged() gives the air by day.
-			skyUniforms.uFog.value.setRGB(...light.horizon);
-			const air = light.horizon;
-			const blue = [0.92, 0.98, 1.07].map(
-				(c) => 1 + (c - 1) * (1 - light.night) * (1 - light.cloud),
-			);
-			shared.uFog.value.setRGB(
-				air[0] / blue[0]!,
-				air[1] / blue[1]!,
-				air[2] / blue[2]!,
-			);
+			shared.uFog.value.setRGB(...light.horizon);
 			shared.uNight.value = light.night;
-			shared.uSkyTop.value.setRGB(...light.skyTop);
+			shared.uGlint.value = light.glint;
 			shared.uLit.value = light.lit;
 			shared.uWet.value = light.wet;
 			shared.uCover.value = light.cover;

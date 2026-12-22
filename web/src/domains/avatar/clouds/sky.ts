@@ -71,11 +71,11 @@ const airUniforms = [
 /**
  * For a sky's shader, `at` running from 0 to 1 over the picture: lays the clouds last drawn over
  * the sky's colour, softening their few texels together and bringing their light to the screen's
- * range.
+ * range. The alpha: how much of the sky shows between them.
  */
 export const cloudsOverSky = /* glsl */ `
 uniform sampler2D uClouds;
-vec3 cloudsOverSky(vec3 sky, vec2 at) {
+vec4 cloudsOverSky(vec3 sky, vec2 at) {
 	ivec2 size = textureSize(uClouds, 0);
 	vec2 p = at * vec2(size) - 0.5;
 	ivec2 base = ivec2(floor(p));
@@ -91,11 +91,11 @@ vec3 cloudsOverSky(vec3 sky, vec2 at) {
 		}
 	sum /= all;
 	float hidden = 1.0 - sum.a;
-	if (hidden < 0.002) return sky;
+	if (hidden < 0.002) return vec4(sky, 1.0);
 	vec3 x = sum.rgb / hidden * 0.72;
 	x = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 	// A little over the screen's range at the brightest: the picture's own pass rolls it off.
-	return mix(sky, pow(x, vec3(1.0 / 2.2)) * 1.16, hidden);
+	return vec4(mix(sky, pow(x, vec3(1.0 / 2.2)) * 1.16, hidden), 1.0 - hidden);
 }
 `;
 

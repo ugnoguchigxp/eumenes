@@ -76,7 +76,7 @@ float bit(float flags, float value) {
 }
 /** What glass mirrors along r: the sky above, the buildings across the street below it. */
 vec3 mirrored(vec3 r, float seed) {
-	vec3 sky = mix(uFog, uSkyTop, smoothstep(0.0, 0.6, r.y));
+	vec3 sky = skyAt(r);
 	float skyline = 0.06 + 0.26 * hash(vec3(floor(r.x * 7.0 + seed), 1.0, 3.0));
 	vec3 town = mix(uGroundAmbient, uFog, 0.4) * 0.72;
 	return mix(town, sky, smoothstep(skyline - 0.02, skyline + 0.02, r.y));
@@ -210,7 +210,7 @@ void main() {
 	vec2 f = fract(cellAt);
 
 	if (kind == 3.0) {
-		gl_FragColor = vec4(fogged(base, distance * 0.6), 1.0);
+		gl_FragColor = vec4(fogged(base, distance * 0.6, view), 1.0);
 		return;
 	}
 	float sunRaw = max(dot(n, uSunDir), 0.0) * uSunStrength;
@@ -267,7 +267,7 @@ void main() {
 	glassCol = mix(glassCol, vec3(0.76, 0.79, 0.80) * light, frost * 0.7);
 	vec3 frameCol = vec3(0.46, 0.48, 0.50) * light;
 	float alpha = mix(clamp(0.18 + fresnel * 0.40 + frost * 0.25, 0.18, 0.72), 1.0, frame);
-	vec3 outCol = fogged(mix(glassCol, frameCol, frame), distance);
+	vec3 outCol = fogged(mix(glassCol, frameCol, frame), distance, view);
 	gl_FragColor = vec4(outCol, alpha);
 	return;
 #endif
@@ -282,7 +282,7 @@ void main() {
 		float keep = mix(max(bars, rails), max(rails, postsOnly), far);
 		if (keep < 0.45) discard;
 		vec3 fenceCol = base * light;
-		gl_FragColor = vec4(fogged(fenceCol, distance), 1.0);
+		gl_FragColor = vec4(fogged(fenceCol, distance, view), 1.0);
 		return;
 	}
 
@@ -327,7 +327,7 @@ void main() {
 		vec3 darkInk = mix(plateBase * 0.16, vec3(0.18, 0.2, 0.22), uNight);
 		vec3 chosenInk = dot(plateBase, vec3(0.33)) > 0.62 ? darkInk : inkCol;
 		vec3 painted = mix(panel, chosenInk, ink * 0.9);
-		gl_FragColor = vec4(fogged(painted, distance * 0.8), 1.0);
+		gl_FragColor = vec4(fogged(painted, distance * 0.8, view), 1.0);
 		return;
 	}
 
@@ -343,7 +343,7 @@ void main() {
 			vec3 cloth = mix(vec3(0.84, 0.82, 0.76), vec3(0.68, 0.74, 0.82), hash(vec3(unit, seed, 6.0))) * light;
 			rail = mix(rail, cloth, washing * detail * (1.0 - uNight * 0.6));
 		} else if (n.y < -0.5) rail *= 0.55;
-		gl_FragColor = vec4(fogged(rail, distance), 1.0);
+		gl_FragColor = vec4(fogged(rail, distance, view), 1.0);
 		return;
 	}
 
@@ -360,7 +360,7 @@ void main() {
 	float splash = (1.0 - smoothstep(0.0, 0.22, abs(vWorld.y + 0.35 + sin(uClock * 1.3 + vWorld.x * 0.6) * 0.08)));
 	rockCol = weathered(rockCol * rLight, rockN, view, rLight, 0.85);
 	rockCol = mix(rockCol, vec3(0.86, 0.89, 0.90) * rLight, splash * 0.55);
-	gl_FragColor = vec4(fogged(rockCol, distance), 1.0);
+	gl_FragColor = vec4(fogged(rockCol, distance, view), 1.0);
 	return;
 #endif
 
@@ -403,7 +403,7 @@ void main() {
 		float rSun = max(dot(roofN, uSunDir), 0.0) * uSunStrength * (1.0 - occ * uShadowStrength * 0.7);
 		vec3 rLight = ambient + uSunColour * rSun;
 		vec3 litRoof = weathered(roofCol * rLight, roofN, view, rLight, 1.0);
-		gl_FragColor = vec4(fogged(litRoof, distance), 1.0);
+		gl_FragColor = vec4(fogged(litRoof, distance, view), 1.0);
 		return;
 	}
 #endif
@@ -557,6 +557,6 @@ void main() {
 		}
 	}
 	colour = weathered(colour, n, view, light, kind == 5.0 ? 0.0 : 1.0);
-	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
+	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
 `;

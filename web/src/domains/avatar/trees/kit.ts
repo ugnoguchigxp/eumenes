@@ -68,7 +68,17 @@ function slotOf(build: Build, capacity: number) {
 	geometry.setAttribute("aTree", tree);
 	geometry.setAttribute("aLook", look);
 	geometry.instanceCount = 0;
-	return { geometry, tree, look, capacity };
+	// The same trees for the sun's view of them, and after them those that only cast a shadow.
+	const casting = new InstancedBufferGeometry();
+	casting.setIndex(geometry.index);
+	for (const [name, attribute] of Object.entries(geometry.attributes))
+		casting.setAttribute(name, attribute);
+	casting.instanceCount = 0;
+	const dispose = () => {
+		geometry.dispose();
+		casting.dispose();
+	};
+	return { geometry, casting, tree, look, capacity, dispose };
 }
 
 const colour = (c: Rgb) => ({ value: new Color(c[0], c[1], c[2]) });
@@ -145,7 +155,10 @@ export function createTreeKit(
 			// Before the rest of the scene the near ones, then those further off.
 			mesh.renderOrder = place - sizes.length;
 			scene.add(mesh);
-			return { mesh, slot, build, shadow };
+			const caster = new Mesh(slot.casting, shadow);
+			caster.frustumCulled = false;
+			caster.visible = false;
+			return { mesh, caster, slot, build };
 		});
 	});
 
@@ -231,15 +244,20 @@ export function createTreeKit(
 		/** The models' heights, so a far tree's card can be scaled like the near one. */
 		heightOf: (model: number) => models[model]!.height,
 		/** The near trees' draws, each with what casts its shadow. */
-		draws: draws as readonly { mesh: Mesh; shadow: ShaderMaterial }[],
+		draws: draws as readonly { mesh: Mesh; caster: Mesh }[],
 		/**
 		 * Puts these trees up as the near ones, `PLANTED` numbers each: model (place in species.ts),
 		 * x, ground, z, scale of the model, turn, seed, shade. (x, z) is where the eye is, and
 		 * `ahead` how far along x it will go before the next listing: a tree is drawn as finely as it
-		 * will be near.
+		 * will be near. Those from the number `drawn` on only cast their shadows: cards show them.
 		 */
-		plant(trees: ArrayLike<number>, x: number, z: number, ahead = 0) {
-			// The nearest first: what they hide need not be coloured.
+		plant(
+			trees: ArrayLike<number>,
+			x: number,
+			z: number,
+			ahead = 0,
+			drawn = trees.length,
+		) {
 			const row: { from: number; far: number; draw: number }[] = [];
 			for (let from = 0; from < trees.length; from += PLANTED) {
 				const along = trees[from + 1]! - x;
@@ -250,29 +268,35 @@ export function createTreeKit(
 				const size = far < CLOSE ? 0 : far < FULL ? 1 : 2;
 				row.push({ from, far, draw: trees[from]! * sizes.length + size });
 			}
-			row.sort((a, b) => a.far - b.far);
+			// The nearest first: what they hide need not be coloured.
+			const casts = (from: number) => Number(from >= drawn);
+			row.sort((a, b) => casts(a.from) - casts(b.from) || a.far - b.far);
 			const counts = draws.map(() => 0);
 			for (const { draw } of row) counts[draw]!++;
 			draws.forEach((draw, d) => {
 				if (counts[d]! > draw.slot.capacity) {
-					draw.slot.geometry.dispose();
+					draw.slot.dispose();
 					draw.slot = slotOf(draw.build, Math.ceil(counts[d]! * 1.5));
 					draw.mesh.geometry = draw.slot.geometry;
+					draw.caster.geometry = draw.slot.casting;
 				}
 				draw.slot.geometry.instanceCount = 0;
+				draw.slot.casting.instanceCount = 0;
 			});
 			for (const { from, draw } of row) {
 				const { slot } = draws[draw]!;
-				const k = slot.geometry.instanceCount++ * 4;
+				const k = slot.casting.instanceCount++ * 4;
+				if (from < drawn) slot.geometry.instanceCount++;
 				for (let c = 0; c < 4; c++)
 					slot.tree.array[k + c] = trees[from + 1 + c]!;
 				for (let c = 0; c < 3; c++)
 					slot.look.array[k + c] = trees[from + 5 + c]!;
 			}
-			for (const { slot, mesh } of draws) {
+			for (const { slot, mesh, caster } of draws) {
 				slot.tree.needsUpdate = true;
 				slot.look.needsUpdate = true;
 				mesh.visible = slot.geometry.instanceCount > 0;
+				caster.visible = slot.casting.instanceCount > 0;
 			}
 		},
 		/** Sets every kind's foliage for the time of the year (0 to 4 from the start of March). */
@@ -286,7 +310,7 @@ export function createTreeKit(
 		dispose() {
 			for (const { mesh, slot } of draws) {
 				scene.remove(mesh);
-				slot.geometry.dispose();
+				slot.dispose();
 			}
 			for (const frame of frames) frame.mesh.geometry.dispose();
 			for (const made of materials) made.dispose();

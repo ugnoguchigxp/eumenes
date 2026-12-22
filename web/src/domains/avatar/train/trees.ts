@@ -4,10 +4,10 @@ import { Tree } from "./parts";
 import { mix } from "./route";
 
 /**
- * Where trees grow and what kind. The same jittered grid serves the near trees, built whole in
- * the town's chunks (see city.ts), and the cards further off (see ground.ts), so a tree
- * changes how it is drawn but never where it stands. Past the cards the woods are the ground's
- * own canopy (see land-shaders.ts).
+ * Where trees grow, and which. The same jittered grid serves the near trees, built whole in the
+ * town's chunks (see city.ts), and the cards further off (see ground.ts): how a tree is drawn
+ * changes neither where it stands nor which model it is. Past the cards the woods are the
+ * ground's own canopy (see land-shaders.ts).
  */
 export { Tree } from "./parts";
 
@@ -21,7 +21,9 @@ const bands: [number, number, number][] = [
 	[850, 1300, 26],
 ];
 /** Nearer than this a tree is built whole; further, it is a card. */
-export const CARDS = 100;
+export const CARDS = 75;
+/** And this near its shadow is cast by the whole tree, a card though it may be. */
+export const SHADES = 100;
 /** No tree stands among a village's houses nearer than this: they would hide them. */
 const HOUSES = 150;
 
@@ -32,7 +34,10 @@ export type Planted = {
 	species: number;
 	/** Height to the top, metres. */
 	tall: number;
+	turn: number;
+	/** Which model of its species it is (see modelOf), and its own small ways. */
 	seed: number;
+	shade: number;
 };
 
 /** The trees whose places lie in [from, to) along the line and [near, far) back from it. */
@@ -72,14 +77,19 @@ export function trees(
 				const kind = plant(land, x, z, y, cover, at.look.sea, random);
 				if (kind === null) continue;
 				const [low, more] = heights[kind] ?? [8, 8];
-				const tall = low + random() * more;
+				const usual = low + random() * more;
+				const own = createRandom(Math.floor(random() * 997));
+				// Near the window the trees are kept lower, so they pass under the view instead of filling it.
+				const kept = Math.min(1, 0.45 + d / 140);
 				out.push({
 					x,
 					z,
 					y,
 					species: kind,
-					tall,
-					seed: Math.floor(random() * 997),
+					tall: ((usual * kept) / 7) * (6 + own() * 2),
+					turn: own() * Math.PI * 2,
+					seed: Math.floor(own() * 997),
+					shade: 0.88 + own() * 0.24,
 				});
 			}
 		}

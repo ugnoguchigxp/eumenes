@@ -38,25 +38,136 @@ type StationTheme = {
 };
 
 const STATION_THEMES: readonly StationTheme[] = [
-	{ color: "#2b8055", emblem: 0, mainIds: [0, 3], kanaIds: [0, 2, 4, 1, 5], prevIds: [2, 5, 7], nextIds: [4, 1, 6], codeBars: [10, 14, 9], romajiBars: [20, 12, 16, 10, 14] },
-	{ color: "#29609c", emblem: 1, mainIds: [4, 7, 1], kanaIds: [3, 0, 5, 2, 4], prevIds: [6, 2, 8], nextIds: [5, 9, 3], codeBars: [12, 12, 11], romajiBars: [16, 14, 18, 12, 16] },
-	{ color: "#be6a2b", emblem: 2, mainIds: [5, 8, 2], kanaIds: [1, 4, 3, 0, 2], prevIds: [7, 4, 6], nextIds: [1, 8, 9], codeBars: [14, 10, 12], romajiBars: [22, 12, 14, 16, 12] },
-	{ color: "#3e7248", emblem: 3, mainIds: [6, 9, 0], kanaIds: [5, 1, 2, 4, 3], prevIds: [3, 8, 5], nextIds: [2, 6, 7], codeBars: [11, 13, 10], romajiBars: [18, 14, 12, 18, 10] },
+	{
+		color: "#2b8055",
+		emblem: 0,
+		mainIds: [0, 3],
+		kanaIds: [0, 2, 4, 1, 5],
+		prevIds: [2, 5, 7],
+		nextIds: [4, 1, 6],
+		codeBars: [10, 14, 9],
+		romajiBars: [20, 12, 16, 10, 14],
+	},
+	{
+		color: "#29609c",
+		emblem: 1,
+		mainIds: [4, 7, 1],
+		kanaIds: [3, 0, 5, 2, 4],
+		prevIds: [6, 2, 8],
+		nextIds: [5, 9, 3],
+		codeBars: [12, 12, 11],
+		romajiBars: [16, 14, 18, 12, 16],
+	},
+	{
+		color: "#be6a2b",
+		emblem: 2,
+		mainIds: [5, 8, 2],
+		kanaIds: [1, 4, 3, 0, 2],
+		prevIds: [7, 4, 6],
+		nextIds: [1, 8, 9],
+		codeBars: [14, 10, 12],
+		romajiBars: [22, 12, 14, 16, 12],
+	},
+	{
+		color: "#3e7248",
+		emblem: 3,
+		mainIds: [6, 9, 0],
+		kanaIds: [5, 1, 2, 4, 3],
+		prevIds: [3, 8, 5],
+		nextIds: [2, 6, 7],
+		codeBars: [11, 13, 10],
+		romajiBars: [18, 14, 12, 18, 10],
+	},
 ];
 
 type Stroke = readonly [number, number, number, number];
 /** Balanced, non-readable abstract ideograph stroke layouts on a [-0.5, 0.5] square. */
 const IDEOGRAPHS: readonly (readonly Stroke[])[] = [
-	[[-0.36, -0.32, 0.36, -0.32], [0.0, -0.42, 0.0, 0.38], [-0.28, -0.02, 0.28, -0.02], [-0.24, -0.02, -0.38, 0.34], [0.2, -0.02, 0.38, 0.34]],
-	[[-0.32, -0.36, 0.32, -0.36], [-0.32, -0.36, -0.32, 0.24], [0.32, -0.36, 0.32, 0.24], [-0.32, 0.24, 0.32, 0.24], [-0.24, -0.06, 0.24, -0.06], [-0.4, 0.4, 0.4, 0.4]],
-	[[-0.36, -0.38, -0.26, -0.28], [-0.4, -0.06, -0.28, 0.02], [-0.36, 0.38, -0.26, 0.14], [-0.08, -0.36, 0.38, -0.36], [0.14, -0.36, 0.14, 0.38], [-0.1, 0.0, 0.36, 0.0], [-0.14, 0.38, 0.4, 0.38]],
-	[[-0.38, -0.28, 0.38, -0.28], [-0.18, -0.42, -0.18, -0.1], [0.18, -0.42, 0.18, -0.1], [-0.32, 0.0, 0.32, 0.0], [-0.24, 0.0, -0.24, 0.38], [0.24, 0.0, 0.24, 0.38], [-0.24, 0.36, 0.24, 0.36]],
-	[[0.0, -0.42, 0.0, -0.26], [-0.38, -0.24, 0.38, -0.24], [-0.38, -0.24, -0.38, 0.38], [0.06, -0.06, 0.36, -0.06], [-0.18, 0.12, 0.38, 0.12], [-0.14, -0.08, -0.14, 0.38], [-0.14, 0.38, 0.36, 0.38]],
-	[[-0.36, -0.38, -0.08, -0.38], [-0.22, -0.38, -0.22, 0.36], [-0.38, 0.0, -0.06, 0.0], [0.08, -0.34, 0.38, -0.34], [0.08, -0.04, 0.38, -0.04], [0.23, -0.34, 0.23, 0.36], [0.04, 0.36, 0.4, 0.36]],
-	[[-0.34, -0.34, 0.34, -0.34], [-0.34, -0.34, -0.16, 0.36], [0.34, -0.34, 0.16, 0.36], [-0.22, -0.04, 0.22, -0.04], [0.0, -0.42, 0.0, 0.36], [-0.38, 0.38, 0.38, 0.38]],
-	[[-0.38, -0.36, 0.02, -0.36], [-0.18, -0.42, -0.18, 0.38], [-0.38, 0.16, 0.02, 0.06], [0.14, -0.36, 0.36, -0.1], [0.36, -0.36, 0.12, 0.34], [0.16, 0.14, 0.4, 0.38]],
-	[[-0.32, -0.38, 0.32, -0.38], [-0.32, -0.38, -0.32, 0.02], [0.32, -0.38, 0.32, 0.02], [-0.32, -0.18, 0.32, -0.18], [-0.32, 0.02, 0.32, 0.02], [-0.36, 0.22, 0.36, 0.22], [-0.16, 0.22, -0.34, 0.4], [0.16, 0.22, 0.36, 0.4]],
-	[[-0.08, -0.42, -0.26, -0.18], [-0.26, -0.18, 0.26, -0.18], [-0.38, 0.04, 0.38, 0.04], [0.0, -0.18, 0.0, 0.38], [-0.28, 0.24, -0.06, 0.38], [0.28, 0.24, 0.08, 0.38]],
+	[
+		[-0.36, -0.32, 0.36, -0.32],
+		[0.0, -0.42, 0.0, 0.38],
+		[-0.28, -0.02, 0.28, -0.02],
+		[-0.24, -0.02, -0.38, 0.34],
+		[0.2, -0.02, 0.38, 0.34],
+	],
+	[
+		[-0.32, -0.36, 0.32, -0.36],
+		[-0.32, -0.36, -0.32, 0.24],
+		[0.32, -0.36, 0.32, 0.24],
+		[-0.32, 0.24, 0.32, 0.24],
+		[-0.24, -0.06, 0.24, -0.06],
+		[-0.4, 0.4, 0.4, 0.4],
+	],
+	[
+		[-0.36, -0.38, -0.26, -0.28],
+		[-0.4, -0.06, -0.28, 0.02],
+		[-0.36, 0.38, -0.26, 0.14],
+		[-0.08, -0.36, 0.38, -0.36],
+		[0.14, -0.36, 0.14, 0.38],
+		[-0.1, 0.0, 0.36, 0.0],
+		[-0.14, 0.38, 0.4, 0.38],
+	],
+	[
+		[-0.38, -0.28, 0.38, -0.28],
+		[-0.18, -0.42, -0.18, -0.1],
+		[0.18, -0.42, 0.18, -0.1],
+		[-0.32, 0.0, 0.32, 0.0],
+		[-0.24, 0.0, -0.24, 0.38],
+		[0.24, 0.0, 0.24, 0.38],
+		[-0.24, 0.36, 0.24, 0.36],
+	],
+	[
+		[0.0, -0.42, 0.0, -0.26],
+		[-0.38, -0.24, 0.38, -0.24],
+		[-0.38, -0.24, -0.38, 0.38],
+		[0.06, -0.06, 0.36, -0.06],
+		[-0.18, 0.12, 0.38, 0.12],
+		[-0.14, -0.08, -0.14, 0.38],
+		[-0.14, 0.38, 0.36, 0.38],
+	],
+	[
+		[-0.36, -0.38, -0.08, -0.38],
+		[-0.22, -0.38, -0.22, 0.36],
+		[-0.38, 0.0, -0.06, 0.0],
+		[0.08, -0.34, 0.38, -0.34],
+		[0.08, -0.04, 0.38, -0.04],
+		[0.23, -0.34, 0.23, 0.36],
+		[0.04, 0.36, 0.4, 0.36],
+	],
+	[
+		[-0.34, -0.34, 0.34, -0.34],
+		[-0.34, -0.34, -0.16, 0.36],
+		[0.34, -0.34, 0.16, 0.36],
+		[-0.22, -0.04, 0.22, -0.04],
+		[0.0, -0.42, 0.0, 0.36],
+		[-0.38, 0.38, 0.38, 0.38],
+	],
+	[
+		[-0.38, -0.36, 0.02, -0.36],
+		[-0.18, -0.42, -0.18, 0.38],
+		[-0.38, 0.16, 0.02, 0.06],
+		[0.14, -0.36, 0.36, -0.1],
+		[0.36, -0.36, 0.12, 0.34],
+		[0.16, 0.14, 0.4, 0.38],
+	],
+	[
+		[-0.32, -0.38, 0.32, -0.38],
+		[-0.32, -0.38, -0.32, 0.02],
+		[0.32, -0.38, 0.32, 0.02],
+		[-0.32, -0.18, 0.32, -0.18],
+		[-0.32, 0.02, 0.32, 0.02],
+		[-0.36, 0.22, 0.36, 0.22],
+		[-0.16, 0.22, -0.34, 0.4],
+		[0.16, 0.22, 0.36, 0.4],
+	],
+	[
+		[-0.08, -0.42, -0.26, -0.18],
+		[-0.26, -0.18, 0.26, -0.18],
+		[-0.38, 0.04, 0.38, 0.04],
+		[0.0, -0.18, 0.0, 0.38],
+		[-0.28, 0.24, -0.06, 0.38],
+		[0.28, 0.24, 0.08, 0.38],
+	],
 ];
 
 function drawIdeograph(
@@ -96,7 +207,15 @@ function drawIdeographRow(
 	const span = ids.length * size + (ids.length - 1) * gap;
 	const startX = cx - span / 2 + size / 2;
 	for (let i = 0; i < ids.length; i++) {
-		drawIdeograph(ctx, startX + i * (size + gap), cy, size, ids[i]!, color, weight);
+		drawIdeograph(
+			ctx,
+			startX + i * (size + gap),
+			cy,
+			size,
+			ids[i]!,
+			color,
+			weight,
+		);
 	}
 }
 
@@ -121,38 +240,88 @@ function drawKanaMark(
 			ctx.moveTo(cx - s * 0.85, cy - s * 0.45);
 			ctx.quadraticCurveTo(cx, cy - s * 0.65, cx + s * 0.85, cy - s * 0.35);
 			ctx.moveTo(cx, cy - s * 0.85);
-			ctx.quadraticCurveTo(cx - s * 0.2, cy + s * 0.3, cx + s * 0.7, cy + s * 0.75);
+			ctx.quadraticCurveTo(
+				cx - s * 0.2,
+				cy + s * 0.3,
+				cx + s * 0.7,
+				cy + s * 0.75,
+			);
 			break;
 		case 1:
 			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
-			ctx.quadraticCurveTo(cx - s * 0.85, cy + s * 0.15, cx - s * 0.35, cy + s * 0.75);
+			ctx.quadraticCurveTo(
+				cx - s * 0.85,
+				cy + s * 0.15,
+				cx - s * 0.35,
+				cy + s * 0.75,
+			);
 			ctx.moveTo(cx + s * 0.25, cy - s * 0.65);
 			ctx.quadraticCurveTo(cx + s * 0.85, cy, cx + s * 0.3, cy + s * 0.65);
 			break;
 		case 2:
 			ctx.moveTo(cx - s * 0.75, cy - s * 0.35);
-			ctx.quadraticCurveTo(cx + s * 0.1, cy - s * 0.9, cx + s * 0.7, cy - s * 0.2);
-			ctx.quadraticCurveTo(cx + s * 0.75, cy + s * 0.65, cx - s * 0.25, cy + s * 0.75);
+			ctx.quadraticCurveTo(
+				cx + s * 0.1,
+				cy - s * 0.9,
+				cx + s * 0.7,
+				cy - s * 0.2,
+			);
+			ctx.quadraticCurveTo(
+				cx + s * 0.75,
+				cy + s * 0.65,
+				cx - s * 0.25,
+				cy + s * 0.75,
+			);
 			break;
 		case 3:
 			ctx.moveTo(cx - s * 0.65, cy - s * 0.7);
 			ctx.lineTo(cx + s * 0.65, cy - s * 0.7);
 			ctx.moveTo(cx, cy - s * 0.7);
-			ctx.quadraticCurveTo(cx - s * 0.7, cy + s * 0.15, cx + s * 0.15, cy + s * 0.75);
-			ctx.quadraticCurveTo(cx + s * 0.85, cy + s * 0.25, cx + s * 0.55, cy - s * 0.2);
+			ctx.quadraticCurveTo(
+				cx - s * 0.7,
+				cy + s * 0.15,
+				cx + s * 0.15,
+				cy + s * 0.75,
+			);
+			ctx.quadraticCurveTo(
+				cx + s * 0.85,
+				cy + s * 0.25,
+				cx + s * 0.55,
+				cy - s * 0.2,
+			);
 			break;
 		case 4:
 			ctx.moveTo(cx - s * 0.75, cy - s * 0.55);
-			ctx.quadraticCurveTo(cx + s * 0.1, cy - s * 0.45, cx + s * 0.65, cy - s * 0.65);
+			ctx.quadraticCurveTo(
+				cx + s * 0.1,
+				cy - s * 0.45,
+				cx + s * 0.65,
+				cy - s * 0.65,
+			);
 			ctx.moveTo(cx - s * 0.6, cy + s * 0.05);
 			ctx.quadraticCurveTo(cx, cy - s * 0.05, cx + s * 0.65, cy + s * 0.05);
 			ctx.moveTo(cx + s * 0.1, cy - s * 0.85);
-			ctx.quadraticCurveTo(cx + s * 0.2, cy + s * 0.45, cx - s * 0.45, cy + s * 0.75);
+			ctx.quadraticCurveTo(
+				cx + s * 0.2,
+				cy + s * 0.45,
+				cx - s * 0.45,
+				cy + s * 0.75,
+			);
 			break;
 		default:
 			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
-			ctx.quadraticCurveTo(cx + s * 0.55, cy - s * 0.45, cx - s * 0.35, cy + s * 0.1);
-			ctx.quadraticCurveTo(cx + s * 0.75, cy + s * 0.1, cx + s * 0.2, cy + s * 0.8);
+			ctx.quadraticCurveTo(
+				cx + s * 0.55,
+				cy - s * 0.45,
+				cx - s * 0.35,
+				cy + s * 0.1,
+			);
+			ctx.quadraticCurveTo(
+				cx + s * 0.75,
+				cy + s * 0.1,
+				cx + s * 0.2,
+				cy + s * 0.8,
+			);
 			break;
 	}
 	ctx.stroke();
@@ -171,8 +340,10 @@ function drawTextBars(
 	align: "left" | "center" | "right" = "left",
 ) {
 	const total =
-		widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * gap;
-	let cx = align === "center" ? x - total / 2 : align === "right" ? x - total : x;
+		widths.reduce((sum, w) => sum + w, 0) +
+		Math.max(0, widths.length - 1) * gap;
+	let cx =
+		align === "center" ? x - total / 2 : align === "right" ? x - total : x;
 	const r = height / 2;
 	ctx.fillStyle = color;
 	for (const w of widths) {
@@ -296,14 +467,32 @@ function drawNameBoard(
 	ctx.fillRect(bx + 8, by + 8, 28, 8);
 	drawEmblem(ctx, bx + 22, by + 32, 22, t.emblem, INK);
 	// Center abstract furigana bars and primary ideographs.
-	drawTextBars(ctx, x + w / 2 + 24, y + 23, [14, 10, 16, 12, 10], 5, 5, MUTED_INK, "center");
+	drawTextBars(
+		ctx,
+		x + w / 2 + 24,
+		y + 23,
+		[14, 10, 16, 12, 10],
+		5,
+		5,
+		MUTED_INK,
+		"center",
+	);
 	drawIdeographRow(ctx, x + w / 2 + 24, y + 63, 38, 12, t.mainIds, INK, 0.13);
 	drawTextBars(ctx, x + w / 2, y + 141, t.romajiBars, 6, 6, INK, "center");
 	// Previous (left) and next (right) abstract station marks.
 	drawIdeographRow(ctx, x + 52, y + 76, 16, 6, t.prevIds, MUTED_INK, 0.13);
 	drawTextBars(ctx, x + 20, y + 141, t.codeBars, 4, 4, MUTED_INK, "left");
 	drawIdeographRow(ctx, x + w - 52, y + 76, 16, 6, t.nextIds, MUTED_INK, 0.13);
-	drawTextBars(ctx, x + w - 20, y + 141, [...t.codeBars].reverse(), 4, 4, MUTED_INK, "right");
+	drawTextBars(
+		ctx,
+		x + w - 20,
+		y + 141,
+		[...t.codeBars].reverse(),
+		4,
+		4,
+		MUTED_INK,
+		"right",
+	);
 }
 
 function drawPillarPlate(
@@ -332,7 +521,16 @@ function drawPillarPlate(
 	// Bottom line divider, compact abstract ideographs, and thin bar.
 	ctx.fillStyle = t.color;
 	ctx.fillRect(x + 14, y + 262, w - 28, 6);
-	drawIdeographRow(ctx, x + w / 2, y + 285, 18, 6, t.mainIds.slice(0, 2), INK, 0.13);
+	drawIdeographRow(
+		ctx,
+		x + w / 2,
+		y + 285,
+		18,
+		6,
+		t.mainIds.slice(0, 2),
+		INK,
+		0.13,
+	);
 	drawTextBars(ctx, x + w / 2, y + 306, t.codeBars, 4, 4, MUTED_INK, "center");
 }
 
@@ -421,7 +619,16 @@ function drawWayfinding(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	ctx.fillStyle = PAPER;
 	ctx.fillRect(x + 290, y + 40, 8, 36);
 	drawIdeographRow(ctx, x + 384, y + 56, 24, 9, [4, 0, 7], PAPER, 0.14);
-	drawTextBars(ctx, x + 268, y + 114, [34, 22, 48, 26, 30], 7, 8, "#cfd6dc", "left");
+	drawTextBars(
+		ctx,
+		x + 268,
+		y + 114,
+		[34, 22, 48, 26, 30],
+		7,
+		8,
+		"#cfd6dc",
+		"left",
+	);
 }
 
 function drawClockFace(ctx: CanvasRenderingContext2D, x: number, y: number) {
@@ -717,7 +924,7 @@ void main() {
 	vec3 housing = vLook.rgb * light;
 
 	if (abs(n.z) < 0.5) {
-		gl_FragColor = vec4(sunFogged(housing, dist, view), 1.0);
+		gl_FragColor = vec4(fogged(housing, dist, view), 1.0);
 		return;
 	}
 	float type = floor(vGrid.x + 0.5);
@@ -731,7 +938,7 @@ void main() {
 	float bx = isClock || isVending ? 0.0 : 0.016;
 	float by = isClock || isVending ? 0.0 : 0.032;
 	if (uv.x < bx || uv.x > 1.0 - bx || uv.y < by || uv.y > 1.0 - by) {
-		gl_FragColor = vec4(sunFogged(housing, dist, view), 1.0);
+		gl_FragColor = vec4(fogged(housing, dist, view), 1.0);
 		return;
 	}
 	vec2 inner = (uv - vec2(bx, by)) / max(vec2(1.0 - 2.0 * bx, 1.0 - 2.0 * by), vec2(0.01));
@@ -768,6 +975,6 @@ void main() {
 		vec3 backlit = tex * mix(0.34, 0.88, uNight) * litGlow;
 		col = clamp(diffuse * (1.0 - 0.32 * litGlow * uNight) + backlit * 0.68, 0.0, 0.92);
 	}
-	gl_FragColor = vec4(sunFogged(col, dist, view), 1.0);
+	gl_FragColor = vec4(fogged(col, dist, view), 1.0);
 }
 `;

@@ -1,3 +1,5 @@
+import { skyMapGlsl } from "../sky/dome";
+
 /** Camera-locked exposures from Cycles. Only the windows transmit the weather pass underneath. */
 export const roomVertex = /* glsl */ `
 uniform vec2 uCropUV;
@@ -92,12 +94,14 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColour;
 uniform vec3 uSkyAmbient;
 uniform vec3 uFog;
+${skyMapGlsl}
 varying vec3 vPosition;
 varying vec3 vColor;
 void main() {
 	// Reciprocal view depth converts the glass plane to a fraction of this ray.
 	float outdoors = length(vPosition) * max(0., 1. - uGlassDepth * gl_FragCoord.w);
 	float fog = 1. - exp(-outdoors * (3. + uHaze * 12.) / uFogDistance);
+	vec3 air = skyAt(normalize(vPosition));
 	#ifdef STARS
 	float star = 1. - smoothstep(.05, .5, length(gl_PointCoord - .5));
 	float clear = (1. - uCloud) * (1. - uHaze) * smoothstep(.7, 1., uNight);
@@ -110,7 +114,7 @@ void main() {
 	vec3 warm = sqrt(vColor * 2.9) + .16;
 	vec3 reflection = uFog * (.50 + .42 * pick);
 	vec3 rgb = mix(reflection, warm, lit);
-	gl_FragColor = vec4(mix(rgb, uFog, fog), mask);
+	gl_FragColor = vec4(mix(rgb, air, fog), mask);
 	#else
 	vec3 n = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
 	float side = max(0., dot(n, uSunDir));
@@ -120,7 +124,7 @@ void main() {
 	day *= .88 + .15 * rows;
 	vec3 rgb = mix(day, sqrt(vColor) * vec3(.9, 1.25, 1.54), uNight);
 	rgb = mix(rgb, .85 * uFog + .17, smoothstep(.8, .99, n.y) * uCover);
-	gl_FragColor = vec4(mix(rgb, uFog, fog), 1.);
+	gl_FragColor = vec4(mix(rgb, air, fog), 1.);
 	#endif
 }
 `;

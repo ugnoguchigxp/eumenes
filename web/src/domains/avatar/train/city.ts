@@ -16,7 +16,7 @@ import {
 	type Writer,
 } from "./parts";
 import { CHUNK, landscapeAt, mix, type LineEvent, type Route } from "./route";
-import { CARDS, trees } from "./trees";
+import { CARDS, SHADES, trees } from "./trees";
 
 export {
 	DECK,
@@ -344,19 +344,17 @@ export function buildChunk(route: Route, index: number): Chunk {
 	for (const lot of lots) plot(out, lot, from, events, land);
 	lineTrees(out, layout.lots(from - 60, to + 60), from, random, events, land);
 	// Woods near the line, built whole; further back they are cards on the ground (see ground.ts).
-	for (const planted of trees(land, from, to, 0, CARDS)) {
-		// Near the window the trees are kept lower, so they pass under the view instead of filling it.
-		const low = Math.min(1, 0.45 + -planted.z / 140);
-		tree(
-			out,
-			planted.x - from,
-			planted.z,
-			createRandom(planted.seed),
-			(planted.tall * low) / 7,
-			planted.y - 0.2,
-			planted.species,
+	for (const t of trees(land, from, to, 0, SHADES))
+		(-t.z < CARDS ? out.trees : out.shades).push(
+			t.x - from,
+			t.y - 0.2,
+			t.z,
+			t.tall,
+			t.turn,
+			t.seed,
+			t.species,
+			t.shade,
 		);
-	}
 	coast(out, land, from, to, random);
 	// Now and then a radio tower stands over the far town.
 	const middle = from + CHUNK / 2;
@@ -379,11 +377,8 @@ export function buildChunk(route: Route, index: number): Chunk {
 				event,
 				from,
 				to,
-				landscapeAt(
-					route.seed,
-					(event.start + event.end) / 2,
-					route.landscape,
-				).kind,
+				landscapeAt(route.seed, (event.start + event.end) / 2, route.landscape)
+					.kind,
 			);
 	}
 	return {
@@ -393,5 +388,6 @@ export function buildChunk(route: Route, index: number): Chunk {
 		cylinder: Float32Array.from(out.values.cylinder),
 		blob: Float32Array.from(out.values.blob),
 		trees: Float32Array.from(out.trees),
+		shades: Float32Array.from(out.shades),
 	};
 }

@@ -2,7 +2,7 @@ import { SHAPE, type CloudLayer } from "../clouds/volume";
 import type { FlightCountry } from "./environment";
 import { clouds } from "./ground";
 
-/** Each country's cloud (../clouds draws them all): none over the desert but high wisps. */
+/** Each country's cloud (../clouds draws them all): none over the desert. */
 export const cloudLayers: Record<FlightCountry, CloudLayer | undefined> = {
 	clouds: {
 		base: clouds.base,
@@ -42,17 +42,4 @@ export const cloudLayers: Record<FlightCountry, CloudLayer | undefined> = {
 		billow: SHAPE,
 		wear: 0.3,
 	},
-};
-
-/** Over a country with no clouds of its own: thin, high wisps alone, drawn with the sky. */
-export const wisps: CloudLayer = {
-	base: 0,
-	top: 1,
-	towers: 0,
-	cover: 0,
-	density: 0,
-	deck: 0,
-	cirrus: 0.55,
-	billow: SHAPE,
-	wear: 0,
 };

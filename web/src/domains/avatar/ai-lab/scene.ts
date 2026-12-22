@@ -22,6 +22,9 @@ import { parseLabModel } from "./model";
 import { createLabPerformance } from "./performance";
 import { createLabView } from "./view";
 import type { Atmosphere } from "../train/sky";
+import { plainAir, type Vec3 } from "../sky/air";
+import { skyOf } from "../sky/lamps";
+import { createSceneSky } from "../sky/three";
 import {
 	armVertex,
 	armFragment,
@@ -114,10 +117,20 @@ function createScene(
 	const inside = new Scene();
 	inside.add(sphere, arm);
 	outside.add(model);
+	const renderer = new WebGLRenderer({
+		canvas,
+		alpha: false,
+		antialias: true,
+		powerPreference: "low-power",
+	});
+	/** The sky every scene shares (../sky); the stars are the model's own. */
+	const heaven = createSceneSky(renderer);
 	/** The mountains many kilometres off, past the city. */
 	const skyline = createSceneSkyline();
 	const uniforms = {
 		...skyline.uniforms,
+		...heaven.uniforms,
+		...heaven.map,
 		uRoomDay: { value: day },
 		uRoomNight: { value: night },
 		uCropUV: { value: view.crop },
@@ -134,7 +147,7 @@ function createScene(
 		uSunColour: { value: new Color() },
 		uSunStrength: { value: 0 },
 		uSkyAmbient: { value: new Color() },
-		uSkyTop: { value: new Color() },
+		uGlint: { value: 0 },
 		uFog: { value: new Color() },
 		uNight: { value: 0 },
 		uLit: { value: 0 },
@@ -163,7 +176,7 @@ function createScene(
 			uniforms,
 			vertexShader,
 			fragmentShader,
-			defines: { STAR_CATALOGUE: 1, PAINTED_CLOUDS: 1 },
+			defines: { PAINTED_CLOUDS: 1 },
 			depthWrite: false,
 			depthTest,
 			transparent: scene === inside,
@@ -229,12 +242,6 @@ function createScene(
 			geometries.add(part.geometry);
 		}
 	}
-	const renderer = new WebGLRenderer({
-		canvas,
-		alpha: false,
-		antialias: true,
-		powerPreference: "low-power",
-	});
 	const weather = createWeather(renderer);
 	skyline.make(wake);
 	return {
@@ -259,23 +266,21 @@ function createScene(
 			u.uDay.value = day;
 			u.uWarmth.value = day * Math.max(0, 1 - Math.abs(sky.elevation - 3) / 21);
 			// The dome faces the sunrise on the left and the sunset on the right.
-			const x = sky.sun[0] * 0.68;
-			const y = Math.sin((Math.abs(sky.elevation) * Math.PI) / 180);
-			u.uSunDir.value.set(x, y, -Math.sqrt(Math.max(0, 1 - x * x - y * y)));
+			const facing = ([across, up]: Vec3): Vec3 => {
+				const x = across * 0.68;
+				return [x, up, -Math.sqrt(Math.max(0, 1 - x * x - up * up))];
+			};
+			const { sun, moon, month, over } = sky.sky;
+			heaven.update(
+				skyOf(plainAir, { sun: facing(sun), moon: facing(moon), month }, over),
+			);
+			u.uSunDir.value.set(...facing(sky.sun));
 			u.uSunColour.value.setRGB(...sky.sunColour);
 			u.uSunStrength.value = sky.sunStrength;
 			u.uSkyAmbient.value.setRGB(...sky.skyAmbient);
 			u.uFog.value.setRGB(...sky.horizon);
 			u.uNight.value = sky.night;
-			u.uSkyTop.value.setRGB(...sky.skyTop);
-			// Keep the blue of the original dome on clear nights.
-			const blue = sky.night * (1 - cloud) * (1 - sky.haze);
-			u.uSkyTop.value.r *= 1 - 0.8 * blue;
-			u.uFog.value.r *= 1 - 0.68 * blue;
-			u.uFog.value.g += 0.08 * blue;
-			u.uSkyTop.value.b += 0.22 * blue;
-			u.uSkyTop.value.g += 0.09 * blue;
-			u.uFog.value.b += 0.21 * blue;
+			u.uGlint.value = sky.glint;
 			u.uFogDistance.value = sky.visibility;
 			u.uCloud.value = sky.cloud;
 			u.uThick.value = sky.thick;
@@ -314,6 +319,7 @@ function createScene(
 		},
 		dispose() {
 			skyline.dispose();
+			heaven.dispose();
 			weather.dispose();
 			for (const g of geometries) g.dispose();
 			for (const m of materials) m.dispose();

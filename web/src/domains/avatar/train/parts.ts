@@ -55,10 +55,12 @@ export const Wall = {
 } as const;
 export const shapes = ["box", "prism", "cylinder", "blob"] as const;
 export type Shape = (typeof shapes)[number];
-export type Chunk = { index: number; trees: Float32Array } & Record<
-	Shape,
-	Float32Array
->;
+export type Chunk = {
+	index: number;
+	trees: Float32Array;
+	/** Trees that cards show (see ground.ts), near enough for their shadows to be seen. */
+	shades: Float32Array;
+} & Record<Shape, Float32Array>;
 export type Grid = [number, number, number, number];
 
 /** The window looks along -z from the viaduct; the deck the train runs on is this high. */
@@ -74,9 +76,11 @@ export function createWriter() {
 		blob: [],
 	};
 	const trees: number[] = [];
+	const shades: number[] = [];
 	return {
 		values,
 		trees,
+		shades,
 		put(
 			shape: Shape,
 			at: [number, number, number, number],

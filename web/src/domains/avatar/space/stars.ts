@@ -13,6 +13,7 @@ import {
 	Vector4,
 } from "three";
 import { createRandom } from "../backdrop-gl";
+import { starField, starLook } from "../sky/stars";
 import { ahead, type SpaceCamera } from "./camera";
 import { laying, precision } from "./passes";
 import type { StarSystem } from "./systems";
@@ -31,6 +32,7 @@ const dustDepth = STAR_DEPTH / 30;
 const dustNear = 31;
 
 const starVertex = `${precision}
+${starLook}
 in vec3 towards;
 in vec4 look;
 uniform vec2 view;
@@ -39,27 +41,21 @@ uniform float pixels;
 uniform float shows;
 uniform vec4 pole;
 out vec4 shade;
-out float soft;
 void main() {
 	vec3 v = vec3(towards.x, towards.y * view.x - towards.z * view.y, towards.z * view.x + towards.y * view.y);
 	gl_Position = vec4(v.xy * lens, 0.0, v.z);
 	// More of them shine in the band of the galaxy.
 	float across = dot(towards, pole.xyz) / pole.w;
 	float bright = look.w * (0.75 + 0.9 * exp(-across * across));
-	float size = 1.25 + 2.3 * smoothstep(0.25, 1.3, bright);
-	gl_PointSize = v.z > 0.0 ? size * pixels : 0.0;
-	soft = size;
-	shade = vec4(look.rgb * (0.17 + 1.15 * bright), 0.0) * shows;
+	gl_PointSize = v.z > 0.0 ? starSize(bright, 1.25, 2.3) * pixels : 0.0;
+	shade = vec4(starShade(look.rgb, bright, 0.17, 1.15), 0.0) * shows;
 	if (v.z <= 0.0) gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
 }`;
 const starFragment = `${precision}
+${starLook}
 in vec4 shade;
-in float soft;
 out vec4 result;
-void main() {
-	float away = length(gl_PointCoord - 0.5);
-	result = shade * (1.0 - smoothstep(0.12, 0.5, away));
-}`;
+void main() { result = shade * starSoft(gl_PointCoord); }`;
 
 /** The head and the tail of a star's streak: they run out of the point ahead. */
 const streakVertex = `${precision}
@@ -129,29 +125,9 @@ void main() {
 	result = vec4(tint.rgb * light * (1.0 - smoothstep(0.35, 1.0, length(p))), 0.0);
 }`;
 
-/** The colour of a star's light by its heat, calmed: from pale orange to pale blue. */
-const heats = [
-	[1, 0.72, 0.52],
-	[1, 0.84, 0.68],
-	[1, 0.94, 0.85],
-	[0.95, 0.96, 1],
-	[0.8, 0.88, 1],
-	[0.69, 0.8, 1],
-] as const;
-
-function starField() {
-	const random = createRandom(23);
-	const towards = new Float32Array(STARS * 3);
-	const look = new Float32Array(STARS * 4);
-	for (let i = 0; i < STARS; i++) {
-		const z = random() * 2 - 1;
-		const a = random() * Math.PI * 2;
-		const flat = Math.sqrt(1 - z * z);
-		towards.set([flat * Math.cos(a), flat * Math.sin(a), z], i * 3);
-		const heat = heats[Math.min(5, Math.floor(random() ** 0.8 * 6))]!;
-		// Many are faint and few are bright.
-		look.set([...heat, random() ** 6], i * 4);
-	}
+/** The land's stars too are drawn like these (../sky/stars.ts). Many are faint and few are bright. */
+function fixedField() {
+	const { towards, look } = starField(23, STARS, (roll) => roll ** 6);
 	const geometry = new BufferGeometry();
 	geometry.setAttribute("towards", new BufferAttribute(towards, 3));
 	geometry.setAttribute("look", new BufferAttribute(look, 4));
@@ -239,7 +215,7 @@ export function createStars(plane: BufferGeometry) {
 		height: { value: 1 },
 		tint: { value: new Vector4() },
 	});
-	const points = new Points(starField(), fixed);
+	const points = new Points(fixedField(), fixed);
 	const streaks = new LineSegments(streakField(), rushing);
 	const dust = new Mesh(dustField(plane), drifting);
 	points.renderOrder = 1;

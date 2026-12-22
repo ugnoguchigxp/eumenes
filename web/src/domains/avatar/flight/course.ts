@@ -122,7 +122,7 @@ export function overDeck(t: number, phase = 0) {
  * Over the sea the flight skims the waves, a dozen to twenty metres above them, and every two
  * minutes or so climbs to about sixty for a while, then comes down again, the first time a
  * quarter of a minute after it sets off: metres above the sea at time t. Never so high that the
- * waves' reach (./ocean.ts `seaReach`) shows as a line on the sea.
+ * waves' reach (../waters/kinds.ts) shows as a line on the sea.
  */
 export function overSea(t: number, phase = 0) {
 	const ph = ((((t + 95) % 110) + 110) % 110) / 110;

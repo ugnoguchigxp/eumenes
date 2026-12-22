@@ -11,6 +11,11 @@ import { landscapeAt, mix, noise, reliefAt, type Route } from "./route";
 
 /** The surface of the sea and of rivers. */
 export const WATER = -0.5;
+/**
+ * Between these heights the plain gives way to a hill's foot: the plain is uneven by a metre or
+ * so, and nearly all ground above it is steep. Town, fields and villages lie on the plain alone.
+ */
+export const FOOT = [1, 3] as const;
 /** Metres either side of a river within which the mountains draw back from it. */
 const RIVER_VALLEY = 600;
 
@@ -177,7 +182,8 @@ export function createLand(route: Route) {
 			const away = Math.abs(x - middle) - half;
 			const channel = 1 - smooth(0, 12, away);
 			const cut = channel * (1 - smooth(1500, 3000, d));
-			h += (WATER - 2 - h) * cut;
+			// (Out at sea the floor lies deeper than a river's already.)
+			h += Math.min(0, WATER - 2 - h) * cut;
 			share *= 1 - cut;
 		}
 		if (raised) {
@@ -200,16 +206,16 @@ export function createLand(route: Route) {
 	function cover(x: number, z: number, h: number, at: Column = column(x)) {
 		const { look } = at;
 		const d = -z;
-		const level = Math.max(0, Math.min(1, 1 - (h - 2) / 30));
+		const level = 1 - smooth(...FOOT, h);
 		const forest = Math.min(
 			1,
 			look.forest + Math.max(0, h - 8) / 80 + (d > at.flat ? 0.25 : 0),
 		);
 		// Houses scattered at the edge of a town stand in yards and gardens, not in the fields.
-		const edge = d < at.flat ? smooth(0.1, 0.25, look.urban) : 0;
+		const edge = d < at.flat ? level * smooth(0.1, 0.25, look.urban) : 0;
 		const farm = look.farm * level * (h > WATER + 0.3 ? 1 : 0) * (1 - edge);
 		const village = Math.max(farm > 0.2 && d > 30 ? settled(x, z) : 0, edge);
-		const town = d < at.flat + 600 ? look.urban : look.urban * 0.4;
+		const town = level * look.urban * (d < at.flat + 600 ? 1 : 0.4);
 		return { town, forest, farm, village };
 	}
 	return {

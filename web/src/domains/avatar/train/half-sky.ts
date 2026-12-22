@@ -11,6 +11,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { createSkyClouds, type SkyView } from "../clouds/sky";
+import { createSceneStars, type SceneSky } from "../sky/three";
 
 const displayVertex = /* glsl */ `
 void main() {
@@ -22,7 +23,15 @@ const displayFragment = /* glsl */ `
 uniform sampler2D uSky;
 uniform vec2 uSize;
 void main() {
-	gl_FragColor = texture2D(uSky, gl_FragCoord.xy / uSize);
+	gl_FragColor = vec4(texture2D(uSky, gl_FragCoord.xy / uSize).rgb, 1.0);
+}
+`;
+
+/** Stars shine only between the clouds and over the far mountains: as much as the sky's alpha says there. */
+const open = /* glsl */ `
+uniform sampler2D uSky;
+float skyOpen(vec3 d, vec2 at) {
+	return textureLod(uSky, at, 0.0).a;
 }
 `;
 
@@ -30,15 +39,17 @@ void main() {
  * The sky (shared with the walk), worked out at half the picture's width and height and drawn
  * from that: its glow and the far ridges are soft. Its clouds are the flight's (../clouds), drawn
  * first, smaller still. `material` draws the sky over a quad covering the picture, the clouds in
- * its `uClouds`. `mesh` goes into the scene; `render` comes before each picture, once the sky's
- * values are set.
+ * its `uClouds`. Its colours and discs are `heaven`'s, and its stars every scene's (../sky).
+ * `meshes` go into the scene; `render` comes before each picture, once the sky's values are set.
  */
 export function createHalfSky(
 	renderer: WebGLRenderer,
+	heaven: SceneSky,
 	material: ShaderMaterial,
 ) {
 	const clouds = createSkyClouds(renderer);
 	material.uniforms.uClouds = { value: clouds.texture };
+	Object.assign(material.uniforms, heaven.uniforms);
 	material.depthTest = false;
 	material.depthWrite = false;
 	const target = new WebGLRenderTarget(1, 1, {
@@ -73,9 +84,14 @@ export function createHalfSky(
 		if (into) display.uniforms.uSize!.value.set(into.width, into.height);
 		else r.getDrawingBufferSize(display.uniforms.uSize!.value);
 	};
+	const stars = createSceneStars(open, { uSky: { value: target.texture } });
 	return {
-		mesh,
+		meshes: [mesh, stars.mesh],
+		/** The sky as last drawn for the whole picture, for what mirrors it. */
+		picture: target.texture,
 		render(view: SkyView) {
+			heaven.update(view.light.sky);
+			stars.update(view.light.sky, view.clock, view.still);
 			renderer.getDrawingBufferSize(drawing);
 			clouds.render(view, drawing.x, drawing.y);
 			const w = Math.max(1, Math.ceil(drawing.x / 2));
@@ -92,6 +108,8 @@ export function createHalfSky(
 			quad.dispose();
 			material.dispose();
 			display.dispose();
+			stars.dispose();
+			heaven.dispose();
 		},
 	};
 }

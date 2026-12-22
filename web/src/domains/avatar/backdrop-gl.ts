@@ -48,6 +48,54 @@ export function build(
 	return { program, at };
 }
 
+/** A program sent off to compile and link, not yet asked whether it did: that waits for it. */
+export type Started = { program: WebGLProgram; shaders: WebGLShader[] };
+
+export function start(
+	gl: WebGL2RenderingContext,
+	vertex: string,
+	fragment: string,
+): Started {
+	const program = gl.createProgram();
+	if (!program) throw new Error("Backdrop unavailable");
+	const shaders = (
+		[
+			[gl.VERTEX_SHADER, vertex],
+			[gl.FRAGMENT_SHADER, fragment],
+		] as const
+	).map(([type, source]) => {
+		const shader = gl.createShader(type);
+		if (!shader) throw new Error("Backdrop unavailable");
+		gl.shaderSource(shader, source);
+		gl.compileShader(shader);
+		gl.attachShader(program, shader);
+		return shader;
+	});
+	gl.linkProgram(program);
+	return { program, shaders };
+}
+
+/** Waits for a started program and says why when it failed. */
+export function finish(
+	gl: WebGL2RenderingContext,
+	{ program, shaders }: Started,
+	uniforms: readonly string[],
+): Program {
+	const linked = gl.getProgramParameter(program, gl.LINK_STATUS);
+	const log = linked
+		? ""
+		: shaders.map((shader) => gl.getShaderInfoLog(shader)).join("\n") ||
+			gl.getProgramInfoLog(program);
+	for (const shader of shaders) gl.deleteShader(shader);
+	if (!linked) {
+		gl.deleteProgram(program);
+		throw new Error(`Backdrop unavailable: ${log || "program did not link"}`);
+	}
+	const at: Program["at"] = {};
+	for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
+	return { program, at };
+}
+
 /** The same numbers for the same seed, each from 0 up to 1. */
 export function createRandom(seed: number) {
 	let state = seed >>> 0;

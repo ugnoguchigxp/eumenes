@@ -1,99 +1,39 @@
-import { TILE } from "./ground";
+import { type Cascade, type Water } from "./kinds";
 
 /**
- * The open ocean's wind sea, after Tessendorf ("Simulating Ocean Water"): a random sea drawn in
+ * The wind's waves on water, after Tessendorf ("Simulating Ocean Water"): random waves drawn in
  * the frequency domain from an oceanographic spectrum (JONSWAP, spread about the wind as
- * Mitsuyasu found), moved on in time by the waves' own speeds, and brought back to heights, sideways
- * shifts (so the crests come sharp) and slopes by an inverse FFT on the GPU every frame.
+ * Mitsuyasu found), moved on in time by their own speeds, and brought back to heights, sideways
+ * shifts (so the crests come sharp) and slopes by an inverse FFT on the GPU every frame. The wind and
+ * the reach it blows over (./kinds.ts) make them a gale's sea or a pond's ripples.
  *
- * Three patches of the sea, each a different size and turned against the others, so the patterns
- * never line up; each repeats a whole number of times across a tile of ground, turned or not (the
- * turns are by right triangles of whole sides), so the sea has no seam between tiles.
+ * Several patches of the water, each a different size and turned against the others, so the patterns
+ * never line up; each repeats a whole number of times across REPEAT, turned or not (the
+ * turns are by right triangles of whole sides), so there is no seam between tiles.
  */
 
 /** Points along a side of each patch. */
 export const FFT_SIZE = 128;
 const G = 9.81;
 
-export type Cascade = {
-	/** Metres along a side. */
-	size: number;
-	/** How far it is turned, as the sides of a right triangle (cos, sin) = (a, b) / c. */
-	turn: readonly [number, number, number];
-	/** The wavelengths it holds, metres: from (longest) to (shortest). */
-	from: number;
-	to: number;
-	/**
-	 * Metres from the eye that its waves are drawn to one by one (fading out over the last
-	 * third); past it, too small to tell apart, they are drawn as roughness only.
-	 */
-	reach: number;
-	/** How strongly its waves show in the sea's light: the short ones less, so the sea does not look all ripples. */
-	lit: number;
-	/**
-	 * How far the waves must have drawn the surface together to break (its Jacobian below this)
-	 * and leave foam. At the spectrum's own height it hardly ever goes below 0.6, or 0.7 for the
-	 * short waves: these are where about one point in ten breaks.
-	 */
-	breaks: number;
-};
-
-export const cascades: readonly Cascade[] = [
-	{
-		size: TILE / 16,
-		turn: [1, 0, 1],
-		from: 1e9,
-		to: 4.5,
-		reach: 1800,
-		lit: 1,
-		breaks: 0.8,
-	},
-	{
-		size: TILE / 60,
-		turn: [3, 4, 5],
-		from: 4.5,
-		to: 1.1,
-		reach: 500,
-		lit: 0.5,
-		breaks: 0.85,
-	},
-];
-
-/**
- * The foam the breaking waves leave: how fast it gathers (a second, for each 1 the surface is
- * drawn together past breaking), and the seconds in which it thins to a third. So about one point
- * in a hundred of the sea holds 1.3, one in ten 0.7, half of it under 0.25.
- */
-export const seaFoam = { gathers: 7, lasts: 6.5 };
-
 /**
  * The mean square slope (along both axes) of the wind's waves from `from` down to `to` metres
  * long: what they give as roughness where they are not drawn wave by wave.
  */
-export function slopeBetween(from: number, to: number) {
+export function slopeBetween({ wind }: Water, from: number, to: number) {
 	const w0 = Math.sqrt((G * 2 * Math.PI) / Math.min(from, 1e6));
 	const w1 = Math.sqrt((G * 2 * Math.PI) / to);
 	const n = 2000;
 	let sum = 0;
 	for (let i = 0; i < n; i++) {
 		const w = w0 + ((w1 - w0) * (i + 0.5)) / n;
-		sum += (w ** 4 / G ** 2) * jonswap(w);
+		sum += (w ** 4 / G ** 2) * jonswap(wind, w);
 	}
 	return (sum * (w1 - w0)) / n;
 }
 
-/** The wind over the sea: metres a second, the reach it has blown over (metres) and its heading. */
-export const seaWind = {
-	speed: 15,
-	fetch: 120000,
-	angle: Math.atan2(0.33, 0.944),
-};
-
-/** How far the waves shift the water sideways toward their crests, as a share of the spectrum's: sharper crests. */
-export const SEA_CHOP = 1.3;
-
-/** The waves' speeds are rounded so the sea repeats exactly after this many seconds. */
-export const SEA_PERIOD = 256;
+/** The waves' speeds are rounded so the water repeats exactly after this many seconds. */
+export const PERIOD = 256;
 
 /** ln Γ(x), Lanczos. */
 function lnGamma(x: number): number {
@@ -113,9 +53,9 @@ function lnGamma(x: number): number {
 	);
 }
 
-/** JONSWAP: the sea's energy at angular frequency w, m² s. */
-export function jonswap(w: number) {
-	const { speed: u, fetch: f } = seaWind;
+type Wind = Water["wind"];
+/** JONSWAP: the waves' energy at angular frequency w, m² s. */
+function jonswap({ speed: u, fetch: f }: Wind, w: number) {
 	const alpha = 0.076 * ((u * u) / (f * G)) ** 0.22;
 	const peak = 22 * ((G * G) / (u * f)) ** (1 / 3);
 	const sigma = w <= peak ? 0.07 : 0.09;
@@ -126,8 +66,7 @@ export function jonswap(w: number) {
 }
 
 /** How the energy at w spreads about the wind (Mitsuyasu), for an angle d off it; over d it sums to 1. */
-function spread(w: number, d: number) {
-	const { speed: u, fetch: f } = seaWind;
+function spread({ speed: u, fetch: f }: Wind, w: number, d: number) {
 	const peak = 22 * ((G * G) / (u * f)) ** (1 / 3);
 	const sp = 11.5 * ((peak * u) / G) ** -2.5;
 	const s = Math.max(
@@ -140,7 +79,7 @@ function spread(w: number, d: number) {
 	return norm * Math.abs(Math.cos(d / 2)) ** (2 * s);
 }
 
-/** A small seeded random source, the same sea for the same seed. */
+/** A small seeded random source, the same waves for the same seed. */
 function randomOf(seed: number) {
 	let a = seed >>> 0;
 	return () => {
@@ -153,10 +92,10 @@ function randomOf(seed: number) {
 }
 
 /**
- * The patch's starting sea in the frequency domain, FFT order: per point, h0(k) and the conjugate
+ * The patch's starting waves in the frequency domain, FFT order: per point, h0(k) and the conjugate
  * of h0(-k), (re, im, re, im). Its heights' variance is the spectrum's over the patch's band.
  */
-export function spectrumOf(cascade: Cascade, seed: number) {
+export function spectrumOf({ wind }: Water, cascade: Cascade, seed: number) {
 	const n = FFT_SIZE;
 	const random = randomOf(seed);
 	const gauss = () => {
@@ -182,8 +121,8 @@ export function spectrumOf(cascade: Cascade, seed: number) {
 			if (k < kFrom || k >= kTo || k === 0) continue;
 			const w = Math.sqrt(G * k);
 			// Energy per unit of k (both axes): over ω and the angle, by dω/dk = g / 2ω and 1/k.
-			const d = Math.atan2(kz, kx) + turn - seaWind.angle;
-			const s = (jonswap(w) * spread(w, d) * (G / (2 * w))) / k;
+			const d = Math.atan2(kz, kx) + turn - wind.angle;
+			const s = (jonswap(wind, w) * spread(wind, w, d) * (G / (2 * w))) / k;
 			const amp = Math.sqrt((s * dk * dk) / 2);
 			h0[(j * n + i) * 2] = (g1 * amp) / Math.SQRT2;
 			h0[(j * n + i) * 2 + 1] = (g2 * amp) / Math.SQRT2;
@@ -226,7 +165,7 @@ precision highp int;
 precision highp sampler2D;
 `;
 
-/** The sea at time t in the frequency domain: four complex spectra packed two by two, so each comes back real. */
+/** The waves at time t in the frequency domain: four complex spectra packed two by two, so each comes back real. */
 export const evolveFragment = /* glsl */ `${header}
 uniform sampler2D uStart;
 uniform float uSize;
@@ -241,8 +180,8 @@ void main() {
 	vec2 n = vec2(at.x < ${FFT_SIZE / 2} ? at.x : at.x - ${FFT_SIZE}, at.y < ${FFT_SIZE / 2} ? at.y : at.y - ${FFT_SIZE});
 	vec2 k = n * (6.2831853 / uSize);
 	float kl = max(length(k), 1e-6);
-	// Rounded to whole turns in the sea's period, so it repeats without a jump.
-	float w0 = 6.2831853 / ${SEA_PERIOD}.0;
+	// Rounded to whole turns in the period, so it repeats without a jump.
+	float w0 = 6.2831853 / ${PERIOD}.0;
 	float w = floor(sqrt(${G} * kl) / w0) * w0;
 	float ph = w * uTime;
 	vec2 e = vec2(cos(ph), sin(ph));
@@ -293,12 +232,13 @@ void main() {
 
 /**
  * The patch's fields for drawing: the shift (x, height, z) and the foam; and the slopes with their
- * squares, so a coarser level of the texture still knows how rough the sea it averages was.
+ * squares, so a coarser level of the texture still knows how rough the water it averages was.
  *
  * Foam, after Acerola's account of Tessendorf's waves: where the shift folds the surface in on
  * itself (its Jacobian goes below `uBias`, the crest breaking) foam is added, and everywhere it
  * fades by `uFade` a frame, so it lingers behind the breaking crests and thins out. It is
- * gathered for a sea of one roughness; drawing reads it more or less strongly by the sea's own.
+ * gathered for water of one roughness; drawing reads it more or less strongly by the water's own.
+ * (Water without foam gathers none: `uAdd` is 0.)
  */
 export const resolveFragment = /* glsl */ `${header}
 uniform sampler2D uA;
@@ -325,46 +265,40 @@ void main() {
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
 
 /**
- * GLSL for drawing the sea from the patches: their textures, and where a point of the world falls
- * in each, turned to the patch, and a patch's vector turned back to the world.
+ * GLSL for drawing the water from its patches: their textures, and where a point of the world falls
+ * in each, turned to the patch, and a patch's vector turned back to the world. It asks the program
+ * for nothing.
  */
-/**
- * How far from the eye the sea's waves are drawn, metres: whole near by, lower (to low of their
- * height) by near, and none by far, where the sea is roughness alone. Each step goes over long
- * enough that no line shows where it is.
- */
-export const seaReach = { near: 450, low: 0.45, far: 1800 };
-
-export const oceanSampleGlsl = /* glsl */ `
-/** How much of the sea's waves show h metres from the eye (across the ground). */
-float seaShown(float h) {
-	return mix(1.0, ${f(seaReach.low)}, smoothstep(${f(seaReach.near / 3)}, ${f(seaReach.near)}, h))
-		* (1.0 - smoothstep(${f(seaReach.far / 2)}, ${f(seaReach.far)}, h));
+export const waveGlsl = ({ cascades, reach }: Water) => /* glsl */ `
+/** How much of the water's waves show h metres from the eye (across the ground). */
+float wavesShown(float h) {
+	return mix(1.0, ${f(reach.low)}, smoothstep(${f(reach.near / 3)}, ${f(reach.near)}, h))
+		* (1.0 - smoothstep(${f(reach.far / 2)}, ${f(reach.far)}, h));
 }
 ${cascades.map((_, i) => `uniform sampler2D uShift${i};\nuniform sampler2D uSlope${i};`).join("\n")}
 ${cascades
 	.map(({ size, turn: [a, b, c] }, i) => {
 		const cs = a / c;
 		const sn = b / c;
-		return `vec2 seaAt${i}(vec2 p) { return vec2(dot(p, vec2(${f(cs)}, ${f(sn)})), dot(p, vec2(${f(-sn)}, ${f(cs)}))) / ${size.toFixed(6)}; }
-vec2 seaBack${i}(vec2 v) { return vec2(v.x * ${f(cs)} - v.y * ${f(sn)}, v.x * ${f(sn)} + v.y * ${f(cs)}); }`;
+		return `vec2 patchAt${i}(vec2 p) { return vec2(dot(p, vec2(${f(cs)}, ${f(sn)})), dot(p, vec2(${f(-sn)}, ${f(cs)}))) / ${size.toFixed(6)}; }
+vec2 patchBack${i}(vec2 v) { return vec2(v.x * ${f(cs)} - v.y * ${f(sn)}, v.x * ${f(sn)} + v.y * ${f(cs)}); }`;
 	})
 	.join("\n")}
 /**
- * The wind sea's shift at p (x, height, z, metres), each patch read no finer than a grid
+ * The waves' shift at p (x, height, z, metres), each patch read no finer than a grid
  * size metres across can hold, and not at all where that averages it away.
  */
-vec3 seaShift(vec2 p, float size, float amount) {
+vec3 waveShift(vec2 p, float size, float amount) {
 	vec3 d = vec3(0.0);
 	${cascades
 		.map(
 			({ size }, i) => `if (size < ${(size / 2).toFixed(3)}) {
-		vec4 s = textureLod(uShift${i}, seaAt${i}(p), log2(max(2.0 * size / ${(size / FFT_SIZE).toFixed(6)}, 1.0)));
-		d += vec3(seaBack${i}(s.xz).x, s.y, seaBack${i}(s.xz).y);
+		vec4 s = textureLod(uShift${i}, patchAt${i}(p), log2(max(2.0 * size / ${(size / FFT_SIZE).toFixed(6)}, 1.0)));
+		d += vec3(patchBack${i}(s.xz).x, s.y, patchBack${i}(s.xz).y);
 	}`,
 		)
 		.join("\n\t")}
-	// The water shifts sideways no farther than at the spectrum's own height, so a high sea's
+	// The water shifts sideways no farther than at the spectrum's own height, so high waves'
 	// crests sharpen without folding over.
 	return d * vec3(min(amount, 1.0), amount, min(amount, 1.0));
 }

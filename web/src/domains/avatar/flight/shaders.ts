@@ -1,4 +1,5 @@
 import { cloudGlsl } from "../clouds/volume";
+import { skyGlsl, skyMapGlsl } from "../sky/dome";
 import { cloudLayers } from "./cloud-layers";
 import type { FlightCountry } from "./environment";
 import { groundGlsl, noiseGlsl } from "./heights";
@@ -43,43 +44,34 @@ const ceiling: Record<FlightCountry, number> = {
 };
 
 /**
- * The light and air every pass shares, in linear light: the clear sky's colours by the time of
- * day (from the train window's sky, ../train/sky.ts), the sun, and the haze, thicker low down,
- * that takes far ground into the sky.
+ * The light and air every pass shares, in linear light: the clear sky (../sky, its map in linear
+ * light), the sun or the moon, and the haze, thicker low down, that takes far ground into the sky.
  */
 export const air = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSunColour;
 uniform float uSunStrength;
-uniform vec3 uSkyTop;
-uniform vec3 uHorizon;
+/** How much of its light glitters on water: its disc over the horizon. */
+uniform float uGlint;
 uniform vec3 uSkyAmbient;
 uniform vec3 uGroundAmbient;
 uniform float uNight;
-/** How the low air is tinted (dust over the desert), how thick the haze is near the horizon, and the glare round the sun. */
-uniform vec3 uHazeTint;
-uniform float uHaze;
-uniform float uGlare;
 /** The haze: its thickness (per metre) at the reference height, 1 / how fast it thins upwards, and that height. */
 uniform vec3 uFog;
+${skyMapGlsl}
 vec3 sunLight() {
 	return uSunColour * uSunStrength * 1.15;
 }
-/** The sky's colour along d; below the horizon, the haze's. */
-vec3 skyColour(vec3 d) {
-	float up = max(d.y, 0.0);
-	vec3 c = mix(uHorizon, uSkyTop, smoothstep(0.0, 0.85, pow(up, 0.5)));
-	c = mix(c, uHorizon * uHazeTint, exp(-up * 9.0) * uHaze);
-	c = mix(c, uHorizon * uHazeTint * 0.9, (1.0 - smoothstep(-0.25, 0.0, d.y)));
-	float s = max(dot(d, uSunDir), 0.0);
-	float day = (1.0 - uNight * 0.8) * min(1.0, uSunStrength * 1.4);
-	c += sunLight() * (0.035 * pow(s, 5.0) + 0.12 * pow(s, 32.0) * (0.6 + uGlare) + 0.5 * pow(s, 600.0) * uGlare) * day;
-	return c;
+vec3 skyLight() {
+	return uSkyAmbient;
 }
-/** The haze's colour along d: the low sky, brighter towards the sun. */
+/** The sky's colour along d; below the horizon, the horizon's. */
+vec3 skyColour(vec3 d) {
+	return skyAt(d);
+}
+/** The haze's colour along d: far off, all goes into the sky behind it. */
 vec3 hazeColour(vec3 d) {
-	vec3 c = skyColour(vec3(d.x, max(d.y, 0.0) * 0.35, d.z));
-	return c;
+	return skyAt(d);
 }
 /** How much haze a ray from \`from\` along \`dir\` meets over t metres. */
 float airDepth(vec3 from, vec3 dir, float t) {
@@ -146,7 +138,7 @@ void main() {
 
 /** Where one corner of a ring's grid goes, and its normal and marks. */
 const corner = (land: FlightCountry) => /* glsl */ `	vec4 m;
-${land === "ocean" ? "\tseaNear = seaShown(length(p - uCam.xz));\n" : ""}	vec3 g = ground(p, sEff, m);
+${land === "ocean" ? "\tseaNear = wavesShown(length(p - uCam.xz));\n" : ""}	vec3 g = ground(p, sEff, m);
 	vec2 odd = mod(aGrid, 2.0);
 	// A vertex on the coarser ring's grid already has its shape.
 	if (a > 0.0 && (odd.x > 0.5 || odd.y > 0.5)) {
@@ -359,32 +351,13 @@ void main() {
 export const skyFragment = /* glsl */ `${header}
 in vec3 vRay;
 out vec4 colour;
-${air}
-uint hash3(uvec3 p) {
-	uint h = p.x * 0x8da6b343u ^ p.y * 0xd8163841u ^ p.z * 0xcb1ab31fu;
-	h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
-	return h ^ (h >> 13u);
-}
-${cloudGlsl}
-uniform vec3 uCam;
+${skyGlsl}
 void main() {
 	vec3 d = normalize(vRay);
-	vec3 c = skyColour(d);
-	vec4 wisps = cirrusAt(uCam, d, 0.0);
-	c = mix(c, wisps.rgb, wisps.a);
-	float s = dot(d, uSunDir);
-	// The sun's disc (the moon's by night, paler).
-	float disc = smoothstep(0.99988, 0.99994, s);
-	c = mix(c, uSunColour * mix(28.0, 1.2, uNight), disc * min(1.0, uSunStrength * 2.0 + 0.3));
-	if (uNight > 0.0 && d.y > 0.0) {
-		vec3 g = d * 260.0;
-		uvec3 cell = uvec3(ivec3(floor(g)) + 1024);
-		uint h = hash3(cell);
-		float star = step(float(h & 0xffffu), 90.0) * float(h >> 24u) / 255.0;
-		vec3 f = fract(g) - 0.5;
-		star *= (1.0 - smoothstep(0.0, 0.18, length(f)));
-		c += vec3(0.6, 0.63, 0.7) * star * uNight * smoothstep(0.0, 0.15, d.y);
-	}
+	vec3 c = pow(skyShown(d), vec3(2.2));
+	c = mix(c, pow(uLampDisc, vec3(2.2)) * 28.0, skySunDisc(d));
+	vec4 moon = skyMoonDisc(d);
+	c = mix(c, max(c, pow(moon.rgb, vec3(2.2)) * 1.2), moon.a);
 	colour = vec4(c, ${SKY_DISTANCE}.0);
 }
 `;
@@ -501,12 +474,11 @@ uniform sampler2D uGlow2;
 uniform sampler2D uGlow3;
 uniform bool uClouded;
 uniform mat4 uSkyRay;
-uniform vec3 uSunDir;
-uniform vec3 uSunColour;
-uniform float uSunStrength;
-uniform float uNight;
-/** Where the sun is in the picture, and whether it is in front at all. */
-uniform vec3 uSunAt;
+/** Towards the sun, or the moon by night, and the glare of it. */
+uniform vec3 uLamp;
+uniform vec3 uGlare;
+/** Where it is in the picture, and whether it is in front at all. */
+uniform vec3 uLampAt;
 uniform float uHeat;
 uniform float uTime;
 uniform float uExposure;
@@ -532,19 +504,18 @@ void main() {
 	vec4 cl = clouds(uv);
 	vec3 c = scene.rgb * cl.a + cl.rgb;
 	// Glare round the sun, where the sun itself can be seen past the ground and the clouds.
-	if (uSunAt.z > 0.0) {
+	if (uLampAt.z > 0.0) {
 		float seen = 0.0;
 		for (int i = 0; i < 5; i++) {
 			vec2 o = vec2(float(i % 3) - 1.0, float(i / 3) - 0.5) * 0.004;
-			vec2 at = uSunAt.xy + o;
+			vec2 at = uLampAt.xy + o;
 			if (at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0) continue;
 			float sky = step(${SKY_DISTANCE - 100}.0, texture(uScene, at).a);
 			seen += sky * cloudsPlain(at).a * 0.2;
 		}
 		vec3 ray = normalize((uSkyRay * vec4(vUv * 2.0 - 1.0, 1.0, 1.0)).xyz);
-		float s = max(dot(ray, uSunDir), 0.0);
-		vec3 sun = uSunColour * uSunStrength * (1.0 - uNight * 0.9);
-		c += sun * seen * (0.05 * pow(s, 12.0) + 0.25 * pow(s, 90.0) + 1.5 * pow(s, 1400.0));
+		float s = max(dot(ray, uLamp), 0.0);
+		c += uGlare * seen * (0.05 * pow(s, 12.0) + 0.25 * pow(s, 90.0) + 1.5 * pow(s, 1400.0));
 	}
 	c += texture(uGlow1, vUv).rgb * 0.05 + texture(uGlow2, vUv).rgb * 0.07 + texture(uGlow3, vUv).rgb * 0.08;
 	// The corners a little darker, as through a lens.

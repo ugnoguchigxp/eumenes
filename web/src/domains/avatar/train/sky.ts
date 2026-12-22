@@ -1,3 +1,13 @@
+import { plainAir } from "../sky/air";
+import {
+	landLamp,
+	type LandLamps,
+	lightOf,
+	monthOf,
+	moonOn,
+	skyOf,
+	type SkyState,
+} from "../sky/lamps";
 import {
 	defaultTrainChoice,
 	type SceneryChoice,
@@ -7,13 +17,22 @@ import {
 
 /** The colours of the sky and the light on the town at one moment of the local day. */
 export type Daylight = {
-	/** Towards the sun (or the moon at night), with y up; the window looks along -z. */
+	/** The sky itself, with the sun, the moon and the stars where they stand (../sky). */
+	sky: SkyState;
+	/**
+	 * Where the light on the land comes from, with y up; the window looks along -z. The sun, never
+	 * lower than some degrees, or the moon; from overhead on a moonless night.
+	 */
 	sun: [number, number, number];
+	/** The same by its parts, for a scene that has the sun and the moon stand elsewhere. */
+	lamps: LandLamps;
 	/** The sun's height above the horizon, in degrees (negative at night). */
 	elevation: number;
 	sunColour: [number, number, number];
 	/** How strongly the sun (or the moon) lights the faces turned to it. */
 	sunStrength: number;
+	/** How much of it glitters on water: the sun's disc over the horizon, or the moon's. */
+	glint: number;
 	skyTop: [number, number, number];
 	horizon: [number, number, number];
 	/** Light from above and from the ground on faces turned away from the sun. */
@@ -23,66 +42,24 @@ export type Daylight = {
 	night: number;
 };
 
-type Key = {
-	at: number;
-	top: number[];
-	horizon: number[];
-	sun: number[];
-	strength: number;
-	sky: number[];
-	ground: number[];
-};
 /**
- * Keyed by the sun's height in degrees. Every colour is already muted, a pure hue with about
- * 40 percent grey in it, so the window behind the figure never shouts.
+ * By the sun's height in degrees: how strongly it lights the land, how bright the light from the
+ * whole sky is there, and the light thrown up off the ground. The sky's and the sun's colours are
+ * worked out (../sky).
  */
+type Key = { at: number; strength: number; sky: number; ground: number[] };
 const keys: Key[] = [
-	{
-		at: -18,
-		top: [0.07, 0.09, 0.14],
-		horizon: [0.14, 0.17, 0.25],
-		sun: [0.5, 0.56, 0.68],
-		strength: 0.16,
-		sky: [0.2, 0.22, 0.3],
-		ground: [0.12, 0.12, 0.15],
-	},
-	{
-		at: -7,
-		top: [0.13, 0.16, 0.27],
-		horizon: [0.42, 0.33, 0.38],
-		sun: [0.62, 0.5, 0.52],
-		strength: 0.2,
-		sky: [0.22, 0.23, 0.31],
-		ground: [0.12, 0.11, 0.13],
-	},
-	{
-		at: 0,
-		top: [0.26, 0.34, 0.52],
-		horizon: [0.8, 0.56, 0.42],
-		sun: [0.97, 0.66, 0.51],
-		strength: 1.11,
-		sky: [0.22, 0.27, 0.4],
-		ground: [0.14, 0.13, 0.14],
-	},
-	{
-		at: 9,
-		top: [0.35, 0.48, 0.68],
-		horizon: [0.82, 0.71, 0.58],
-		sun: [0.97, 0.81, 0.6],
-		strength: 1.28,
-		sky: [0.26, 0.33, 0.46],
-		ground: [0.18, 0.17, 0.17],
-	},
-	{
-		at: 24,
-		top: [0.36, 0.52, 0.74],
-		horizon: [0.72, 0.79, 0.84],
-		sun: [0.97, 0.9, 0.76],
-		strength: 1.36,
-		sky: [0.28, 0.36, 0.49],
-		ground: [0.2, 0.2, 0.21],
-	},
+	{ at: -18, strength: 0, sky: 0.223, ground: [0.12, 0.12, 0.15] },
+	{ at: -10, strength: 0, sky: 0.232, ground: [0.12, 0.113, 0.135] },
+	{ at: -7, strength: 0.2, sky: 0.236, ground: [0.12, 0.11, 0.13] },
+	{ at: 0, strength: 1.11, sky: 0.269, ground: [0.14, 0.13, 0.14] },
+	{ at: 9, strength: 1.28, sky: 0.323, ground: [0.18, 0.17, 0.17] },
+	{ at: 24, strength: 1.36, sky: 0.35, ground: [0.2, 0.2, 0.21] },
 ];
+/** The land's light by night: the full moon's colour and strength, and what is left without a moon. */
+const moonlight: [number, number, number] = [0.5, 0.56, 0.68];
+const FULL_MOON = 0.16;
+const NO_MOON = 0.04;
 
 function blend(a: number[], b: number[], t: number) {
 	return [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t) as [
@@ -210,9 +187,11 @@ const weathers: Record<Exclude<TrainWeather, "auto">, Weather> = {
  * colours, so a jump from noon to night passes through the evening's colours on its way.
  */
 export type Inputs = {
-	/** The sun's height in degrees, and 0 at sunrise to 1 at sunset (at night, the moon's way back). */
+	/** The sun's height in degrees, and its way round: 0 at sunrise, 1 at sunset, 2 at the next sunrise. */
 	elevation: number;
-	arc: number;
+	turn: number;
+	/** The moon's month: 0 at the new moon, 0.5 at the full, 1 at the next new one. */
+	month: number;
 	/** 0 to 4 through the year: spring, summer, autumn, winter, each one long. */
 	season: number;
 	/** Share of the windows lit at night: fewer after midnight. */
@@ -232,7 +211,51 @@ function sunOf(season: number) {
 	return { length: 12 + 2.3 * summer, highest: 55 + 23 * summer };
 }
 
-/** Each chosen time of day as the sun's height and its way across the sky. */
+/** Where the sun stands in a season at an hour of the day: its height, and its way round (Inputs). */
+function placeOf(season: number, hour: number) {
+	const { length, highest } = sunOf(season);
+	const since = (((hour - (11.8 - length / 2)) % 24) + 24) % 24;
+	if (since <= length) {
+		const turn = since / length;
+		return { elevation: Math.sin(Math.PI * turn) * highest, turn };
+	}
+	const turn = 1 + (since - length) / (24 - length);
+	return { elevation: Math.sin(Math.PI * turn) * 30, turn };
+}
+/** The hour at which the sun has come so far round. */
+function hourOf(season: number, turn: number) {
+	const { length } = sunOf(season);
+	return (
+		11.8 -
+		length / 2 +
+		(turn <= 1 ? turn * length : length + (turn - 1) * (24 - length))
+	);
+}
+/**
+ * Where the moon stands then. It lags behind the sun by its month's share of a day, on the way the
+ * sun itself takes that share of a year later: so a full moon rises as the sun sets, and rides high
+ * in winter.
+ */
+const moonOf = (season: number, turn: number, month: number) =>
+	placeOf((season + 4 * month) % 4, hourOf(season, turn) - 24 * month);
+
+/** Towards something at a height (degrees) on its way round. */
+function towards(elevation: number, turn: number): [number, number, number] {
+	const up = elevation * (Math.PI / 180);
+	const across = -Math.cos(Math.PI * turn);
+	// The sun is behind the train for most of the day, so the walls facing the window take its
+	// light and their sides fall in shade; morning and evening it comes low from either side. By
+	// night it goes round under the land ahead.
+	const deep = -0.3 + 0.95 * Math.sin(Math.PI * turn);
+	const flat = Math.hypot(across, deep);
+	return [
+		(across / flat) * Math.cos(up),
+		Math.sin(up),
+		(deep / flat) * Math.cos(up),
+	];
+}
+
+/** Each chosen time of day as the sun's height, its way round, and the windows lit. */
 const times: Record<
 	Exclude<TrainTime, "auto">,
 	(highest: number) => [number, number, number]
@@ -243,8 +266,8 @@ const times: Record<
 	evening: () => [18, 0.78, 1],
 	sunset: () => [2, 0.97, 1],
 	dusk: () => [-5, 1, 1],
-	night: () => [-20, 0.75, 1],
-	midnight: () => [-30, 0.5, 0.45],
+	night: () => [-20, 1.25, 1],
+	midnight: () => [-30, 1.5, 0.45],
 };
 
 /** How long one spell of weather lasts, in minutes, and the share of it spent turning into the next. */
@@ -311,19 +334,17 @@ export function inputsOf(date: Date, choice: SceneryChoice): Inputs {
 		choice.season === "auto"
 			? seasonOf(date)
 			: { spring: 0.5, summer: 1.5, autumn: 2.5, winter: 3.5 }[choice.season];
-	const { length, highest } = sunOf(season);
+	const month = monthOf(date);
 	const weather =
 		choice.weather === "auto"
 			? weatherOn(date, season)
 			: { ...weathers[choice.weather] };
 	if (choice.time !== "auto") {
-		const [elevation, arc, lit] = times[choice.time](highest);
-		return { elevation, arc, season, lit, weather };
+		const [elevation, turn, lit] = times[choice.time](sunOf(season).highest);
+		return { elevation, turn, month, season, lit, weather };
 	}
 	const hour =
 		date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
-	const rise = 11.8 - length / 2;
-	const set = rise + length;
 	// From ten at night the lights go out one by one, and come back between five and seven.
 	const off =
 		hour >= 22
@@ -334,41 +355,24 @@ export function inputsOf(date: Date, choice: SceneryChoice): Inputs {
 					? 1 - (hour - 5) / 2
 					: 0;
 	const lit = 1 - 0.55 * off;
-	if (hour >= rise && hour <= set) {
-		const arc = (hour - rise) / length;
-		return {
-			elevation: Math.sin(Math.PI * arc) * highest,
-			arc,
-			season,
-			lit,
-			weather,
-		};
-	}
-	const night = 24 - length;
-	const since = (hour - set + 24) % 24;
-	// The night light sweeps back from where the sun set to where it will rise, without a jump.
-	return {
-		elevation: -Math.sin((Math.PI * since) / night) * 30,
-		arc: 1 - since / night,
-		season,
-		lit,
-		weather,
-	};
+	return { ...placeOf(season, hour), month, season, lit, weather };
 }
 
-/** Part way from `a` to `b`; the season the short way round the year. */
+/** Part way from `a` to `b`; the season, the sun and the month the short way round. */
 export function lerpInputs(a: Inputs, b: Inputs, t: number): Inputs {
 	const mixed = (x: number, y: number) => x + (y - x) * t;
-	let turn = b.season - a.season;
-	if (turn > 2) turn -= 4;
-	if (turn < -2) turn += 4;
+	const round = (x: number, y: number, whole: number) => {
+		const way = (((y - x + whole / 2) % whole) + whole) % whole;
+		return (((x + (way - whole / 2) * t) % whole) + whole) % whole;
+	};
 	const weather = { ...a.weather };
 	for (const key of Object.keys(weather) as (keyof Weather)[])
 		weather[key] = mixed(a.weather[key], b.weather[key]);
 	return {
 		elevation: mixed(a.elevation, b.elevation),
-		arc: mixed(a.arc, b.arc),
-		season: (a.season + turn * t + 4) % 4,
+		turn: round(a.turn, b.turn, 2),
+		month: round(a.month, b.month, 1),
+		season: round(a.season, b.season, 4),
 		lit: mixed(a.lit, b.lit),
 		weather,
 	};
@@ -536,18 +540,7 @@ function greyed(colour: Rgb, amount: number, level = 1): Rgb {
 
 /** Every colour and amount the window needs, from the numbers. */
 export function atmosphere(inputs: Inputs): Atmosphere {
-	const { elevation, arc, season, weather } = inputs;
-	const up = Math.max(elevation, 8) * (Math.PI / 180);
-	const across = -Math.cos(Math.PI * arc);
-	// The sun is behind the train for most of the day, so the walls facing the window take its
-	// light and their sides fall in shade; morning and evening it comes low from either side.
-	const deep = -0.3 + 0.95 * Math.sin(Math.PI * arc);
-	const flat = Math.hypot(across, deep);
-	const sun: Rgb = [
-		(across / flat) * Math.cos(up),
-		Math.sin(up),
-		(deep / flat) * Math.cos(up),
-	];
+	const { elevation, turn, month, season, weather } = inputs;
 	let index = 0;
 	while (index < keys.length - 2 && elevation > keys[index + 1]!.at) index++;
 	const a = keys[index]!;
@@ -562,36 +555,57 @@ export function atmosphere(inputs: Inputs): Atmosphere {
 		field: greyed(raw.field, 0.35),
 	};
 	const summer = Math.max(0, Math.cos((2 * Math.PI * (season - 1.5)) / 4));
-	const winter = Math.max(0, Math.cos((2 * Math.PI * (season - 3.5)) / 4));
 	const spring = Math.max(0, Math.cos((2 * Math.PI * (season - 0.5)) / 4));
 	const autumn = Math.max(0, Math.cos((2 * Math.PI * (season - 2.5)) / 4));
 	// Overcast: colour drains from the sky and the light, and the light comes from all round.
 	const grey = weather.cloud * weather.thick;
-	const dim = 1 - 0.3 * grey;
-	let skyTop = greyed(blend(a.top, b.top, t), grey * 0.85, dim);
-	let horizon = greyed(
-		blend(a.horizon, b.horizon, t),
-		grey * 0.8,
-		1 - 0.18 * grey,
-	);
-	// Summer skies a deeper blue on clear days; winter air a little cooler.
-	skyTop = blend(
-		skyTop,
-		[skyTop[0] * 0.85, skyTop[1] * 0.98, skyTop[2] * 1.08],
-		summer * (1 - grey),
-	);
-	const cool: Rgb = [0.95, 0.98, 1.04];
-	horizon = horizon.map((c, i) => c * (1 + (cool[i]! - 1) * winter)) as Rgb;
 	// Mist and spring haze whiten the far air.
 	const haze = Math.min(1, weather.fog * 0.9 + spring * 0.35 * (1 - grey));
-	const mist: Rgb = greyed(horizon, 1, 1.08);
-	horizon = blend(
-		horizon,
-		mist.map((c) => Math.min(0.86, c + 0.08)),
-		haze * 0.7,
+	const moon = moonOf(season, turn, month);
+	const sky = skyOf(
+		plainAir,
+		{
+			sun: towards(elevation, turn),
+			moon: towards(moon.elevation, moon.turn),
+			month,
+		},
+		{ grey, mist: haze, cloud: weather.cloud },
 	);
-	const clearSky = blend(a.sky, b.sky, t);
+	const light = lightOf(sky);
+	const bright = a.sky + (b.sky - a.sky) * t;
+	// The whole sky lights the land: what is overhead the most, but the glow low down too.
+	const whole = greyed(blend(light.top, light.horizon, 0.3), 0.2, 1);
+	const luma = whole[0] * 0.3 + whole[1] * 0.59 + whole[2] * 0.11;
+	const clearSky = whole.map((c) => (c * bright) / luma) as Rgb;
 	const skyAmbient = blend(clearSky, greyed(clearSky, 1, 1.38), grey * 0.75);
+	// The sun lights the land, then the glow where it went down; once that is gone the moon does,
+	// or without one, faintly, the whole night sky.
+	const down = Math.min(1, Math.max(0, -elevation / 7));
+	const glowing = Math.max(...light.horizon);
+	const bySun = blend(
+		greyed(light.sun, 0.12, 0.97),
+		light.horizon.map((c) => (c * 0.62) / glowing),
+		down,
+	);
+	const night = Math.min(1, Math.max(0, (-10 - elevation) / 8));
+	const moonlit = FULL_MOON * moonOn(sky);
+	const moonless = NO_MOON * (1 - moonOn(sky));
+	const byNight = elevation < -10;
+	// It comes round and changes its colour while there is next to none of it.
+	const toNight = Math.min(1, Math.max(0, (-8 - elevation) / 4));
+	const turned = toNight * toNight * (3 - 2 * toNight);
+	const lamps: LandLamps = {
+		sun: towards(Math.max(elevation, 8), turn),
+		moon: towards(Math.max(moon.elevation, 8), moon.turn),
+		bySun: 1 - turned,
+		byMoon: (turned * moonlit) / (moonlit + moonless),
+	};
+	const strength = byNight
+		? night * (moonlit + moonless)
+		: a.strength + (b.strength - a.strength) * t;
+	const glint = byNight
+		? moonlit / (moonlit + moonless)
+		: Math.min(1, Math.max(0, (elevation + 0.75) / 1.5));
 	const clearGround = blend(a.ground, b.ground, t);
 	const groundAmbient = blend(
 		clearGround,
@@ -600,12 +614,15 @@ export function atmosphere(inputs: Inputs): Atmosphere {
 	);
 	const clearAir = 1 + 0.15 * autumn - 0.2 * spring;
 	return {
-		sun,
+		sky,
+		sun: landLamp(lamps),
+		lamps,
 		elevation,
-		sunColour: greyed(blend(a.sun, b.sun, t), grey * 0.7),
-		sunStrength: (a.strength + (b.strength - a.strength) * t) * weather.sun,
-		skyTop,
-		horizon,
+		sunColour: greyed(blend(bySun, moonlight, turned), grey * 0.7),
+		sunStrength: strength * weather.sun,
+		glint,
+		skyTop: light.top,
+		horizon: light.horizon,
 		skyAmbient,
 		groundAmbient,
 		night: Math.min(1, Math.max(0, (3 - elevation) / 9)),

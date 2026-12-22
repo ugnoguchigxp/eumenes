@@ -85,13 +85,7 @@ export function createTrainShadows(
 		side: DoubleSide,
 	});
 
-	const treeWrappers = trees.map(({ mesh: src, shadow }) => {
-		const dst = new Mesh(src.geometry, shadow);
-		dst.frustumCulled = false;
-		dst.visible = src.visible;
-		casters.add(dst);
-		return { src, dst };
-	});
+	for (const { caster } of trees) casters.add(caster);
 	const solidWrappers = new Map<Mesh, Mesh>();
 
 	const focus = new Vector3(0, 0, OUT);
@@ -102,11 +96,7 @@ export function createTrainShadows(
 		update(distance: number, light: Atmosphere, nearbySolids: ShadowSource[]) {
 			if (!shadows.aim(light, focus, origin.set(distance, 0, 0))) return;
 
-			for (const entry of treeWrappers) {
-				entry.dst.geometry = entry.src.geometry;
-				entry.dst.visible = entry.src.visible;
-				entry.dst.position.copy(entry.src.position);
-			}
+			for (const { mesh, caster } of trees) caster.position.copy(mesh.position);
 
 			const active = new Set<Mesh>();
 			for (const source of nearbySolids) {

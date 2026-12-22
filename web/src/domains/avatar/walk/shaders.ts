@@ -266,7 +266,7 @@ void main() {
 	colour *= 1.0 + 0.3 * vRange.x * (smoothstep(-60.0, 60.0, relief) - 0.7);
 	float sheen = uWet * pow(1.0 - max(dot(view, shadeN), 0.0), 3.0) * 0.4;
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.8, sheen * 0.5);
-	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
+	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
 `;
 
@@ -335,7 +335,7 @@ void main() {
 	vec3 deep = mix(vec3(0.12, 0.2, 0.24), vec3(0.2, 0.3, 0.3), smoothstep(30.0, 2.0, vDepth)) * light;
 	vec3 colour = mix(deep, skyAt(r), clamp(fresnel + 0.25, 0.0, 1.0));
 	float glint = pow(max(dot(r, uSunDir), 0.0), 240.0) * 3.0 + pow(max(dot(r, uSunDir), 0.0), 20.0) * 0.12;
-	colour += uSunColour * min(glint * uSunStrength, 0.5) * (1.0 - uCloud * 0.85);
+	colour += uSunColour * min(glint * uSunStrength, 0.5) * uGlint * (1.0 - uCloud * 0.85);
 	vec3 bottom = vec3(0.6, 0.57, 0.48) * light;
 	colour = mix(bottom, colour, smoothstep(0.0, 1.6, vDepth));
 	// Surf: lines of foam that run in to the shore and fade.
@@ -344,7 +344,7 @@ void main() {
 	foam += (1.0 - smoothstep(0.0, 0.12, abs(fract(vDepth * 0.6 - uClock * 0.12) - 0.5) - 0.3)) * (1.0 - smoothstep(0.5, 3.0, vDepth)) * 0.4;
 	foam *= 0.75 + 0.25 * noise2(p * 0.8 + uClock * 0.3);
 	colour = mix(colour, vec3(0.86, 0.88, 0.88) * light, clamp(foam, 0.0, 1.0) * 0.7);
-	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
+	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
 `;
 
@@ -597,7 +597,7 @@ void main() {
 	float wetMirror = wetBase * (0.25 + 0.75 * pow(1.0 - max(dot(view, shadeN), 0.0), 4.0)) * (1.0 - snowy * 0.85) * step(0.5, n.y);
 	wetMirror *= (0.65 + 0.35 * smoothstep(0.4, 0.7, noise2(p / 2.0))) * (part < 0.5 ? 1.0 + 0.4 * tracks : 0.7) * mix(0.55, 1.0, sunVis);
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.7, clamp(wetMirror * 0.55, 0.0, 0.8));
-	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
+	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
 `;
 
@@ -654,7 +654,7 @@ void main() {
 		colour = vColour * (light + vec3(0.25) * max(dot(n, view), 0.0) * (0.3 + uNight));
 	}
 	colour = weathered(colour, n, view, light, 0.6);
-	gl_FragColor = vec4(sunFogged(colour, distance, view), 1.0);
+	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
 `;
 
@@ -677,6 +677,6 @@ varying vec2 vScreen;
 ${skyAlong}
 varying vec3 vRay;
 void main() {
-	gl_FragColor = vec4(skyAlong(normalize(vRay)), 1.0);
+	gl_FragColor = skyAlong(normalize(vRay));
 }
 `;
