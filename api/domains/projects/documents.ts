@@ -6,6 +6,8 @@ import {
 } from "../resources/contracts";
 import type { ProjectStore } from "./ports";
 import { requestState } from "./repository/sources";
+import { preparationTables } from "./repository/preparation";
+import type { PreparationDocument } from "./preparation";
 import {
 	PROJECT_DOCUMENT_KIND,
 	PROJECT_DOCUMENT_ADAPTER,
@@ -19,13 +21,15 @@ type Source = {
 	id: string;
 	projectId: string;
 	requestId: string;
-	versionId: string;
+	versionId: string | null;
 	currentVersionId: string | null;
+	currentPreparationId?: string;
 	createdAt: string;
 	status?: "completed" | "remaining";
 };
 
 function documentLabel(kind: DocumentKind, status?: Source["status"]) {
+	if (kind === "preparation") return "事前調査・設計";
 	return kind === "plan"
 		? "設計・実装計画書"
 		: status === "completed"
@@ -41,8 +45,24 @@ function metadata(
 	const separator = target.indexOf("-");
 	const kind = target.slice(0, separator);
 	const id = target.slice(separator + 1);
-	if (separator < 0 || (kind !== "plan" && kind !== "report") || !id)
-		return null;
+	if (separator < 0 || !id) return null;
+	if (kind === "preparation") {
+		if (!preparationTables(db)) return null;
+		const row = db
+			.query<Source, [string, string]>(
+				`SELECT d.id,d.project_id AS projectId,d.request_id AS requestId,d.created_at AS createdAt,
+			j.version_id AS versionId,r.version_id AS currentVersionId,
+			(SELECT newest.id FROM project_preparations newest
+			 WHERE newest.project_id=d.project_id AND newest.request_id=d.request_id
+			 ORDER BY newest.created_at DESC, newest.rowid DESC LIMIT 1) AS currentPreparationId
+			FROM project_preparations d
+			JOIN project_plan_jobs j ON j.id=d.id JOIN projects p ON p.id=d.project_id
+			JOIN project_requests r ON r.project_id=d.project_id AND r.id=d.request_id WHERE p.owner=? AND d.id=?`,
+			)
+			.get(owner, id);
+		return row ? { ...row, kind } : null;
+	}
+	if (kind !== "plan" && kind !== "report") return null;
 	const [row, duplicate] = db
 		.query<Source, [string, string]>(
 			kind === "plan"
@@ -74,10 +94,12 @@ export function projectDocumentSource(
 	if (!source) return null;
 	const { projectId, requestId, versionId } = source;
 	const request = requestState(db, projectId, requestId);
+	const current =
+		source.kind === "preparation"
+			? source.currentPreparationId === source.id
+			: source.currentVersionId === versionId;
 	const state: ProjectDocument["state"] =
-		request === "current" && source.currentVersionId !== versionId
-			? "superseded"
-			: request;
+		request === "current" && !current ? "superseded" : request;
 	return { ...source, state };
 }
 
@@ -89,13 +111,33 @@ export function projectDocumentInTransaction(
 	const source = projectDocumentSource(db, owner, target);
 	if (!source) return null;
 	const { projectId, id, kind, status, state } = source;
+	const preparation = (ref: string) => {
+		const row = db
+			.query<{ document: string }, [string, string]>(
+				"SELECT document FROM project_preparations WHERE project_id=? AND id=?",
+			)
+			.get(projectId, ref);
+		return row ? (JSON.parse(row.document) as PreparationDocument) : undefined;
+	};
+	if (kind === "preparation") {
+		const body = preparation(id);
+		return body ? { kind, state, preparation: body } : null;
+	}
 	if (kind === "plan") {
 		const row = db
 			.query<{ document: string }, [string, string]>(
 				"SELECT document FROM project_document_versions WHERE project_id=? AND id=?",
 			)
 			.get(projectId, id)!;
-		return { kind, state, plan: JSON.parse(row.document) as ProjectPlan };
+		const plan = JSON.parse(row.document) as ProjectPlan;
+		return {
+			kind,
+			state,
+			plan,
+			...(plan.preparation && {
+				preparation: preparation(plan.preparation.id),
+			}),
+		};
 	}
 	const row = db
 		.query<{ body: string }, [string, string]>(
@@ -161,7 +203,27 @@ export function conversationProjectDocuments(
 			ConversationResourcesResponse["resources"][number]
 		>();
 		const byMessage = new Map<string, string[]>();
-		for (const link of links(db, owner, conversationId)) {
+		const preparationLinks = preparationTables(db)
+			? db
+					.query<
+						{
+							messageId: string;
+							documentId: string;
+							kind: "preparation";
+							status: undefined;
+						},
+						[string, string]
+					>(
+						`SELECT d.message_id AS messageId,d.id AS documentId,'preparation' AS kind FROM project_preparations d
+				JOIN projects p ON p.id=d.project_id JOIN project_messages m ON m.id=d.message_id
+				WHERE p.owner=? AND m.conversation_id=?`,
+					)
+					.all(owner, conversationId)
+			: [];
+		for (const link of [
+			...links(db, owner, conversationId),
+			...preparationLinks,
+		]) {
 			const ref = projectDocumentTarget(link.kind, link.documentId);
 			const uri = formatResourceUri(PROJECT_DOCUMENT_KIND, ref);
 			resources.set(uri, {

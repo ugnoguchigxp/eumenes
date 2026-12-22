@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ProjectGoalProjection } from "./project-goals";
 import type {
 	GoalAccess,
 	GoalHost,
@@ -26,6 +27,7 @@ import {
 import { thoughtLimitReached } from "./goal-thought-budget";
 
 type WorkPorts = GoalReportSources & {
+	readonly project?: ProjectGoalProjection;
 	readonly store: Pick<SqliteStore, "read" | "write">;
 	readonly goals: GoalStore;
 	readonly progress: Pick<
@@ -164,6 +166,7 @@ function createGoalList(ports: WorkPorts) {
 					return { ...(mock ?? base), mode: "mock" };
 				}
 				const attempt = goals.goalAttemptsInTransaction(db, access, row).at(-1);
+				const project = ports.project?.status(db, row);
 				const permit = goals.goalPermitInTransaction(db, access, row);
 				const permits = goals.goalPermitsInTransaction(db, access, row);
 				return {
@@ -176,6 +179,7 @@ function createGoalList(ports: WorkPorts) {
 						state: row.phase,
 						...goalDecisionSummary(db, row, goal.revision),
 						reason:
+							project?.text ??
 							goalWaitReason(row) ??
 							row.state.problem ??
 							row.state.watch?.condition ??

@@ -50,6 +50,7 @@ import { createGoalNoteAdopter } from "./goal-note-adoption";
 import { createAgencyLlmPort } from "./llm-port";
 
 import type { GoalInference } from "./goal-adoption";
+import type { ProjectGoalProjection } from "./project-goals";
 
 type Inference = GoalInference &
 	Parameters<typeof createAgencyLlmPort>[0]["inference"] & {
@@ -246,6 +247,7 @@ type RegisteredGoalPorts = {
 	inference: Inference;
 	queue: GoalProgressPorts["queue"];
 	blocked: (db: Database, messageId: string) => boolean;
+	project?: ProjectGoalProjection;
 	capabilities: Capabilities;
 	workspaces: GoalWorkspaceRegistry;
 	supervision?: DevelopmentSupervisionService;
@@ -375,6 +377,7 @@ export function createRegisteredGoals(ports: RegisteredGoalPorts) {
 		};
 	};
 	progress = createGoalProgress({
+		projectOwned: (db, row) => !!ports.project?.status(db, row),
 		actionLimits: (db) => initiativeLimits(settings.inTransaction(db).agency),
 		...(ports.memoryChanges
 			? {

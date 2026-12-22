@@ -1,3 +1,4 @@
+import type { BarkKind } from "./bark";
 import type { Habit } from "./grow";
 import type { Falling, Foliage } from "./mesh";
 import type { SprayPicture } from "./sprays";
@@ -8,7 +9,6 @@ export const Kind = {
 	cedar: 1,
 	cherry: 2,
 	pine: 3,
-	bamboo: 4,
 	maple: 5,
 	birch: 6,
 	ginkgo: 7,
@@ -47,11 +47,12 @@ export type Look = {
 	/** How much light comes through the leaves. */
 	through: number;
 	bark: {
+		kind: BarkKind;
 		dark: Rgb;
 		pale: Rgb;
 		/** Furrows to a metre round the trunk and along it. */
 		grain: readonly [number, number];
-		/** Bands across (birch, cherry), plates (pine), and rings at the nodes (bamboo), 0 to 1. */
+		/** Bands across (birch, cherry), plates (pine), and optional rings at stem nodes, 0 to 1. */
 		bands: number;
 		plates: number;
 		rings: number;
@@ -80,6 +81,7 @@ export const single = { count: 1, apart: 0, lean: 0 } as const;
 
 /** Grey-brown bark in long furrows; other kinds change what differs. */
 export const furrowed = {
+	kind: "furrowed",
 	dark: [0.2, 0.185, 0.17],
 	pale: [0.42, 0.39, 0.35],
 	grain: [26, 2.2],

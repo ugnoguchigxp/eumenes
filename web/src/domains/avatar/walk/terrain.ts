@@ -351,14 +351,13 @@ const tallness: Record<Kind, number> = {
 	[Kind.cedar]: 18,
 	[Kind.cherry]: 9,
 	[Kind.pine]: 11,
-	[Kind.bamboo]: 12.5,
 	[Kind.maple]: 9.5,
 	[Kind.birch]: 12,
 	[Kind.ginkgo]: 13,
 	[Kind.larch]: 16,
 };
 
-/** Which tree grows where: pines along the sea, cedar plantations up the slopes, broadleaf woods between, a stand of bamboo now and then low down. */
+/** Which tree grows where: pines along the sea, cedar plantations up the slopes, broadleaf woods between. */
 function speciesAt(
 	world: World,
 	place: Place,
@@ -371,7 +370,6 @@ function speciesAt(
 		return Kind.pine;
 	const stand = world.noise(x / 160, z / 160, 3);
 	if (place.relief > 0.5 && stand > 0.55) return Kind.cedar;
-	if (ground < 160 && stand < 0.12 && place.sea < 0.5) return Kind.bamboo;
 	if (pick > 0.93 && place.relief < 0.9) return Kind.cherry;
 	if (ground > 1100 && pick > 0.4) return Kind.pine;
 	// Larch stands in blocks on the high ground, gold in autumn and bare in winter.

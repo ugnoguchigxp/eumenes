@@ -10,7 +10,11 @@ import {
 	type ProjectRunRef,
 	type ProjectTaskRef,
 } from "../../domains/development-supervision";
-import { workspaceLocks, type ProjectLock } from "../../domains/projects";
+import {
+	workspaceLocks,
+	recordProjectSessionTurn,
+	type ProjectLock,
+} from "../../domains/projects";
 import type {
 	ExecutionPort,
 	DirectoryBaseline,
@@ -34,11 +38,20 @@ type RepairFinding = {
 	check: string[];
 	exitCode: number;
 };
+export type TaskObservation = ClaudeObservation & {
+	turnEnded?: true;
+	sessionTurn?: { ref: string; turnId: string; input: string };
+};
 export type TaskRuntime = {
+	sessionAvailable?(ref: string): boolean;
+	closePlan?(sessionRef: string): Promise<boolean>;
 	available(
 		item: Item,
 		projectId: string,
-		source?: Pick<ProjectPlan, "sourceCommit" | "sourceDirectory">,
+		source?: Pick<
+			ProjectPlan,
+			"sourceCommit" | "sourceDirectory" | "preparation"
+		>,
 	): boolean;
 	start(
 		task: ProjectTaskRef,
@@ -49,11 +62,11 @@ export type TaskRuntime = {
 		edits: Handoff[],
 		authorized: () => boolean,
 		repair?: RepairFinding,
-	): Promise<ClaudeObservation>;
+	): Promise<TaskObservation>;
 	inspect(
 		task: ProjectTaskRef,
 		authorized: (request?: { id: string; tool: string }) => boolean,
-	): Promise<ClaudeObservation | null>;
+	): Promise<TaskObservation | null>;
 	editDigest?(task: ProjectTaskRef, path: string): string | undefined;
 	verificationBasis?(task: ProjectTaskRef): string | undefined;
 	stop(
@@ -103,13 +116,13 @@ const stoppedQuestion = z.strictObject({
 });
 function questionFromResult(
 	task: ProjectTaskRef,
-	observed: ClaudeObservation,
+	observed: TaskObservation,
 	until: number,
 ) {
 	if (
-		task.assignee !== "codex-cli" ||
+		(task.assignee !== "codex-cli" && !observed.turnEnded) ||
 		observed.state !== "finished" ||
-		!observed.managedExecutionStopped ||
+		(!observed.managedExecutionStopped && !observed.turnEnded) ||
 		!observed.summary ||
 		observed.structuredEvidence?.some(
 			({ kind }) => kind === "edit" || kind === "edit_conflict",
@@ -148,7 +161,7 @@ function observer({
 		run: ProjectRunRef,
 		task: ProjectTaskRef,
 		item: Item | undefined,
-		observation: ClaudeObservation | null,
+		observation: TaskObservation | null,
 	) {
 		const closed = await store.write((db) => {
 			const current = ledger.task(db, task.id);
@@ -177,6 +190,23 @@ function observer({
 				observation,
 				Math.min(parent.deadline, now() + 10 * 60_000),
 			);
+			const terminalTurn =
+				observation.managedExecutionStopped || observation.turnEnded;
+			const session = observation.sessionTurn;
+			if (
+				session &&
+				terminalTurn &&
+				material?.version.payload.preparation?.sessionRef === session.ref
+			)
+				recordProjectSessionTurn(
+					db,
+					session.ref,
+					task.executionId,
+					session.turnId,
+					observation.state,
+					now(),
+					session.input,
+				);
 			const q = observation.question ?? codexQuestion;
 			if (
 				q &&
@@ -216,7 +246,7 @@ function observer({
 							}
 						: {}),
 				});
-				if (observation.managedExecutionStopped) {
+				if (terminalTurn) {
 					ledger.update(
 						db,
 						current,
@@ -226,7 +256,7 @@ function observer({
 					return false;
 				}
 			}
-			if (!observation.managedExecutionStopped) {
+			if (!terminalTurn) {
 				if (observation.seq !== current.seq)
 					ledger.update(
 						db,
@@ -435,7 +465,7 @@ function projectStarter(
 				};
 			},
 		);
-		let observation: ClaudeObservation | null = null;
+		let observation: TaskObservation | null = null;
 		try {
 			observation = await runtime.start(
 				task,
@@ -506,11 +536,13 @@ export function createProjectExecution({
 		});
 	}
 	function available(version: ProjectVersion) {
-		const { tasks, sourceCommit, sourceDirectory } = version.payload;
+		const { tasks, sourceCommit, sourceDirectory, preparation } =
+			version.payload;
 		const checked = new Set<string>();
 		return tasks.every((item) => {
 			const verified = runtime.available(item, version.projectId, {
 				sourceCommit,
+				preparation,
 				sourceDirectory: checked.has(item.workspaceRef)
 					? undefined
 					: sourceDirectory,
@@ -520,6 +552,7 @@ export function createProjectExecution({
 		});
 	}
 	const port: ExecutionPort = {
+		sessionAvailable: runtime.sessionAvailable,
 		verifiedInTransaction: (_db, version) => available(version),
 		acceptInTransaction(db, { request, version }) {
 			return ledger.accept(
@@ -619,9 +652,12 @@ export function createProjectExecution({
 						task.questionId!,
 					),
 				);
-				if (task.assignee === "codex-cli") {
-					// This question was recorded only after the runner confirmed its stop.
-					// The durable row owns the wait, including after the runner evicts its output.
+				if (
+					task.assignee === "codex-cli" ||
+					snapshot.material?.version.payload.preparation
+				) {
+					// The prior turn is sealed. A new execution ID can send the answer
+					// to the same live session when the version binds one.
 					const advanced = await store.write((db) => {
 						const current = ledger.task(db, task.id);
 						const parent = ledger.byId(db, run.id);

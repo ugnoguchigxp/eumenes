@@ -1,369 +1,504 @@
 import { common } from "../climate/glsl";
 import { GROWN, KEPT } from "./mesh";
-import { SIDE, VARIANTS } from "./sprays";
+import { ATLAS_COLS, ATLAS_ROWS, SIDE } from "./sprays";
 
-const number = (n: number) => n.toFixed(4);
+const num = (n: number) => n.toFixed(4);
 
-/** What the near trees' surfaces and their shadows share: where a point stands, and how it sways. */
-const standing = /* glsl */ `
+export const SPECIES_TEX_W = 16;
+export const SPECIES_TEX_H = 12;
+
+export const IMPOSTOR_COLS = 16;
+export const IMPOSTOR_ROWS = 4;
+export const IMPOSTOR_W = 2048;
+export const IMPOSTOR_H = 1024;
+export const IMPOSTOR_CELL_W = IMPOSTOR_W / IMPOSTOR_COLS;
+export const IMPOSTOR_CELL_H = IMPOSTOR_H / IMPOSTOR_ROWS;
+export const IMPOSTOR_PAD = 4;
+
+/** Shared helpers reading per-model parameters from uSpeciesData (16 x 12 RGBA32F). */
+const speciesGlsl = /* glsl */ `
+uniform highp sampler2D uSpeciesData;
+vec4 spRow(float m, int row) {
+	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
+}
+`;
+
+const treeCommonVert = /* glsl */ `
 attribute vec4 aPart;
 attribute vec4 aStem;
-#ifndef PICTURE
+#ifndef IMPOSTOR
 attribute vec4 aTree;
 attribute vec4 aLook;
+#else
+uniform float uModelId;
 #endif
 uniform float uClock;
-uniform vec4 uPhase;
-/** Leaves and flowers: the first of their pictures (flowers: less than 0 where there are none). */
-uniform vec2 uLayers;
-varying vec2 vUv;
-/** Sprays: 1, when their leaves go, how well lit, a number of their own. Bark: 0, a number, lit, the way along. */
-varying vec4 vPart;
-/** Sprays: which picture; the tree's own number; its share of leaves gone and how far they have turned. */
-varying vec4 vSpray;
-
+${speciesGlsl}
 float own(float n) {
 	return fract(sin(n * 12.9898) * 43758.5453);
 }
-/** Branches and what grows on them give to the wind together, the far ends most. */
 vec3 swaying(vec3 at, float seed) {
 	float reach = length(at.xz) + 0.22 * max(at.y - 1.5, 0.0);
 	float t = uClock * 1.15 + seed;
 	float gust = sin(t + at.x * 0.35 + at.y * 0.16) + 0.45 * sin(t * 2.3 + at.z * 0.8);
-	return vec3(gust, -0.25 * abs(gust), 0.6 * gust) * 0.0095 * reach;
+	return vec3(gust, -0.25 * abs(gust), 0.6 * gust) * 0.009 * reach;
 }
-vec3 placed(vec4 tree, vec4 look, float grown) {
-	bool spray = aPart.x > 0.5;
-	vec3 from = spray ? aStem.xyz : position - aStem.xyz;
-	vec3 p = position;
-	if (spray) {
-		p = from + (position - from) * grown;
-		p += normal * sin(uClock * 3.3 + aPart.w * 40.0 + look.y) * 0.022 * uv.y;
-	}
-	p += swaying(from, look.y);
-	float c = cos(look.x);
-	float s = sin(look.x);
-	p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-	vUv = uv;
-	vPart = aPart;
-	// Trees of a kind keep a little apart through the year: none before the first leaf goes, nor
-	// after the last.
-	float apart = (own(look.y + 0.37) - 0.5) * 1.1;
-	float bare = uPhase.x + apart * uPhase.x * (1.0 - uPhase.x);
-	float turned = uPhase.y + apart * uPhase.y * (1.0 - uPhase.y);
-	bool flower = uLayers.y >= 0.0 && fract(aPart.w * 7.13) < uPhase.w;
-	float variant = floor(fract(aPart.w * 31.7) * ${number(VARIANTS)});
-	vSpray = vec4((flower ? uLayers.y : uLayers.x) + variant, look.y, flower ? 0.0 : bare, flower ? -1.0 : turned);
-	return p * tree.w + tree.xyz;
+vec3 varyPoint(vec3 p, float seed, out vec3 scaleTilt) {
+	#ifdef IMPOSTOR
+	scaleTilt = vec3(1.0, 1.0, 0.0);
+	return p;
+	#else
+	float sx = 0.9 + 0.2 * own(seed + 1.13);
+	float sz = 0.9 + 0.2 * own(seed + 2.71);
+	float tx = (own(seed + 4.07) - 0.5) * 0.1;
+	float tz = (own(seed + 5.93) - 0.5) * 0.1;
+	scaleTilt = vec3(sx, sz, tx);
+	return vec3(p.x * sx + tx * p.y, p.y, p.z * sz + tz * p.y);
+	#endif
+}
+vec3 rotY(vec3 v, float turn) {
+	float c = cos(turn);
+	float s = sin(turn);
+	return vec3(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
 }
 `;
 
-export const treeVertex = /* glsl */ `
-${standing}
-uniform vec2 uThin;
-varying vec3 vWorld;
-varying vec3 vNormal;
-/** Bark: from the axis out to here. */
-varying vec3 vOff;
-varying float vShade;
-varying float vHigh;
-void main() {
-#ifdef PICTURE
-	vec4 tree = vec4(0.0, 0.0, 0.0, 1.0);
-	vec4 look = vec4(0.0, 0.0, 1.0, 0.0);
-#else
-	vec4 tree = aTree;
-	vec4 look = aLook;
-#endif
-	float grown = 1.0;
-	// Bare twigs hide nothing behind them, so that every one drawn costs: far off fewer do.
-	float kept = mix(${number(KEPT)}, 0.2, smoothstep(0.92, 1.0, uPhase.x));
-#ifdef FULL
-	// Going away, the last-ranked sprays shrink to nothing and the others grow to cover for them,
-	// until what is left is the light model's.
-	vec3 foot = (modelMatrix * vec4(tree.xyz, 1.0)).xyz;
-	float far = smoothstep(uThin.x, uThin.y, length(cameraPosition.xz - foot.xz));
-	float last = mix(1.0, kept, far);
-	grown = mix(1.0, ${number(GROWN)}, far) * clamp(1.0 - (aStem.w - last) / 0.08, 0.0, 1.0);
-#elif !defined(PICTURE)
-	grown = clamp(1.0 - (aStem.w - kept) / 0.08, 0.0, 1.0);
-#endif
-	vec4 world = modelMatrix * vec4(placed(tree, look, grown), 1.0);
-	float c = cos(look.x);
-	float s = sin(look.x);
-	vWorld = world.xyz;
-	vNormal = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
-	vOff = aStem.xyz;
-	vShade = look.z;
-	vHigh = position.y;
-	gl_Position = projectionMatrix * viewMatrix * world;
-}
-`;
-
-/** A spray's picture with the leaves that are gone taken out: x the leaves' cover, y the twigs'. */
-const leaves = /* glsl */ `
-uniform highp sampler2DArray uSprays;
-varying vec2 vUv;
-varying vec4 vPart;
-varying vec4 vSpray;
-/** 0 for the leaf that goes first of all the tree's, 1 for the last. */
-float dueOf(vec4 picture) {
-	return vPart.y * 0.58 + picture.g * 0.42;
-}
-/** How many times the picture is halved here: 0 close by. */
-float levelOf() {
-	vec2 cell = vUv * ${number(SIDE)};
+const spraySampling = /* glsl */ `
+uniform highp sampler2D uSprays;
+float levelOf(vec2 uv) {
+	vec2 cell = uv * ${num(SIDE)};
 	vec2 dx = dFdx(cell);
 	vec2 dy = dFdy(cell);
 	return max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
 }
-vec2 coverOf(vec4 picture, float level) {
-	// Each leaf goes at its own time. Where a picture element holds many leaves their numbers have
-	// run together: there the spray thins evenly instead.
-	float soft = mix(0.012, 0.3, smoothstep(1.0, 4.0, level));
-	float gone = mix(-soft, 1.0 + soft, vSpray.z);
-	float kept = smoothstep(gone - soft, gone + soft, dueOf(picture));
-	// Thin twigs fade in the averaging, far off altogether; give them that back.
-	return vec2(picture.a * kept, picture.b * min(3.2, 1.0 + 0.15 * level + 0.032 * level * level * level));
+vec4 sampleSpray(float tileIndex, vec2 localUv, float lod) {
+	float clod = clamp(lod, 0.0, 7.0);
+	float pad = clod < 7.0 ? (0.5 * exp2(min(7.0, ceil(clod)))) / ${num(SIDE)} : 0.5;
+	vec2 uv = clamp(localUv, pad, 1.0 - pad);
+	vec2 tile = vec2(mod(tileIndex, ${num(ATLAS_COLS)}), floor(tileIndex / ${num(ATLAS_COLS)}));
+	return textureLod(uSprays, (tile + uv) / vec2(${num(ATLAS_COLS)}, ${num(ATLAS_ROWS)}), clod);
 }
 `;
 
-export const treeFragment = /* glsl */ `
-${common}
-${leaves}
-uniform vec4 uPhase;
-uniform vec3 uFresh;
-uniform vec3 uFull;
-uniform vec3 uTurn[3];
-uniform vec3 uFlower;
-uniform float uThrough;
-uniform vec3 uBarkDark;
-uniform vec3 uBarkPale;
-uniform vec3 uBarkUpper;
-/** Furrows round and along to a metre, bands, plates; rings, the height the upper colour takes over, the dark foot. */
-uniform vec4 uBark;
-uniform vec3 uBarkMore;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec3 vOff;
-varying float vShade;
-varying float vHigh;
-
-float own(float n) {
-	return fract(sin(n * 7.233) * 9127.31);
-}
-float noise3(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	vec4 low = vec4(hash(i), hash(i + vec3(1, 0, 0)), hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)));
-	vec4 high = vec4(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)));
-	vec4 m = mix(low, high, f.z);
-	return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
-}
-
-/**
- * How far the bark stands out here, 0 in a furrow to 1. Each finer grain comes in once the eye is
- * near enough for it to be a few picture elements wide ('step': how far q goes in one).
- */
-const mat3 askew = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
-float reliefOf(vec3 q, float step, float coarse) {
-	float h = coarse * 0.68 + 0.16;
-	// (Only those that show are worked out.)
-	float second = 1.0 - smoothstep(0.1, 0.24, step);
-	if (second > 0.0) h += (noise3(askew * q * 2.9 + 5.0) - 0.5) * 0.32 * second;
-	float third = 1.0 - smoothstep(0.035, 0.085, step);
-	if (third > 0.0) h += (noise3(askew * askew * q * 7.1 + 11.0) - 0.5) * 0.24 * third;
-	float fourth = 1.0 - smoothstep(0.012, 0.032, step);
-	if (fourth > 0.0) h += (noise3(askew * q * 17.0 + 3.0) - 0.5) * 0.12 * fourth;
-	return h;
-}
-vec3 barkOf(float distance, inout vec3 n) {
-	float radius = length(vOff);
-	float thin = 1.0 - smoothstep(0.012, 0.04, radius);
-	vec2 round = vOff.xz + vOff.y * vec2(0.7, -0.6);
-	float along = vPart.w;
-	vec3 colour = mix(uBarkDark, uBarkPale, 0.55);
-	float near = 1.0 - smoothstep(12.0, 32.0, distance);
-	if (near > 0.0) {
-		vec3 q = vec3(round * uBark.x + vPart.y * 17.0, along * uBark.y);
-		float coarse = noise3(q);
-		float relief = reliefOf(q, max(length(dFdx(q)), length(dFdy(q))), coarse);
-		float grain = smoothstep(0.2, 0.78, relief);
-		// The light catches the ridges: the surface tilts with the relief.
-		vec3 dx = dFdx(vWorld);
-		vec3 dy = dFdy(vWorld);
-		vec3 a = cross(dy, n);
-		vec3 b = cross(n, dx);
-		float area = dot(dx, a);
-		vec3 slope = sign(area) * (dFdx(relief) * a + dFdy(relief) * b);
-		float depth = 0.03 * near * smoothstep(0.02, 0.09, radius);
-		n = normalize(abs(area) * n - depth * slope);
-		vec3 furrowed = mix(uBarkDark, uBarkPale, grain);
-		// Dark cracks between plates.
-		float crack = 1.0 - smoothstep(0.0, 0.12, abs(coarse - 0.5));
-		furrowed *= 1.0 - 0.62 * crack * uBark.w;
-		// Short dark bands across.
-		if (uBark.z > 0.0) {
-			float band = smoothstep(0.62, 0.76, noise3(vec3(round * 7.0 + vPart.y * 9.0, along * 17.0)));
-			furrowed = mix(furrowed, uBarkDark * 0.42, band * uBark.z * 0.72);
-		}
-		colour = mix(colour, furrowed, near);
-	}
-	if (uBarkMore.y > 0.0) colour = mix(colour, uBarkUpper * (0.85 + 0.3 * colour.g / uBarkPale.g), smoothstep(uBarkMore.y * 0.55, uBarkMore.y * 1.3, vHigh));
-	// A culm's nodes: a pale ring with a dark line under it.
-	float node = abs(fract(along + 0.5) - 0.5);
-	float ring = uBarkMore.x * (1.0 - smoothstep(0.018, 0.05, node));
-	colour = mix(colour, vec3(0.62, 0.63, 0.5), ring * 0.7);
-	colour = mix(colour, uBarkUpper * 0.82, thin * (1.0 - uBarkMore.x));
-	return colour * (1.0 - uBarkMore.z * (1.0 - smoothstep(0.05, 1.5, vHigh + 0.3 * noise3(vec3(round * 9.0, vHigh * 3.0)))));
-}
-
-/** Green to the first colour, to the full one, to the last, each leaf at its own pace. */
-vec3 leafColour(float due, float mine) {
-	vec3 green = mix(uFull, uFresh, uPhase.z);
-	float at = vSpray.w * 1.5 - due * 0.5;
-	vec3 colour = mix(green, uTurn[0], smoothstep(0.0, 0.38, at));
-	colour = mix(colour, uTurn[1], smoothstep(0.3, 0.72, at));
-	colour = mix(colour, uTurn[2], smoothstep(0.92, 1.35, at));
-	// No two trees, nor two leaves, quite alike.
-#ifdef PICTURE
-	// (A picture is of no one tree: each card has its own share of this, see cardVertex.)
-	float tree = 0.5;
-#else
-	float tree = own(vSpray.y);
-#endif
-	float warm = (fract(mine * 11.0) - 0.5) * 0.16 + (tree - 0.5) * 0.14;
+const leafColorFn = /* glsl */ `
+vec3 leafColour(float modelId, float seed, float due, float mine) {
+	vec4 phase = spRow(modelId, 0);
+	vec3 freshCol = spRow(modelId, 1).rgb;
+	vec3 fullCol = spRow(modelId, 2).rgb;
+	vec3 t0 = spRow(modelId, 3).rgb;
+	vec3 t1 = spRow(modelId, 4).rgb;
+	vec3 t2 = spRow(modelId, 5).rgb;
+	float apart = (own(seed + 0.37) - 0.5) * 1.1;
+	float turned = phase.y + apart * phase.y * (1.0 - phase.y);
+	#ifdef IMPOSTOR
+	turned = phase.y;
+	float treeVar = 0.5;
+	#else
+	float treeVar = own(seed);
+	#endif
+	vec3 green = mix(fullCol, freshCol, phase.z);
+	float at = turned * 1.5 - due * 0.5;
+	vec3 colour = mix(green, t0, smoothstep(0.0, 0.38, at));
+	colour = mix(colour, t1, smoothstep(0.3, 0.72, at));
+	colour = mix(colour, t2, smoothstep(0.92, 1.35, at));
+	float warm = (fract(mine * 11.0) - 0.5) * 0.16 + (treeVar - 0.5) * 0.14;
 	return colour * vec3(1.0 + warm, 1.0 + warm * 0.25, 1.0 - warm * 0.7);
 }
+`;
 
+/** Opaque, FrontSide bark surface (no alpha-test, no discard, no spray texture). */
+export const barkVertex = /* glsl */ `
+${treeCommonVert}
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vAxis;
+varying vec2 vUv;
+varying float vLight;
+varying float vShade;
+varying float vHigh;
+varying float vModel;
+void main() {
+	vec4 tree = aTree;
+	vec4 look = aLook;
+	vec3 anchor = position - normal * aStem.w;
+	vec3 p = position + swaying(anchor, look.y);
+	vec3 st;
+	p = rotY(varyPoint(p, look.y, st), look.x);
+	vec4 world = modelMatrix * vec4(p * tree.w + tree.xyz, 1.0);
+	vec3 n = normalize(vec3(normal.x / st.x, normal.y, normal.z / st.y));
+	vWorld = world.xyz;
+	vNormal = rotY(n, look.x);
+	vAxis = rotY(normalize(aStem.xyz), look.x);
+	vUv = uv;
+	vLight = aPart.z;
+	vShade = look.z;
+	vHigh = position.y;
+	vModel = look.w;
+	gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+export const barkFragment = /* glsl */ `
+${common}
+${speciesGlsl}
+uniform highp sampler2DArray uBarkTex;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vAxis;
+varying vec2 vUv;
+varying float vLight;
+varying float vShade;
+varying float vHigh;
+varying float vModel;
 void main() {
 	vec3 n = normalize(vNormal);
 	vec3 toEye = cameraPosition - vWorld;
-	float distance = length(toEye);
-	vec3 view = toEye / distance;
-	vec4 picture = texture(uSprays, vec3(clamp(vUv, 0.002, 0.998), floor(vSpray.x + 0.5)));
-	float level = levelOf();
-	vec2 cover = coverOf(picture, level);
-	// Bare, the crown lets the light in.
-	float lit = mix(pow(vPart.z, 0.7), 1.0, 0.65 * vSpray.z);
+	float dist = length(toEye);
+	vec3 view = toEye / max(dist, 0.001);
+	vec4 r6 = spRow(vModel, 6);
+	vec4 r7 = spRow(vModel, 7);
+	vec4 r8 = spRow(vModel, 8);
+	vec4 r9 = spRow(vModel, 9);
+	vec4 r10 = spRow(vModel, 10);
+	vec4 tex = texture(uBarkTex, vec3(vUv, r6.w));
+	vec3 ax = normalize(vAxis);
+	vec3 t = cross(ax, n);
+	float tl = length(t);
+	t = tl > 0.001 ? t / tl : vec3(1.0, 0.0, 0.0);
+	vec3 b = normalize(cross(n, t));
+	vec2 nxy = tex.gb * 2.0 - 1.0;
+	float bump = mix(0.85, 0.22, smoothstep(12.0, 38.0, dist));
+	n = normalize(n + (t * nxy.x + b * nxy.y) * bump);
+	vec3 bark = mix(r7.rgb, r8.rgb, tex.r);
+	if (r10.x > 0.0) bark *= 1.0 - 0.58 * tex.a * r10.x;
+	if (r10.y > 0.0) bark = mix(bark, r7.rgb * 0.42, tex.a * r10.y * 0.72);
+	if (r9.w > 0.5) bark = mix(bark, vec3(0.62, 0.63, 0.5), tex.a * 0.65);
+	if (r8.w > 0.0) bark = mix(bark, r9.rgb * (0.84 + 0.32 * tex.r), smoothstep(r8.w * 0.55, r8.w * 1.3, vHigh));
+	bark *= 1.0 - r7.w * (1.0 - smoothstep(0.0, 1.6, vHigh));
+	vec4 phase = spRow(vModel, 0);
+	float lit = mix(pow(vLight, 0.72), 1.0, 0.6 * phase.x);
 	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-	float alpha = 1.0;
-	vec3 colour;
-	if (vPart.x > 0.5) {
-		float leaf = clamp(cover.x, 0.0, 1.0);
-		float twig = clamp(cover.y, 0.0, 1.0);
-		alpha = max(leaf, twig);
-#ifndef PICTURE
-		// Close by a crisp edge about as wide as a picture element, for the multisampling to cover;
-		// further off the leaves' own cover, each spray's a little different so that those one behind
-		// another do not leave the same gaps.
-		float crisp = clamp((alpha - 0.45) / max(fwidth(alpha), 0.0001) * 0.8 + 0.5, 0.0, 1.0);
-		float loose = alpha * (0.95 + 0.6 * fract(vPart.w * 57.3));
-		alpha = mix(crisp, loose, smoothstep(1.2, 3.0, level));
-		// Seen edge on a spray would be a hard line: let it go.
-		vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-		alpha *= smoothstep(0.02, 0.09, abs(dot(face, view)));
-#else
-		// A leaf hides what is behind it or is not there: half there, it would leave a hole in the crown.
-		alpha = leaf > twig ? step(0.5, alpha) : smoothstep(0.14, 0.86, alpha);
-#endif
-		if (alpha < 0.12) discard;
-		float sun = max(dot(n, uSunDir) * 0.86 + 0.14, 0.0) * uSunStrength * mix(0.12, 1.0, lit);
-		float shade = 0.32 + 0.68 * lit;
-		// (Fine twigs far off run together into a haze that takes the light all through.)
-		vec3 wood = uBarkUpper * mix(0.62, 1.0, smoothstep(2.0, 5.0, level)) * (sky * shade + uSunColour * sun * 0.8);
-		bool flower = vSpray.w < 0.0;
-		vec3 green = flower ? uFlower : leafColour(dueOf(picture), picture.g);
-		vec3 light = sky * shade + uSunColour * sun;
-		if (flower) {
-			// Petals scatter the light among them: a cloud of flowers is pale all through, its shade
-			// never deep nor as blue as the sky that lights it. Their hearts and buds are pinker.
-			green *= mix(vec3(0.94, 0.74, 0.79), vec3(1.0), smoothstep(0.42, 0.74, picture.r)) * (0.86 + 0.2 * picture.r);
-			vec3 even = mix(sky, vec3(dot(sky, vec3(0.3, 0.59, 0.11))), 0.6);
-			light = even * (1.4 + 0.1 * lit) + uSunColour * (sun * 0.42 + uSunStrength * 0.18);
-		} else green *= 0.42 + 0.72 * picture.r;
-		green *= vShade;
-		// Against the sun the leaves glow with what comes through them.
-		float against = pow(max(-dot(view, uSunDir), 0.0), 3.0);
-		float glow = uThrough * uSunStrength * (0.07 + 0.6 * against) * mix(0.2, 1.0, lit) * picture.r * (flower ? 0.3 : 1.0);
-		green = green * light + green * uSunColour * vec3(1.12, 1.06, 0.66) * glow;
-		// Snow on what lies open to the sky.
-		float snow = smoothstep(0.3, 0.8, n.y * 0.55 + picture.r * 0.35 + 0.3 * lit - 0.12) * uCover;
-		vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.9);
-		green = mix(green, white, snow * 0.9);
-		wood = mix(wood, white, snow * 0.45);
-		// Leaves lie over the twigs that bear them.
-		colour = mix(wood, green, leaf / max(max(leaf, twig), 0.001));
-	} else {
-		vec3 bark = barkOf(distance, n);
-		sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-		float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * mix(0.45, 1.0, lit);
-		float shade = (0.85 + 0.3 * lit) * (0.6 + 0.4 * smoothstep(-0.1, 1.2, vHigh));
-		vec3 light = sky * shade + uSunColour * sun;
-		colour = weathered(bark * vShade * light, n, view, light, 0.7);
-	}
-#ifdef PICTURE
-	gl_FragColor = vec4(colour * alpha, alpha);
-#else
-	gl_FragColor = vec4(fogged(colour, distance, view), alpha);
-#endif
+	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * mix(0.42, 1.0, lit);
+	float shade = (0.82 + 0.32 * lit) * (0.62 + 0.38 * smoothstep(-0.1, 1.2, vHigh));
+	vec3 light = sky * shade + uSunColour * sun;
+	vec3 colour = weathered(bark * vShade * light, n, view, light, 0.7);
+	gl_FragColor = vec4(fogged(colour, dist, view), 1.0);
 }
 `;
 
-export const treeShadowVertex = /* glsl */ `
-${standing}
+export const barkShadowVertex = /* glsl */ `
+${treeCommonVert}
 void main() {
-	gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(placed(aTree, aLook, 1.0), 1.0);
+	vec3 anchor = position - normal * aStem.w;
+	vec3 p = position + swaying(anchor, aLook.y);
+	vec3 st;
+	p = rotY(varyPoint(p, aLook.y, st), aLook.x);
+	gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p * aTree.w + aTree.xyz, 1.0);
 }
 `;
 
-export const treeShadowFragment = /* glsl */ `
-${leaves}
+export const barkShadowFragment = /* glsl */ `
 void main() {
-	if (vPart.x > 0.5) {
-		// The twigs as they are, without what coverOf adds for the eye: a bare crown's shade is thin.
-		vec4 picture = texture(uSprays, vec3(vUv, floor(vSpray.x + 0.5)));
-		if (max(coverOf(picture, levelOf()).x, picture.b * 1.6) < 0.45) discard;
-	}
 	gl_FragColor = vec4(1.0);
 }
 `;
 
-/**
- * A far tree: a card turned to the eye with its model's picture from the sheet that TreeKit.paint
- * draws. `uFrames[model]` is where the picture lies and how wide (half) and high it stands.
- */
+/** Alpha-to-coverage foliage surface with V-folded tight cutout cards and Castaño mipmaps. */
+export const foliageVertex = /* glsl */ `
+${treeCommonVert}
+uniform vec2 uThin;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec2 vUv;
+varying vec4 vPart;
+varying vec4 vSpray;
+varying float vShade;
+varying float vModel;
+void main() {
+	vec4 tree = aTree;
+	vec4 look = aLook;
+	vec4 phase = spRow(look.w, 0);
+	float grown = 1.0;
+	#ifdef FULL
+	vec3 foot = (modelMatrix * vec4(tree.xyz, 1.0)).xyz;
+	float far = smoothstep(uThin.x, uThin.y, length(cameraPosition.xz - foot.xz));
+	float last = mix(1.0, ${num(KEPT)}, far);
+	grown = mix(1.0, ${num(GROWN)}, far) * clamp(1.0 - (aStem.w - last) / 0.08, 0.0, 1.0);
+	#else
+	grown = clamp(1.0 - (aStem.w - ${num(KEPT)}) / 0.08, 0.0, 1.0);
+	#endif
+	vec3 from = aStem.xyz;
+	vec3 p = from + (position - from) * grown;
+	p += normal * sin(uClock * 3.3 + aPart.w * 40.0 + look.y) * 0.02 * uv.y;
+	p += swaying(from, look.y);
+	vec3 st;
+	p = rotY(varyPoint(p, look.y, st), look.x);
+	vec4 world = modelMatrix * vec4(p * tree.w + tree.xyz, 1.0);
+	vec3 n = normalize(vec3(normal.x / st.x, normal.y, normal.z / st.y));
+	float fStart = spRow(look.w, 3).w;
+	float fCount = spRow(look.w, 5).w;
+	float lStart = spRow(look.w, 2).w;
+	float lCount = spRow(look.w, 4).w;
+	bool flower = fStart >= 0.0 && fract(aPart.w * 7.13) < phase.w;
+	float variant = floor(fract(aPart.w * 31.7) * (flower ? fCount : lCount));
+	float apart = (own(look.y + 0.37) - 0.5) * 1.1;
+	float bare = phase.x + apart * phase.x * (1.0 - phase.x);
+	float turned = phase.y + apart * phase.y * (1.0 - phase.y);
+	vWorld = world.xyz;
+	vNormal = rotY(n, look.x);
+	vUv = uv;
+	vPart = aPart;
+	vSpray = vec4((flower ? fStart : lStart) + variant, look.y, flower ? 0.0 : bare, flower ? -1.0 : turned);
+	vShade = look.z;
+	vModel = look.w;
+	gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+export const foliageFragment = /* glsl */ `
+${common}
+${speciesGlsl}
+${spraySampling}
+float own(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+${leafColorFn}
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec2 vUv;
+varying vec4 vPart;
+varying vec4 vSpray;
+varying float vShade;
+varying float vModel;
+void main() {
+	float lod = levelOf(vUv);
+	vec4 pic = sampleSpray(floor(vSpray.x + 0.5), vUv, lod);
+	float due = vPart.y * 0.58 + pic.g * 0.42;
+	float soft = mix(0.015, 0.25, smoothstep(1.5, 5.0, lod));
+	float gone = mix(-soft, 1.0 + soft, vSpray.z);
+	float kept = smoothstep(gone - soft, gone + soft, due);
+	float leaf = clamp(pic.a * kept, 0.0, 1.0);
+	// Mild twigs only while foliage is visible (winter twigs are 3D geometry).
+	float twig = clamp(pic.b * (1.0 - smoothstep(0.6, 0.96, vSpray.z)), 0.0, 1.0);
+	float alpha = max(leaf, twig);
+	float crisp = clamp((alpha - 0.40) / max(fwidth(alpha), 0.04) + 0.5, 0.0, 1.0);
+	alpha = mix(crisp, smoothstep(0.18, 0.68, alpha), smoothstep(2.4, 5.5, lod));
+	vec3 toEye = cameraPosition - vWorld;
+	float dist = length(toEye);
+	vec3 view = toEye / max(dist, 0.001);
+	vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+	alpha *= smoothstep(0.06, 0.18, abs(dot(face, view)));
+	if (alpha < 0.14) discard;
+	vec3 n = normalize(vNormal);
+	float lit = mix(pow(vPart.z, 0.7), 1.0, 0.55 * vSpray.z);
+	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
+	float ndl = dot(n, uSunDir);
+	float wrap = max((ndl + 0.46) / 1.46, 0.0);
+	float sun = wrap * uSunStrength * mix(0.16, 1.0, lit);
+	float shade = 0.28 + 0.72 * lit;
+	bool flower = vSpray.w < 0.0;
+	vec3 baseCol = flower ? spRow(vModel, 6).rgb : leafColour(vModel, vSpray.y, due, pic.g);
+	vec3 light = sky * shade + uSunColour * sun;
+	if (flower) {
+		// Calibrated sakura exposure: pale pink-white sunlit tops, warm blush-pink shaded valleys.
+		baseCol *= mix(vec3(0.76, 0.54, 0.62), vec3(1.0, 0.94, 0.96), smoothstep(0.24, 0.82, pic.r));
+		vec3 even = mix(sky, vec3(dot(sky, vec3(0.3, 0.59, 0.11))), 0.5);
+		light = even * (0.58 + 0.34 * lit) + uSunColour * (sun * 0.46 + uSunStrength * 0.04);
+	} else {
+		baseCol *= 0.42 + 0.74 * pic.r;
+	}
+	baseCol *= vShade;
+	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
+	float through = spRow(vModel, 1).w;
+	vec3 backDir = normalize(uSunDir + n * 0.35);
+	float trans = pow(clamp(dot(view, -backDir), 0.0, 1.0), 3.0);
+	float sss = through * uSunStrength * (0.14 + 0.72 * trans) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
+	baseCol = baseCol * light + baseCol * uSunColour * vec3(1.12, 1.06, 0.68) * sss;
+	vec3 wood = spRow(vModel, 9).rgb * 0.7 * (sky * shade + uSunColour * sun * 0.75);
+	float snow = smoothstep(0.3, 0.8, n.y * 0.55 + pic.r * 0.35 + 0.3 * lit - 0.12) * uCover;
+	vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.9);
+	baseCol = mix(baseCol, white, snow * 0.9);
+	wood = mix(wood, white, snow * 0.45);
+	vec3 colour = mix(wood, baseCol, leaf / max(max(leaf, twig), 0.001));
+	gl_FragColor = vec4(fogged(colour, dist, view), alpha);
+}
+`;
+
+export const foliageShadowVertex = /* glsl */ `
+${treeCommonVert}
+varying vec2 vUv;
+varying float vDue;
+varying float vBare;
+varying float vTile;
+void main() {
+	vec3 from = aStem.xyz;
+	vec3 p = from + (position - from) * ${num(GROWN * 0.75)};
+	p += swaying(from, aLook.y);
+	vec3 st;
+	p = rotY(varyPoint(p, aLook.y, st), aLook.x);
+	vec4 phase = spRow(aLook.w, 0);
+	float lStart = spRow(aLook.w, 2).w;
+	float lCount = spRow(aLook.w, 4).w;
+	vUv = uv;
+	vDue = aPart.y;
+	vBare = phase.x;
+	vTile = lStart + floor(fract(aPart.w * 31.7) * lCount);
+	gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p * aTree.w + aTree.xyz, 1.0);
+}
+`;
+
+export const foliageShadowFragment = /* glsl */ `
+${spraySampling}
+varying vec2 vUv;
+varying float vDue;
+varying float vBare;
+varying float vTile;
+void main() {
+	vec4 pic = sampleSpray(floor(vTile + 0.5), vUv, 1.0);
+	float due = vDue * 0.58 + pic.g * 0.42;
+	if (pic.a * step(vBare, due) < 0.45) discard;
+	gl_FragColor = vec4(1.0);
+}
+`;
+
+/** GLSL3 MRT vertex/fragment shaders baking 4-view Albedo + LocalNormal/Lit/Kind impostors. */
+export const impostorBakeVertex = /* glsl */ `
+in vec4 aPart;
+in vec4 aStem;
+uniform float uModelId;
+uniform highp sampler2D uSpeciesData;
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vPart;
+out float vHigh;
+out vec4 vSpray;
+vec4 spRow(float m, int row) {
+	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
+}
+void main() {
+	vNormal = normal;
+	vUv = uv;
+	vPart = aPart;
+	vHigh = position.y;
+	vec4 phase = spRow(uModelId, 0);
+	float fStart = spRow(uModelId, 3).w;
+	float fCount = spRow(uModelId, 5).w;
+	float lStart = spRow(uModelId, 2).w;
+	float lCount = spRow(uModelId, 4).w;
+	bool flower = fStart >= 0.0 && fract(aPart.w * 7.13) < phase.w;
+	float variant = floor(fract(aPart.w * 31.7) * (flower ? fCount : lCount));
+	vSpray = vec4((flower ? fStart : lStart) + variant, 0.5, flower ? 0.0 : phase.x, flower ? -1.0 : phase.y);
+	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const impostorBakeFragment = /* glsl */ `
+precision highp float;
+precision highp sampler2DArray;
+#define IMPOSTOR 1
+uniform float uModelId;
+uniform highp sampler2D uSpeciesData;
+uniform highp sampler2D uSprays;
+uniform highp sampler2DArray uBarkTex;
+in vec3 vNormal;
+in vec2 vUv;
+in vec4 vPart;
+in float vHigh;
+in vec4 vSpray;
+layout(location = 0) out vec4 gAlbedo;
+layout(location = 1) out vec4 gNormal;
+vec4 spRow(float m, int row) {
+	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
+}
+float own(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+${leafColorFn}
+void main() {
+	vec3 n = normalize(vNormal);
+	if (vPart.x > 0.5) {
+		float clod = 0.0;
+		float pad = 0.5 / ${num(SIDE)};
+		vec2 uv = clamp(vUv, pad, 1.0 - pad);
+		float ti = floor(vSpray.x + 0.5);
+		vec2 tile = vec2(mod(ti, ${num(ATLAS_COLS)}), floor(ti / ${num(ATLAS_COLS)}));
+		vec4 pic = textureLod(uSprays, (tile + uv) / vec2(${num(ATLAS_COLS)}, ${num(ATLAS_ROWS)}), clod);
+		float due = vPart.y * 0.58 + pic.g * 0.42;
+		float leaf = pic.a * step(vSpray.z, due);
+		float twig = pic.b * (1.0 - smoothstep(0.6, 0.96, vSpray.z));
+		float alpha = max(leaf, twig);
+		if (alpha < 0.42) discard;
+		bool flower = vSpray.w < 0.0;
+		vec3 col = flower ? spRow(uModelId, 6).rgb : leafColour(uModelId, 0.5, due, pic.g);
+		if (flower) col *= mix(vec3(0.76, 0.54, 0.62), vec3(1.0, 0.94, 0.96), smoothstep(0.24, 0.82, pic.r));
+		else col *= 0.42 + 0.74 * pic.r;
+		vec3 wood = spRow(uModelId, 9).rgb * 0.7;
+		col = mix(wood, col, leaf / max(max(leaf, twig), 0.001));
+		float lit = mix(pow(vPart.z, 0.7), 1.0, 0.55 * vSpray.z);
+		gAlbedo = vec4(col, 1.0);
+		gNormal = vec4(n * 0.5 + 0.5, 0.55 + 0.45 * clamp(lit, 0.0, 1.0));
+	} else {
+		vec4 r6 = spRow(uModelId, 6);
+		vec4 r7 = spRow(uModelId, 7);
+		vec4 r8 = spRow(uModelId, 8);
+		vec4 r9 = spRow(uModelId, 9);
+		vec4 r10 = spRow(uModelId, 10);
+		vec4 tex = texture(uBarkTex, vec3(vUv, r6.w));
+		vec3 bark = mix(r7.rgb, r8.rgb, tex.r);
+		if (r10.x > 0.0) bark *= 1.0 - 0.58 * tex.a * r10.x;
+		if (r10.y > 0.0) bark = mix(bark, r7.rgb * 0.42, tex.a * r10.y * 0.72);
+		if (r9.w > 0.5) bark = mix(bark, vec3(0.62, 0.63, 0.5), tex.a * 0.65);
+		if (r8.w > 0.0) bark = mix(bark, r9.rgb * (0.84 + 0.32 * tex.r), smoothstep(r8.w * 0.55, r8.w * 1.3, vHigh));
+		bark *= 1.0 - r7.w * (1.0 - smoothstep(0.05, 1.4, vHigh));
+		float lit = pow(vPart.z, 0.72);
+		gAlbedo = vec4(bark, 1.0);
+		gNormal = vec4(n * 0.5 + 0.5, 0.05 + 0.45 * clamp(lit, 0.0, 1.0));
+	}
+}
+`;
+
+/** Far impostor card picking one of 4 horizontal baked views and relighting dynamically. */
 export const cardVertex = /* glsl */ `
 attribute vec4 aAt;
 attribute vec4 aKind;
 uniform vec4 uFrames[MODELS];
-uniform vec2 uCellUv;
-/** Nearer than this, or in this square of ground, another draws the tree. (Left unset they cut none.) */
 uniform float uCardNear;
 uniform vec4 uHole;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
 varying float vWarm;
+varying float vTurn;
+varying float vModel;
 void main() {
-	vec4 frame = uFrames[int(aKind.x + 0.5)];
+	float m = aKind.x;
+	vec4 frame = uFrames[int(m + 0.5)];
 	vec3 base = (modelMatrix * vec4(aAt.xyz, 1.0)).xyz;
 	vec3 toEye = cameraPosition - base;
 	if (length(toEye.xz) < uCardNear || (base.x > uHole.x && base.x < uHole.z && base.z > uHole.y && base.z < uHole.w)) {
 		gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 		return;
 	}
-	float wide = frame.z * 2.0 * aAt.w * (0.9 + 0.22 * fract(aKind.y * 0.618));
+	float turn = aKind.w;
+	float c = cos(turn);
+	float s = sin(turn);
+	// Camera horizontal direction in tree-local space to pick the matching cardinal view.
+	float lx = toEye.x * c + toEye.z * s;
+	float lz = -toEye.x * s + toEye.z * c;
+	float angle = atan(lx, lz);
+	float viewIdx = mod(floor(angle / 1.5707963 + 0.5) + 4.0, 4.0);
+	float cellIdx = floor(m + 0.5) * 4.0 + viewIdx;
+	float col = mod(cellIdx, ${num(IMPOSTOR_COLS)});
+	float row = floor(cellIdx / ${num(IMPOSTOR_COLS)});
+	float wide = frame.x * 2.0 * aAt.w * (0.9 + 0.2 * fract(aKind.y * 0.618));
 	vec3 right = normalize(vec3(toEye.z, 0.0, -toEye.x));
-	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * frame.w * aAt.w, 0.0);
-	float flip = step(0.5, fract(aKind.y * 0.37));
-	vec2 at = clamp(vec2(mix(position.x + 0.5, 0.5 - position.x, flip), position.y), 0.002, 0.998);
-	vUv = frame.xy + at * uCellUv;
+	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * frame.y * aAt.w, 0.0);
+	float u0 = (col * ${num(IMPOSTOR_CELL_W)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_W)};
+	float v0 = (row * ${num(IMPOSTOR_CELL_H)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_H)};
+	float uw = ${num(IMPOSTOR_CELL_W - 2 * IMPOSTOR_PAD)} / ${num(IMPOSTOR_W)};
+	float vh = ${num(IMPOSTOR_CELL_H - 2 * IMPOSTOR_PAD)} / ${num(IMPOSTOR_H)};
+	vUv = vec2(u0 + (position.x + 0.5) * uw, v0 + position.y * vh);
 	vWorld = world;
 	vShade = aKind.z;
-	// How warm this tree's green is, as leafColour has it.
 	vWarm = (fract(sin(aKind.y * 7.233) * 9127.31) - 0.5) * 0.14;
+	vTurn = turn;
+	vModel = m;
 	gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -371,18 +506,46 @@ void main() {
 export const cardFragment = /* glsl */ `
 ${common}
 uniform sampler2D uSheet;
+uniform sampler2D uSheetNormal;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
 varying float vWarm;
+varying float vTurn;
+varying float vModel;
 void main() {
-	vec4 picture = texture2D(uSheet, vUv);
-	if (picture.a < 0.05) discard;
+	vec4 albedo = texture2D(uSheet, vUv);
+	if (albedo.a < 0.25) discard;
+	vec4 enc = texture2D(uSheetNormal, vUv);
+	float cov = max(albedo.a, 0.25);
+	vec3 ln = clamp(enc.rgb / cov, 0.0, 1.0) * 2.0 - 1.0;
+	float lenN = length(ln);
+	ln = lenN > 0.05 ? ln / lenN : vec3(0.0, 1.0, 0.0);
+	float c = cos(vTurn);
+	float s = sin(vTurn);
+	vec3 n = normalize(vec3(ln.x * c - ln.z * s, ln.y, ln.x * s + ln.z * c));
+	float encA = enc.a / cov;
+	bool isLeaf = encA > 0.52;
+	float lit = clamp(isLeaf ? (encA - 0.55) / 0.45 : (encA - 0.05) / 0.45, 0.0, 1.0);
 	vec3 toEye = cameraPosition - vWorld;
-	float distance = length(toEye);
-	vec3 colour = picture.rgb / max(picture.a, 0.14);
-	colour *= vec3(1.0 + vWarm, 1.0 + vWarm * 0.25, 1.0 - vWarm * 0.7);
-	float alpha = clamp(picture.a * (1.0 + distance / 260.0), 0.0, 1.0);
-	gl_FragColor = vec4(fogged(colour * vShade, distance, toEye / distance), alpha);
+	float dist = length(toEye);
+	vec3 view = toEye / max(dist, 0.001);
+	vec3 baseCol = albedo.rgb / cov;
+	if (isLeaf) baseCol *= vec3(1.0 + vWarm, 1.0 + vWarm * 0.25, 1.0 - vWarm * 0.7);
+	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
+	float ndl = dot(n, uSunDir);
+	float sun = (isLeaf ? max((ndl + 0.4) / 1.4, 0.0) : max(ndl, 0.0)) * uSunStrength * mix(0.28, 1.0, lit);
+	float shade = isLeaf ? (0.38 + 0.62 * lit) : (0.76 + 0.28 * lit);
+	vec3 light = sky * shade + uSunColour * sun;
+	vec3 colour = baseCol * vShade * light;
+	if (isLeaf) {
+		float snow = smoothstep(0.32, 0.78, n.y * 0.6 + 0.3 * lit) * uCover;
+		vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.85);
+		colour = mix(colour, white, snow * 0.88);
+	} else {
+		colour = weathered(colour, n, view, light, 0.7);
+	}
+	float alpha = smoothstep(0.25, 0.56, albedo.a);
+	gl_FragColor = vec4(fogged(colour, dist, view), alpha);
 }
 `;

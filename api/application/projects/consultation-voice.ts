@@ -16,7 +16,7 @@ export function consultationVoice(
 	return {
 		...service,
 		submitVoice(input, subject, ids, link) {
-			if (!input.viewing?.screen)
+			if (!input.viewing?.screen && !host.conversationEnabled())
 				return service.submitVoice(input, subject, ids, link);
 			if (
 				input.conversationId !== "main" ||
@@ -70,7 +70,8 @@ export function consultationVoice(
 			host.get(id) ? host.subscribe(id, fn) : service.subscribeProgress(id, fn),
 		subscribeAnswerStream: (id, fn) =>
 			host.get(id) ? () => {} : service.subscribeAnswerStream(id, fn),
-		stopReply: (id) => (host.get(id) ? host.cancel(id) : service.stopReply(id)),
+		stopReply: (id) =>
+			host.get(id) ? host.stopReply(id) : service.stopReply(id),
 		recordHeardInTransaction(db, id, heard, text, playback) {
 			if (!host.heard(db, id, heard === "full"))
 				service.recordHeardInTransaction(db, id, heard, text, playback);

@@ -1,28 +1,42 @@
+import { buildBarkData } from "./bark";
+import { cherry, ginkgo, maple, oak } from "./broadleaves";
+import { cedar, hinoki, pine } from "./conifers";
 import { grow } from "./grow";
-import { buildTree, type TreeModel } from "./mesh";
 import type { Species } from "./kinds";
+import { buildTree, type TreeModel } from "./mesh";
 import { species } from "./species";
 import {
 	paintSprays,
-	VARIANTS,
+	type MipLevel,
 	type SprayKind,
 	type SprayPicture,
 } from "./sprays";
 
-/** Everything the trees are drawn from, made once for the page and kept: the models and their sprays' pictures. */
+/** Everything the trees are drawn from, made once per page and reused across scenes. */
 export type TreeStock = {
 	models: readonly TreeModel[];
-	sprays: Uint8Array<ArrayBuffer>;
-	/** For each model, the first layer of its leaves' pictures and of its flowers' (-1 for none). */
-	layers: readonly (readonly [leaves: number, flowers: number])[];
+	sprays: MipLevel[];
+	bark: Uint8Array<ArrayBuffer>;
+	/** For each model: [leafTileStart, leafTileCount, flowerTileStart, flowerTileCount]. */
+	layers: readonly (readonly [number, number, number, number])[];
 };
 
-/** One model, grown and built. */
 export const growTree = (s: Species) =>
 	buildTree(grow(s.habit, s.seed), s.habit, s.foliage, s.falling, s.seed);
 
-/** Lets the page draw and answer between two pieces of work. */
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve));
+
+/** The 8 most prominent spray pictures receive a 3rd variation (8*3 + 3*2 = 30 <= 32 atlas tiles). */
+const threeVariantPictures = new Set<SprayPicture>([
+	oak.spray,
+	cherry.spray,
+	cherry.flowers!,
+	cedar.spray,
+	hinoki.spray,
+	pine.spray,
+	maple.spray,
+	ginkgo.spray,
+]);
 
 async function make(): Promise<TreeStock> {
 	const models: TreeModel[] = [];
@@ -30,22 +44,37 @@ async function make(): Promise<TreeStock> {
 		models.push(growTree(s));
 		await pause();
 	}
+	const bark = buildBarkData();
+	await pause();
+
 	const kinds: SprayKind[] = [];
-	const place = (picture: SprayPicture, s: Species) => {
-		let at = kinds.findIndex((kind) => kind.picture === picture);
-		if (at < 0)
-			at =
-				kinds.push({ picture, long: s.foliage.long, wide: s.foliage.wide }) - 1;
-		return at * VARIANTS;
+	const offsets = new Map<SprayPicture, readonly [number, number]>();
+	let nextTile = 0;
+	const register = (picture: SprayPicture, s: Species) => {
+		const existing = offsets.get(picture);
+		if (existing) return existing;
+		const variants = threeVariantPictures.has(picture) ? 3 : 2;
+		const entry = [nextTile, variants] as const;
+		offsets.set(picture, entry);
+		kinds.push({
+			picture,
+			long: s.foliage.long,
+			wide: s.foliage.wide,
+			variants,
+		});
+		nextTile += variants;
+		return entry;
 	};
-	const layers = species.map(
-		(s) => [place(s.spray, s), s.flowers ? place(s.flowers, s) : -1] as const,
-	);
-	return { models, layers, sprays: await paintSprays(kinds, pause) };
+	const layers = species.map((s) => {
+		const [lStart, lCount] = register(s.spray, s);
+		const [fStart, fCount] = s.flowers ? register(s.flowers, s) : [-1, 0];
+		return [lStart, lCount, fStart, fCount] as const;
+	});
+	const sprays = await paintSprays(kinds, pause);
+	return { models, sprays, bark, layers };
 }
 
 let stock: Promise<TreeStock> | undefined;
-/** The trees, a model at a time so that the page is never held up; kept for the next scene. */
 export function treeStock() {
 	stock ??= make().catch((error: unknown) => {
 		stock = undefined;

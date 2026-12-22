@@ -13,6 +13,7 @@ import type { Options, ExecutionPort } from "./ports";
 import type { createProjectScreens } from "./screens";
 import type { createProjectFolders } from "./folders";
 import { digestOf } from "./plan";
+import { planningCanStart } from "./preparation";
 import * as rows from "./repository";
 import * as adopted from "./repository/adopted";
 import * as records from "./repository/consultations";
@@ -20,6 +21,9 @@ import { stale } from "./repository/consultations";
 import { requirementsQuestionId } from "./repository/requirements";
 import * as results from "./repository/results";
 import { requestState } from "./repository/sources";
+import { preparationProgress } from "./repository/preparation-progress";
+import { describePlan, describePreparation } from "./preparation-status";
+import { pendingFolder } from "./repository/pending-folder";
 import type {
 	ConsultationAction,
 	ConsultationOrigin,
@@ -31,6 +35,7 @@ type ContextOptions = {
 	screens: ReturnType<typeof createProjectScreens>;
 	folders: ReturnType<typeof createProjectFolders>;
 	execution?: ExecutionPort;
+	preparationEnabled?: boolean;
 	now: NonNullable<Options["now"]>;
 };
 type Candidate = {
@@ -80,16 +85,26 @@ function routeCandidates({ screens, now }: ContextOptions) {
 		for (const p of rows.listProjects(db, owner)) {
 			for (const r of rows.requests(db, p.id)) {
 				if (requestState(db, p.id, r.id) !== "current") continue;
+				if (o.conversationEntry && r.conversationId !== conversationId)
+					continue;
 				const pending = results.pendingQuestion(db, p.id, r.id, now())
 					? "answer"
 					: requirementsQuestionId(db, p.id, r.id)
 						? "requirements"
-						: r.presentationId &&
-							  !rows.decisionByPresentation(db, r.presentationId)
-							? "decision"
-							: undefined;
+						: o.conversationEntry && pendingFolder(db, owner, r)
+							? "folder"
+							: r.presentationId &&
+								  !rows.decisionByPresentation(db, r.presentationId)
+								? "decision"
+								: undefined;
 				choices.push({
-					ref: "request-" + key(r),
+					ref:
+						"request-" +
+						key(
+							o.conversationEntry
+								? [r.projectId, r.id, r.contactGeneration]
+								: r,
+						),
 					title: p.title,
 					projectId: p.id,
 					requestId: r.id,
@@ -136,7 +151,7 @@ function routeCandidates({ screens, now }: ContextOptions) {
 						projectId: pid,
 						requestId: rid,
 						...("state" in target && target.state !== "current"
-							? { oldVersion: target.versionId }
+							? { oldVersion: target.versionId ?? undefined }
 							: {}),
 						...("taskId" in target ? { task: target.taskId } : {}),
 						...("folderId" in target && target.folderId
@@ -303,10 +318,16 @@ function resolveDestination(
 	if (route.selectionOnly && (!target?.selected || thread))
 		rejectConsultation("invalid_selection");
 	if (
+		route.progressOnly &&
+		(!o.conversationEntry || !target?.contact || thread)
+	)
+		rejectConsultation("invalid_selection");
+	if (
 		!clarify &&
 		target &&
 		!target.thread &&
 		!route.selectionOnly &&
+		!route.progressOnly &&
 		(!route.targetEvidence?.trim() || !input.includes(route.targetEvidence))
 	)
 		rejectConsultation("quote_mismatch");
@@ -377,72 +398,98 @@ function destinationReply(
 			? { kind: "resolve" as const, targets, text: resolution }
 			: null;
 }
-function describePlan(
+function projectState(
+	{ execution, folders, now }: ContextOptions,
 	db: Database,
-	request: ReturnType<typeof rows.readRequest>,
-	conversationId: string,
-	{
-		old,
-		planning,
-		accepted,
-		running,
-		reported,
-		decision,
-		canDecide,
-		currentPlan,
-	}: {
-		old: boolean;
-		planning: boolean;
-		accepted: boolean;
-		running: boolean;
-		reported: boolean;
-		decision?: string | null;
-		canDecide: boolean;
-		currentPlan: boolean;
-	},
+	owner: string,
+	destination: ReturnType<typeof resolveDestination>,
 ) {
-	const versions = request ? rows.versions(db, request.projectId) : [];
-	const currentIndex = versions.findIndex((v) => v.id === request?.versionId);
-	const currentVersion =
-		currentIndex < 0 ? undefined : versions.length - currentIndex;
-	const edition = currentVersion ? "第" + currentVersion + "版" : null;
-	return !request
-		? null
-		: [
-				old ? "表示中の計画は旧版です。現行版を確認してください。" : "",
-				edition
-					? request.presentationId
-						? edition + "を提示済みです。"
-						: edition + "が作成済みです。"
-					: request.versionId
-						? "現行版を確認できません。"
-						: planning
-							? ""
-							: "現行の計画はありません。",
-				planning ? "計画を作成中です。" : "",
-				accepted
-					? running
-						? "実行中です。"
-						: reported
-							? "担当から報告があります。"
-							: "実行を受け付けました。"
-					: decision === "hold"
-						? "保留中です。再提示を依頼できます。"
-						: decision === "decline"
-							? "実装を見送りました。"
-							: request.conversationId !== conversationId
-								? "別の会話が窓口です。"
-								: canDecide && !stopped(db)
-									? "実装は了承待ちです。"
-									: edition && !old && !planning
-										? !currentPlan
-											? "現在の要望・作業先と提示を確認し、必要なら再計画してください。"
-											: "この状態では開始できません。"
-										: "",
-			].join("");
+	const { all, project, request, old } = destination;
+	const version = request
+		? rows
+				.versions(db, request.projectId)
+				.find((v) => v.id === (old ?? request.versionId))
+		: undefined;
+	const items = request ? adopted.effective(db, request) : [];
+	const workspace = request
+		? folders.selected(db, owner, request.projectId, request.id)?.workspaceRef
+		: undefined;
+	const tasks = request
+		? (execution
+				?.activeInTransaction(db, request.projectId)
+				.filter((t) => t.requestId === request.id) ?? [])
+		: [];
+	const changes =
+		workspace && project
+			? execution?.changesInTransaction?.(db, project.id, workspace)
+			: undefined;
+	const reports = request
+		? results
+				.reports(db, request.projectId)
+				.filter(
+					(r) => r.requestId === request.id && (!old || r.versionId === old),
+				)
+				.map((r) => ({
+					...r,
+					conditions: results.reportConditions(db, r.id),
+				}))
+		: [];
+	const question = request
+		? results.pendingQuestion(db, request.projectId, request.id, now())
+		: null;
+	const requirements = request
+		? requirementsQuestionId(db, request.projectId, request.id)
+		: null;
+	const decision = request?.presentationId
+		? rows.decisionByPresentation(db, request.presentationId)?.decision
+		: null;
+	const accepted = request && rows.executionAccepted(db, request);
+	const preparingJob = request
+		? db
+				.query<{ id: string }, [string, string]>(
+					"SELECT id FROM project_plan_jobs WHERE project_id=? AND request_id=? AND status IN ('queued','running')",
+				)
+				.get(request.projectId, request.id)?.id
+		: undefined;
+	const planning = !!preparingJob;
+	const currentPlan =
+		!!request &&
+		!!version &&
+		!!request.presentationId &&
+		adopted.current(db, request, workspace);
+	const canDecide =
+		currentPlan &&
+		!decision &&
+		!planning &&
+		!all.some((c) => c.selected && c.oldVersion);
+	const continuation = version?.payload.preparation;
+	const canStart =
+		canDecide &&
+		!!request &&
+		!!version &&
+		planningCanStart(version.payload, now(), request.contactGeneration) &&
+		(!continuation || !!execution?.sessionAvailable?.(continuation.sessionRef));
+	return {
+		version,
+		items,
+		workspace,
+		tasks,
+		changes,
+		reports,
+		question,
+		requirements,
+		decision,
+		accepted,
+		preparingJob,
+		planning,
+		currentPlan,
+		canDecide,
+		canStart,
+	};
 }
+
 export function consultationContext(deps: ContextOptions) {
-	const { folders, execution, now } = deps;
+	const { folders, now } = deps;
 	const candidates = routeCandidates(deps);
 	function inspect(
 		db: Database,
@@ -451,11 +498,18 @@ export function consultationContext(deps: ContextOptions) {
 		route: ConsultationRoute,
 	) {
 		const { owner, conversationId, intakeId } = o;
+		const destination = resolveDestination(
+			deps,
+			candidates,
+			db,
+			o,
+			gate,
+			route,
+		);
 		const {
 			state,
 			input,
 			shown,
-			all,
 			chosen,
 			clarify,
 			resolve,
@@ -465,66 +519,35 @@ export function consultationContext(deps: ContextOptions) {
 			project,
 			request,
 			old,
-		} = resolveDestination(deps, candidates, db, o, gate, route);
-		const version = request
-			? rows
-					.versions(db, request.projectId)
-					.find((v) => v.id === (old ?? request.versionId))
-			: undefined;
-		const items = request ? adopted.effective(db, request) : [];
-		const workspace = request
-			? folders.selected(db, owner, request.projectId, request.id)?.workspaceRef
-			: undefined;
-		const tasks = request
-			? (execution
-					?.activeInTransaction(db, request.projectId)
-					.filter((t) => t.requestId === request.id) ?? [])
-			: [];
-		const changes =
-			workspace && project
-				? execution?.changesInTransaction?.(db, project.id, workspace)
-				: undefined;
-		const reports = request
-			? results
-					.reports(db, request.projectId)
-					.filter(
-						(r) => r.requestId === request.id && (!old || r.versionId === old),
-					)
-					.map((r) => ({
-						...r,
-						conditions: results.reportConditions(db, r.id),
-					}))
-			: [];
-		const question = request
-			? results.pendingQuestion(db, request.projectId, request.id, now())
-			: null;
-		const requirements = request
-			? requirementsQuestionId(db, request.projectId, request.id)
-			: null;
-		const decision = request?.presentationId
-			? rows.decisionByPresentation(db, request.presentationId)?.decision
-			: null;
-		const accepted = request && rows.executionAccepted(db, request);
-		const planning = request
-			? !!db
-					.query(
-						"SELECT id FROM project_plan_jobs WHERE project_id=? AND request_id=? AND status IN ('queued','running')",
-					)
-					.get(request.projectId, request.id)
-			: false;
-		const currentPlan =
-			!!request &&
-			!!version &&
-			!!request.presentationId &&
-			adopted.current(db, request, workspace);
-		const canDecide =
-			currentPlan &&
-			!decision &&
-			!planning &&
-			!all.some((c) => c.selected && c.oldVersion);
+		} = destination;
+		const {
+			version,
+			items,
+			workspace,
+			tasks,
+			changes,
+			reports,
+			question,
+			requirements,
+			decision,
+			accepted,
+			preparingJob,
+			planning,
+			currentPlan,
+			canDecide,
+			canStart,
+		} = projectState(deps, db, owner, destination);
 		const targetRef = target?.ref ?? "new";
+		const folderWait =
+			request && o.conversationEntry ? pendingFolder(db, owner, request) : null;
 		const actions: ConsultationAction[] = [];
-		if (!clarify && !resolve && !old && !route.selectionOnly) {
+		if (
+			!clarify &&
+			!resolve &&
+			!old &&
+			!route.selectionOnly &&
+			!route.progressOnly
+		) {
 			if (request && request.conversationId !== conversationId)
 				actions.push("move");
 			else {
@@ -533,10 +556,17 @@ export function consultationContext(deps: ContextOptions) {
 					if (!accepted && !request.versionId) actions.push("link");
 					if (request.versionId && !planning) actions.push("revise");
 					if (question) actions.push("answer");
-					if (accepted && tasks.length) actions.push("cancel");
+					if (
+						(accepted && tasks.length) ||
+						((preparingJob || folderWait) && o.conversationEntry)
+					)
+						actions.push("cancel");
 					if (!accepted && currentPlan) {
 						if (decision === "hold") actions.push("present");
-						if (canDecide) actions.push("approve", "hold", "decline");
+						if (canDecide) {
+							if (canStart) actions.push("approve");
+							actions.push("hold", "decline");
+						}
 					}
 				}
 			}
@@ -625,29 +655,46 @@ export function consultationContext(deps: ContextOptions) {
 					]
 				: []),
 		];
-		const planState = describePlan(db, request, conversationId, {
+		const progress =
+			request && preparationProgress(db, owner, conversationId, request.id);
+		const executionState = describePlan(db, request, conversationId, {
 			old: !!old,
 			planning,
 			accepted: !!accepted,
 			running: tasks.length > 0,
 			reported: reports.length > 0,
 			decision,
-			canDecide,
+			canDecide: canStart,
 			currentPlan,
 		});
-		const control = destinationReply(
-			chosen,
-			targets,
-			clarify,
-			resolve,
-			project,
-			planState,
-			tasks.length > 0,
-		);
+		const planState =
+			progress && !old && !accepted && !decision
+				? describePreparation(progress, executionState)
+				: folderWait
+					? "事前準備に使う登録済み作業フォルダーの指定を待っています。"
+					: executionState;
+		const control =
+			route.progressOnly && planState
+				? { kind: "view" as const, targets, text: planState }
+				: destinationReply(
+						chosen,
+						targets,
+						clarify,
+						resolve,
+						project,
+						planState,
+						tasks.length > 0,
+					);
 		const protectedView =
 			!!route.selectionOnly ||
+			!!route.progressOnly ||
 			!!(request && request.conversationId !== conversationId);
+		const registeredGoals =
+			o.conversationEntry && !route.progressOnly ? gate.goals?.(o) : undefined;
 		const data = {
+			...(deps.preparationEnabled && { preparationEnabled: true }),
+			...(o.conversationEntry && { conversationEntry: true }),
+			...(registeredGoals && { registeredGoals }),
 			planState,
 			input: { ref: intakeId, text: input },
 			targetRef,
@@ -701,6 +748,8 @@ export function consultationContext(deps: ContextOptions) {
 		};
 		return {
 			data,
+			preparingJob,
+			folderWait,
 			documents,
 			request,
 			version,
@@ -714,7 +763,7 @@ export function consultationContext(deps: ContextOptions) {
 			targets,
 			stamp: key([
 				digest,
-				{ ...data, folders: undefined },
+				{ ...data, folders: undefined, registeredGoals: undefined },
 				documents,
 				shown,
 				control,

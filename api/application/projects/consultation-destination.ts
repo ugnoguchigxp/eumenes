@@ -51,13 +51,20 @@ function group(candidates: Candidates) {
 	return result;
 }
 const proof = z.string().min(1).max(4000);
-export function destinations(items: Candidates, explicit: boolean) {
+export function destinations(
+	items: Candidates,
+	explicit: boolean,
+	conversation = false,
+) {
 	const refs = (filter: (c: Candidate) => boolean) =>
 		items.filter(filter).map((c) => c.ref);
 	const threads = refs((c) => !!c.thread);
 	const open = refs((c) => !!c.thread && !c.thread.requestId);
 	const targets = refs((c) => !c.thread && !c.ambiguous && !!c.requestId);
 	const current = refs((c) => !!c.selected && !!c.requestId);
+	const progress = conversation
+		? refs((c) => !c.thread && !!c.requestId && !!c.contact && !c.ambiguous)
+		: [];
 	const bind = refs(
 		(c) =>
 			!!c.requestId &&
@@ -88,6 +95,14 @@ export function destinations(items: Candidates, explicit: boolean) {
 			: []),
 		...(current.length
 			? [z.strictObject({ kind: z.literal("view"), target: z.enum(current) })]
+			: []),
+		...(progress.length
+			? [
+					z.strictObject({
+						kind: z.literal("progress"),
+						target: z.enum(progress),
+					}),
+				]
 			: []),
 		...(open.length && bind.length
 			? [
@@ -127,6 +142,8 @@ export function destinations(items: Candidates, explicit: boolean) {
 				return { ...base, targetRefs: [d.target], targetEvidence: d.evidence };
 			case "view":
 				return { ...base, targetRefs: [d.target], selectionOnly: true };
+			case "progress":
+				return { ...base, targetRefs: [d.target], progressOnly: true };
 			case "bind":
 				return {
 					...base,

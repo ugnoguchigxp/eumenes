@@ -110,7 +110,11 @@ export function usePanelResources(
 			return;
 		}
 		setDeferred(null);
-		if (target.kind === "plan" || target.kind === "report") {
+		if (
+			target.kind === "plan" ||
+			target.kind === "report" ||
+			target.kind === "preparation"
+		) {
 			await openResource(
 				formatResourceUri(
 					PROJECT_DOCUMENT_KIND,

@@ -138,11 +138,12 @@ export const runSchema = z.object({
 			revisionId: z.string().optional(),
 			sessionId: z.string().optional(),
 			focus: z.string().optional(),
-			kind: z.enum(["project", "plan", "report", "task"]),
+			kind: z.enum(["project", "plan", "preparation", "report", "task"]),
 			ref: z.string(),
 		})
 		.optional(),
 	projectPlanId: z.uuid().optional(),
+	projectPreparation: z.literal(true).optional(),
 	projectIntake: z.literal(true).optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),

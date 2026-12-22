@@ -10,7 +10,15 @@ const proofDocument = z.strictObject({
 	proofs: z
 		.array(
 			z.strictObject({
-				role: z.enum(["plan", "claude-code", "codex-cli"]),
+				role: z.enum([
+					"plan",
+					"claude-code",
+					"codex-cli",
+					"claude-code-session",
+					"codex-cli-session",
+				]),
+				sessionProfile: z.hash("sha256").optional(),
+				approvalWaitMs: z.int().positive().optional(),
 				executable: z.string(),
 				sha256: z.string().regex(/^[a-f0-9]{64}$/),
 				version: z.string().min(1).max(160),
@@ -43,9 +51,15 @@ export const projectLaunchProfile = () =>
 	);
 
 /** The integration never treats an ephemeral command-line switch as test evidence. */
-export function verifiedProjectRunner(file: string) {
-	const cached = new Map<string, { stamp: string; hash: string }>();
-	return (role: Role, command: string | undefined, workspace: string) => {
+export function verifiedProjectRunner(
+	file: string,
+	sessionProfile?: () => string,
+) {
+	const cached = new Map<
+		string,
+		{ stamp: string; hash: string; version: string }
+	>();
+	const find = (role: Role, command: string | undefined, workspace: string) => {
 		try {
 			if (!command) return false;
 			const meta = lstatSync(file);
@@ -74,27 +88,50 @@ export function verifiedProjectRunner(file: string) {
 				status.mtimeMs,
 				status.ctimeMs,
 			].join(":");
-			if (cached.get(path)?.stamp !== stamp)
-				cached.set(path, { stamp, hash: sha256Hex(readFileSync(path)) });
+			if (cached.get(path)?.stamp !== stamp) {
+				const version = spawnSync(path, ["--version"], {
+					timeout: 1500,
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "ignore"],
+				});
+				if (version.status !== 0) return false;
+				cached.set(path, {
+					stamp,
+					hash: sha256Hex(readFileSync(path)),
+					version: version.stdout.trim(),
+				});
+			}
+			const expected = role.endsWith("-session")
+				? sessionProfile?.()
+				: undefined;
+			if (role.endsWith("-session") && !expected) return false;
 			const relevant = parsed.data.proofs.filter(
 				(proof) =>
 					proof.role === role &&
 					proof.executable === path &&
 					proof.workspace === workspace &&
-					proof.sha256 === cached.get(path)?.hash,
+					proof.sha256 === cached.get(path)?.hash &&
+					proof.version === cached.get(path)?.version &&
+					(!expected ||
+						(expected === proof.sessionProfile && !!proof.approvalWaitMs)),
 			);
-			if (!relevant.length) return false;
-			const version = spawnSync(path, ["--version"], {
-				timeout: 1500,
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "ignore"],
-			});
-			return (
-				version.status === 0 &&
-				relevant.some((proof) => proof.version === version.stdout.trim())
-			);
+			return relevant[0] ?? false;
 		} catch {
 			return false;
 		}
 	};
+	return Object.assign(
+		(role: Role, command: string | undefined, workspace: string) =>
+			!!find(role, command, workspace),
+		{
+			approvalWait: (
+				role: Role,
+				command: string | undefined,
+				workspace: string,
+			) => {
+				const result = find(role, command, workspace);
+				return result ? result.approvalWaitMs : undefined;
+			},
+		},
+	);
 }

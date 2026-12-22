@@ -43,12 +43,7 @@ const thickness = {
 /** The most on a carved face, whose lines of light must still be made out. */
 const CARVED = 0.7;
 const skinOf = [Skin.shallow, Skin.sponge, Skin.deep] as const;
-const rocks = new Set<ShapeName>([
-	...stoneShapeNames,
-	"mound",
-	"stack",
-	"lump",
-]);
+const rocks = new Set<ShapeName>([...stoneShapeNames, "mound", "stack"]);
 /** Living things themselves: nothing grows a skin over them, and nothing settles on them. */
 const living = new Set<ShapeName>([
 	"glass",
@@ -57,7 +52,11 @@ const living = new Set<ShapeName>([
 	"tube",
 	"urchin",
 	"star",
+	"brain",
+	"starCoral",
+	"knobs",
 	"massive",
+	"sprigs",
 	"thicketA",
 	"thicketB",
 	"thicketC",
@@ -129,6 +128,9 @@ const settlers = new Set<ShapeName>([
 	"barnacles",
 	"mussels",
 	"polyp",
+	"brain",
+	"starCoral",
+	"knobs",
 	"massive",
 	"thicketC",
 	"barrel",

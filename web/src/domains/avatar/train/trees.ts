@@ -103,7 +103,6 @@ const heights: Record<number, readonly [number, number]> = {
 	[Tree.cedar]: [16, 14],
 	[Tree.cherry]: [6, 4],
 	[Tree.pine]: [9, 7],
-	[Tree.bamboo]: [10, 6],
 	[Tree.maple]: [7, 6],
 	[Tree.birch]: [9, 6],
 	[Tree.ginkgo]: [10, 7],
@@ -124,10 +123,10 @@ function plant(
 	// A shrine's grove of tall cedars stands alone among the fields.
 	const shrine = noise2(seed + 55, x / 70, z / 70);
 	if (cover.farm > 0.3 && shrine > 0.88) return Tree.cedar;
-	// Round a village: a windbreak of cedar, a stand of bamboo, a few broadleaf trees.
+	// Round a village: a windbreak of cedar and a few broadleaf trees.
 	if (cover.village > 0.25 && cover.village < 0.85) {
 		if (roll > 0.55) return null;
-		return roll < 0.22 ? Tree.cedar : roll < 0.38 ? Tree.bamboo : Tree.broad;
+		return roll < 0.26 ? Tree.cedar : Tree.broad;
 	}
 	// Pines along the shore.
 	if (sea > 0.3 && y < 14 && cover.farm < 0.3)
@@ -135,12 +134,10 @@ function plant(
 	if (cover.farm > 0.25 && cover.village < 0.1) return null;
 	// Woods are close-set: crowns touch, denser on mountain slopes.
 	if (roll > cover.forest * (y > 10 ? 2.1 : 1.75)) return null;
-	// Cedar is planted in blocks on the slopes; bamboo creeps from the edges of the woods.
+	// Cedar is planted in blocks on the slopes.
 	if (noise2(seed + 56, x / 260, z / 260) > 0.55) return Tree.cedar;
 	// Larch in blocks of its own on the high ground: gold in autumn, bare in winter.
 	if (y > 70 && noise2(seed + 59, x / 240, z / 240) > 0.56) return Tree.larch;
-	if (cover.forest < 0.55 && noise2(seed + 57, x / 60, z / 60) > 0.78)
-		return Tree.bamboo;
 	if (y > 260 && roll < 0.12) return Tree.pine;
 	// Mix birch and maple into higher mountain woods, and maple/ginkgo into lower hills.
 	if (y > 160) {

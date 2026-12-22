@@ -110,6 +110,7 @@ export interface GoalOwnerPort {
 	wake(): void;
 }
 export interface GoalProgressPorts {
+	readonly projectOwned?: (db: Database, row: GoalProgress) => boolean;
 	readonly memoryChanges?: GoalMemoryPort;
 	readonly actionLimits?: (
 		db: Database,
@@ -221,8 +222,9 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 	const slotTurn = (db: Database, row: GoalProgress) =>
 		slotTurnByPriority(db, ports, row, stopped);
 	const scopeAllowed = (db: Database, row: GoalProgress) =>
-		!row.state.sourceRef ||
-		ports.sourcesCurrent(db, row, [row.state.sourceRef]);
+		!ports.projectOwned?.(db, row) &&
+		(!row.state.sourceRef ||
+			ports.sourcesCurrent(db, row, [row.state.sourceRef]));
 
 	function snapshot(db: Database, row: GoalProgress) {
 		const goal = goals.currentGoalInTransaction(

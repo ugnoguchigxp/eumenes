@@ -4,7 +4,7 @@ import { Mesh, ROUND, unit, type Shade, type V3 } from "./forms-mesh";
 /**
  * The branching corals: limbs that part again at each joint and turn up toward the light, drawn as
  * thin rods of three or four faces. Three habits of the reef (a domed cushion with its tips all on
- * one face, open antlers, short thick fingers), a coarse one of them for far off, and the bamboo
+ * one face, open antlers, short thick fingers), a small stubby bush, a coarse one for far off, and the bamboo
  * coral of the deep, which branches in one plane like a candlestick. A thicket is dark down among
  * its limbs and pale at its growing tips.
  */
@@ -218,6 +218,37 @@ export function fingers() {
 		);
 	}
 	shadow(mesh, 0.45, 0.46);
+	return mesh.geometry({ crease: ROUND });
+}
+
+/**
+ * A small bush (Pocillopora): stubby branches crowded all over one rounded body, blunt and pale at
+ * their ends, few enough faces for many of them.
+ */
+export function sprigs() {
+	const mesh = new Mesh();
+	const next = random(904);
+	// The dark among the branches, so that nobody sees through to what is behind.
+	const foot = mesh.ring([0, 0, 0], 6, () => [0.2, 0], 0, -0.6);
+	const body = mesh.ring([0, 0.2, 0], 6, () => [0.31, 0], 0.5, -0.56);
+	mesh.band(foot, body);
+	mesh.fan(body, mesh.point(0, 0.36, 0, -0.5));
+	const count = 19;
+	for (let k = 0; k < count; k++) {
+		const up = 1 - ((k + 0.5) / count) * 0.88;
+		const yaw = k * 2.39996 + (next() - 0.5) * 0.5;
+		const out = Math.sqrt(1 - up * up);
+		const long = 0.84 + next() * 0.26;
+		const tip: V3 = [
+			Math.cos(yaw) * out * 0.5 * long,
+			0.08 + up * 0.46 * long + 0.05 * out,
+			Math.sin(yaw) * out * 0.5 * long,
+		];
+		const root: V3 = [tip[0] * 0.55, tip[1] * 0.5, tip[2] * 0.55];
+		// Thicker toward its end than where it leaves the body.
+		const thick = 0.06 + 0.016 * next();
+		mesh.rod([root, tip], [thick * 0.8, thick], 3, 0.6, [-0.5, 0.06, 0.26]);
+	}
 	return mesh.geometry({ crease: ROUND });
 }
 

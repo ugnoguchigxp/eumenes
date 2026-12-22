@@ -20,8 +20,13 @@ export async function classifyConsultation(
 	candidates: ReturnType<Consultation["candidates"]>,
 	signal: AbortSignal,
 	observe?: (route: ConsultationRoute) => void,
+	conversation = false,
 ) {
-	const { choices, schema, decode } = destinations(candidates, explicit);
+	const { choices, schema, decode } = destinations(
+		candidates,
+		explicit,
+		conversation,
+	);
 	const value = await read(
 		[
 			{
@@ -30,7 +35,12 @@ export async function classifyConsultation(
 			},
 			{
 				role: "user",
-				content: JSON.stringify({ input, explicit, candidates: choices }),
+				content: JSON.stringify({
+					input,
+					explicit,
+					conversation,
+					candidates: choices,
+				}),
 			},
 		],
 		z.toJSONSchema(schema),

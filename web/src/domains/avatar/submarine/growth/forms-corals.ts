@@ -3,75 +3,10 @@ import { Mesh, ROUND, unit, type V3 } from "./forms-mesh";
 import { ringFaces } from "./outcrop";
 
 /**
- * The corals and sponges that are one solid body or sheet: the massive boulder, the table, the
- * whorled plates, the pillars and the barrel sponge. Their skins are drawn by the shader; here only
+ * The corals that are one sheet or stand in pillars, and the barrel sponge: the table, the whorled
+ * plates, the pillars (the rounded bodies are in ./forms-heads.ts). Their skins are drawn by the shader; here only
  * the outline, which is never a plain ball, disc or cylinder.
  */
-
-/** A boulder coral: rounded heads grown into one another, a dome sitting broad on the rock. */
-export function massive() {
-	const mesh = new Mesh();
-	const next = random(2203);
-	// The heads, as balls about a point at the foot.
-	const heads = Array.from({ length: 9 }, (_, k) => {
-		const yaw = k * 2.39996 + next() * 0.4;
-		const up = k ? 0.2 + (k / 9) * 0.85 + next() * 0.15 : 1.5;
-		const out = 0.24 + 0.06 * next();
-		return {
-			at: [
-				Math.cos(yaw) * Math.cos(up) * out,
-				Math.sin(up) * out,
-				Math.sin(yaw) * Math.cos(up) * out,
-			] as V3,
-			r: 0.18 + 0.07 * next(),
-		};
-	});
-	/**
-	 * How far from that point the surface lies, the way `d` (the furthest of the heads), and how
-	 * deep in the crease between two it is, 0 to 1.
-	 */
-	const reach = (d: V3) => {
-		let far = 0.37;
-		let second = 0;
-		for (const head of heads) {
-			const near = d[0] * head.at[0] + d[1] * head.at[1] + d[2] * head.at[2];
-			const off = head.at[0] ** 2 + head.at[1] ** 2 + head.at[2] ** 2;
-			const under = near * near - off + head.r * head.r;
-			const to = under > 0 ? near + Math.sqrt(under) : 0;
-			if (to > far) {
-				second = far;
-				far = to;
-			} else second = Math.max(second, to);
-		}
-		return { far, crease: Math.max(0, 1 - (far - second) / 0.07) };
-	};
-	// Rows from the crown down to the rock, each four points more round than the one above.
-	const rows = 12;
-	for (let i = 0; i <= rows; i++) {
-		const up = (1 - i / rows) * (Math.PI / 2);
-		for (let k = 0; k < Math.max(1, 4 * i); k++) {
-			const a = (k / Math.max(1, 4 * i)) * Math.PI * 2;
-			const d: V3 = [
-				Math.cos(a) * Math.cos(up),
-				Math.sin(up),
-				Math.sin(a) * Math.cos(up),
-			];
-			const { far, crease } = reach(d);
-			const r = far * (0.99 + next() * 0.02) * (i < rows ? 1 : 1.06);
-			// Dark in the creases and where it meets the rock, paler over the crowns.
-			mesh.point(
-				d[0] * r,
-				d[1] * r,
-				d[2] * r,
-				-0.45 * crease -
-					0.3 * Math.max(0, 1 - up / 0.45) +
-					Math.max(0, far - 0.42) * 1.1,
-			);
-		}
-	}
-	discOf(mesh, ringFaces(rows, 4));
-	return mesh.geometry({ crease: 1.6 });
-}
 
 /** Lays the faces of a disc over the first points of a mesh, made ring by ring. */
 function discOf(mesh: Mesh, faces: readonly number[]) {
@@ -86,10 +21,10 @@ function discOf(mesh: Mesh, faces: readonly number[]) {
 export function table() {
 	const mesh = new Mesh();
 	const next = random(3301);
-	const rows = 7;
+	const rows = 6;
 	const around = rows * 6;
 	const rim = Array.from({ length: around }, (_, k) => {
-		const broken = k === 9 || k === 28 ? 0.72 : k === 10 ? 0.86 : 1;
+		const broken = k === 9 || k === 24 ? 0.72 : k === 10 ? 0.86 : 1;
 		return 0.49 * broken * (0.87 + 0.13 * next() + (k % 2) * 0.05);
 	});
 	const sag = (k: number) => 0.035 * (noise2(k * 0.34, 0.5, 8) - 0.5);
@@ -128,9 +63,9 @@ export function table() {
 				0.34 +
 					0.028 * share +
 					sag(spoke(a)) * share +
-					(up ? 0.018 + 0.014 * next() : 0),
+					(up ? 0.012 + 0.012 * next() : 0),
 				Math.sin(a) * r,
-				i === rows ? 0.2 : up ? 0.36 : -0.3,
+				i === rows ? 0.24 : up ? 0.2 : -0.16,
 			);
 		}
 	discOf(mesh, ringFaces(rows, 6));
@@ -158,7 +93,7 @@ export function table() {
 	const top = mesh.ring([0, 0.3, 0], 8, () => [0.14, 0], 0, -0.5);
 	mesh.band(foot, waist);
 	mesh.band(waist, top);
-	return mesh.geometry();
+	return mesh.geometry({ crease: 2 });
 }
 
 /**
@@ -295,15 +230,15 @@ export function barrel() {
 		crest: number,
 		furrow: number,
 	][] = [
-		[0.3, 0, 0.05, 0, -0.3, -0.4],
-		[0.4, 0.16, 0.11, 0, -0.08, -0.32],
-		[0.47, 0.38, 0.14, 0, 0.04, -0.3],
-		[0.5, 0.63, 0.15, 0, 0.06, -0.28],
-		[0.49, 0.9, 0.13, 0.02, 0.1, -0.22],
-		[0.44, 1.07, 0.09, 0.07, 0.3, 0.12],
-		[0.37, 1.09, 0.05, 0.07, 0.26, 0.1],
-		[0.31, 0.95, 0.04, 0.05, -0.38, -0.46],
-		[0.23, 0.55, 0.05, 0, -0.64, -0.7],
+		[0.33, 0, 0.04, 0, -0.3, -0.4],
+		[0.44, 0.2, 0.07, 0, -0.08, -0.28],
+		[0.5, 0.46, 0.09, 0, 0.02, -0.26],
+		[0.49, 0.74, 0.09, 0, 0.05, -0.24],
+		[0.43, 0.98, 0.08, 0.02, 0.1, -0.18],
+		[0.36, 1.11, 0.06, 0.05, 0.2, 0.02],
+		[0.28, 1.12, 0.04, 0.05, 0.12, 0],
+		[0.22, 1, 0.03, 0.03, -0.42, -0.5],
+		[0.17, 0.6, 0.03, 0, -0.68, -0.72],
 	];
 	// The ridges wander as they climb, and the skin between them is lumpy.
 	const loops = profile.map(([r, y, ridge, tear, crest, furrow], i) =>

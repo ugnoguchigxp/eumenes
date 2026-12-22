@@ -11,6 +11,9 @@ import type {
 import type {
 	ConsultationGate,
 	ConsultationOrigin,
+	BindConsultationGoal,
+	ProjectGoalCandidate,
+	ProjectGoalVersion,
 	Projects,
 } from "../../domains/projects";
 import { PROJECT_DOCUMENT_ADAPTER } from "../../domains/projects/contracts";
@@ -20,6 +23,16 @@ import {
 	PROJECTS_TOOLCHAIN_ID,
 	PROJECTS_ADAPTER_REF,
 } from "./adapter";
+
+export type ProjectGoalHost = {
+	goals(db: Database, origin: ConsultationOrigin): ProjectGoalCandidate[];
+	bind(
+		db: Database,
+		origin: ConsultationOrigin,
+		...args: Parameters<BindConsultationGoal>
+	): ReturnType<BindConsultationGoal>;
+	current(db: Database, goal: ProjectGoalVersion): boolean;
+};
 
 export function consultationGate(
 	projects: Projects,
@@ -35,6 +48,8 @@ export function consultationGate(
 		sessionId: string,
 	) => ScreenObservation | undefined,
 	main: Pick<SqliteStore, "read">,
+	conversationAvailable: (conversationId: string) => boolean = () => false,
+	goalHost: () => ProjectGoalHost | undefined = () => undefined,
 ) {
 	function load(db: Database, api = catalog()) {
 		const active = api
@@ -56,6 +71,19 @@ export function consultationGate(
 			: null;
 	}
 	const binding = () => main.read(load);
+	const conversational = "toolchain:projects.manage@4";
+	function requireOrigin(
+		conversationId: string,
+		origin: { screen?: ScreenObservation; publication: string | null },
+	) {
+		if (origin.screen) requireOpen(conversationId, origin.screen);
+		else if (
+			origin.publication !== conversational ||
+			binding()?.publication !== conversational ||
+			!conversationAvailable(conversationId)
+		)
+			rejectConsultation("publication_changed");
+	}
 	function requireOpen(conversationId: string, sent: ScreenObservation) {
 		const live = screen(conversationId, sent.sessionId);
 		if (
@@ -77,7 +105,6 @@ export function consultationGate(
 	}: PublicSubmit) {
 		const sent = viewing?.screen;
 		if (
-			!sent ||
 			!text ||
 			(toolchainId && toolchainId !== PROJECTS_TOOLCHAIN_ID) ||
 			(addressee && ("screen" in addressee || addressee.sessionId))
@@ -86,6 +113,14 @@ export function consultationGate(
 		const api = catalog();
 		if (!api) return null;
 		return main.read((db) => {
+			const conversation = () => {
+				const active = load(db, api);
+				return active?.publication === conversational &&
+					conversationAvailable(conversationId)
+					? { publication: active.publication, screen: undefined }
+					: null;
+			};
+			if (!sent) return conversation();
 			const artifact = artifactDefinitionV1.safeParse(
 				api.documentInTransaction(db, sent.artifactRevisionId)?.document,
 			).data;
@@ -95,7 +130,7 @@ export function consultationGate(
 				adapter !== PROJECTS_ADAPTER_REF &&
 				adapter !== PROJECT_DOCUMENT_ADAPTER
 			)
-				return null;
+				return artifact ? conversation() : null;
 			requireOpen(conversationId, sent);
 			const current = load(db, api);
 			if (
@@ -109,6 +144,16 @@ export function consultationGate(
 		});
 	}
 	const operations = {
+		goals: (o: ConsultationOrigin) =>
+			main.read((db) => goalHost()?.goals(db, o)),
+		bindGoal: (db: Database, o: ConsultationOrigin) => {
+			const host = goalHost();
+			return (
+				host &&
+				((...args: Parameters<BindConsultationGoal>) =>
+					host.bind(db, o, ...args))
+			);
+		},
 		artifact: () => binding()?.doc.artifactRevisionId,
 		publication: () => binding()?.publication ?? null,
 		screen,
@@ -156,5 +201,10 @@ export function consultationGate(
 			return result;
 		},
 	} satisfies ConsultationGate;
-	return { ...operations, forInput, requireOpen };
+	return {
+		...operations,
+		forInput,
+		requireOrigin,
+		conversationEnabled: () => binding()?.publication === conversational,
+	};
 }

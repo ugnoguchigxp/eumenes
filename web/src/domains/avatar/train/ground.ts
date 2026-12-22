@@ -118,7 +118,7 @@ export function createGround(
 						],
 						i * 4,
 					);
-					kind.set([model, tree.seed, tree.shade, 0], i * 4);
+					kind.set([model, tree.seed, tree.shade, tree.turn], i * 4);
 				});
 				const geometry = new InstancedBufferGeometry();
 				geometry.setIndex(card.index!.clone());

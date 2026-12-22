@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Migration } from "../../infrastructure/sqlite";
 import {
 	legacyProjectTables,
+	preparationTables,
 	projectStoreMigrations,
 } from "../../domains/projects";
 import {
@@ -13,7 +14,11 @@ export const legacyTables = [
 	...legacyProjectTables,
 	...projectSupervisionTables,
 ];
-export const projectTables = [...legacyTables, "project_workspace_guards"];
+export const projectTables = [
+	...legacyTables,
+	"project_workspace_guards",
+	...preparationTables,
+];
 export const dedicatedMigrations: readonly Migration[] = [
 	...projectStoreMigrations,
 	{ ...projectSupervisionMigration, after: [] },

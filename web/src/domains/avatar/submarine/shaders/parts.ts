@@ -43,8 +43,7 @@ void main() {
 	vec3 scale = vec3(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz));
 	vNormal = normalize(mat3(m) * (normal / (scale * scale)));
 	vLocal = position * scale;
-	// A quarter over the skin's number for some parts: a coral of the other kind (see skinned).
-	vCrust = aSway.zw + vec2(0.0, 0.25 * step(0.55, fract(dot(instanceMatrix[3].xyz, vec3(0.31, 0.57, 0.73)))));
+	vCrust = aSway.zw;
 	// Its own frame neither stretches on a tilted face nor slides as it sways. Each part starts
 	// elsewhere in it, or parts alike would be grown over alike.
 	vSkinAt = vLocal + fract(instanceMatrix[3].xyz * vec3(0.137, 0.291, 0.173)) * 23.0;

@@ -23,7 +23,7 @@ const tiles = [
 
 /**
  * A farmstead among the fields: a low house under a big tiled roof, a barn beside it, and the
- * windbreak of cedar and bamboo behind, with a tree or two in the yard.
+ * windbreak of cedar behind, with a tree or two in the yard.
  */
 export function farmhouse(out: Writer, plan: Plan, random: () => number) {
 	const w = Math.min(plan.w - 4, 11 + random() * 5);
@@ -77,7 +77,7 @@ export function farmhouse(out: Writer, plan: Plan, random: () => number) {
 			random,
 			1.4 + random() * 0.5,
 			0,
-			random() < 0.25 ? Tree.bamboo : Tree.cedar,
+			Tree.cedar,
 		);
 	if (random() < 0.7)
 		tree(out, x - w / 2 - 3, z + d / 2 + 2, random, 0.8, 0, Tree.broad);

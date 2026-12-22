@@ -659,6 +659,7 @@ export const domains = {
 			"api/application/projects/projects-baseline.test.ts",
 			"api/application/projects/projects-http.test.ts",
 			"api/application/projects/projects-through.test.ts",
+			"api/application/projects/session-files.test.ts",
 			"api/application/projects/storage.test.ts",
 		],
 		backend: "api/domains/projects",

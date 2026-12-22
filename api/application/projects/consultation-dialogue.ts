@@ -16,7 +16,11 @@ import type {
 	RunProgress,
 	ScreenObservation,
 } from "../../domains/dialogue/contracts";
-import type { Projects, ConsultationOrigin } from "../../domains/projects";
+import {
+	describePreparation,
+	type Projects,
+	type ConsultationOrigin,
+} from "../../domains/projects";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 import type { projectDialogue } from "./dialogue";
@@ -55,7 +59,7 @@ function reportFailure(id: string, error: unknown, trace: Trace) {
 }
 export type ConsultationFailure = ReturnType<typeof reportFailure>;
 type State = NonNullable<ReturnType<Projects["consultations"]["state"]>>;
-type Origin = ConsultationOrigin & { screen: ScreenObservation };
+type Origin = ConsultationOrigin & { screen?: ScreenObservation };
 function outcome(s: State) {
 	return {
 		projectEffect: s.projectEffect,
@@ -87,6 +91,7 @@ function publicFailure(error: unknown) {
 }
 function projectRun(s: State): Run {
 	const display = s.presentation ? JSON.parse(s.presentation) : null;
+	const acknowledged = s.background && !!s.answerId;
 	return {
 		projectIntake: true,
 		...outcome(s),
@@ -99,15 +104,19 @@ function projectRun(s: State): Run {
 		occurrenceId: null,
 		jobId: null,
 		specialistSessionId: null,
-		status: s.status,
+		status: acknowledged ? "completed" : s.status,
 		revision: s.generation + (s.answerId ? 3 : s.planId ? 2 : 1),
 		inputMessageId: s.inputId ?? s.id,
 		answerMessageId: s.answerId,
 		createdAt: s.createdAt,
 		updatedAt: s.updatedAt,
 		deadlineAt: null,
-		error: s.status === "failed" ? "project_intent_unavailable" : null,
+		error:
+			!acknowledged && s.status === "failed"
+				? "project_intent_unavailable"
+				: null,
 		...(s.planId ? { projectPlanId: s.planId } : {}),
+		...(s.background ? { projectPreparation: true as const } : {}),
 		...(display ? { projectOpen: { id: s.id, ...display } } : {}),
 	};
 }
@@ -185,6 +194,7 @@ function consultationAttachments(
 	c: Projects["consultations"],
 	gate: ReturnType<typeof consultationGate>,
 	withRead: WithRead,
+	privateRead: WithRead,
 ) {
 	const preflighted = new Map<
 		string,
@@ -201,17 +211,20 @@ function consultationAttachments(
 				conversationId: input.conversationId,
 				intakeId: input.requestId,
 				screen,
+				...(!screen && { conversationEntry: true as const }),
 			};
-			const route = await withRead((read) =>
+			const route = await (screen ? withRead : privateRead)((read) =>
 				classifyConsultation(
 					read,
 					input.text,
 					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
 					store.read((db) => c.candidates(db, o, gate)),
 					AbortSignal.timeout(routingMs),
+					undefined,
+					!screen,
 				),
 			);
-			gate.requireOpen(input.conversationId, screen);
+			gate.requireOrigin(input.conversationId, shown);
 			for (const [id, entry] of preflighted)
 				if (Date.now() >= entry.expires) preflighted.delete(id);
 			if (route.route === "ordinary")
@@ -251,10 +264,10 @@ function consultationProcessor(
 ) {
 	const c = projects.consultations;
 	function write<T>(
-		voice: Voice | undefined,
+		joinsConversation: boolean,
 		action: (project: Database, core: Database) => T,
 	) {
-		return voice
+		return joinsConversation
 			? main.write((db) => action(projects.transactions.writer(db), db))
 			: store.write((db) => action(db, db));
 	}
@@ -268,7 +281,7 @@ function consultationProcessor(
 		read: Read,
 		trace: Trace,
 	) {
-		const requireOpen = () => gate.requireOpen(o.conversationId, o.screen);
+		const requireOpen = () => gate.requireOrigin(o.conversationId, o);
 		const readOnScreen: Read = async (...args) => {
 			requireOpen();
 			try {
@@ -297,6 +310,7 @@ function consultationProcessor(
 					(r) => {
 						trace.route = routeShape(candidates, r);
 					},
+					!o.screen,
 				);
 		if (!route || route.route === "ordinary") {
 			const run = await ordinary(
@@ -312,8 +326,9 @@ function consultationProcessor(
 		}
 		if (input.attachmentIds?.length || input.fileIds?.length)
 			throw new Error("project_attachment_unavailable");
+		const joinsConversation = !!(voice || o.conversationEntry);
 		trace.phase = "inspect";
-		const snapshot = await write(voice, (db, core) => {
+		const snapshot = await write(joinsConversation, (db, core) => {
 			requireOpen();
 			voice?.valid(core);
 			c.start(db, o);
@@ -358,13 +373,33 @@ function consultationProcessor(
 					!!voice,
 				);
 		trace.phase = "commit";
-		const committed = await write(voice, (db, core) => {
+		const committed = await write(joinsConversation, (db, core) => {
 			signal.throwIfAborted();
 			requireOpen();
 			voice?.acceptAnswer(core, projectRun(snapshot.state));
-			return c.commit(db, o, gate, route, snapshot, result);
+			if (route.progressOnly) {
+				const latest = c.inspect(db, o, gate, route);
+				return c.commit(
+					db,
+					o,
+					gate,
+					route,
+					latest,
+					factReply(latest.control!.text),
+				);
+			}
+			return c.commit(
+				db,
+				o,
+				gate,
+				route,
+				snapshot,
+				result,
+				o.conversationEntry ? gate.bindGoal?.(core, o) : undefined,
+			);
 		});
 		trace.phase = "delivery";
+		if (committed.cancelPlan) c.stopPlan(committed.cancelPlan);
 		if (committed.wake) wake();
 		if (committed.ticket) {
 			const finished = c
@@ -372,7 +407,10 @@ function consultationProcessor(
 					o,
 					gate,
 					committed.ticket,
-					AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]),
+					AbortSignal.any([
+						controller.signal,
+						AbortSignal.timeout(o.screen ? 300000 : 10 * 60_000),
+					]),
 				)
 				.catch((error) => {
 					reportFailure(id, error, trace);
@@ -391,6 +429,7 @@ export function createConsultationDialogue(
 	wake: () => void,
 	main: SqliteStore,
 	onFailure?: (failure: ConsultationFailure) => void,
+	privateRead: WithRead = withRead,
 ) {
 	const c = projects.consultations;
 	const inflight = new Map<
@@ -403,6 +442,7 @@ export function createConsultationDialogue(
 		c,
 		gate,
 		withRead,
+		privateRead,
 	);
 	const plans = new Map<
 		string,
@@ -477,7 +517,7 @@ export function createConsultationDialogue(
 			return voice
 				? ordinary(input)
 				: legacy.submit(input, ordinary, () =>
-						gate.requireOpen(conversationId, screen),
+						gate.requireOrigin(conversationId, shown),
 					);
 		const digest = prior?.digest ?? fingerprint(input);
 		const o: Origin = {
@@ -487,6 +527,7 @@ export function createConsultationDialogue(
 			generation: prior?.generation,
 			publication,
 			screen,
+			...(!screen && { conversationEntry: true as const }),
 			voice: voice?.utteranceId,
 		};
 		const controller = new AbortController();
@@ -494,13 +535,13 @@ export function createConsultationDialogue(
 		inflight.set(id, { digest, promise, controller });
 		const previous = conversations.get(conversationId);
 		const stage = store.write((db) => {
-			gate.requireOpen(conversationId, screen);
+			gate.requireOrigin(conversationId, shown);
 			if (voice) main.read(voice.valid);
 			return c.stage(db, o, input.text, digest);
 		});
 		const done = Promise.all([stage, previous])
 			.then(() =>
-				withRead((read) =>
+				(screen ? withRead : privateRead)((read) =>
 					process(input, o, ordinary, voice, controller, resolve, read, trace),
 				),
 			)
@@ -565,7 +606,14 @@ export function createConsultationDialogue(
 		get,
 		subscribe,
 		cancel,
+		stopReply(id: string) {
+			const s = c.state(owner, id);
+			return s?.background && s.answerId
+				? Promise.resolve(projectRun(s))
+				: cancel(id);
+		},
 		enabled,
+		conversationEnabled: gate.conversationEnabled,
 		recover: c.recover,
 		answer: (id: string) => c.state(owner, id)?.answer ?? null,
 		heard: (db: Database, id: string, full: boolean) =>
@@ -574,12 +622,18 @@ export function createConsultationDialogue(
 				: false,
 		intake(id: string) {
 			const s = c.state(owner, id);
+			const progress =
+				s?.planId && c.progress(owner, s.conversationId, s.planId);
 			return s
 				? {
 						status: s.status,
 						runId: s.runId,
 						conversationId: s.conversationId,
 						planId: s.planId,
+						...(progress && {
+							progress,
+							progressText: describePreparation(progress, null),
+						}),
 						...outcome(s),
 					}
 				: null;

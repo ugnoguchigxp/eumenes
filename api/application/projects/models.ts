@@ -51,7 +51,7 @@ export function copyProjectDirectoryForPlan(
 /** The provider schema supplies explicit empty arrays for new plans; saved older plans
  * keep the compatible, optional fields at the domain boundary. */
 export const plannedProjectSchema = projectPlan
-	.omit({ sourceCommit: true, sourceDirectory: true })
+	.omit({ sourceCommit: true, sourceDirectory: true, preparation: true })
 	.extend({
 		tasks: z
 			.array(
@@ -66,6 +66,17 @@ export const plannedProjectSchema = projectPlan
 			.array(projectPlan.shape.delegations.element.required())
 			.max(20),
 	});
+const legacyPlannedProjectSchema = plannedProjectSchema.extend({
+	conditions: z
+		.array(
+			projectPlan.shape.conditions.element.omit({
+				verification: true,
+				mandatory: true,
+			}),
+		)
+		.min(1)
+		.max(50),
+});
 
 function control(store: SqliteStore, inference: ProjectControl) {
 	return async <T>(
@@ -119,9 +130,11 @@ export function projectModels(
 	store: SqliteStore,
 	inference: ProjectControl,
 	runners: ReturnType<typeof projectRunners>,
+	continuation?: Partial<PrivatePlanner>,
 ) {
 	const decide = control(store, inference);
 	const planner: PrivatePlanner = {
+		...continuation,
 		verifiedInTransaction: (_db, workspace) =>
 			!!workspace &&
 			runners.verified("plan", runners.codexExecutable(), workspace.root),
@@ -155,7 +168,7 @@ export function projectModels(
 				: await inspect.resolveCommit(signal);
 			const plan = await inspect.inspectPlan({
 				commit,
-				schema: z.toJSONSchema(plannedProjectSchema),
+				schema: z.toJSONSchema(legacyPlannedProjectSchema),
 				signal,
 				prompt: [
 					"利用者の開発依頼を調べて、実装前に提示する計画を作ってください。",
@@ -169,7 +182,10 @@ export function projectModels(
 					JSON.stringify(material),
 				].join("\n"),
 			});
-			return { ...plannedProjectSchema.parse(plan), sourceCommit: commit };
+			return {
+				...legacyPlannedProjectSchema.parse(plan),
+				sourceCommit: commit,
+			};
 		},
 	};
 	const classify: ProjectIntent = (

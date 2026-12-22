@@ -10,7 +10,7 @@ import {
 	sourceLines,
 } from "./source-snapshot";
 
-async function readSource(root: string, path: string) {
+export async function readSource(root: string, path: string) {
 	const target = join(root, path);
 	try {
 		if ((await realpath(target)) !== target) return null;
@@ -20,7 +20,8 @@ async function readSource(root: string, path: string) {
 		);
 		try {
 			const before = await file.stat();
-			if (!before.isFile() || before.size > maxFileBytes) return null;
+			if (!before.isFile() || before.nlink !== 1 || before.size > maxFileBytes)
+				return null;
 			const bytes = Buffer.alloc(before.size + 1);
 			const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
 			const after = await file.stat();

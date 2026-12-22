@@ -19,6 +19,7 @@ export type State = {
 	publication: string;
 	runId: string | null;
 	planId: string | null;
+	background: boolean;
 	consultationId: string | null;
 	status:
 		"queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -34,7 +35,7 @@ export type State = {
 	voice: string | null;
 	presentation: string | null;
 };
-const fields = `SELECT s.seq,json_extract(s.envelope,'$.confirmation') AS confirmationSeq,json_extract(t.record,'$.guard') AS guard,s.intake_id AS id,s.conversation_id AS conversationId,s.publication,s.run_id AS runId,s.plan_id AS planId,s.consultation_id AS consultationId,s.status,s.generation,s.digest,s.created_at AS createdAt,s.updated_at AS updatedAt,s.presentation,json_extract(s.envelope,'$.voice') AS voice,
+const fields = `SELECT s.seq,json_extract(s.envelope,'$.confirmation') AS confirmationSeq,json_extract(t.record,'$.guard') AS guard,s.intake_id AS id,s.conversation_id AS conversationId,s.publication,s.run_id AS runId,s.plan_id AS planId,s.consultation_id AS consultationId,s.status,s.generation,s.digest,s.created_at AS createdAt,s.updated_at AS updatedAt,s.presentation,json_extract(s.envelope,'$.voice') AS voice,coalesce(json_extract(s.envelope,'$.background'),0) AS background,
 CASE WHEN i.message_id IS NOT NULL OR s.plan_id IS NOT NULL THEN 'committed'
  WHEN json_extract(s.envelope,'$.effect') IN ('none','committed') THEN json_extract(s.envelope,'$.effect')
  ELSE 'unknown' END AS projectEffect,
@@ -244,6 +245,18 @@ export function cancel(
 	db.run(
 		"UPDATE project_run_states SET status=?,updated_at=?,generation=generation+1,envelope=json_set(envelope,'$.effect',CASE WHEN plan_id IS NOT NULL OR consultation_id IS NOT NULL THEN 'committed' ELSE 'none' END,'$.failure',CASE WHEN plan_id IS NULL AND consultation_id IS NULL THEN ? ELSE NULL END) WHERE (seq=? OR plan_id=?) AND status IN ('queued','running')",
 		[status, at, failure ?? null, s.seq, s.planId],
+	);
+}
+
+export function cancelPlan(db: Database, jobId: string, at: string) {
+	const changed = db.run(
+		"UPDATE project_plan_jobs SET status='cancelled' WHERE id=? AND status IN ('queued','running')",
+		[jobId],
+	);
+	if (!changed.changes) return stale();
+	db.run(
+		"UPDATE project_run_states SET status='cancelled',updated_at=?,generation=generation+1 WHERE plan_id=? AND status='running'",
+		[at, jobId],
 	);
 }
 // Reserve the ID even if the client's original POST is still in transit.

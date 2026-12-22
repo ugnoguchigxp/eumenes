@@ -17,7 +17,10 @@ export type Read = (
 	signal: AbortSignal,
 	maxOutputTokens?: number,
 ) => Promise<unknown>;
-export type WithRead = <T>(use: (read: Read) => Promise<T>) => Promise<T>;
+export type WithRead = <T>(
+	use: (read: Read) => Promise<T>,
+	attempt?: string,
+) => Promise<T>;
 
 export const agent: ConversationAgentPort = {
 	system: () => ({
@@ -33,10 +36,13 @@ export const agent: ConversationAgentPort = {
 export function independentReader(
 	store: SqliteStore,
 	inference: ProjectControl,
+	privateMaterials = false,
 ): WithRead {
-	return async (use) => {
+	return async (use, attempt) => {
 		// Reuse the independent connection for this consultation only.
-		const agentId = `projects-consult:${crypto.randomUUID()}`;
+		const agentId = attempt
+			? `projects-preparation:${attempt}`
+			: `projects-consult:${crypto.randomUUID()}`;
 		let used = false;
 		const read: Read = async (
 			messages,
@@ -53,7 +59,7 @@ export function independentReader(
 					attemptMs: 120_000,
 					maxOutputTokens,
 					structuredOutput: true,
-					route: "conversation",
+					...(!privateMaterials && { route: "conversation" as const }),
 				});
 			});
 			used = true;

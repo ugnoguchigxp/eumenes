@@ -669,7 +669,7 @@ test("a private consultation can be discarded before it creates a project and ca
 	}
 });
 
-test("existing project revisions are byte-stable after v2 seed, v3 upgrade and reseed", async () => {
+test("existing project revisions are byte-stable after v2 seed, v4 upgrade and reseed", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-seed-"));
 	const store = openStore(join(dir, "seed.sqlite"), migrations);
 	try {
@@ -705,9 +705,9 @@ test("existing project revisions are byte-stable after v2 seed, v3 upgrade and r
 		);
 		expect(published()).toBe("toolchain:projects.manage@2");
 		await caps.seed();
-		expect(published()).toBe("toolchain:projects.manage@3");
+		expect(published()).toBe("toolchain:projects.manage@4");
 		await caps.seed();
-		expect(published()).toBe("toolchain:projects.manage@3");
+		expect(published()).toBe("toolchain:projects.manage@4");
 	} finally {
 		await store.close();
 		rmSync(dir, { recursive: true, force: true });

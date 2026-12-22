@@ -19,6 +19,7 @@ import {
 import type { ConfirmGoalWork } from "./goal-permission";
 import { goalAccess } from "./goal-progress-context";
 import { isWorkQuestion, workDeclined } from "./goal-work-confirmation";
+import type { ProjectGoalProjection } from "./project-goals";
 
 const PROGRESS_CHARACTERS = 120;
 
@@ -70,6 +71,7 @@ export function createGoalWork(
 		store: SqliteStore;
 		goals: GoalStore;
 		conversation: Pick<ConversationService, "sourceInTransaction">;
+		project?: ProjectGoalProjection;
 		enabled?(db: Database): boolean;
 		initiativeSpeechUntil?: (db: Database, row: GoalProgress) => number;
 		/** The goal operations of a conversation (`update_goal`'s). */
@@ -172,8 +174,16 @@ export function createGoalWork(
 			const sourceRef = row.state.sourceRef;
 			if (!sourceRef || ports.blocked(db, sourceRef)) return [];
 			const source = conversation.sourceInTransaction(db, sourceRef);
-			if (source.state !== "available" || source.message.role !== "user")
-				return [];
+			const project = ports.project?.status(db, row);
+			const privateSource =
+				project &&
+				row.deliveryConversationId &&
+				ports.project?.source(db, row.deliveryConversationId, sourceRef);
+			const ordinaryCid =
+				source.state === "available" && source.message.role === "user"
+					? source.message.conversationId
+					: null;
+			if (!ordinaryCid && !privateSource) return [];
 			const access = goalAccess(row);
 			const report = reports.find(
 				(item) =>
@@ -194,11 +204,10 @@ export function createGoalWork(
 					revision: row.goalRevision,
 					slot: slot ?? null,
 					text: goal.desiredState,
-					conversationId:
-						row.deliveryConversationId ?? source.message.conversationId,
+					conversationId: row.deliveryConversationId ?? ordinaryCid!,
 					sourceMessageId: sourceRef,
-					progress: report ? null : progressOf(db, row),
-					question: report ? null : questionOf(db, row),
+					progress: report ? null : (project?.text ?? progressOf(db, row)),
+					question: report || project ? null : questionOf(db, row),
 					report: report
 						? {
 								id: report.id,

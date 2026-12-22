@@ -5,8 +5,17 @@ import * as rows from "./repository";
 import * as results from "./repository/results";
 import type { ProjectStore } from "./ports";
 import { requestState } from "./repository/sources";
+import { invalidateCompletedFindings } from "./repository/preparation";
 
-export function projectWorkflow(store: ProjectStore, now: () => number) {
+export function projectWorkflow(
+	store: ProjectStore,
+	now: () => number,
+	goalCurrent: (
+		db: Database,
+		projectId: string,
+		requestId: string,
+	) => boolean = () => true,
+) {
 	function material(
 		db: Database,
 		ref: { projectId: string; requestId: string; versionId: string },
@@ -15,7 +24,8 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 		if (
 			!request ||
 			request.versionId !== ref.versionId ||
-			requestState(db, ref.projectId, ref.requestId) !== "current"
+			requestState(db, ref.projectId, ref.requestId) !== "current" ||
+			!goalCurrent(db, ref.projectId, ref.requestId)
 		)
 			return null;
 		const version = rows
@@ -99,10 +109,12 @@ export function projectWorkflow(store: ProjectStore, now: () => number) {
 				complete: boolean;
 				body: string;
 				conditions?: results.ReportCondition[];
+				changed?: string[];
 			},
 		) {
 			const current = material(db, ref);
 			if (!current) return false;
+			invalidateCompletedFindings(db, current.version, data.changed ?? []);
 			results.saveReport(
 				db,
 				current.request,

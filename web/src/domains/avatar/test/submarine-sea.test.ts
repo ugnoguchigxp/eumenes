@@ -167,6 +167,9 @@ const settlers = new Set([
 	"barnacles",
 	"mussels",
 	"polyp",
+	"brain",
+	"starCoral",
+	"knobs",
 	"massive",
 	"thicketC",
 	"barrel",
@@ -310,7 +313,7 @@ test("the reef is heads of rock grown over, within what can be drawn", () => {
 		ribbon: 16,
 	};
 	const colonies =
-		/^(massive|thicket|table|plates|pillar|barrel|polyp|tube|fan)/;
+		/^(brain|starCoral|knobs|massive|sprigs|thicket|table|plates|pillar|barrel|polyp|tube|fan)/;
 	let reefs = 0;
 	for (const dive of [7, 21, 5].flatMap((seed) => dives(seed, 24))) {
 		if (dive.sight.kind !== "reef") continue;
@@ -328,13 +331,7 @@ test("the reef is heads of rock grown over, within what can be drawn", () => {
 				matrix: matrixOf(part),
 				inverse: matrixOf(part).invert(),
 			}));
-		// The smallest heads are plain lumps that bear a coral's mazes or polyps.
-		const all = parts.filter(
-			(p) =>
-				colonies.test(p.shape) ||
-				(p.shape === "lump" &&
-					(p.skin === Skin.maze || p.skin === Skin.polyps)),
-		);
+		const all = parts.filter((p) => colonies.test(p.shape));
 		expect(all.length).toBeGreaterThan(220);
 		const onRock = all.filter((part) => {
 			const foot = footOf(part);
@@ -605,4 +602,38 @@ test("going round its sight the boat never runs into any part of it, nor of what
 		}
 	}
 	expect(hits.slice(0, 6)).toEqual([]);
+}, 60_000);
+
+test("a coral is never a stone painted, nor the plain shape that stands for it far off", () => {
+	const ofCoral = new Set<number>([Skin.maze, Skin.polyps, Skin.cups]);
+	const rounded = new Set(["brain", "starCoral", "knobs", "massive"]);
+	const seen = new Set<string>();
+	const look = (parts: readonly Part[]) => {
+		for (const { shape, skin, colour } of parts) {
+			expect(["lump", "thicketFar"]).not.toContain(shape);
+			if (/^(boulder|pebble|heap|mound|stack)/.test(shape))
+				expect(ofCoral.has(skin), shape).toBe(false);
+			if (!rounded.has(shape)) continue;
+			seen.add(shape);
+			expect(ofCoral.has(skin), shape).toBe(true);
+			// Brown, ochre or olive: never pink, mint or violet.
+			const [red, green, blue] = colour;
+			expect(Math.min(red, green), shape).toBeGreaterThan(blue);
+			expect(red / green, shape).toBeGreaterThan(0.95);
+		}
+	};
+	for (const dive of dives(21, 24)) {
+		look(buildSight(dive.sight).parts);
+		const site = siteOf(dive, []);
+		for (const { kind, centre } of site.gardens)
+			if (kind === "coral")
+				look(
+					buildTile(
+						site,
+						Math.floor(centre[0] / TILE),
+						Math.floor(centre[1] / TILE),
+					).parts,
+				);
+	}
+	expect(seen).toEqual(rounded);
 }, 60_000);

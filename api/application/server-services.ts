@@ -3,6 +3,7 @@ import { createSteeringInbox } from "eumenes-steer";
 import type { Capabilities } from "../domains/capabilities";
 import { createContinuityService } from "../domains/continuity";
 import { createProjectHost } from "./projects/host";
+import { projectResearch } from "./projects/preparation-research";
 import type { GoogleProvider } from "../domains/google-accounts";
 import {
 	REFERENCE_WINDOW_TOKENS,
@@ -25,6 +26,7 @@ import {
 import { createNoteDocuments } from "./agency/note-documents";
 import { markdownComposeHost } from "./markdown/compose-host";
 import { createRegisteredGoals } from "./agency/registered-goals";
+import { createProjectGoalCoordination } from "./agency/project-goals";
 import { createGoalWorkspaceRegistry } from "./agency/goal-workspaces";
 import { createLiveBridge } from "./media/live-bridge";
 import { createMemoryHostConnection } from "./memory-host";
@@ -52,6 +54,39 @@ import { appObservedSources } from "../../apps/server";
 
 const log = getLogger("server");
 
+function buildProjectHost(
+	core: Awaited<ReturnType<typeof buildCore>>,
+	config: Config,
+	capabilities: () => Capabilities | null,
+) {
+	const { store, projectStorage, inference, conversation, settings } = core;
+	return createProjectHost(
+		config,
+		projectStorage,
+		inference,
+		conversation,
+		capabilities,
+		{
+			research: projectResearch(config.env, inference, () =>
+				store.read(
+					(db) =>
+						capabilities()
+							?.toolchainsInTransaction(db)
+							.find(({ id }) => id === "web.note")?.revisionId,
+				),
+			),
+			defaultAssignee: () => {
+				const target = settings.get().development.defaultAgent;
+				return target === "claude-code.request"
+					? "claude-code"
+					: target === "codex-cli.request"
+						? "codex-cli"
+						: undefined;
+			},
+		},
+	);
+}
+
 function buildRegisteredGoalServices(
 	core: Awaited<ReturnType<typeof buildCore>>,
 	ports: {
@@ -67,6 +102,7 @@ function buildRegisteredGoalServices(
 		>["continuity"];
 		markdown: Parameters<typeof createRegisteredGoals>[0]["markdown"];
 		onSpeechStart: ReturnType<typeof createLiveBridge>["onSpeechStart"];
+		projectHost: ReturnType<typeof createProjectHost>;
 	},
 ) {
 	const { store, conversation, settings, inference, queue } = core;
@@ -79,6 +115,17 @@ function buildRegisteredGoalServices(
 		continuity,
 		markdown,
 	} = ports;
+	const blocked = (
+		db: Parameters<typeof memory.isBlockedInTransaction>[0],
+		id: string,
+	) => memory.isBlockedInTransaction(db, id);
+	const project = createProjectGoalCoordination({
+		goals: agendaGoalStore,
+		projects: ports.projectHost.projects.goalLinks,
+		conversation,
+		blocked,
+	});
+	ports.projectHost.attachGoals(project);
 	return createRegisteredGoals({
 		store,
 		goals: agendaGoalStore,
@@ -102,10 +149,11 @@ function buildRegisteredGoalServices(
 		markdown,
 		activity: inference,
 		onSpeechStart: ports.onSpeechStart,
+		project,
 		...(toolchain.developmentSupervision
 			? { supervision: toolchain.developmentSupervision }
 			: {}),
-		blocked: (db, id) => memory.isBlockedInTransaction(db, id),
+		blocked,
 	});
 }
 
@@ -159,6 +207,7 @@ function buildServerAgency(
 		continuity,
 		markdown,
 		onSpeechStart: liveBridge.onSpeechStart,
+		projectHost: ports.projectHost,
 	});
 	const agency = assembleAgency(
 		{
@@ -303,11 +352,9 @@ export async function buildServices(
 	} = core;
 	const knowledge = buildKnowledgeService(core, config);
 	let toolchainCapabilities: Capabilities | null = null;
-	const projectHost = createProjectHost(
+	const projectHost = buildProjectHost(
+		core,
 		config,
-		core.projectStorage,
-		inference,
-		conversation,
 		() => toolchainCapabilities,
 	);
 	const { projects } = projectHost;
@@ -426,6 +473,7 @@ export async function buildServices(
 	const { agency, agendaGoalStore, registeredGoals, memoryHost } =
 		buildServerAgency(core, {
 			dbPath,
+			projectHost,
 			goals: goals.goals,
 			toolchain,
 			toolchains,

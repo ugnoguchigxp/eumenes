@@ -15,6 +15,12 @@ import {
 	trialFolders,
 } from "./evaluation/kanban.fixture";
 import { rejectionReason, routeShape } from "../../domains/projects";
+import { waitFor } from "../../infrastructure/wait-for";
+import { createProjectGoalCoordination } from "../agency/project-goals";
+import { createAgendaGoalStore } from "../agency/goal-agenda";
+import { createGoalWork } from "../agency/goal-work";
+import { createGoalsService } from "../../domains/goals";
+import { PRINCIPAL, PROFILE_SCOPE } from "../../domains/memory/contracts";
 
 type F = Awaited<ReturnType<typeof fixture>>;
 async function trial(
@@ -31,6 +37,189 @@ async function trial(
 		rmSync(dir, { recursive: true, force: true });
 	}
 }
+test("without a Project screen, acknowledge the goal and answer progress before presenting a single plan", () =>
+	trial(
+		async (f) => {
+			const folder = await f.projects.folders.register(owner, {
+				root: "/workspace",
+			});
+			const goal = "検索の境界を直したい";
+			f.answers.push((data) => ({
+				...change(data, "plan"),
+				excerpts: [goal],
+				folderRef: folder.id,
+			}));
+			const receipt = await f.post(goal, crypto.randomUUID(), { screen: null });
+			expect(receipt.status).toBe(202);
+			const { id } = await receipt.json();
+			const queued = await f.wait(id);
+			expect(queued).toMatchObject({
+				status: "completed",
+				projectPreparation: true,
+			});
+			expect(queued.projectOpen).toBeUndefined();
+			expect(f.host.intake(id)?.status).toBe("running");
+			const progress = await f.post(
+				"いまどこまで進んだ？",
+				crypto.randomUUID(),
+				{ screen: null },
+			);
+			expect(progress.status).toBe(202);
+			const read = await f.wait((await progress.json()).id);
+			expect(f.host.answer(read.id)).toContain("計画を作成中");
+			expect(f.plans).toHaveLength(1);
+			expect(f.projects.list(owner)).toHaveLength(1);
+			expect(f.conversation.get("main").messages).toHaveLength(0);
+			f.pending.resolve();
+			await waitFor(() => f.host.intake(id)?.status === "completed");
+			const { id: project } = f.projects.list(owner)[0]!;
+			const presentationId = f.projects.detail(owner, project).requests[0]
+				?.presentationId;
+			expect(presentationId).toBeTruthy();
+			const display = await f.host.readDisplay(f.conversation.get("main"));
+			expect(
+				display.messages.filter(({ id }) => id === presentationId),
+			).toHaveLength(1);
+			const resource = f.projects
+				.documents(owner, "main")
+				.messages.find(({ messageId }) => messageId === presentationId);
+			expect(resource?.uris).toEqual([expect.stringContaining("plan-")]);
+			expect(f.host.get(queued.id)?.projectOpen).toBeUndefined();
+		},
+		{
+			conversationEntry: true,
+			folderHost: trialFolders,
+			route(candidates) {
+				const target = candidates.find((candidate) => !candidate.thread);
+				return {
+					destination: target
+						? { kind: "progress", target: target.ref }
+						: { kind: "new" },
+				};
+			},
+		},
+	));
+test("a folder answer continues the pending development goal with one preparation", () =>
+	trial(
+		async (f) => {
+			const goal = "境界条件を直したい";
+			f.answers.push((data) => ({
+				...change(data, "plan"),
+				excerpts: [goal],
+			}));
+			const first = await f.post(goal, crypto.randomUUID(), { screen: null });
+			const received = await f.wait((await first.json()).id);
+			expect(f.host.answer(received.id)).toContain("作業フォルダーを教えて");
+			expect(f.plans).toHaveLength(0);
+			const folder = await f.projects.folders.register(owner, {
+				root: "/workspace",
+			});
+			f.answers.push((data) => ({
+				...change(data, "link"),
+				folderRef: folder.id,
+			}));
+			const selected = await f.post(folder.name, crypto.randomUUID(), {
+				screen: null,
+			});
+			const run = await f.wait((await selected.json()).id);
+			expect(run.projectPreparation).toBeTrue();
+			await waitFor(() => f.plans.length === 1);
+			expect(f.plans[0]).toContain(goal);
+			expect(f.projects.list(owner)).toHaveLength(1);
+			f.pending.resolve();
+			await waitFor(() => f.host.intake(run.id)?.status === "completed");
+		},
+		{ conversationEntry: true, folderHost: trialFolders },
+	));
+
+test("a private goal registration binds the existing goal ledger to exactly one development request", async () => {
+	let goals: ReturnType<typeof createAgendaGoalStore>;
+	let project: ReturnType<typeof createProjectGoalCoordination>;
+	const access = { principal: PRINCIPAL, scopeKeys: [PROFILE_SCOPE] };
+	await trial(
+		async (f) => {
+			const folder = await f.projects.folders.register(owner, {
+				root: "/workspace",
+			});
+			const desired = "検索の境界を直す";
+			const registration = "この目標を正式に登録してください";
+			f.answers.push((data) => ({
+				...change(data, "plan"),
+				excerpts: [desired],
+				folderRef: folder.id,
+				registeredGoal: {
+					kind: "register",
+					goal: desired,
+					evidence: registration,
+				},
+			}));
+			const response = await f.post(
+				desired + "。" + registration,
+				crypto.randomUUID(),
+				{ screen: null },
+			);
+			const initial = await response.json();
+			expect(response.status).toBe(202);
+			expect((await f.wait(initial.id)).status).toBe("completed");
+			const registered = goals.list(access).find(({ goal }) => goal)?.goal;
+			expect(registered?.desiredState).toBe(desired);
+			const work = createGoalWork({
+				store: f.store,
+				goals,
+				conversation: f.conversation,
+				blocked: () => false,
+				project,
+				reply: () => {
+					throw Error("unexpected_goal_reply");
+				},
+			});
+			const views = () => f.store.read(work.viewsInTransaction);
+			expect(views()).toMatchObject([
+				{ text: desired, progress: expect.stringContaining("開発案件") },
+			]);
+			expect(f.conversation.get("main").messages).toHaveLength(0);
+			f.answers.push((data) => ({
+				...change(data, "plan"),
+				excerpts: [data.input.text],
+				folderRef: folder.id,
+				registeredGoal: {
+					kind: "link",
+					ref: data.registeredGoals![0]!.ref,
+					evidence: data.input.text,
+				},
+			}));
+			const duplicate = await f.post(
+				"登録済みの目標を別の案件でも進めたい",
+				crypto.randomUUID(),
+				{ screen: null },
+			);
+			expect((await f.wait((await duplicate.json()).id)).status).toBe("failed");
+			expect(f.projects.list(owner)).toHaveLength(1);
+			expect(f.plans).toHaveLength(1);
+			expect(goals.list(access).filter(({ goal }) => !!goal)).toHaveLength(1);
+			f.pending.resolve();
+			await waitFor(() => f.host.intake(initial.id)?.status === "completed");
+			expect(goals.list(access).find(({ goal }) => goal)?.goal?.status).toBe(
+				"adopted",
+			);
+		},
+		{
+			conversationEntry: true,
+			folderHost: trialFolders,
+			goalHost(store, projects, conversation) {
+				goals = createAgendaGoalStore(store, createGoalsService());
+				project = createProjectGoalCoordination({
+					goals,
+					projects: projects.goalLinks,
+					conversation,
+					blocked: () => false,
+				});
+				return project;
+			},
+			route: () => ({ destination: { kind: "new" } }),
+		},
+	);
+});
 test("internal rejection reason distinguishes invalid thread, aliases and different targets without input or references", () =>
 	trial(
 		async (f) => {

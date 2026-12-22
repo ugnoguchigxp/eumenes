@@ -8,13 +8,16 @@ import { outcropHeight, type OutcropShape } from "./outcrop";
 import { growthProportions } from "./forms";
 import {
 	bambooIvory,
+	barrelColours,
 	BESIDE,
 	boxOf,
 	corals,
 	fans,
 	glassWhite,
+	headOf,
 	lilies,
 	pick,
+	plateColours,
 	Planting,
 	rockSkin,
 	shellGrey,
@@ -278,7 +281,8 @@ function coral(plot: Plot) {
 			low: number,
 			high: number,
 			some: number,
-			shapes: readonly GrowthShape[],
+			/** One of them, `across` wide or for a tall kind high. */
+			draw: (across: number) => { shape: GrowthShape; colour: Rgb },
 			size: () => number,
 			sized: typeof boxOf = boxOf,
 			lean = 0.3,
@@ -286,32 +290,51 @@ function coral(plot: Plot) {
 			for (let n = Math.round(some * k + next() * 0.5); n > 0; n--)
 				for (let attempt = 0; attempt < 3; attempt++) {
 					const at = plot.face(outcrop, low, high);
-					const shape = pick(shapes, next);
-					const box = sized(shape, size());
+					const across = size();
+					const { shape, colour } = draw(across);
+					const box = sized(shape, across);
 					if (!at || !plot.room(at[0], at[1], box[0])) continue;
-					plot.stand(shape, at, box, colour(), { lean });
+					plot.stand(shape, at, box, colour, { lean });
 					break;
 				}
 		};
+		const any =
+			(...shapes: readonly GrowthShape[]) =>
+			() => ({ shape: pick(shapes, next), colour: colour() });
+		const head = (across: number) => headOf(next, across);
 		// One old colony, far the largest.
-		const old = next() < 0.5 ? "massive" : "table";
 		const crown = plot.face(outcrop, 0.45, 1);
 		if (crown) {
-			const box = boxOf(old, Math.min(wide * 0.6, between(next, 1.4, 2.4)));
+			const across = Math.min(wide * 0.6, between(next, 1.4, 2.4));
+			const old = next() < 0.5 ? head(across) : any("table")();
+			const box = boxOf(old.shape, across);
 			plot.room(crown[0], crown[1], box[0]);
-			plot.stand(old, crown, box, colour(), { lean: 0.15 });
+			plot.stand(old.shape, crown, box, old.colour, { lean: 0.15 });
 		}
-		grow(0.55, 1, Math.min(3, 1 + next() * 2), ["table"], () =>
+		grow(0.55, 1, Math.min(3, 1 + next() * 2), any("table"), () =>
 			Math.min(wide * 0.55, sizeOf(next, 1.2, 3)),
 		);
-		grow(0.4, 1, 7, ["thicketA", "thicketB", "thicketC"], () =>
+		grow(0.4, 1, 7, any("thicketA", "thicketB", "thicketC", "sprigs"), () =>
 			sizeOf(next, 0.4, 1.4),
 		);
-		grow(0.18, 0.7, 4, ["massive"], () => sizeOf(next, 0.3, 1.6));
-		grow(0.18, 0.75, 3.5, ["plates"], () => sizeOf(next, 0.5, 1.5));
-		grow(0.25, 0.8, 1.5, ["pillar"], () => sizeOf(next, 0.4, 1.1), tallBox);
-		grow(0.02, 0.35, 2, ["polyp"], () => sizeOf(next, 0.2, 0.5), boxOf, 0.5);
-		grow(0.02, 0.35, 1.5, ["barrel"], () => sizeOf(next, 0.5, 1.4), tallBox);
+		grow(0.18, 0.7, 4, head, () => sizeOf(next, 0.3, 1.6));
+		grow(
+			0.18,
+			0.75,
+			3.5,
+			() => ({ shape: "plates", colour: pick(plateColours, next) }),
+			() => sizeOf(next, 0.5, 1.5),
+		);
+		grow(0.25, 0.8, 1.5, any("pillar"), () => sizeOf(next, 0.4, 1.1), tallBox);
+		grow(0.02, 0.35, 2, any("polyp"), () => sizeOf(next, 0.2, 0.5), boxOf, 0.5);
+		grow(
+			0.02,
+			0.35,
+			1.5,
+			() => ({ shape: "barrel", colour: pick(barrelColours, next) }),
+			() => sizeOf(next, 0.5, 1.4),
+			tallBox,
+		);
 		for (let n = Math.round(2 * k); n > 0; n--) {
 			const at = plot.face(outcrop, 0.02, 0.4);
 			if (!at) continue;
@@ -328,13 +351,12 @@ function coral(plot: Plot) {
 		}
 	}
 	for (let n = plot.count(5, 10); n > 0; n--) {
-		const shape = pick(["massive", "thicketA", "thicketC"] as const, next);
-		plot.stand(
-			shape,
-			plot.place(1),
-			boxOf(shape, between(next, 0.15, 0.4)),
-			pick(corals, next),
-		);
+		const wide = between(next, 0.15, 0.4);
+		const { shape, colour } =
+			next() < 0.4
+				? headOf(next, wide)
+				: { shape: "sprigs" as const, colour: pick(corals, next) };
+		plot.stand(shape, plot.place(1), boxOf(shape, wide), colour);
 	}
 	plot.rubble(plot.count(15, 30), [0.58, 0.55, 0.47]);
 }
@@ -421,13 +443,13 @@ function grove(plot: Plot) {
 			plot.outcrop("stack", between(next, 1.5, 3), between(next, 0.9, 1.8));
 		else plot.outcrop("mound", between(next, 3, 6), between(next, 0.5, 1.4));
 	const plates = garden.depth <= 100 ? plot.count(6, 12) : 0;
-	const rose = pick(corals, next);
+	const main = pick(plateColours, next);
 	for (let n = plates; n > 0; n--)
 		plot.stand(
 			"plates",
 			about(plot, 1),
 			boxOf("plates", sizeOf(next, 0.6, 1.7)),
-			next() < 0.7 ? rose : pick(corals, next),
+			next() < 0.7 ? main : pick(plateColours, next),
 		);
 	for (let n = plot.count(8, 14) + (plates ? 0 : 5); n > 0; n--)
 		plot.fan(about(plot, 0.9), sizeOf(next, 1.2, 2.8));
@@ -438,7 +460,7 @@ function grove(plot: Plot) {
 			"barrel",
 			about(plot, 0.5),
 			tallBox("barrel", sizeOf(next, 0.5, 1.6)),
-			pick(sponges, next),
+			pick(barrelColours, next),
 		);
 	for (let n = plot.count(2, 5); n > 0; n--) {
 		const h = sizeOf(next, 0.6, 1.5);

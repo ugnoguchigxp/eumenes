@@ -206,7 +206,10 @@ export function createLooks(
 						],
 						k * 4,
 					);
-					kind.set([model, tile.trees[t + 6]!, tile.trees[t + 7]!, 0], k * 4);
+					kind.set(
+						[model, tile.trees[t + 6]!, tile.trees[t + 7]!, tile.trees[t + 5]!],
+						k * 4,
+					);
 				}
 				const cards = new InstancedBufferGeometry();
 				cards.setIndex(card.index!.clone());

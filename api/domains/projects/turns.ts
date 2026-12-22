@@ -59,6 +59,26 @@ export function createProjectTurns(store: ProjectStore, now: () => number) {
 	}
 
 	return {
+		noticeInTransaction(
+			db: Database,
+			request: ProjectRequest,
+			id: string,
+			text: string,
+			versionId?: string,
+		) {
+			const message: ProjectMessage = {
+				id,
+				projectId: request.projectId,
+				requestId: request.id,
+				conversationId: request.conversationId,
+				role: "assistant",
+				text,
+				createdAt: new Date(now()).toISOString(),
+			};
+			rows.insertMessage(db, message);
+			if (versionId) rows.linkMessageDocument(db, message, versionId);
+			return message;
+		},
 		moveContactInTransaction(
 			db: Database,
 			owner: string,

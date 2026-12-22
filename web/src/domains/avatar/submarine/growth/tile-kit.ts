@@ -1,7 +1,13 @@
 import { Vector3, type Matrix4 } from "three";
 import { Parts, type Options, type ShapeName } from "../parts";
 import type { Rgb } from "../optics/kinds";
-import { between } from "../sight-kit";
+import { between, skins } from "../sight-kit";
+export {
+	barrelColours,
+	headOf,
+	plateColours,
+	reefColours as corals,
+} from "../sight-kit";
 import { growthProportions } from "./forms";
 import {
 	Skin,
@@ -23,15 +29,6 @@ const SMALLEST = 0.45;
 /** Metres of height below which a tuft cannot reach the craft, near as this comes to the floor. */
 const LOW = 0.7;
 
-/** Ochre, olive, dull rose, grey violet, grey green and rust. */
-export const corals: readonly Rgb[] = [
-	[0.62, 0.5, 0.34],
-	[0.46, 0.44, 0.28],
-	[0.66, 0.44, 0.42],
-	[0.5, 0.44, 0.56],
-	[0.5, 0.58, 0.48],
-	[0.68, 0.42, 0.28],
-];
 export const sponges: readonly Rgb[] = [
 	[0.7, 0.55, 0.36],
 	[0.54, 0.45, 0.58],
@@ -89,15 +86,9 @@ export const rockSkin = (depth: number) =>
 			? { crust: 0.5, skin: Skin.sponge }
 			: { crust: 0.3, skin: Skin.deep };
 
-/** The surface of a colony: a brain coral's mazes, a branch's polyps, a sponge's pores. */
+/** The surface of a colony, as at the sights; a glass sponge has pores too. */
 const colonySkin: Partial<Record<ShapeName, number>> = {
-	massive: Skin.maze,
-	thicketA: Skin.polyps,
-	thicketB: Skin.polyps,
-	thicketC: Skin.polyps,
-	pillar: Skin.polyps,
-	barrel: Skin.pores,
-	tube: Skin.pores,
+	...skins,
 	glass: Skin.pores,
 };
 

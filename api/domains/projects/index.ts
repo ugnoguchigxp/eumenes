@@ -1,6 +1,7 @@
 export * from "./consultation-diagnostics";
 import { ensureChanges, changeControl } from "./repository/control";
 import { createConsultations } from "./consultations";
+export type { BindConsultationGoal } from "./consultations";
 export * from "./consultation-contracts";
 import type { Database } from "bun:sqlite";
 import {
@@ -29,6 +30,7 @@ import { createProjectToolOperations } from "./tool-operations";
 import { conversationProjectDocuments } from "./documents";
 import { createProjectSourceOperations } from "./source-operations";
 import { createProjectScreens } from "./screens";
+import { projectGoalLinks, readProjectGoalLinks } from "./goal-links";
 
 export {
 	legacyProjectMigrations as migrations,
@@ -43,6 +45,7 @@ export type {
 	ApprovalInput,
 	DirectoryBaseline,
 	ProjectPlan,
+	ProjectMessage,
 	ProjectRequest,
 	ProjectVersion,
 } from "./contracts";
@@ -62,8 +65,9 @@ export {
 	projectTurnGuard,
 	type ProjectToolOrigin,
 } from "./tool-operations";
-export type { ExecutionPort, PrivatePlanner } from "./ports";
+export type { ExecutionPort, PreparationInput, PrivatePlanner } from "./ports";
 export type { ProjectFolderHost } from "./folders";
+export type { ProjectGoalVersion } from "./goal-links";
 
 const missing = () => new Error("project_not_found");
 const stale = () => new Error("project_revision_changed");
@@ -243,12 +247,21 @@ export function createProjects({
 	execution,
 	folderHost,
 	output = createProjectOutput(),
+	goalCurrent,
 	now = Date.now,
 }: Options) {
 	const time = () => new Date(now()).toISOString();
-	const workflow = projectWorkflow(store, now);
+	const goalLinks = projectGoalLinks(goalCurrent);
+	const workflow = projectWorkflow(store, now, goalLinks.current);
 	const folders = createProjectFolders(store, folderHost, execution);
-	const decision = createDecision(store, scope, execution, now, folders);
+	const decision = createDecision(
+		store,
+		scope,
+		execution,
+		now,
+		folders,
+		goalLinks.current,
+	);
 	const turns = createProjectTurns(store, now);
 	const tools = createProjectToolOperations({
 		decision,
@@ -393,6 +406,7 @@ export function createProjects({
 		folderHost,
 		scope,
 		time,
+		goalCurrent: goalLinks.current,
 	});
 	const screens = createProjectScreens(
 		store,
@@ -412,12 +426,14 @@ export function createProjects({
 		execution,
 		screens,
 		settle: settleInTransaction,
+		goalLinks,
 	});
 	return {
 		stage: stageProjectInput.bind(null, store, time),
 		transactions,
 		screens,
 		consultations,
+		goalLinks: readProjectGoalLinks(transactions, goalLinks),
 		changes: changeControl(store),
 		folders,
 		turns,
@@ -514,3 +530,29 @@ export function createProjects({
 }
 
 export type Projects = ReturnType<typeof createProjects>;
+export { preparationTables } from "./repository/storage";
+export {
+	closeSession as closeProjectSession,
+	sessionClosed as projectSessionClosed,
+	reserveSessionOperation as reserveProjectSessionOperation,
+	recordSessionTurn as recordProjectSessionTurn,
+	sessionMayRemain as projectSessionMayRemain,
+} from "./repository/preparation";
+export {
+	validatePreparedPlan,
+	changedEvaluationPaths,
+	affectedByEvaluation,
+	broadEvaluationPath,
+	evaluateUpdate,
+	finding,
+	requirement,
+} from "./preparation";
+export type {
+	Evaluation,
+	EvaluationUpdate,
+	PreparationDocument,
+	ProjectFinding,
+} from "./preparation";
+export { planningChoice, defaultPlanning } from "./preparation-contracts";
+export type { PlanningChoice } from "./preparation-contracts";
+export { describePreparation } from "./preparation-status";

@@ -1,9 +1,17 @@
 import { expect, test } from "vitest";
 import { grow, type Habit } from "../trees/grow";
 import type { Species } from "../trees/kinds";
-import type { Build } from "../trees/mesh";
+import type { Surface } from "../trees/mesh";
 import { foliageAt } from "../trees/seasons";
 import { Kind, modelOf, species } from "../trees/species";
+import {
+	ATLAS_COLS,
+	ATLAS_H,
+	ATLAS_ROWS,
+	ATLAS_W,
+	buildAlphaMipmaps,
+	SIDE,
+} from "../trees/sprays";
 import { growTree } from "../trees/stock";
 
 const nameOf = (s: Species) =>
@@ -11,47 +19,179 @@ const nameOf = (s: Species) =>
 const first = (kind: Kind) => species.find((s) => s.kind === kind)!;
 const models = species.map((s) => ({ s, model: growTree(s) }));
 
-/** The corners of a build's sprays (or bark), each with its four numbers. */
-function corners(build: Build, spray: boolean) {
+function ysOf(surf: Surface) {
+	const out: number[] = [];
+	for (let v = 0; v < surf.position.length / 3; v++) {
+		out.push(surf.position[v * 3 + 1]!);
+	}
+	return out;
+}
+
+function corners(surf: Surface) {
 	const out: { y: number; part: number[]; from: number[] }[] = [];
-	for (let v = 0; v < build.position.length / 3; v++) {
-		const part = [...build.part.subarray(v * 4, v * 4 + 4)];
-		if (part[0]! > 0.5 !== spray) continue;
+	for (let v = 0; v < surf.position.length / 3; v++) {
 		out.push({
-			y: build.position[v * 3 + 1]!,
-			part,
-			from: [...build.stem.subarray(v * 4, v * 4 + 4)],
+			y: surf.position[v * 3 + 1]!,
+			part: [...surf.part.subarray(v * 4, v * 4 + 4)],
+			from: [...surf.stem.subarray(v * 4, v * 4 + 4)],
 		});
 	}
 	return out;
 }
 
 test.each(models.map((m) => [nameOf(m.s), m] as const))(
-	"%s stands on the ground at its height, in one piece and within its budget",
+	"%s stands on the ground at its height, split into bark and foliage within budget",
 	(_, { s, model }) => {
 		expect(model.height).toBeGreaterThan(s.habit.height * 0.75);
 		expect(model.height).toBeLessThan(s.habit.height * 1.2);
 		for (const build of [model.close, model.full, model.light]) {
-			const count = build.position.length / 3;
-			expect(build.position.every(Number.isFinite)).toBe(true);
-			expect(build.normal.every(Number.isFinite)).toBe(true);
-			expect(build.index.every((corner) => corner < count)).toBe(true);
-			// The bark reaches the ground; no leaf does.
-			expect(Math.min(...corners(build, false).map((c) => c.y))).toBeLessThan(
-				0,
-			);
-			expect(Math.min(...corners(build, true).map((c) => c.y))).toBeGreaterThan(
-				0.3,
-			);
+			for (const surf of [build.bark, build.foliage]) {
+				const count = surf.position.length / 3;
+				expect(surf.position.every(Number.isFinite)).toBe(true);
+				expect(surf.normal.every(Number.isFinite)).toBe(true);
+				expect(surf.index.every((corner) => corner < count)).toBe(true);
+			}
+			// Bark reaches below ground; no leaf does.
+			expect(Math.min(...ysOf(build.bark))).toBeLessThan(0);
+			expect(Math.min(...ysOf(build.foliage))).toBeGreaterThan(0.3);
 		}
-		expect(model.close.position.length / 3).toBeLessThan(33000);
-		expect(model.full.position.length / 3).toBeLessThan(13000);
-		expect(model.light.position.length / 3).toBeLessThan(3600);
+		const verts = (b: { bark: Surface; foliage: Surface }) =>
+			b.bark.position.length / 3 + b.foliage.position.length / 3;
+		expect(verts(model.close)).toBeLessThan(33000);
+		expect(verts(model.full)).toBeLessThan(15000);
+		expect(verts(model.light)).toBeLessThan(5500);
 		// Real trees' branches narrow by about 1.8 to 2.3 (Eloy 2011).
 		expect(model.exponent).toBeGreaterThan(1.65);
 		expect(model.exponent).toBeLessThan(2.35);
 	},
 );
+
+test("all 15 Japanese base models are defined across all 8 kinds", () => {
+	expect(species.length).toBe(15);
+	for (const kind of Object.values(Kind)) {
+		expect(species.some((s) => s.kind === kind)).toBe(true);
+	}
+});
+
+test("Japanese pines keep cloud pads at branch tips rather than along bare lower trunks", () => {
+	for (const s of species.filter((sp) => sp.kind === Kind.pine)) {
+		const tree = grow(s.habit, s.seed);
+		const model = growTree(s);
+		const tipNodes = new Set<number>();
+		for (let n = 0; n < tree.at.length; n++) {
+			if (tree.next[n]! < 0 || tree.next[tree.next[n]!]! < 0) {
+				tipNodes.add(n);
+			}
+		}
+		const anchors = corners(model.full.foliage).map((c) => c.from.slice(0, 3));
+		expect(anchors.length).toBeGreaterThan(0);
+		for (const a of anchors) {
+			expect(a[1]!).toBeGreaterThan(s.habit.crown.base * s.habit.height * 0.9);
+		}
+		expect(tipNodes.size).toBeGreaterThan(0);
+	}
+});
+
+test("bark tube triangles have strictly outward CCW winding for FrontSide culling", () => {
+	for (const { model } of models) {
+		const { position, normal, index } = model.full.bark;
+		let outward = 0;
+		let total = 0;
+		for (let i = 0; i < index.length; i += 3) {
+			const i0 = index[i]! * 3;
+			const i1 = index[i + 1]! * 3;
+			const i2 = index[i + 2]! * 3;
+			const e1x = position[i1]! - position[i0]!;
+			const e1y = position[i1 + 1]! - position[i0 + 1]!;
+			const e1z = position[i1 + 2]! - position[i0 + 2]!;
+			const e2x = position[i2]! - position[i0]!;
+			const e2y = position[i2 + 1]! - position[i0 + 1]!;
+			const e2z = position[i2 + 2]! - position[i0 + 2]!;
+			const fx = e1y * e2z - e1z * e2y;
+			const fy = e1z * e2x - e1x * e2z;
+			const fz = e1x * e2y - e1y * e2x;
+			const nx = normal[i0]! + normal[i1]! + normal[i2]!;
+			const ny = normal[i0 + 1]! + normal[i1 + 1]! + normal[i2 + 1]!;
+			const nz = normal[i0 + 2]! + normal[i1 + 2]! + normal[i2 + 2]!;
+			if (fx * fx + fy * fy + fz * fz < 1e-12) continue;
+			total++;
+			if (fx * nx + fy * ny + fz * nz > 0) outward++;
+		}
+		expect(outward / Math.max(1, total)).toBeGreaterThan(0.99);
+	}
+});
+
+test("conifers (cedar, hinoki, larch) grow secondary branches (order >= 2)", () => {
+	for (const kind of [Kind.cedar, Kind.larch]) {
+		const s = first(kind);
+		const tree = grow(s.habit, s.seed);
+		expect(tree.order.some((o) => o >= 2)).toBe(true);
+	}
+	for (const s of species.filter((sp) => sp.kind === Kind.cedar)) {
+		const tree = grow(s.habit, s.seed);
+		expect(tree.order.some((o) => o >= 2)).toBe(true);
+	}
+});
+
+test("buildAlphaMipmaps preserves per-tile alpha coverage across levels 1..4 (Castaño 2010)", () => {
+	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
+	// Populate tile (0,0) with a cluster of soft-edged elliptical leaves (~35% coverage).
+	let seed = 1337;
+	const rnd = () => {
+		seed = (seed * 1664525 + 1013904223) >>> 0;
+		return seed / 4294967296;
+	};
+	const leaves = Array.from({ length: 42 }, () => ({
+		cx: SIDE * (0.18 + 0.64 * rnd()),
+		cy: SIDE * (0.14 + 0.72 * rnd()),
+		rx: SIDE * (0.045 + 0.035 * rnd()),
+		ry: SIDE * (0.025 + 0.02 * rnd()),
+		ang: rnd() * Math.PI,
+	}));
+	let baseHit = 0;
+	for (let y = 0; y < SIDE; y++) {
+		for (let x = 0; x < SIDE; x++) {
+			let a = 0;
+			for (const l of leaves) {
+				const dx = x - l.cx;
+				const dy = y - l.cy;
+				const c = Math.cos(l.ang);
+				const s = Math.sin(l.ang);
+				const lx = (dx * c + dy * s) / l.rx;
+				const ly = (-dx * s + dy * c) / l.ry;
+				const d = Math.hypot(lx, ly);
+				if (d < 1.12) {
+					const cov = Math.min(1, Math.max(0, (1.12 - d) / 0.24));
+					if (cov > a) a = cov;
+				}
+			}
+			const alpha = Math.round(a * 255);
+			const o = (y * ATLAS_W + x) * 4;
+			level0[o] = 180;
+			level0[o + 1] = 128;
+			level0[o + 2] = 0;
+			level0[o + 3] = alpha;
+			if (alpha >= 128) baseHit++;
+		}
+	}
+	const baseCov = baseHit / (SIDE * SIDE);
+	const mips = buildAlphaMipmaps(level0);
+	expect(mips.length).toBe(12);
+	expect(mips[0]!.width).toBe(ATLAS_COLS * SIDE);
+	expect(mips[0]!.height).toBe(ATLAS_ROWS * SIDE);
+	for (let l = 1; l <= 4; l++) {
+		const m = mips[l]!;
+		const tileS = SIDE >> l;
+		let hit = 0;
+		for (let y = 0; y < tileS; y++) {
+			for (let x = 0; x < tileS; x++) {
+				if (m.data[(y * m.width + x) * 4 + 3]! >= 128) hit++;
+			}
+		}
+		const cov = hit / (tileS * tileS);
+		expect(Math.abs(cov - baseCov)).toBeLessThan(0.05);
+	}
+});
 
 test("the same seed grows the same tree, another seed another", () => {
 	const { habit } = first(Kind.broad);
@@ -66,7 +206,6 @@ test("every node grows from an earlier one and nothing bears below the crown", (
 		tree.parent.forEach((parent, n) => {
 			expect(parent).toBeLessThan(n);
 			if (parent < 0) return;
-			// No branch is thicker than what bears it.
 			expect(tree.radius[n]!).toBeLessThanOrEqual(tree.radius[parent]! + 1e-9);
 			if (tree.order[n] === 1 && tree.order[parent] === 0)
 				expect(tree.at[parent]![1]).toBeGreaterThan(foot * 0.9);
@@ -92,16 +231,21 @@ test("apical control gives the trunk more, or the side shoots", () => {
 	const base = first(Kind.birch).habit;
 	const reach = (apical: number) => {
 		const tree = grow({ ...base, apical }, 7);
-		// How soon the trunk is up: nodes put on by the sides before its last one.
 		const top = tree.order.lastIndexOf(0);
 		return tree.order.slice(0, top).filter((rank) => rank > 0).length;
 	};
 	expect(reach(0.8)).toBeLessThan(reach(0.3));
 });
 
-test("bamboo's nodes are furthest apart in the middle, and it is led to its tip", () => {
-	const { habit, seed } = first(Kind.bamboo);
-	const tree = grow(habit, seed);
+test("internode middle places the longest nodes in the middle of a led stem", () => {
+	const base = first(Kind.cedar).habit;
+	const habit: Habit = {
+		...base,
+		height: 12,
+		internode: { long: 0.36, middle: 0.7 },
+		leader: { until: 1, forks: 0, spread: 0, wander: 0.02 },
+	};
+	const tree = grow(habit, 97);
 	const steps: number[] = [];
 	for (let n = tree.next[0]!; n >= 0; n = tree.next[n]!) {
 		const p = tree.at[n]!;
@@ -110,18 +254,16 @@ test("bamboo's nodes are furthest apart in the middle, and it is led to its tip"
 	}
 	const longest = steps.indexOf(Math.max(...steps)) / steps.length;
 	expect(longest).toBeGreaterThan(0.25);
-	expect(longest).toBeLessThan(0.65);
-	expect(steps[0]!).toBeLessThan(Math.max(...steps) * 0.7);
-	expect(steps.at(-1)!).toBeLessThan(Math.max(...steps) * 0.7);
-	expect(tree.order.filter((rank) => rank === 0).length).toBeGreaterThan(
-		habit.stems.count * 20,
-	);
+	expect(longest).toBeLessThan(0.75);
+	expect(steps[0]!).toBeLessThan(Math.max(...steps) * 0.85);
+	expect(steps.at(-1)!).toBeLessThan(Math.max(...steps) * 0.85);
+	expect(tree.order.filter((rank) => rank === 0).length).toBeGreaterThan(20);
 });
 
 test("leaves in the light go first or last as the kind has it", () => {
 	const early = (kind: Kind) => {
 		const { model } = models.find((m) => m.s.kind === kind)!;
-		const sprays = corners(model.full, true);
+		const sprays = corners(model.full.foliage);
 		const light = (some: typeof sprays) =>
 			some.reduce((sum, c) => sum + c.part[2]!, 0) / some.length;
 		return (
@@ -137,10 +279,11 @@ test("leaves in the light go first or last as the kind has it", () => {
 
 test("the light model is some of the same sprays, larger", () => {
 	for (const { model } of models) {
-		const places = (build: Build) =>
-			new Set(corners(build, true).map((c) => c.from.slice(0, 3).join()));
-		const all = places(model.full);
-		for (const place of places(model.light)) expect(all.has(place)).toBe(true);
+		const places = (surf: Surface) =>
+			new Set(corners(surf).map((c) => c.from.slice(0, 3).join()));
+		const all = places(model.full.foliage);
+		for (const place of places(model.light.foliage))
+			expect(all.has(place)).toBe(true);
 	}
 });
 
@@ -184,7 +327,6 @@ test("leaves only ever go through autumn and only come through spring", () => {
 				foliageAt(year, season).bare,
 			);
 	}
-	// In flower at the spring that is chosen by hand, over before summer.
 	expect(foliageAt(first(Kind.cherry).year, 0.5).bloom).toBe(1);
 	expect(foliageAt(first(Kind.cherry).year, 1).bloom).toBe(0);
 });

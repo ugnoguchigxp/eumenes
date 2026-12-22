@@ -1,6 +1,6 @@
 import {
 	ClampToEdgeWrapping,
-	DataArrayTexture,
+	DataTexture,
 	LinearFilter,
 	LinearMipmapLinearFilter,
 	NoColorSpace,
@@ -8,28 +8,36 @@ import {
 	UnsignedByteType,
 } from "three";
 import { createRandom } from "../backdrop-gl";
+import {
+	buildAlphaMipmaps as buildMips,
+	dilateTile,
+	type MipLevel,
+} from "./mipmaps";
+export type { MipLevel };
 
 /**
- * A leafy twig as a picture: how the twig branches, what its leaves are and how they sit on it.
- * Lengths in metres, angles in degrees, shares of the spray's length. The twig grows up from the
- * middle of the picture's lower edge.
+ * How a foliage tile is painted:
+ * - `cluster`: volumetric rounded foliage/blossom/scale-needle puff (beech, keyaki, cherry, cedar, hinoki, ginkgo, larch).
+ * - `pad`: flat-bottomed, softly domed pine needle cloud pad (kuromatsu, akamatsu).
+ * - `tier`: horizontal layered palmate maple cluster (momiji, kaede).
+ * - `spray`: drooping leafy twig (birch).
  */
+export type SprayLayout = "cluster" | "pad" | "tier" | "spray";
+
 export type SprayPicture = {
+	layout?: SprayLayout;
 	twig: {
 		sides: number;
 		angle: number;
 		reach: number;
 		bend: number;
-		/** Finer twigs on each side one. */
 		fine?: number;
 	};
 	leaf: {
-		shape: "ovate" | "palm" | "fan" | "blade" | "needle" | "blossom";
+		shape: "ovate" | "palm" | "fan" | "blade" | "needle" | "blossom" | "scale";
 		long: number;
-		/** Width as a share of the length. */
 		wide: number;
 	};
-	/** How leaves sit on the twig, and how far apart. */
 	seat: {
 		how:
 			| "alternate"
@@ -46,10 +54,12 @@ export type SprayPicture = {
 	};
 };
 
-/** A picture's side, in picture elements: each about 2 mm of the spray. */
-export const SIDE = 448;
-/** Pictures of each kind, from different numbers. */
-export const VARIANTS = 2;
+export const SIDE = 256;
+export const ATLAS_COLS = 8;
+export const ATLAS_ROWS = 4;
+export const ATLAS_TILES = ATLAS_COLS * ATLAS_ROWS;
+export const ATLAS_W = SIDE * ATLAS_COLS;
+export const ATLAS_H = SIDE * ATLAS_ROWS;
 
 type Twig = {
 	x: number;
@@ -58,11 +68,20 @@ type Twig = {
 	long: number;
 	bend: number;
 	thick: number;
-	/** 0 the main one, 1 on its sides, 2 on theirs. */
 	rank: number;
 };
 
-/** A twig's place and direction at share `t` of its length. */
+type Placed = {
+	x: number;
+	y: number;
+	turn: number;
+	long: number;
+	deep: number;
+	tilt: number;
+};
+
+const radians = Math.PI / 180;
+
 function along(twig: Twig, t: number) {
 	const steps = 6;
 	let { x, y, turn } = twig;
@@ -75,8 +94,6 @@ function along(twig: Twig, t: number) {
 	return { x, y, turn };
 }
 
-const radians = Math.PI / 180;
-
 function twigsOf(picture: SprayPicture, long: number, random: () => number) {
 	const { twig, seat } = picture;
 	const wavy = () => (random() - 0.5) * 2;
@@ -84,58 +101,39 @@ function twigsOf(picture: SprayPicture, long: number, random: () => number) {
 		x: 0,
 		y: 0,
 		turn: Math.PI / 2 + wavy() * 0.06,
-		long: long * 0.8,
-		bend: wavy() * 0.3,
-		thick: 0.0085,
+		long: long * 0.78,
+		bend: wavy() * 0.28,
+		thick: 0.008,
 		rank: 0,
 	};
 	const twigs = [main];
 	const pairs = seat.how === "opposite" || seat.how === "pinnate";
 	for (let i = 0; i < twig.sides; i++) {
-		const t = 0.12 + (0.8 * (i + 0.3 * random())) / twig.sides;
+		const t = 0.14 + (0.76 * (i + 0.3 * random())) / Math.max(1, twig.sides);
 		for (const hand of pairs ? [-1, 1] : [i % 2 ? 1 : -1]) {
 			const from = along(main, t);
 			const turn =
 				from.turn + hand * twig.angle * radians * (0.85 + 0.3 * random());
-			// Widest a third of the way up, like the spray as a whole.
 			const share =
-				0.45 + 0.75 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.22));
+				0.48 + 0.7 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.22));
 			const branch: Twig = {
 				...from,
 				turn,
-				long: long * twig.reach * share * (0.68 + 0.5 * random()),
-				bend: -hand * twig.bend * 3 + wavy() * 0.25,
-				thick: 0.0052,
+				long: long * twig.reach * share * (0.68 + 0.45 * random()),
+				bend: -hand * twig.bend * 2.6 + wavy() * 0.22,
+				thick: 0.0048,
 				rank: 1,
 			};
 			twigs.push(branch);
-			if (seat.how === "brush" || seat.how === "pinnate") {
-				// Conifers' sprays branch again all along.
-				const count = seat.how === "pinnate" ? 5 : 3;
-				for (let k = 0; k < count; k++) {
-					const u = 0.22 + (0.62 * (k + 0.4 * random())) / count;
-					const at = along(branch, u);
-					const side = k % 2 ? 1 : -1;
-					twigs.push({
-						...at,
-						turn: at.turn + side * twig.angle * radians * 0.9,
-						long: branch.long * (0.52 - 0.3 * u),
-						bend: -side * twig.bend * 2,
-						thick: 0.0035,
-						rank: 2,
-					});
-				}
-				continue;
-			}
-			for (let k = 0; k < (twig.fine ?? 3); k++) {
-				const at = along(branch, 0.3 + 0.24 * k + 0.12 * random());
+			for (let k = 0; k < (twig.fine ?? 2); k++) {
+				const at = along(branch, 0.32 + 0.26 * k + 0.1 * random());
 				const side = k % 2 ? 1 : -1;
 				twigs.push({
 					...at,
-					turn: at.turn + side * (34 + 24 * random()) * radians,
-					long: branch.long * (0.42 - 0.08 * k) * (0.8 + 0.4 * random()),
-					bend: wavy() * 0.5,
-					thick: 0.0036,
+					turn: at.turn + side * (32 + 22 * random()) * radians,
+					long: branch.long * (0.4 - 0.08 * k) * (0.8 + 0.35 * random()),
+					bend: wavy() * 0.45,
+					thick: 0.0032,
 					rank: 2,
 				});
 			}
@@ -144,7 +142,7 @@ function twigsOf(picture: SprayPicture, long: number, random: () => number) {
 	return twigs;
 }
 
-/** A leaf's outline, from its foot at 0 to its tip at 1 along x; `half`: only the side below the midrib. */
+/** Leaf/flower/tuft outline from foot (0,0) to tip (1,0). */
 function outline(
 	shape: SprayPicture["leaf"]["shape"],
 	wide: number,
@@ -153,13 +151,12 @@ function outline(
 	const path = new Path2D();
 	const w = wide / 2;
 	if (shape === "palm") {
-		// Seven pointed lobes round the end of the stalk.
 		const lobes = [-2.15, -1.35, -0.66, 0, 0.66, 1.35, 2.15];
 		const reach = [0.36, 0.6, 0.86, 1, 0.86, 0.6, 0.36];
 		path.moveTo(0.02, 0);
 		lobes.forEach((turn, i) => {
 			if (half && turn > 0) return;
-			const long = reach[i]! * 0.72;
+			const len = reach[i]! * 0.72;
 			const x = 0.28;
 			for (const [off, share] of [
 				[-0.3, 0.34],
@@ -169,59 +166,197 @@ function outline(
 				[0.3, 0.34],
 			] as const)
 				path.lineTo(
-					x + Math.cos(turn + off) * long * share,
-					Math.sin(turn + off) * long * share,
+					x + Math.cos(turn + off) * len * share,
+					Math.sin(turn + off) * len * share,
 				);
 		});
 	} else if (shape === "fan") {
-		// A fan on a thin stalk, notched in the middle.
-		path.moveTo(0, 0.012);
-		path.lineTo(0.42, 0.02);
-		if (!half) path.quadraticCurveTo(0.62, w * 0.75, 0.74, w);
-		if (!half) path.quadraticCurveTo(0.98, w * 0.7, 1, 0.07);
+		path.moveTo(0, 0.014);
+		path.lineTo(0.36, 0.025);
+		if (!half) path.quadraticCurveTo(0.6, w * 0.78, 0.74, w);
+		if (!half) path.quadraticCurveTo(0.98, w * 0.72, 1, 0.07);
 		path.lineTo(0.84, 0);
 		path.lineTo(1, -0.07);
-		path.quadraticCurveTo(0.98, -w * 0.7, 0.74, -w);
-		path.quadraticCurveTo(0.62, -w * 0.75, 0.42, -0.02);
-		path.lineTo(0, -0.012);
+		path.quadraticCurveTo(0.98, -w * 0.72, 0.74, -w);
+		path.quadraticCurveTo(0.6, -w * 0.78, 0.36, -0.025);
+		path.lineTo(0, -0.014);
 	} else if (shape === "blossom") {
 		for (let k = 0; k < 5; k++) {
 			const turn = (k / 5) * Math.PI * 2;
-			const x = 0.5 + Math.cos(turn) * 0.27;
-			const y = Math.sin(turn) * 0.27;
-			path.moveTo(x + 0.24, y);
-			path.ellipse(x, y, 0.24, 0.19, turn, 0, Math.PI * 2);
+			const x = 0.5 + Math.cos(turn) * 0.26;
+			const y = Math.sin(turn) * 0.26;
+			path.moveTo(x + 0.26, y);
+			path.ellipse(x, y, 0.26, 0.21, turn, 0, Math.PI * 2);
+		}
+	} else if (shape === "scale") {
+		// Fan-shaped tuft of 6 dense short cedar/hinoki scale shoots (not a fern frond!).
+		const angles = [-0.95, -0.58, -0.2, 0.2, 0.58, 0.95];
+		const lens = [0.68, 0.88, 1.0, 0.96, 0.84, 0.66];
+		for (let i = 0; i < angles.length; i++) {
+			const a = angles[i]!;
+			const len = lens[i]!;
+			if (half && a > 0) continue;
+			const tipX = Math.cos(a) * len;
+			const tipY = Math.sin(a) * len;
+			const px = -Math.sin(a) * 0.095;
+			const py = Math.cos(a) * 0.095;
+			path.moveTo(0, 0);
+			path.lineTo(tipX * 0.55 + px, tipY * 0.55 + py);
+			path.lineTo(tipX, tipY);
+			path.lineTo(tipX * 0.55 - px, tipY * 0.55 - py);
 		}
 	} else {
-		// Broad near the foot and drawn out to a point; a blade longer drawn.
-		const broad = shape === "blade" ? 0.22 : 0.34;
+		const broad = shape === "blade" ? 0.22 : 0.36;
 		path.moveTo(0, 0);
 		if (!half)
-			path.bezierCurveTo(broad * 0.3, w * 1.25, broad * 1.9, w * 1.25, 1, 0);
+			path.bezierCurveTo(broad * 0.3, w * 1.3, broad * 1.9, w * 1.3, 1, 0);
 		else path.lineTo(1, 0);
-		path.bezierCurveTo(broad * 1.9, -w * 1.25, broad * 0.3, -w * 1.25, 0, 0);
+		path.bezierCurveTo(broad * 1.9, -w * 1.3, broad * 0.3, -w * 1.3, 0, 0);
 	}
 	path.closePath();
 	return path;
 }
 
-type Placed = {
-	x: number;
-	y: number;
-	turn: number;
-	long: number;
-	deep: number;
-};
+/** Places elements into a volumetric rounded cluster puff (`layout === "cluster"`). */
+function clusterElements(
+	picture: SprayPicture,
+	long: number,
+	wide: number,
+	random: () => number,
+): Placed[] {
+	const { shape } = picture.leaf;
+	const cy = long * 0.5;
+	const rx = wide * 0.44;
+	const ry = long * 0.44;
+	const count =
+		shape === "scale"
+			? 210
+			: shape === "blossom"
+				? 165
+				: shape === "needle"
+					? 185
+					: 138;
+	const out: Placed[] = [];
+	for (let i = 0; i < count; i++) {
+		const layer = i / count; // 0 = inner shaded core, 1 = outer sunlit crown rim
+		const theta = random() * Math.PI * 2;
+		// Bias slightly outward in outer layers to form scalloped leaf/blossom silhouettes.
+		const rNorm =
+			layer < 0.32
+				? Math.sqrt(random()) * 0.58
+				: 0.24 + 0.72 * Math.sqrt(random());
+		// Soft irregular lobes so the puff never looks like a geometric circle.
+		const lobe =
+			0.86 + 0.2 * Math.sin(theta * 3 + 1.1) + 0.1 * Math.cos(theta * 5);
+		const x = Math.cos(theta) * rx * rNorm * lobe;
+		const y = cy + Math.sin(theta) * ry * rNorm * lobe;
+		const turn =
+			shape === "scale"
+				? theta + (random() - 0.5) * 0.9
+				: theta + (random() - 0.5) * 1.8;
+		const sizeBoost =
+			shape === "scale"
+				? 1.55
+				: shape === "blossom"
+					? 1.38
+					: shape === "needle"
+						? 1.3
+						: 1.24;
+		out.push({
+			x,
+			y,
+			turn,
+			long: picture.leaf.long * sizeBoost * (0.76 + 0.48 * random()),
+			deep: layer * 0.78 + random() * 0.22,
+			tilt: 0.25 + 0.75 * random(),
+		});
+	}
+	return out.sort((a, b) => a.deep - b.deep);
+}
 
-/** Where every leaf of the spray goes. */
-function leavesOf(
+/** Places pine needles in a flat-bottomed, domed Japanese cloud pad (`layout === "pad"`). */
+function padElements(
+	picture: SprayPicture,
+	long: number,
+	wide: number,
+	random: () => number,
+): Placed[] {
+	const cy = long * 0.42;
+	const rx = wide * 0.46;
+	const ryTop = long * 0.52;
+	const ryBot = long * 0.24;
+	const out: Placed[] = [];
+	const count = 290;
+	for (let i = 0; i < count; i++) {
+		const layer = i / count;
+		const theta = random() * Math.PI * 2;
+		const rNorm =
+			layer < 0.35
+				? Math.sqrt(random()) * 0.65
+				: 0.35 + 0.63 * Math.sqrt(random());
+		const sx = Math.cos(theta);
+		const sy = Math.sin(theta);
+		const ry = sy >= 0 ? ryTop : ryBot;
+		const x = sx * rx * rNorm;
+		const y = cy + sy * ry * rNorm;
+		// Upper rim needles fan upward like fluffy Japanese kuromatsu candle puffs.
+		const fanUp = sy >= -0.1 ? Math.PI * 0.5 : theta;
+		const turn = fanUp * 0.55 + theta * 0.45 + (random() - 0.5) * 0.8;
+		out.push({
+			x,
+			y,
+			turn,
+			long: picture.leaf.long * 1.1 * (0.72 + 0.45 * random()),
+			deep: layer * 0.7 + Math.max(0, sy) * 0.2 + random() * 0.1,
+			tilt: 0.4 + 0.6 * random(),
+		});
+	}
+	return out.sort((a, b) => a.deep - b.deep);
+}
+
+/** Places palmate maple leaves into an airy, horizontally flattened tier cluster (`layout === "tier"`). */
+function tierElements(
+	picture: SprayPicture,
+	long: number,
+	wide: number,
+	random: () => number,
+): Placed[] {
+	const cy = long * 0.5;
+	const rx = wide * 0.46;
+	const ry = long * 0.36;
+	const count = 135;
+	const out: Placed[] = [];
+	for (let i = 0; i < count; i++) {
+		const layer = i / count;
+		const theta = random() * Math.PI * 2;
+		const rNorm =
+			layer < 0.28
+				? Math.sqrt(random()) * 0.56
+				: 0.28 + 0.7 * Math.sqrt(random());
+		const lobe =
+			0.84 + 0.2 * Math.sin(theta * 3 + 0.8) + 0.12 * Math.cos(theta * 5);
+		out.push({
+			x: Math.cos(theta) * rx * rNorm * lobe,
+			y: cy + Math.sin(theta) * ry * rNorm * lobe,
+			turn: theta + (random() - 0.5) * 1.9,
+			long: picture.leaf.long * 1.05 * (0.78 + 0.46 * random()),
+			deep: layer * 0.78 + random() * 0.22,
+			tilt: 0.3 + 0.7 * random(),
+		});
+	}
+	return out.sort((a, b) => a.deep - b.deep);
+}
+
+/** Places leaves along branching twigs (`layout === "spray"`). */
+function twigElements(
 	picture: SprayPicture,
 	twigs: readonly Twig[],
 	random: () => number,
-) {
-	const { leaf, seat } = picture;
+): Placed[] {
+	const { leaf, seat, layout } = picture;
 	const out: Placed[] = [];
 	const angle = seat.angle * radians;
+	const isTier = layout === "tier";
 	const put = (
 		at: { x: number; y: number; turn: number },
 		off: number,
@@ -232,11 +367,16 @@ function leavesOf(
 			x: at.x,
 			y: at.y,
 			turn: at.turn + off,
-			long: leaf.long * size * (0.78 + 0.4 * random()),
+			long:
+				leaf.long * size * (isTier ? 1.05 : 0.88) * (0.85 + 0.36 * random()),
 			deep,
+			tilt: random(),
 		});
 	for (const twig of twigs) {
-		const count = Math.max(1, Math.round(twig.long / seat.gap));
+		const count = Math.max(
+			1,
+			Math.round(twig.long / (seat.gap * (isTier ? 0.78 : 1))),
+		);
 		const from = twig.rank === 0 ? 0.24 : 0.12;
 		for (let i = 0; i <= count; i++) {
 			const t = from + (1 - from) * (i / count);
@@ -250,156 +390,181 @@ function leavesOf(
 				case "opposite":
 					put(at, angle + loose() * 0.6);
 					put(at, -angle + loose() * 0.6);
-					if (i === count) put(at, 0, 1.05);
-					break;
-				case "pinnate":
-				case "brush":
-					put(at, angle + loose() * 0.3, 1 - 0.35 * t);
-					put(at, -angle + loose() * 0.3, 1 - 0.35 * t);
-					break;
-				case "tuft":
-					// Needles crowd the shoot's outer half.
-					if (t < 0.38 || (twig.rank === 0 && t < 0.55)) break;
-					for (let k = 0; k < 3; k++)
-						put(at, (random() - 0.5) * 2 * (angle * 1.9 - angle * t));
-					break;
-				case "rosette":
-					for (let k = 0; k < 15; k++)
-						put(
-							at,
-							(k / 15) * Math.PI * 2 + loose() * 0.5,
-							0.75 + 0.4 * random(),
-						);
-					break;
-				case "spur":
-					for (let k = 0; k < 4; k++)
-						put(
-							at,
-							hand * (0.5 + 0.55 * k) + loose() * 0.6,
-							0.75 + 0.35 * random(),
-						);
+					if (i === count) put(at, 0, 1.1);
 					break;
 				case "hand":
-					// A hand of blades at the end of each twig, a few along it.
 					if (i === count)
 						for (let k = -2; k <= 2; k++)
 							put(at, k * 0.36 + loose() * 0.25, 1 - 0.1 * Math.abs(k));
-					else if (twig.rank > 0) put(at, hand * angle + loose() * 0.3, 0.8);
+					else if (twig.rank > 0) put(at, hand * angle + loose() * 0.3, 0.85);
 					break;
-				case "umbel": {
-					// Four or five flowers on short stalks from one bud, and some not open yet: a
-					// loose ball round the twig, with twig to be seen between one and the next.
-					const heart = random();
-					const lean = hand * (0.4 + 0.8 * random());
-					const off = 0.5 * leaf.long;
-					const x = at.x + Math.cos(at.turn + lean) * off;
-					const y = at.y + Math.sin(at.turn + lean) * off;
-					const open = 4 + Math.floor(random() * 2);
-					for (let k = 0; k < open + 2; k++) {
-						const turn = random() * Math.PI * 2;
-						const out =
-							leaf.long * (k < open ? 0.62 : 0.95) * Math.sqrt(random());
-						const size = k < open ? 1 : 0.42;
-						put(
-							{
-								x: x + Math.cos(turn) * out,
-								y: y + Math.sin(turn) * out,
-								turn,
-							},
-							0,
-							size,
-							heart * 0.7 + random() * 0.3,
-						);
-					}
-				}
+				default:
+					put(at, angle + loose() * 0.4, 1 - 0.25 * t);
+					put(at, -angle + loose() * 0.4, 1 - 0.25 * t);
+					break;
 			}
 		}
 	}
 	return out.sort((a, b) => a.deep - b.deep);
 }
 
-/**
- * Paints one spray into `layer`: red, how light a leaf is with its fold and midrib; green, each
- * leaf's place in the order they turn and fall in; blue, where the bare
- * twigs are; alpha, where the leaves are. So one look-up gives the twig with any share of its
- * leaves gone.
- */
-function paint(
+function paintTile(
 	picture: SprayPicture,
 	long: number,
 	wide: number,
 	seed: number,
 	shade: CanvasRenderingContext2D,
 	mask: CanvasRenderingContext2D,
-	layer: Uint8Array,
+	out: Uint8Array,
 ) {
 	const random = createRandom(seed);
-	const twigs = twigsOf(picture, long, random);
-	const leaves = leavesOf(picture, twigs, random);
-	// All of it within the picture's edges.
-	let aside = 0;
-	let high = 0;
+	const layout: SprayLayout = picture.layout ?? "spray";
+	const isPuff = layout === "cluster" || layout === "pad" || layout === "tier";
+	const twigs = isPuff ? [] : twigsOf(picture, long, random);
+	const leaves =
+		layout === "cluster"
+			? clusterElements(picture, long, wide, random)
+			: layout === "pad"
+				? padElements(picture, long, wide, random)
+				: layout === "tier"
+					? tierElements(picture, long, wide, random)
+					: twigElements(picture, twigs, random);
+
+	let aside = 0.01;
+	let high = 0.01;
+	let lowY = 0;
 	for (const leaf of leaves) {
-		aside = Math.max(aside, Math.abs(leaf.x + Math.cos(leaf.turn) * leaf.long));
-		high = Math.max(high, leaf.y + Math.sin(leaf.turn) * leaf.long);
+		const tx = leaf.x + Math.cos(leaf.turn) * leaf.long * 0.85;
+		const ty = leaf.y + Math.sin(leaf.turn) * leaf.long * 0.85;
+		aside = Math.max(aside, Math.abs(tx), Math.abs(leaf.x));
+		high = Math.max(high, ty, leaf.y);
+		lowY = Math.min(lowY, ty, leaf.y);
 	}
-	const fit = Math.min((wide * 0.485) / aside, (long * 0.985) / high, 1.15);
+	const spanY = Math.max(0.05, high - lowY);
+	const fit = isPuff
+		? Math.min((wide * 0.48) / aside, (long * 0.94) / spanY, 1.15)
+		: Math.min((wide * 0.48) / aside, (long * 0.98) / high, 1.15);
+	const shiftY = isPuff ? -(lowY + high) * 0.5 : 0;
+	const baseY = isPuff ? SIDE / 2 : SIDE;
+
 	for (const context of [shade, mask]) {
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.globalCompositeOperation = "source-over";
-		context.fillStyle = context === shade ? "rgb(190,128,0)" : "#000";
+		context.fillStyle = context === shade ? "rgb(185,128,0)" : "#000";
 		context.fillRect(0, 0, SIDE, SIDE);
-		// Metres, the foot at the middle of the lower edge, up the picture.
 		context.setTransform(
 			(SIDE / wide) * fit,
 			0,
 			0,
 			(-SIDE / long) * fit,
 			SIDE / 2,
-			SIDE,
+			baseY,
 		);
+		if (shiftY !== 0) context.translate(0, shiftY);
 	}
-	mask.globalCompositeOperation = "lighter";
-	mask.strokeStyle = "rgb(0,0,255)";
-	mask.lineCap = "round";
-	for (const twig of twigs) {
-		const steps = 8;
-		for (let i = 0; i < steps; i++) {
-			const a = along(twig, i / steps);
-			const b = along(twig, (i + 1) / steps);
-			mask.lineWidth = twig.thick * (1 - (0.55 * i) / steps);
-			mask.beginPath();
-			mask.moveTo(a.x, a.y);
-			mask.lineTo(b.x, b.y);
-			mask.stroke();
+
+	// Draw soft inner shadow disc inside cloud pads & dense clusters so cores feel volumetric.
+	if (isPuff) {
+		const cy = layout === "pad" ? long * 0.42 : long * 0.5;
+		const coreRx =
+			wide * (layout === "pad" ? 0.36 : layout === "tier" ? 0.24 : 0.28);
+		const coreRy =
+			long * (layout === "pad" ? 0.24 : layout === "tier" ? 0.16 : 0.28);
+		shade.fillStyle = layout === "tier" ? "rgb(112,84,0)" : "rgb(82,60,0)";
+		shade.beginPath();
+		shade.ellipse(0, cy, coreRx, coreRy, 0, 0, Math.PI * 2);
+		shade.fill();
+		mask.fillStyle =
+			layout === "pad"
+				? "rgb(230,0,0)"
+				: layout === "tier"
+					? "rgb(115,0,0)"
+					: "rgb(210,0,0)";
+		mask.beginPath();
+		mask.ellipse(0, cy, coreRx * 0.92, coreRy * 0.92, 0, 0, Math.PI * 2);
+		mask.fill();
+	} else {
+		mask.globalCompositeOperation = "lighter";
+		mask.strokeStyle = "rgb(0,0,255)";
+		mask.lineCap = "round";
+		for (const twig of twigs) {
+			const steps = 6;
+			let prev = along(twig, 0);
+			for (let i = 1; i <= steps; i++) {
+				const next = along(twig, i / steps);
+				mask.lineWidth = twig.thick * (1 - (0.5 * i) / steps);
+				mask.beginPath();
+				mask.moveTo(prev.x, prev.y);
+				mask.lineTo(next.x, next.y);
+				mask.stroke();
+				prev = next;
+			}
 		}
 	}
+
 	mask.globalCompositeOperation = "lighten";
 	const { shape, wide: share } = picture.leaf;
 	const needle = shape === "needle";
 	const whole = outline(shape, share, false);
 	const half = outline(shape, share, true);
+	const cyCenter = long * 0.5;
+
 	leaves.forEach((leaf, i) => {
-		// Those behind are darker, and those near the foot: the spray's own shade. The ones in front
-		// fall last, so that what is left is always whole leaves.
 		const rank = i / leaves.length;
-		const out = Math.min(1, Math.hypot(leaf.x, leaf.y) / (long * 0.7));
-		const level = 0.5 + 0.28 * rank + 0.14 * out + 0.12 * (random() - 0.5);
-		const own = Math.floor(rank * 256);
+		const radial = isPuff
+			? Math.min(
+					1,
+					Math.hypot(
+						leaf.x / (wide * 0.44),
+						(leaf.y - cyCenter) / (long * 0.44),
+					),
+				)
+			: Math.min(1, Math.hypot(leaf.x, leaf.y) / (long * 0.7));
+		const verticalLift =
+			layout === "pad"
+				? Math.max(0, Math.min(1, (leaf.y - long * 0.28) / (long * 0.45)))
+				: 0.5;
+		const foreshorten =
+			shape === "blossom"
+				? 0.62 + 0.38 * leaf.tilt
+				: needle
+					? 0.85 + 0.15 * leaf.tilt
+					: 0.74 + 0.26 * leaf.tilt;
+		const level = isPuff
+			? (layout === "pad"
+					? 0.28 + 0.34 * rank + 0.34 * verticalLift
+					: 0.34 + 0.44 * rank + 0.2 * radial) *
+				(0.88 + 0.2 * leaf.tilt)
+			: (0.48 + 0.3 * rank + 0.14 * radial + 0.08 * (random() - 0.5)) *
+				(0.86 + 0.22 * leaf.tilt);
+		const own = Math.floor(rank * 255);
 		const tone = (k: number) =>
-			`rgb(${Math.round(Math.min(1, level * k) * 255)},${own},0)`;
-		// Flowers look every way: most are seen a little from the side.
-		const seen = shape === "blossom" ? 0.55 + 0.45 * random() : 1;
+			`rgb(${Math.round(Math.min(1, Math.max(0.12, level * k)) * 255)},${own},0)`;
+
+		if (!needle && rank > 0.2) {
+			shade.save();
+			shade.translate(leaf.x + leaf.long * 0.04, leaf.y - leaf.long * 0.1);
+			shade.rotate(leaf.turn);
+			shade.scale(leaf.long * foreshorten * 1.05, leaf.long * 1.05);
+			shade.globalAlpha = 0.18;
+			shade.fillStyle = `rgb(24,${own},0)`;
+			shade.fill(whole);
+			shade.restore();
+		}
+
 		for (const context of [shade, mask]) {
 			context.save();
 			context.translate(leaf.x, leaf.y);
 			context.rotate(leaf.turn);
-			context.scale(leaf.long * seen, leaf.long);
+			context.scale(leaf.long * foreshorten, leaf.long);
 		}
 		if (needle) {
 			for (const context of [shade, mask]) {
 				context.lineCap = "round";
-				context.lineWidth = Math.max(share, (1.15 * wide) / SIDE / leaf.long);
+				context.lineWidth = Math.max(
+					share * 1.45,
+					(1.6 * wide) / SIDE / leaf.long,
+				);
 				context.strokeStyle = context === shade ? tone(1) : "rgb(255,0,0)";
 				context.beginPath();
 				context.moveTo(0, 0);
@@ -409,19 +574,19 @@ function paint(
 		} else {
 			shade.fillStyle = tone(1);
 			shade.fill(whole);
-			if (shape !== "blossom") {
-				shade.fillStyle = tone(0.84);
+			if (shape !== "blossom" && shape !== "scale") {
+				shade.fillStyle = tone(0.82);
 				shade.fill(half);
-				shade.strokeStyle = tone(1.13);
-				shade.lineWidth = 0.035;
+				shade.strokeStyle = tone(1.12);
+				shade.lineWidth = 0.036;
 				shade.beginPath();
 				shade.moveTo(0.06, 0);
 				shade.lineTo(0.86, 0);
 				shade.stroke();
-			} else {
-				shade.fillStyle = tone(0.72);
+			} else if (shape === "blossom") {
+				shade.fillStyle = tone(0.76);
 				shade.beginPath();
-				shade.arc(0.5, 0, 0.09, 0, Math.PI * 2);
+				shade.arc(0.5, 0, 0.1, 0, Math.PI * 2);
 				shade.fill();
 			}
 			mask.fillStyle = "rgb(255,0,0)";
@@ -430,27 +595,38 @@ function paint(
 		shade.restore();
 		mask.restore();
 	});
+
 	const shades = shade.getImageData(0, 0, SIDE, SIDE).data;
 	const masks = mask.getImageData(0, 0, SIDE, SIDE).data;
-	for (let y = 0; y < SIDE; y++)
+	for (let y = 0; y < SIDE; y++) {
 		for (let x = 0; x < SIDE; x++) {
-			// The texture's rows run up.
 			const from = ((SIDE - 1 - y) * SIDE + x) * 4;
 			const to = (y * SIDE + x) * 4;
-			layer[to] = shades[from]!;
-			layer[to + 1] = shades[from + 1]!;
-			layer[to + 2] = masks[from + 2]!;
-			layer[to + 3] = masks[from]!;
+			out[to] = shades[from]!;
+			out[to + 1] = shades[from + 1]!;
+			out[to + 2] = masks[from + 2]!;
+			out[to + 3] = masks[from]!;
 		}
+	}
+	dilateTile(out, SIDE, SIDE);
 }
 
-export type SprayKind = { picture: SprayPicture; long: number; wide: number };
+export const buildAlphaMipmaps = (
+	level0: Uint8Array<ArrayBuffer>,
+	alphaRef = 128,
+) => buildMips(level0, SIDE, ATLAS_COLS, ATLAS_ROWS, alphaRef);
 
-/** Paints every spray of `kinds`, `VARIANTS` layers each in turn, giving way after each kind. */
+export type SprayKind = {
+	picture: SprayPicture;
+	long: number;
+	wide: number;
+	variants: number;
+};
+
 export async function paintSprays(
 	kinds: readonly SprayKind[],
 	pause: () => Promise<void>,
-) {
+): Promise<MipLevel[]> {
 	const context = () => {
 		const canvas = document.createElement("canvas");
 		canvas.width = canvas.height = SIDE;
@@ -458,38 +634,48 @@ export async function paintSprays(
 	};
 	const shade = context();
 	const mask = context();
-	const layers = kinds.length * VARIANTS;
-	const size = SIDE * SIDE * 4;
-	const data = new Uint8Array(size * layers);
-	for (const [k, { picture, long, wide }] of kinds.entries()) {
-		for (let v = 0; v < VARIANTS; v++) {
-			const layer = k * VARIANTS + v;
-			paint(
+	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
+	const tileBuf = new Uint8Array(SIDE * SIDE * 4);
+	let tileIndex = 0;
+	for (const { picture, long, wide, variants } of kinds) {
+		for (let v = 0; v < variants && tileIndex < ATLAS_TILES; v++, tileIndex++) {
+			paintTile(
 				picture,
 				long,
 				wide,
-				1201 + layer * 211,
+				1201 + tileIndex * 211,
 				shade,
 				mask,
-				data.subarray(layer * size, (layer + 1) * size),
+				tileBuf,
 			);
+			const tx = tileIndex % ATLAS_COLS;
+			const ty = Math.floor(tileIndex / ATLAS_COLS);
+			for (let y = 0; y < SIDE; y++) {
+				const srcOff = y * SIDE * 4;
+				const dstOff = ((ty * SIDE + y) * ATLAS_W + tx * SIDE) * 4;
+				level0.set(tileBuf.subarray(srcOff, srcOff + SIDE * 4), dstOff);
+			}
 		}
 		await pause();
 	}
-	return data;
+	return buildAlphaMipmaps(level0);
 }
 
-/** The painted sprays on the graphics card. */
-export function sprayTexture(data: Uint8Array<ArrayBuffer>) {
-	const layers = data.length / (SIDE * SIDE * 4);
-	const texture = new DataArrayTexture(data, SIDE, SIDE, layers);
-	texture.format = RGBAFormat;
-	texture.type = UnsignedByteType;
+export function sprayTexture(mipmaps: MipLevel[]): DataTexture {
+	const level0 = mipmaps[0]!;
+	const texture = new DataTexture(
+		level0.data,
+		level0.width,
+		level0.height,
+		RGBAFormat,
+		UnsignedByteType,
+	);
 	texture.colorSpace = NoColorSpace;
 	texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
 	texture.minFilter = LinearMipmapLinearFilter;
 	texture.magFilter = LinearFilter;
-	texture.generateMipmaps = true;
+	texture.generateMipmaps = false;
+	texture.mipmaps = mipmaps as unknown as DataTexture["mipmaps"];
 	texture.anisotropy = 4;
 	texture.needsUpdate = true;
 	return texture;

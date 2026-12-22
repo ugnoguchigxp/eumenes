@@ -22,7 +22,7 @@ import type {
 } from "../../domains/dialogue/contracts";
 import { offlineBundleHost } from "../toolchain/toolchain-adapters";
 import { openProjectStorage } from "./storage";
-import { openStore } from "../../infrastructure/sqlite";
+import { openStore, type SqliteStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { createApp } from "../app";
 import { projectDialogue } from "./dialogue";
@@ -34,6 +34,7 @@ import {
 	createConsultationDialogue,
 } from "./consultation-dialogue";
 import { consultationGate } from "./consultation-gate";
+import type { ProjectGoalHost } from "./consultation-gate";
 
 type Data = ReturnType<Projects["consultations"]["inspect"]>["data"];
 type Answer = (data: Data, system: string) => unknown;
@@ -87,6 +88,12 @@ export async function fixture(
 		reader?: WithRead;
 		scripted?: () => boolean;
 		delegation?: boolean;
+		conversationEntry?: boolean;
+		goalHost?: (
+			store: SqliteStore,
+			projects: Projects,
+			conversation: ReturnType<typeof createConversationService>,
+		) => ProjectGoalHost;
 		folderHost?: ProjectFolderHost;
 		subject?: string;
 		route?: (
@@ -102,9 +109,12 @@ export async function fixture(
 	const grants: string[][] = [];
 	const plans: string[] = [];
 	const pending = Promise.withResolvers<void>();
+	let goalHost: ProjectGoalHost | undefined;
 	const projects = createProjects({
 		store: storage.store,
 		transactions: storage.transactions,
+		goalCurrent: (goal) =>
+			store.read((db) => goalHost?.current(db, goal) === true),
 		folderHost: options.folderHost,
 		planner: {
 			verifiedInTransaction: () => true,
@@ -179,11 +189,14 @@ export async function fixture(
 		},
 	);
 	const screens = createScreenPresence();
+	goalHost = options.goalHost?.(store, projects, conversation);
 	const gate = consultationGate(
 		projects,
 		() => capabilities,
 		screens.current,
 		store,
+		() => !!options.conversationEntry,
+		() => goalHost,
 	);
 	const screen: ScreenObservation = {
 		artifactRevisionId: "artifact:projects.workspace@3",
@@ -245,7 +258,7 @@ export async function fixture(
 		store,
 		(failure) => failures.push(failure),
 	);
-	if (host.enabled() !== "toolchain:projects.manage@3")
+	if (host.enabled() !== "toolchain:projects.manage@4")
 		throw Error("fixture_registration");
 	const service = {
 		reportScreen: screens.report,

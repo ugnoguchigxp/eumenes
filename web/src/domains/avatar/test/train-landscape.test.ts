@@ -294,11 +294,7 @@ test("farmhouses stand among the fields, each with its windbreak", () => {
 		for (let i = 0; i < chunk.box.length; i += STRIDE)
 			if (chunk.box[i + 7] === Kind.house) farms++;
 		for (let i = 0; i < chunk.trees.length; i += 8)
-			if (
-				chunk.trees[i + 6] === Tree.cedar ||
-				chunk.trees[i + 6] === Tree.bamboo
-			)
-				windbreaks++;
+			if (chunk.trees[i + 6] === Tree.cedar) windbreaks++;
 	}
 	expect(fields).toBeGreaterThan(50);
 	expect(farms / fields).toBeGreaterThan(1);

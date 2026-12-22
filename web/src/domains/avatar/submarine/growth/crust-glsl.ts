@@ -2,7 +2,7 @@
  * What covers a surface under the sea, or what a coral or sponge is made of, worked out for each
  * picture element from where it lies on its face: a living film, barnacles, coralline crusts, turf
  * and sponges in the bright water, sponges in the dusk, stains, mud and sparse white tufts in the
- * deep, bacterial mats by the vents; a coral's mazes or cups, its polyps, a sponge's pores
+ * deep, bacterial mats by the vents; a coral's valleys, its cups or polyps, a sponge's pores
  * (`Skin` in ./kinds.ts). Nothing is placed, so nothing can stand off a curved hull. A pattern too
  * small to be seen goes to its average colour, or it would flicker.
  *
@@ -47,6 +47,60 @@ vec4 settlerAt(vec2 at, float wide, float often, uint seed) {
 		if (far < found.x) found = vec4(far, off / max(far, 1e-4), fract(own * 51.7));
 	}
 	return found;
+}
+/**
+ * Winding valleys and the walls between them, one valley and its wall to each unit of 'p', as a brain
+ * coral has them: of one width throughout, however they turn, part and end. Waves of one length, each
+ * about its own place and turned a little from its neighbours', are laid together, and only where in
+ * the wave one is counts. x: 0 in the bed of a valley, 1 on the crest of a wall; yz: the way it rises.
+ */
+vec3 valleysAt(vec2 p, uint seed) {
+	const float WAVES = 2.1;
+	vec2 q = p / WAVES;
+	ivec2 base = ivec2(floor(q));
+	vec2 sum = vec2(0.0);
+	vec2 turnsX = vec2(0.0);
+	vec2 turnsY = vec2(0.0);
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+		ivec2 cell = base + ivec2(i, j);
+		float own = hash2(cell, seed);
+		vec2 c = vec2(cell);
+		vec2 off = q - c - vec2(own, fract(own * 57.31));
+		float near = max(0.0, 1.0 - dot(off, off));
+		if (near <= 0.0) continue;
+		near *= near;
+		float way = 2.4 * sin(0.83 * c.x + 0.47 * c.y) + 2.1 * sin(0.61 * c.y - 0.38 * c.x + 1.7) + 2.4 * own;
+		vec2 along = vec2(cos(way), sin(way));
+		float phase = 6.2832 * (WAVES * dot(off, along) + fract(own * 91.7));
+		vec2 wave = near * vec2(cos(phase), sin(phase));
+		sum += wave;
+		turnsX += wave * along.x;
+		turnsY += wave * along.y;
+	}
+	float strong = max(dot(sum, sum), 1e-5);
+	// How the phase of the whole runs, from how that of each wave does.
+	vec2 rises = vec2(dot(sum, turnsX), dot(sum, turnsY)) / strong;
+	float inverse = 1.0 / sqrt(strong);
+	return vec3(0.5 + 0.5 * sum.x * inverse, -sum.y * inverse * rises / max(length(rises), 1.0));
+}
+/**
+ * Cells set close as in a honeycomb, no two of a size, one to a unit of 'p' or so. x: 0 on the wall
+ * between two, 1 well inside; yz: the way out from its middle, 1 long some way off; w: its own number.
+ */
+vec4 cellsAt(vec2 p, uint seed) {
+	ivec2 base = ivec2(floor(p));
+	float first = 9.0;
+	float second = 9.0;
+	vec3 found = vec3(0.0);
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+		ivec2 cell = base + ivec2(i, j);
+		float own = hash2(cell, seed);
+		vec2 off = p - vec2(cell) - 0.5 - (vec2(own, fract(own * 57.31)) - 0.5) * 0.7;
+		float far = dot(off, off);
+		if (far < first) { second = first; first = far; found = vec3(off, own); }
+		else second = min(second, far);
+	}
+	return vec4(clamp((sqrt(second) - sqrt(first)) * 2.2, 0.0, 1.0), found.xy * 2.0, found.z);
 }
 /** Barnacles, crowded as 'clump' says: pale ribbed cones with a small mouth, each in its own shade. */
 void barnacled(inout vec3 c, inout vec2 slope, vec2 at, float clump, float footprint) {
@@ -145,7 +199,7 @@ void aged(inout vec3 c, vec3 base, float up, vec2 at, vec2 turned, float amount,
 }
 /**
  * The colour of a surface at 'at' metres along its face, grown over as thickly as 'amount' with
- * 'skin' (a quarter over maze: a colony of cups), and 'n' bent as it stands up from the face. 'down':
+ * 'skin', and 'n' bent as it stands up from the face. 'down':
  * metres under the surface. 'world' and 'along': how the place in the world and 'at' run over the
  * picture (their dFdx and dFdy). The caller reads them before any branch: within one, neighbouring
  * picture elements may take other faces, and the difference between them means nothing.
@@ -226,37 +280,36 @@ vec3 skinned(vec3 albedo, inout vec3 n, vec2 at, float amount, float skin, float
 		c = mix(c, vec3(0.64, 0.64, 0.59), grown * smoothstep(0.58, 0.9, tone) * 0.5);
 		c *= 0.86 + 0.28 * fine;
 	} else if (skin < 5.5) {
-		// Brain coral's winding grooves, or a honeycomb of cups: one or the other over a colony.
-		if (skin < 5.1) {
-			float seen = grownSeen(0.085, footprint);
-			vec2 q = at / 0.065;
-			// Where two noises stand a set step apart: lines that wind and fork and never cross.
-			vec3 one = grainAt(q, 87u);
-			vec3 two = grainAt(q * 1.13 + 31.7, 88u);
-			float phase = (one.x - two.x) * 3.6 + 0.5;
-			float ridge = abs(fract(phase) - 0.5) * 2.0;
-			float groove = smoothstep(0.45, 0.85, ridge);
-			c *= 1.0 - amount * mix(0.16, groove * 0.46 - 0.1, seen);
-			vec2 way = one.yz - two.yz * 1.13;
-			slope += way / max(length(way), 1e-3) * sign(fract(phase) - 0.5) * ridge * (1.0 - ridge) * 2.6 * amount * seen;
-		} else {
-			float seen = grownSeen(0.045, footprint);
-			vec4 s = seen > 0.0 ? settlerAt(at, 0.043, 1.0, 90u) : vec4(9.0, 0.0, 0.0, 0.0);
-			float cup = 1.0 - smoothstep(0.45, 0.95, s.x);
-			float rim = smoothstep(0.6, 0.95, s.x) * (1.0 - smoothstep(1.05, 1.5, s.x));
-			c *= 1.0 - amount * mix(0.12, 0.32 * cup - 0.24 * rim, seen);
-			slope += s.yz * cup * 0.9 * amount * seen;
-		}
-	} else if (skin < 6.5) {
-		// Polyps standing out as pale grains, the skin between them darker.
-		float seen = grownSeen(0.035, footprint);
+		// A brain coral: rounded walls, and narrower valleys between them, darker and greener.
+		float seen = grownSeen(0.055, footprint);
+		c *= 0.88 + 0.24 * mottle;
+		float valley = 0.33;
 		if (seen > 0.0) {
-			vec4 s = settlerAt(at, 0.035, 0.85, 91u);
-			float bud = 1.0 - smoothstep(0.6, 1.1, s.x);
-			c *= 1.0 + amount * seen * (0.55 * bud - 0.24);
-			slope -= s.yz * bud * 0.8 * amount * seen;
+			vec3 wall = valleysAt(turned / 0.046, 87u);
+			valley = mix(valley, 1.0 - smoothstep(0.08, 0.55, wall.x), seen);
+			slope += wall.yz * 0.75 * amount * seen;
 		}
-		c *= 0.86 + 0.28 * mottle;
+		c *= mix(vec3(1.1), vec3(0.6, 0.66, 0.54), valley * amount);
+	} else if (skin < 6.5) {
+		// Polyps: small buds all over, close and even, the skin between them a little darker.
+		float seen = grownSeen(0.03, footprint);
+		c *= 0.88 + 0.24 * mottle;
+		if (seen > 0.0) {
+			vec4 s = cellsAt(turned / 0.025, 91u);
+			c *= 1.0 + amount * seen * (0.24 * smoothstep(0.0, 0.8, s.x) - 0.14);
+			slope -= s.yz * 0.22 * amount * seen;
+		}
+	} else if (skin > 7.5) {
+		// A star coral: cups set close as a honeycomb, thin pale walls between them.
+		float seen = grownSeen(0.055, footprint);
+		c *= 0.88 + 0.24 * mottle;
+		float cup = 0.55;
+		if (seen > 0.0) {
+			vec4 s = cellsAt(turned / 0.046, 90u);
+			cup = mix(cup, smoothstep(0.12, 0.6, s.x) * (0.85 + 0.3 * s.w), seen);
+			slope += s.yz * smoothstep(0.05, 0.5, s.x) * 0.6 * amount * seen;
+		}
+		c *= mix(vec3(1.18), vec3(0.68, 0.71, 0.61), cup * amount);
 	} else {
 		// A sponge's skin: pores with raised lips, set unevenly.
 		float seen = grownSeen(0.045, footprint);

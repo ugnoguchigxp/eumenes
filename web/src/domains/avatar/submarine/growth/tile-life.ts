@@ -2,15 +2,17 @@ import { floorAt } from "../ground";
 import { mixSeed, noise2, random } from "../noise";
 import { vary } from "../parts";
 import type { Rgb } from "../optics/kinds";
-import { between } from "../sight-kit";
+import { between, type HeadShape } from "../sight-kit";
 import { onLava } from "./garden";
 import { meadowAt } from "./habitat";
 import type { Tuft } from "./kinds";
 import {
 	bambooIvory,
+	barrelColours,
 	boxOf,
 	fans,
 	glassWhite,
+	headOf,
 	lilies,
 	musselBlue,
 	onBoulder,
@@ -24,7 +26,6 @@ import {
 	starfish,
 	tallBox,
 	tipped,
-	corals,
 	urchinColour,
 	type Boulder,
 } from "./tile-kit";
@@ -209,7 +210,7 @@ function survey(it: Open) {
 	/** A creature or colony on the top of a boulder. */
 	const atop = (
 		rock: Boulder,
-		shape: "barnacles" | "mussels" | "massive",
+		shape: "barnacles" | "mussels" | HeadShape,
 		box: readonly [number, number, number],
 		colour: Rgb,
 	) => {
@@ -339,26 +340,23 @@ function shallows(tile: Survey) {
 	faces("shallow", 0.05, ([x, z]) =>
 		tuft("ribbon", x, z, sizeOf(next, 0.6, 1.6)),
 	);
-	faces("shallow", 0.012, (spot) =>
-		stand(
-			"massive",
-			spot,
-			boxOf("massive", sizeOf(next, 0.25, 0.8)),
-			pick(corals, next),
-			{ lean: 0.6 },
-		),
-	);
+	faces("shallow", 0.012, (spot) => {
+		const wide = sizeOf(next, 0.25, 0.8);
+		const { shape, colour } = headOf(next, wide);
+		stand(shape, spot, boxOf(shape, wide), colour, { lean: 0.6 });
+	});
 	for (let n = Math.floor(next() * 7); n > 0; n--) {
-		const box = boxOf("massive", between(next, 0.2, 0.5));
-		const colour = pick(corals, next);
+		const wide = between(next, 0.2, 0.5);
+		const { shape, colour } = headOf(next, wide);
+		const box = boxOf(shape, wide);
 		const rock = rocks.length && next() < 0.7 ? pick(rocks, next) : undefined;
 		if (rock) {
 			const [x, y, z] = rock.at;
-			if (y > -30 && open(x, z, 0.2)) atop(rock, "massive", box, colour);
+			if (y > -30 && open(x, z, 0.2)) atop(rock, shape, box, colour);
 		} else {
 			const spot = hard("shallow");
 			if (spot && ground.at(spot[0], spot[1]).y > -30)
-				stand("massive", spot, box, colour);
+				stand(shape, spot, box, colour);
 		}
 	}
 	for (let n = 3; n > 0; n--) {
@@ -423,7 +421,7 @@ function dusk(tile: Survey) {
 			"barrel",
 			spot,
 			tallBox("barrel", sizeOf(next, 0.5, 1.6)),
-			pick(sponges, next),
+			pick(barrelColours, next),
 			{ lean: 0.2 },
 		);
 		if (next() < 0.5) {
@@ -448,7 +446,7 @@ function dusk(tile: Survey) {
 			"barrel",
 			spot,
 			tallBox("barrel", sizeOf(next, 0.4, 1.2)),
-			pick(sponges, next),
+			pick(barrelColours, next),
 			{ lean: 0.6 },
 		),
 	);

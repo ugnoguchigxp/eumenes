@@ -231,18 +231,38 @@ function amphora() {
 	return b.geometry();
 }
 
+/** A tube sponge: narrow where it holds on, bent, its wall knobbly and never round, its lip rolled. */
 function tube() {
 	const b = new Builder();
-	b.lathe(10, 20, (v) => {
-		// Up the outside, over the lip and down the inside.
-		if (v < 0.6) return [0.42 + 0.08 * (v / 0.6), (v / 0.6) * 0.98];
-		if (v < 0.7)
-			return [
-				0.5 - ((v - 0.6) / 0.1) * 0.12,
-				0.98 + 0.02 * Math.sin(((v - 0.6) / 0.1) * Math.PI),
-			];
-		return [0.38 - (v - 0.7) * 0.2, 0.98 - ((v - 0.7) / 0.3) * 0.7];
-	});
+	const wall = (u: number, v: number) => {
+		const a = u * Math.PI * 2;
+		return (
+			0.82 +
+			0.08 * Math.sin(2 * a + 5 * v) +
+			0.09 * Math.sin(3 * a - 11 * v + 1.3) * Math.sin(17 * v)
+		);
+	};
+	b.lathe(
+		10,
+		14,
+		(v) => {
+			// Up the outside, over the lip and down the inside.
+			if (v < 0.6) {
+				const up = v / 0.6;
+				return [0.22 + 0.26 * Math.sin((up * Math.PI) / 2) ** 0.8, up * 0.98];
+			}
+			if (v < 0.7)
+				return [
+					0.48 - ((v - 0.6) / 0.1) * 0.15,
+					0.98 + 0.02 * Math.sin(((v - 0.6) / 0.1) * Math.PI),
+				];
+			return [0.33 - (v - 0.7) * 0.3, 0.98 - ((v - 0.7) / 0.3) * 0.7];
+		},
+		wall,
+	);
+	// Out to one side as it climbs, and back again.
+	for (let k = 0; k < b.positions.length; k += 3)
+		b.positions[k]! += 0.12 * Math.sin(b.positions[k + 1]! * 2.7) - 0.05;
 	return b.geometry();
 }
 

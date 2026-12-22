@@ -136,7 +136,7 @@ export function routeShape(items: Candidate[], route?: ConsultationRoute) {
 		...(route
 			? {
 					kind: route.route,
-					controlAction: route.consultation,
+					controlAction: route.progressOnly ? "progress" : route.consultation,
 					actualType: counts(selected),
 					issueCount: route.targetRefs.length - selected.length,
 					expectedType: repeatedRequest(selected) ? "same_request" : "distinct",

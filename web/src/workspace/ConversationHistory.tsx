@@ -15,6 +15,7 @@ import { ConversationFailures } from "./ConversationFailures";
 import { RunDetails, RunFailure } from "./RunDetails";
 import { ErrorReportButton, RUN_FAILURE_HEADING } from "./ErrorReportDialog";
 import { AgendaActivity } from "../domains/dialogue";
+import { PreparationActivity } from "../domains/projects/PreparationActivity";
 import { ThinkingRow } from "./ThinkingRow";
 import { LiveVoicePanel } from "../domains/live-voice";
 import type { usePanelResources } from "./usePanelResources";
@@ -67,6 +68,7 @@ export function ConversationHistory({
 		);
 	const resourceData = resources.resources.data;
 	const runList = runs.data;
+	const development = runList?.findLast((run) => run.projectPreparation);
 	const runsById = useMemo(
 		() => new Map(runList?.map((run) => [run.id, run])),
 		[runList],
@@ -228,6 +230,9 @@ export function ConversationHistory({
 					onReplay={onReplay}
 				/>
 				{!activeRun && <AgendaActivity agenda={state.agenda} />}
+				{development && (
+					<PreparationActivity client={client} intakeId={development.id} />
+				)}
 				{activeRun && !awaitingVoiceInput && (
 					<ThinkingRow state={state} run={activeRun} />
 				)}

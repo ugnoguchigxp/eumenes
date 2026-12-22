@@ -392,6 +392,29 @@
 			"redirects": [],
 			"bindingRevisionId": "binding:projects.manage@3",
 			"artifactRevisionId": "artifact:projects.workspace@3"
+		},
+		{
+			"revision": 4,
+			"publishFromRevision": 3,
+			"aliases": ["プロジェクト一覧", "開発案件"],
+			"tags": [],
+			"useWhen": ["開発の目標を伝えて準備を頼む", "案件の計画・進捗を確認する"],
+			"avoidWhen": ["開発の依頼を伴わない相談", "別の担当への直接の依頼"],
+			"dependencies": ["package:projects.manage@2"],
+			"kind": "toolchain",
+			"id": "projects.manage",
+			"title": "開発プロジェクト管理",
+			"summary": "会話で開発の目標を受け、案件の事前調査・計画・進捗を扱う",
+			"examples": [
+				"履歴検索で期間を外すと全件出るようにしたい",
+				"お願いした開発は今どこまで進んだ？",
+				"プロジェクトの管理画面を表示して"
+			],
+			"packageRevisionId": "package:projects.manage@2",
+			"functionName": "projects_manage",
+			"redirects": [],
+			"bindingRevisionId": "binding:projects.manage@3",
+			"artifactRevisionId": "artifact:projects.workspace@3"
 		}
 	],
 	"bindings": [

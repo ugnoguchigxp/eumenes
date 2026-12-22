@@ -21,6 +21,9 @@ import { claudeInputDigest } from "../../domains/coding";
 import { supervisionWorkspace } from "../work/supervision-workspace";
 import type { ProjectTaskRef } from "../../domains/development-supervision";
 import { ProjectStartRejected, type TaskRuntime } from "./execution";
+import type { ProjectSessionPool } from "./session-pool";
+import { projectContinuation } from "./continuation-runtime";
+import { preparationBasis } from "./preparation-source";
 import { verifiedProjectRunner } from "./runner-verification";
 import { directoryBaselineDigest } from "../../domains/projects";
 import {
@@ -47,6 +50,9 @@ const projectInstruction = (
 	const instruction = JSON.stringify({
 		original: material.original.text,
 		design: material.version.payload.design,
+		...(material.version.payload.preparation && {
+			plan: material.version.payload.plan,
+		}),
 		task: item.label,
 		conditions: material.version.payload.conditions.filter(({ id }) =>
 			item.conditions.includes(id),
@@ -152,8 +158,10 @@ export function projectRunners(
 	config: Pick<Config, "dbPath" | "env">,
 	send: (id: string, text: string) => void,
 	resolveFolder: (workspace: string, projectId?: string) => string | undefined,
+	pool?: ProjectSessionPool,
 ) {
 	const dataRoot = realpathSync(dirname(config.dbPath));
+	const continuation = pool && projectContinuation(pool, dataRoot);
 	const verified = verifiedProjectRunner(
 		join(dataRoot, "project-runner-verification.json"),
 	);
@@ -166,13 +174,7 @@ export function projectRunners(
 		registrations.get(ref) ?? resolveFolder(ref, projectId);
 	const instances = new Map<string, ClaudeService>();
 	const runsByRegistration = new Map<string, ClaudeService>();
-	const verification = new Map<string, string>();
-	const resolvedScopes = new Map<
-		string,
-		NonNullable<
-			ReturnType<ReturnType<typeof supervisionWorkspace>["resolveScope"]>
-		>
-	>();
+
 	function register(
 		workspace: { workspaceRef: string; root: string },
 		allowCodex = false,
@@ -227,7 +229,75 @@ export function projectRunners(
 		runsByRegistration.set(registration, created);
 		return created;
 	}
+
+	return {
+		runtime: projectTaskRuntime({
+			pool,
+			continuation,
+			rootOf,
+			get,
+			verified,
+			executable,
+			codexWorkspaces,
+		}),
+		register,
+		verified,
+		codexExecutable,
+		async close() {
+			await Promise.allSettled(
+				[...instances.values()].map((instance) => instance.close()),
+			);
+		},
+	};
+}
+
+function forgetScopedExecutions(
+	ref: string,
+	executions: Map<string, string>,
+	...records: Map<string, unknown>[]
+) {
+	for (const [id, value] of executions) {
+		if (value !== ref) continue;
+		executions.delete(id);
+		for (const record of records) record.delete(id);
+	}
+}
+
+function projectTaskRuntime({
+	pool,
+	continuation,
+	rootOf,
+	get,
+	verified,
+	executable,
+	codexWorkspaces,
+}: {
+	pool?: ProjectSessionPool;
+	continuation?: ReturnType<typeof projectContinuation>;
+	rootOf(ref: string, projectId?: string): string | undefined;
+	get(task: ProjectTaskRef): ClaudeService;
+	verified: ReturnType<typeof verifiedProjectRunner>;
+	executable(assignee: ProjectTaskRef["assignee"]): string | undefined;
+	codexWorkspaces: Set<string>;
+}): TaskRuntime {
+	const verification = new Map<string, string>();
+	const liveRefs = new Map<string, string>();
+	const resolvedScopes = new Map<
+		string,
+		NonNullable<
+			ReturnType<ReturnType<typeof supervisionWorkspace>["resolveScope"]>
+		>
+	>();
 	const runtime: TaskRuntime = {
+		sessionAvailable: pool?.available,
+		closePlan:
+			continuation &&
+			(async (ref) => {
+				const closed = await continuation.close(ref);
+				if (closed)
+					forgetScopedExecutions(ref, liveRefs, verification, resolvedScopes);
+				return closed;
+			}),
 		available(item, projectId, source) {
 			const path = rootOf(item.workspaceRef, projectId);
 			if (
@@ -235,6 +305,24 @@ export function projectRunners(
 				(!path || directoryDigest(path) !== source.sourceDirectory)
 			)
 				throw new Error("project_directory_changed");
+			if (source?.preparation) {
+				const session = pool?.read(source.preparation.sessionRef);
+				return (
+					!!path &&
+					!!session &&
+					session.workspace === path &&
+					session.assignee === item.assignee &&
+					permittedChecks(item) &&
+					!!pool?.available(source.preparation.sessionRef) &&
+					((!source.sourceDirectory && !source.sourceCommit) ||
+						session.basis ===
+							preparationBasis({
+								root: path,
+								workspaceRef: item.workspaceRef,
+								...(source.sourceDirectory && { directory: true }),
+							}))
+				);
+			}
 			return (
 				!!path &&
 				(!source?.sourceCommit ||
@@ -248,49 +336,78 @@ export function projectRunners(
 			);
 		},
 		async start(task, run, item, material, answers, edits, authorized, repair) {
-			const { scope, inputDigest, service, basis } = await (async () => {
-				const { sourceCommit, sourceDirectory } = material.version.payload;
-				if (!runtime.available(item, run.projectId, { sourceCommit }))
-					throw new Error("project_execution_unverified");
-				const workspace = rootOf(task.workspace, run.projectId);
-				if (!workspace) throw new Error("project_workspace_unavailable");
-				const prepared = readScope(
-					workspace,
-					task.workspace,
-					item,
-					run.deadline,
-					sourceDirectory && directoryRevision(sourceDirectory),
-				);
-				if (!prepared) throw new Error("project_scope_unavailable");
-				const { scope, host } = prepared;
-				const signal = AbortSignal.timeout(10_000);
-				const inputDigest = sourceDirectory
-					? captureDirectoryInputs(
-							workspace,
-							scope.readablePaths,
-							sourceDirectory,
-							material.directoryBaseline,
-							edits,
-							signal,
+			const ref = material.version.payload.preparation;
+			const { scope, inputDigest, service, basis, workspace } =
+				await (async () => {
+					const { sourceCommit, sourceDirectory } = material.version.payload;
+					if (
+						!runtime.available(
+							item,
+							run.projectId,
+							ref ? { preparation: ref } : { sourceCommit },
 						)
-					: await host
-							.captureProject(scope, signal, edits)
-							.then((baseline) =>
-								baseline.preserved ? baseline.inputDigest : undefined,
-							);
-				if (!inputDigest) throw new Error("project_workspace_inputs_changed");
-				const basis =
-					item.mode === "verify"
-						? sourceDirectory
-							? directoryDigest(workspace)
-							: host.verificationFingerprint()
-						: undefined;
-				if (item.mode === "verify" && !basis)
-					throw new Error("project_verification_input_unavailable");
-				return { scope, inputDigest, service: get(task), basis };
-			})().catch((cause) => {
-				throw new ProjectStartRejected("project_preflight_rejected", { cause });
-			});
+					)
+						throw new Error("project_execution_unverified");
+					const workspace = rootOf(task.workspace, run.projectId);
+					if (!workspace) throw new Error("project_workspace_unavailable");
+					if (
+						ref &&
+						!item.after.length &&
+						!repair &&
+						!runtime.available(item, run.projectId, material.version.payload)
+					)
+						throw new Error("project_workspace_inputs_changed");
+					if (
+						sourceCommit &&
+						supervisionWorkspace(workspace, task.workspace).registration()
+							?.targetRevision !== sourceCommit
+					)
+						throw new Error("project_workspace_inputs_changed");
+					const prepared = readScope(
+						workspace,
+						task.workspace,
+						item,
+						run.deadline,
+						sourceDirectory && directoryRevision(sourceDirectory),
+					);
+					if (!prepared) throw new Error("project_scope_unavailable");
+					const { scope, host } = prepared;
+					const signal = AbortSignal.timeout(10_000);
+					const inputDigest = sourceDirectory
+						? captureDirectoryInputs(
+								workspace,
+								scope.readablePaths,
+								sourceDirectory,
+								material.directoryBaseline,
+								edits,
+								signal,
+							)
+						: await host
+								.captureProject(scope, signal, edits)
+								.then((baseline) =>
+									baseline.preserved ? baseline.inputDigest : undefined,
+								);
+					if (!inputDigest) throw new Error("project_workspace_inputs_changed");
+					const basis =
+						item.mode === "verify"
+							? sourceDirectory
+								? directoryDigest(workspace)
+								: host.verificationFingerprint()
+							: undefined;
+					if (item.mode === "verify" && !basis)
+						throw new Error("project_verification_input_unavailable");
+					return {
+						scope,
+						inputDigest,
+						service: ref ? undefined : get(task),
+						basis,
+						workspace,
+					};
+				})().catch((cause) => {
+					throw new ProjectStartRejected("project_preflight_rejected", {
+						cause,
+					});
+				});
 			if (!authorized())
 				throw new ProjectStartRejected("project_authority_expired");
 			const spec = claudeStart.safeParse({
@@ -320,11 +437,24 @@ export function projectRunners(
 				throw new ProjectStartRejected("project_instruction_invalid");
 			resolvedScopes.set(task.executionId, scope);
 			if (basis) verification.set(task.executionId, basis);
+			if (ref && continuation && spec.data.supervised) {
+				liveRefs.set(task.executionId, ref.sessionRef);
+				return continuation.start(
+					{ ...spec.data, supervised: spec.data.supervised },
+					ref,
+					workspace,
+					authorized,
+				);
+			}
+			if (!service)
+				throw new ProjectStartRejected("project_session_unavailable");
 			return claudeObservation.parse(
 				service.request({ operation: "start", spec: spec.data }),
 			);
 		},
 		async inspect(task, authorized) {
+			const current = continuation?.inspect(task.executionId);
+			if (current) return current;
 			const service = get(task);
 			let observation = claudeObservation
 				.nullable()
@@ -360,6 +490,11 @@ export function projectRunners(
 		},
 		verificationBasis: ({ executionId }) => verification.get(executionId),
 		async stop(task, run) {
+			const current = continuation?.inspect(task.executionId);
+			if (current) {
+				const session = liveRefs.get(task.executionId);
+				if (session) return continuation!.stop(task.executionId, session);
+			}
 			return claudeObservation.nullable().parse(
 				get(task).request({
 					operation: "stop",
@@ -422,15 +557,5 @@ export function projectRunners(
 			return evidence.inputDigest === claudeInputDigest(scope.readablePaths);
 		},
 	};
-	return {
-		runtime,
-		register,
-		verified,
-		codexExecutable,
-		async close() {
-			await Promise.allSettled(
-				[...instances.values()].map((instance) => instance.close()),
-			);
-		},
-	};
+	return runtime;
 }

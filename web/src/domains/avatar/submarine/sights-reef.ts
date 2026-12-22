@@ -1,5 +1,5 @@
 import { growthProportions } from "./growth/forms";
-import { Skin, type GrowthShape, type TuftForm } from "./growth/kinds";
+import type { GrowthShape, TuftForm } from "./growth/kinds";
 import { boulders, PEBBLE, pebbles } from "./growth/lay-stone";
 import { outcropHeight } from "./growth/outcrop";
 import { FOOT, stoneProportions } from "./growth/stones";
@@ -7,10 +7,13 @@ import { vary } from "./parts";
 import type { Rgb } from "./optics/kinds";
 import {
 	anemoneColours,
+	barrelColours,
 	between,
 	colony,
 	dwell,
+	headOf,
 	pick,
+	plateColours,
 	reefColours,
 	skinned,
 	spongeColours,
@@ -168,7 +171,7 @@ function shelf(c: Context, toward: number): Outcrop[] {
 		const u = 9.5 + row * 4.6 + between(next, -0.6, 0.6);
 		const width = between(next, 6.4, 7);
 		const under = Math.abs(u - 14) < 4;
-		// Tinted by what crusts it.
+		// Hardly tinted by what crusts it: rock is to look like rock.
 		const tint = pick(reefColours, next);
 		return outcrop(
 			c,
@@ -181,7 +184,7 @@ function shelf(c: Context, toward: number): Outcrop[] {
 				deep: width * between(next, 0.85, 1),
 				yaw: next() * 6.3,
 			},
-			rockColour.map((v, k) => v * 0.65 + tint[k]! * 0.35) as unknown as Rgb,
+			rockColour.map((v, k) => v * 0.88 + tint[k]! * 0.12) as unknown as Rgb,
 		);
 	});
 }
@@ -232,23 +235,19 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 			});
 	};
 	// Rounded heads in knots of one kind, each let into the rock and leaning on the next.
-	for (let knot = 0; knot < 4; knot++) {
+	for (let knot = 0; knot < 2; knot++) {
 		const at = spot();
 		if (!at) continue;
-		const colour = hue();
-		const skin = next() < 0.75 ? Skin.maze : Skin.polyps;
-		const [high, deep] = growthProportions.lump;
 		let width = sized(next, 0.5, 1.05) * small;
+		const { shape, colour } = headOf(next, width);
+		const [high] = growthProportions[shape];
 		let [x, z] = [at[0], at[2]];
-		for (let i = 2 + Math.floor(next() * 2); i > 0; i--) {
+		for (let i = 1 + Math.floor(next() * 3); i > 0; i--) {
 			const y = faceAt(rock, x, z);
 			if (y !== undefined && y > floor(x, z)) {
-				const tall = width * high * between(next, 0.7, 1);
-				out.put("lump", [x, y - tall * 0.32, z], [width, tall, width * deep], {
-					turn: [next() * 6.3, between(next, -0.15, 0.15), 0],
+				colony(out, shape, [x, y - width * high * 0.16, z], width, {
+					turn: [next() * 6.3, between(next, -0.12, 0.12), 0],
 					colour: vary(colour, next, 0.06),
-					skin,
-					crust: 1,
 				});
 			}
 			const way = next() * 6.3;
@@ -259,8 +258,7 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		}
 	}
 	for (let i = 0; i < 2; i++)
-		put("thicketFar", sized(next, 0.35, 0.8) * small, hue());
-	if (next() < 0.15) put("massive", between(next, 0.7, 1.2) * small, hue());
+		put("sprigs", sized(next, 0.35, 0.8) * small, hue());
 	if (next() < 0.1) put("table", between(next, 0.8, 1.4) * small, hue());
 	if (next() < 0.12)
 		put(
@@ -273,7 +271,7 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		put(
 			"barrel",
 			between(next, 0.35, 0.6) * small,
-			vary(pick(spongeColours, next), next),
+			vary(pick(barrelColours, next), next),
 		);
 	const tube = next() < 0.1 ? spot() : undefined;
 	if (tube) {
@@ -288,7 +286,7 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 			);
 		}
 	}
-	for (let i = 0; i < 26; i++) {
+	for (let i = 0; i < 24; i++) {
 		const at = spot();
 		if (at)
 			build.tufts.push(
@@ -392,20 +390,17 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		const at = seat(c, rock, rocks, taken, band, width);
 		if (at) colony(out, shape, at, width, { turn, colour, swayTop: sway });
 	};
-	// Colonies too small for the eye to tell their shape are drawn in the plain ones.
-	const massive = (band: Band, width: number) =>
-		put(width < 1.1 ? "lump" : "massive", band, width, hue(), [
-			next() * 6.3,
-			0,
-			0,
-		]);
+	const head = (band: Band, width: number) => {
+		const { shape, colour } = headOf(next, width);
+		put(shape, band, width, vary(colour, next, 0.06));
+	};
 	const thickets = ["thicketA", "thicketB", "thicketC"] as const;
 	const thicket = (band: Band, width: number) =>
-		put(width < 1.05 ? "thicketFar" : pick(thickets, next), band, width, hue());
+		put(width < 1 ? "sprigs" : pick(thickets, next), band, width, hue());
 	// One old colony on a head, grown far larger than the rest.
 	if (tall || next() < 0.4) {
 		const width = between(next, 1.3, 1.6) * 1.6 * grown;
-		if (next() < 0.6) massive("shoulder", width);
+		if (next() < 0.6) head("shoulder", width);
 		else thicket("shoulder", width);
 	}
 	for (let i = some(1, tall ? 1 : 0); i > 0; i--)
@@ -417,23 +412,28 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 	for (let i = some(tall ? 3 : 2, tall ? 2 : 1); i > 0; i--)
 		thicket(next() < 0.7 ? "crown" : "shoulder", sized(next, 0.5, 1.5) * grown);
 	for (let i = some(tall ? 2 : 1, 1); i > 0; i--)
-		massive("shoulder", sized(next, 0.6, 1.8) * grown);
+		head("shoulder", sized(next, 0.6, 1.8) * grown);
 	for (let i = tall ? some(1, 1) : some(0, 1); i > 0; i--)
-		put("plates", "shoulder", sized(next, 0.9, 2) * grown, hue());
+		put(
+			"plates",
+			"shoulder",
+			sized(next, 0.9, 2) * grown,
+			vary(pick(plateColours, next), next),
+		);
 	if (tall && next() < 0.5)
 		put("pillar", "shoulder", sized(next, 0.4, 0.9), hue());
-	// Small heads crowding crown and shoulders, so that little bare rock shows between.
-	for (let i = 0; i < (tall ? 13 : 9); i++) {
-		const width = sized(next, 0.45, 1.1) * grown;
-		const kinds = width < PEBBLE ? pebbles : boulders;
-		const shape = next() < 0.45 ? "lump" : kinds[i % kinds.length]!;
+	// Small ones crowding crown and shoulders, so that little bare rock shows between.
+	for (let i = 0; i < (tall ? 9 : 6); i++) {
+		const width = sized(next, 0.4, 1) * grown;
 		const at = seat(c, rock, rocks, [], i < 4 ? "crown" : "shoulder", width);
+		const { shape, colour } =
+			next() < 0.55
+				? headOf(next, width)
+				: { shape: "sprigs" as const, colour: hue() };
 		if (at)
-			colony(out, shape, [at[0], at[1] - width * 0.1, at[2]], width, {
+			colony(out, shape, [at[0], at[1] - width * 0.06, at[2]], width, {
 				turn: [next() * 6.3, 0, 0],
-				colour: hue(),
-				skin: next() < 0.5 ? Skin.maze : Skin.polyps,
-				crust: 1,
+				colour: vary(colour, next, 0.06),
 			});
 	}
 	if (tall || next() < 0.6)
@@ -450,7 +450,7 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 			"barrel",
 			"foot",
 			sized(next, 0.5, 1.1),
-			vary(pick(spongeColours, next), next),
+			vary(pick(barrelColours, next), next),
 		);
 	// Tube sponges stand several together.
 	const tint = vary(pick(spongeColours, next), next);
@@ -587,20 +587,24 @@ function strewn(
 		});
 	}
 	// Young colonies by the rocks, and a few low ones out in the channels.
-	const young = ["massive", "thicketC", "thicketA", "polyp"] as const;
+	const young = ["head", "sprigs", "sprigs", "polyp"] as const;
 	for (let i = 0; i < 20; i++) {
 		const place = i < 14 ? byFoot(4) : inChannel();
-		const shape = pick(young, next);
+		const kind = pick(young, next);
 		const w = sized(next, 0.25, 0.7);
+		const { shape, colour } =
+			kind === "head"
+				? headOf(next, w)
+				: {
+						shape: kind,
+						colour: pick(kind === "polyp" ? anemoneColours : reefColours, next),
+					};
 		if (!place) continue;
 		const [x, z] = place;
 		const y = floor(x, z) - growthProportions[shape][0] * w * 0.1 - 0.02;
 		colony(out, shape, [x, y, z], w, {
 			turn: [next() * 6.3, 0, 0],
-			colour: vary(
-				pick(shape === "polyp" ? anemoneColours : reefColours, next),
-				next,
-			),
+			colour: vary(colour, next),
 		});
 	}
 	for (let i = 0; i < 8; i++) {

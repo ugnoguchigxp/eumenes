@@ -3,6 +3,7 @@ import { ensureChanges } from "./repository/control";
 import type { createProjectFolders } from "./folders";
 import { current } from "./repository/adopted";
 import type { Database } from "bun:sqlite";
+import { planningCanStart } from "./preparation";
 import {
 	approvalInput,
 	type ApprovalInput,
@@ -25,6 +26,11 @@ export function createDecision(
 	execution: ExecutionPort | undefined,
 	now: () => number,
 	folders: ReturnType<typeof createProjectFolders>,
+	goalCurrent: (
+		db: Database,
+		projectId: string,
+		requestId: string,
+	) => boolean = () => true,
 ) {
 	function decideInTransaction(
 		db: Database,
@@ -40,6 +46,11 @@ export function createDecision(
 			return { executionRef: replay.executionRef };
 		}
 		ensureChanges(db);
+		if (
+			value.decision === "approve" &&
+			!goalCurrent(db, value.projectId, value.requestId)
+		)
+			rejectConsultation("basis_changed");
 		const version = rows
 			.versions(db, request.projectId)
 			.find((v) => v.id === request.versionId);
@@ -83,6 +94,8 @@ export function createDecision(
 			throw new Error("project_delegation_invalid");
 		let executionRef: string | null = null;
 		if (value.decision === "approve") {
+			if (!planningCanStart(version.payload, now(), request.contactGeneration))
+				rejectConsultation("authority_expired");
 			if (rows.executionAccepted(db, request))
 				rejectConsultation("already_started");
 			if (!execution?.verifiedInTransaction(db, version))

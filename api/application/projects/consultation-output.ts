@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	consultationChange,
 	consultationReply,
+	projectGoalSelection,
 	rejectConsultation,
 	type ConsultationDecision,
 	type Projects,
@@ -47,6 +48,11 @@ function operationTypes(data: Data) {
 		);
 	const folderIds = data.folders.map((f) => f.ref);
 	const delegations = data.version?.delegations.map((d) => d.id) ?? [];
+	const goalIds =
+		data.registeredGoals?.filter(({ busy }) => !busy).map(({ ref }) => ref) ??
+		[];
+	const register = projectGoalSelection.options[0];
+	const link = projectGoalSelection.options[1].extend({ ref: z.enum(goalIds) });
 	return data.operations.map(({ ref, action }) => {
 		const operation = {
 			actionRef: z.literal(ref),
@@ -55,13 +61,34 @@ function operationTypes(data: Data) {
 		if (action === "link")
 			return z.strictObject({ ...operation, folderRef: z.enum(folderIds) });
 		if (action === "save" || action === "plan" || action === "revise") {
+			const newGoal =
+				data.conversationEntry && action === "plan" && data.targetRef === "new";
 			return z.strictObject({
 				...operation,
 				optionRefs: change.optionRefs,
-				excerpts: change.excerpts,
+				excerpts: newGoal
+					? change.excerpts.min(1).describe("開発目標と制約の原文を入れる。")
+					: change.excerpts,
 				replace: change.replace,
 				...(folderIds.length
 					? { folderRef: z.enum(folderIds).nullable() }
+					: {}),
+				...(data.preparationEnabled && action !== "save"
+					? {
+							planning: newGoal
+								? change.planning.unwrap()
+								: change.planning.unwrap().nullable(),
+						}
+					: {}),
+				...(data.registeredGoals && action !== "save"
+					? {
+							registeredGoal: (goalIds.length
+								? z.union([register, link])
+								: register
+							)
+								.nullable()
+								.optional(),
+						}
 					: {}),
 				...(action === "save" && !data.version
 					? { question: change.question }
@@ -194,6 +221,12 @@ export function consultationOutput(data: Data, used: Set<string>, max: number) {
 			});
 		return consultationChange.parse({
 			actionRef: result.actionRef,
+			...("planning" in result && result.planning
+				? { planning: result.planning }
+				: {}),
+			...("registeredGoal" in result && result.registeredGoal
+				? { registeredGoal: result.registeredGoal }
+				: {}),
 			instruction,
 			inputRef: data.input.ref,
 			targetRef: data.targetRef,

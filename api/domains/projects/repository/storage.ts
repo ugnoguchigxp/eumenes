@@ -47,4 +47,61 @@ export const projectStoreMigrations: readonly Migration[] = [
  workspace_ref TEXT PRIMARY KEY,owner_ref TEXT NOT NULL,epoch TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('held','releasing','unknown')));`,
 	},
+	{
+		id: "projects/0018-preparation",
+		after: ["projects/0017-workspace-guards"],
+		sql: `CREATE TABLE project_preparations(
+ id TEXT PRIMARY KEY REFERENCES project_plan_jobs(id) ON DELETE CASCADE,
+ project_id TEXT NOT NULL,request_id TEXT NOT NULL,workspace_ref TEXT NOT NULL,
+ goal TEXT NOT NULL,digest TEXT NOT NULL,document TEXT NOT NULL,created_at TEXT NOT NULL,
+ message_id TEXT REFERENCES project_messages(id) ON DELETE SET NULL,
+ FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);
+ CREATE TABLE project_evaluations(
+ project_id TEXT NOT NULL,workspace_ref TEXT NOT NULL,request_id TEXT NOT NULL,stamp TEXT NOT NULL,document TEXT NOT NULL,
+ PRIMARY KEY(project_id,workspace_ref),
+ FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);
+ CREATE TABLE project_finding_versions(
+ project_id TEXT NOT NULL,workspace_ref TEXT NOT NULL,finding_id TEXT NOT NULL,version_id TEXT NOT NULL,
+ request_id TEXT NOT NULL,revision TEXT NOT NULL,document TEXT NOT NULL,
+ PRIMARY KEY(project_id,workspace_ref,finding_id,version_id),
+ FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);
+ CREATE TABLE project_cli_sessions(
+ ref TEXT PRIMARY KEY,version_id TEXT NOT NULL,project_id TEXT NOT NULL,request_id TEXT NOT NULL,
+ native_id TEXT NOT NULL,generation INTEGER NOT NULL,expires_at INTEGER NOT NULL,first_turn TEXT NOT NULL,closed_at INTEGER,
+ FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);
+ CREATE TABLE project_cli_turns(
+ session_ref TEXT NOT NULL REFERENCES project_cli_sessions(ref) ON DELETE CASCADE,
+ execution_id TEXT NOT NULL,turn_id TEXT NOT NULL,status TEXT NOT NULL,observed INTEGER NOT NULL,input_digest TEXT NOT NULL,
+ PRIMARY KEY(session_ref,execution_id,turn_id));`,
+	},
+	{
+		id: "projects/0019-preparation-roles",
+		after: ["projects/0018-preparation"],
+		sql: `CREATE TABLE project_preparation_progress(
+ job_id TEXT PRIMARY KEY REFERENCES project_plan_jobs(id) ON DELETE CASCADE,
+ goal TEXT NOT NULL, assignee TEXT, reason TEXT, revision INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE project_preparation_steps(
+ id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES project_preparation_progress(job_id) ON DELETE CASCADE,
+ role TEXT NOT NULL, generation INTEGER NOT NULL, status TEXT NOT NULL,
+ input_digest TEXT NOT NULL, output_digest TEXT, reason TEXT,
+ started_at TEXT NOT NULL, finished_at TEXT, UNIQUE(job_id,role,generation));`,
+	},
+	{
+		id: "projects/0020-goal-links",
+		after: ["projects/0019-preparation-roles"],
+		sql: `CREATE TABLE project_goal_links(
+ goal_id TEXT NOT NULL,revision INTEGER NOT NULL,project_id TEXT NOT NULL,request_id TEXT NOT NULL,source_id TEXT NOT NULL,
+ PRIMARY KEY(goal_id,revision),UNIQUE(project_id,request_id),
+ FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);`,
+	},
 ];
+export const preparationTables = [
+	"project_preparations",
+	"project_evaluations",
+	"project_finding_versions",
+	"project_cli_sessions",
+	"project_cli_turns",
+	"project_preparation_progress",
+	"project_preparation_steps",
+	"project_goal_links",
+] as const;

@@ -33,7 +33,11 @@ export const growthShapeNames = [
 	"mound",
 	"stack",
 	"lump",
+	"brain",
+	"starCoral",
+	"knobs",
 	"massive",
+	"sprigs",
 	"thicketA",
 	"thicketB",
 	"thicketC",
@@ -67,7 +71,8 @@ export type TuftForm = (typeof tuftForms)[number];
 
 /**
  * What a part's surface is covered with, or made of: growth of the bright water, of the dusk, of
- * the deep and about hot vents; then a coral's mazes, its polyps, a sponge's pores.
+ * the deep and about hot vents; then a brain coral's valleys, a coral's polyps, a sponge's pores and
+ * a star coral's cups.
  */
 export const Skin = {
 	plain: 0,
@@ -78,6 +83,7 @@ export const Skin = {
 	maze: 5,
 	polyps: 6,
 	pores: 7,
+	cups: 8,
 } as const;
 
 /** One tuft: `size` its height in metres (for `brittle`, how wide), `look` which picture, 0 to 3, `tint` the row of its colours, 0 or 1. */
@@ -125,7 +131,11 @@ export const FAR = 48;
 export const farShape: Partial<Record<ShapeName, ShapeName | null>> = {
 	mound: "lump",
 	stack: "lump",
+	brain: "lump",
+	starCoral: "lump",
+	knobs: "lump",
 	massive: "lump",
+	sprigs: "thicketFar",
 	plates: "lump",
 	pillar: "lump",
 	barrel: "lump",
@@ -150,7 +160,11 @@ export const castsShadow: ReadonlySet<ShapeName> = new Set<ShapeName>([
 	...stoneShapeNames.filter((shape) => !shape.startsWith("pebble")),
 	"mound",
 	"stack",
+	"brain",
+	"starCoral",
+	"knobs",
 	"massive",
+	"sprigs",
 	"thicketA",
 	"thicketB",
 	"thicketC",

@@ -1,4 +1,6 @@
 import { z } from "zod";
+export { projectPreparationProgress } from "./preparation-contracts";
+import { preparedReference, projectAssignee } from "./preparation-contracts";
 
 export const conversationId = z.string().min(1).max(120);
 export const intakeInput = z.strictObject({
@@ -61,6 +63,7 @@ const key = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/);
 const text = z.string().trim().min(1).max(4000);
 const paths = z.array(z.string().trim().min(1).max(300)).max(100);
 export const projectPlan = z.strictObject({
+	preparation: preparedReference.optional(),
 	sourceCommit: z
 		.string()
 		.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
@@ -72,7 +75,14 @@ export const projectPlan = z.strictObject({
 	design: text,
 	plan: text,
 	conditions: z
-		.array(z.strictObject({ id: key, text }))
+		.array(
+			z.strictObject({
+				id: key,
+				text,
+				verification: z.enum(["host", "external"]).optional(),
+				mandatory: z.boolean().optional(),
+			}),
+		)
 		.min(1)
 		.max(50),
 	questionAnswers: z
@@ -92,7 +102,7 @@ export const projectPlan = z.strictObject({
 			z.strictObject({
 				id: key,
 				label: z.string().trim().min(1).max(200),
-				assignee: z.enum(["claude-code", "codex-cli"]),
+				assignee: projectAssignee,
 				workspaceRef: z.string().trim().min(1).max(120),
 				mode: z.enum(["read", "edit", "verify"]),
 				after: z.array(key).max(50),
@@ -171,7 +181,7 @@ export type ActiveTask = {
 export const PROJECT_DOCUMENT_KIND = "project.document";
 export const PROJECT_DOCUMENT_ADAPTER = "adapter:project-documents@1";
 export const PROJECT_DOCUMENT_QUERY = "query:projects.document@1";
-export type DocumentKind = "plan" | "report";
+export type DocumentKind = "plan" | "report" | "preparation";
 
 export function projectDocumentTarget(kind: DocumentKind, id: string) {
 	return `${kind}-${id}`;
@@ -179,7 +189,17 @@ export function projectDocumentTarget(kind: DocumentKind, id: string) {
 
 type DocumentState = "current" | "superseded" | "withdrawn";
 export type ProjectDocument =
-	| { kind: "plan"; state: DocumentState; plan: ProjectPlan }
+	| {
+			kind: "plan";
+			state: DocumentState;
+			plan: ProjectPlan;
+			preparation?: import("./preparation").PreparationDocument;
+	  }
+	| {
+			kind: "preparation";
+			state: DocumentState;
+			preparation: import("./preparation").PreparationDocument;
+	  }
 	| { kind: "report"; state: DocumentState; title: string; body: string };
 
 /** Both ends must use the same visibility rules and order for an ordinal reference. */

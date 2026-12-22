@@ -6,6 +6,7 @@ import {
 	coarseThicket,
 	cushion,
 	fingers,
+	sprigs,
 } from "./branching";
 import {
 	barnacles,
@@ -15,7 +16,8 @@ import {
 	slug,
 	worms,
 } from "./forms-animals";
-import { barrel, massive, pillar, plates, table } from "./forms-corals";
+import { barrel, pillar, plates, table } from "./forms-corals";
+import { brain, knobs, massive, starCoral } from "./forms-heads";
 import { Mesh } from "./forms-mesh";
 import { stoneShapeNames, type GrowthShape } from "./kinds";
 import { outcropMesh, type OutcropShape } from "./outcrop";
@@ -35,7 +37,11 @@ export const growthProportions: Record<
 	mound: [0.28, 1],
 	stack: [0.75, 1],
 	lump: [0.75, 1],
-	massive: [0.68, 1],
+	brain: [0.5, 0.92],
+	starCoral: [0.46, 1],
+	knobs: [0.62, 1],
+	massive: [0.6, 0.96],
+	sprigs: [0.6, 1],
 	thicketA: [0.65, 1],
 	thicketB: [0.72, 1],
 	thicketC: [0.57, 1],
@@ -43,7 +49,7 @@ export const growthProportions: Record<
 	table: [0.43, 0.95],
 	plates: [0.5, 1],
 	pillar: [1.4, 0.95],
-	barrel: [0.95, 1],
+	barrel: [1.1, 1],
 	polyp: [0.6, 1],
 	bamboo: [1.1, 0.15],
 	slug: [0.42, 0.36],
@@ -65,7 +71,7 @@ function outcrop(shape: OutcropShape) {
 	return mesh.geometry({ fit: false, crease: 1 });
 }
 
-/** What stands for a rock or a colony far off: a crooked block of three rings. */
+/** What stands for a colony far off, and only there: a crooked block of three rings. */
 function lump() {
 	const mesh = new Mesh();
 	const next = random(53);
@@ -98,7 +104,11 @@ const drawn: Record<
 	mound: () => outcrop("mound"),
 	stack: () => outcrop("stack"),
 	lump,
+	brain,
+	starCoral,
+	knobs,
 	massive,
+	sprigs,
 	thicketA: cushion,
 	thicketB: antlers,
 	thicketC: fingers,

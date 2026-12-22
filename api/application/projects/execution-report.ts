@@ -112,128 +112,163 @@ export function projectReporter({
 		return false;
 	}
 	return async function report(run: ProjectRunRef) {
-		await store.write((db) => {
-			const current = ledger.byId(db, run.id);
-			const tasks = ledger.tasks(db, run.id);
-			if (!current || current.settled || !tasks.every(projectTaskTerminal))
-				return false;
-			const material = workflow().material(db, run);
-			if (material && current.revoked) {
-				workflow().finishInTransaction(db, run, {
-					complete: false,
-					body: "開発作業の停止を確認しました。計画と確認済みの記録は案件から参照できます。",
-				});
-			} else if (material) {
-				if (repairInTransaction(db, current, material, tasks)) return false;
-				const plan = material.version.payload;
-				const evidence = tasks.filter((t) => {
-					const item = plan.tasks.find((entry) => entry.id === t.itemId);
-					return (
-						t.state === "finished" &&
-						item?.mode === "verify" &&
-						projectVerifiedChecks(
-							item,
-							workflow()
-								.evidenceInTransaction(db, run.projectId, t.executionId)
-								.filter((evidence) => runtime.current(t, item, evidence)),
-						)
-					);
-				});
-				const confirmation = new Set(
-					evidence.flatMap(
-						(t) =>
-							plan.tasks.find((item) => item.id === t.itemId)?.conditions ?? [],
-					),
-				);
-				const missing = plan.conditions.filter(
-					({ id }) => !confirmation.has(id),
-				);
-				const complete =
-					!missing.length && tasks.every((t) => t.state === "finished");
-				const changed = new Set(
-					tasks.flatMap((task) => {
-						const item = plan.tasks.find(({ id }) => id === task.itemId);
-						if (item?.mode !== "edit") return [];
-						const paths = workflow()
-							.evidenceInTransaction(db, run.projectId, task.executionId)
-							.filter(({ kind }) => kind === "edit")
-							.map(({ path }) => path);
-						return item.writablePaths.filter((path) => {
-							const name = path.replace(/^\.\//u, "");
-							return paths.some(
-								(observed) =>
-									observed === name || observed?.endsWith(`/${name}`),
-							);
-						});
-					}),
-				);
-				const checks = evidence
-					.flatMap(
-						(task) =>
-							plan.tasks.find(({ id }) => id === task.itemId)?.checks ?? [],
-					)
-					.map((args) => `- 合格 Bun ${args.join(" ")}`);
-				const lines = [
-					complete
-						? "計画の必須条件を検証しました。"
-						: "確認が残っている作業があります。",
-					...tasks.map(
-						(task) =>
-							`- ${plan.tasks.find((item) => item.id === task.itemId)?.label ?? task.itemId} · ${projectTaskStatus[task.state]}`,
-					),
-					...missing.map((condition) => `- 未確認の条件: ${condition.text}`),
-					...Array.from(changed, (path) => `- 変更 ${path}`),
-					...checks,
-					...workflow()
-						.automaticAnswersInTransaction(db, run.projectId, run.requestId)
-						.map(
-							({ answer, conditionId }) =>
-								`- ${conditionId} に基づく回答: ${answer}`,
-						),
-					"環境への反映は計画とは別の操作です。",
-				];
-				workflow().finishInTransaction(db, run, {
-					complete,
-					conditions: plan.conditions.map(({ id }) => ({
-						conditionId: id,
-						confirmed: confirmation.has(id),
-						proof: tasks.flatMap((t) => {
-							const item = plan.tasks.find((entry) => entry.id === t.itemId);
-							if (
-								item?.mode !== "verify" ||
-								!item.conditions.includes(id) ||
-								!["finished", "failed"].includes(t.state)
+		let stoppedSession: string | undefined;
+		const settle = () =>
+			store.write((db) => {
+				const current = ledger.byId(db, run.id);
+				const tasks = ledger.tasks(db, run.id);
+				if (!current || current.settled || !tasks.every(projectTaskTerminal))
+					return false;
+				const material = workflow().material(db, run);
+				if (
+					material &&
+					!current.revoked &&
+					repairInTransaction(db, current, material, tasks)
+				)
+					return false;
+				const ref = material?.version.payload.preparation?.sessionRef;
+				if (ref && ref !== stoppedSession) return ref;
+				if (material && current.revoked) {
+					workflow().finishInTransaction(db, run, {
+						complete: false,
+						body: "開発作業の停止を確認しました。計画と確認済みの記録は案件から参照できます。",
+					});
+				} else if (material) {
+					const plan = material.version.payload;
+					const evidence = tasks.filter((t) => {
+						const item = plan.tasks.find((entry) => entry.id === t.itemId);
+						return (
+							t.state === "finished" &&
+							item?.mode === "verify" &&
+							projectVerifiedChecks(
+								item,
+								workflow()
+									.evidenceInTransaction(db, run.projectId, t.executionId)
+									.filter((evidence) => runtime.current(t, item, evidence)),
 							)
-								return [];
-							return workflow()
-								.evidenceInTransaction(db, run.projectId, t.executionId)
-								.flatMap((e) =>
-									e.kind === "check" &&
-									typeof e.passed === "boolean" &&
-									typeof e.exitCode === "number" &&
-									e.check &&
-									item.checks?.some(
-										(args) =>
-											JSON.stringify(args) === JSON.stringify(e.check?.args),
-									) &&
-									runtime.current(t, item, e)
-										? [
-												{
-													ref: e.ref,
-													targetRevision: e.targetRevision,
-													executionId: t.executionId,
-													passed: e.passed,
-													exitCode: e.exitCode,
-												},
-											]
-										: [],
+						);
+					});
+					const checked = new Set(
+						evidence.flatMap(
+							(t) =>
+								plan.tasks.find((item) => item.id === t.itemId)?.conditions ??
+								[],
+						),
+					);
+					const confirmation = new Set(
+						plan.conditions
+							.filter(
+								({ id, verification }) =>
+									verification !== "external" && checked.has(id),
+							)
+							.map(({ id }) => id),
+					);
+					const missing = plan.conditions.filter(
+						({ id }) => !confirmation.has(id),
+					);
+					const complete =
+						missing.every(({ mandatory }) => mandatory === false) &&
+						tasks.every((t) => t.state === "finished");
+					const changed = new Set(
+						tasks.flatMap((task) => {
+							const item = plan.tasks.find(({ id }) => id === task.itemId);
+							if (item?.mode !== "edit") return [];
+							const paths = workflow()
+								.evidenceInTransaction(db, run.projectId, task.executionId)
+								.filter(({ kind }) => kind === "edit")
+								.map(({ path }) => path);
+							return item.writablePaths.filter((path) => {
+								const name = path.replace(/^\.\//u, "");
+								return paths.some(
+									(observed) =>
+										observed === name || observed?.endsWith(`/${name}`),
 								);
+							});
 						}),
-					})),
-					body: lines.join("\n"),
-				});
-			}
-			ledger.settle(db, run.id);
-		});
+					);
+					const checks = evidence
+						.flatMap(
+							(task) =>
+								plan.tasks.find(({ id }) => id === task.itemId)?.checks ?? [],
+						)
+						.map((args) => `- 合格 Bun ${args.join(" ")}`);
+					const lines = [
+						complete
+							? "計画の必須条件を検証しました。"
+							: "確認が残っている作業があります。",
+						...tasks.map(
+							(task) =>
+								`- ${plan.tasks.find((item) => item.id === task.itemId)?.label ?? task.itemId} · ${projectTaskStatus[task.state]}`,
+						),
+						...missing.map(
+							({ text, mandatory, verification }) =>
+								`- ${mandatory === false ? "任意" : "必須"}の未確認条件 ${text}${verification === "external" ? "（別経路での検証が必要）" : ""}`,
+						),
+						...Array.from(changed, (path) => `- 変更 ${path}`),
+						...checks,
+						...workflow()
+							.automaticAnswersInTransaction(db, run.projectId, run.requestId)
+							.map(
+								({ answer, conditionId }) =>
+									`- ${conditionId} に基づく回答: ${answer}`,
+							),
+						"環境への反映は計画とは別の操作です。",
+					];
+					workflow().finishInTransaction(db, run, {
+						complete,
+						changed: [...changed],
+						conditions: plan.conditions.map(({ id, verification }) => ({
+							conditionId: id,
+							confirmed: confirmation.has(id),
+							proof:
+								verification === "external"
+									? []
+									: tasks.flatMap((t) => {
+											const item = plan.tasks.find(
+												(entry) => entry.id === t.itemId,
+											);
+											if (
+												item?.mode !== "verify" ||
+												!item.conditions.includes(id) ||
+												!["finished", "failed"].includes(t.state)
+											)
+												return [];
+											return workflow()
+												.evidenceInTransaction(db, run.projectId, t.executionId)
+												.flatMap((e) =>
+													e.kind === "check" &&
+													typeof e.passed === "boolean" &&
+													typeof e.exitCode === "number" &&
+													e.check &&
+													item.checks?.some(
+														(args) =>
+															JSON.stringify(args) ===
+															JSON.stringify(e.check?.args),
+													) &&
+													runtime.current(t, item, e)
+														? [
+																{
+																	ref: e.ref,
+																	targetRevision: e.targetRevision,
+																	executionId: t.executionId,
+																	passed: e.passed,
+																	exitCode: e.exitCode,
+																},
+															]
+														: [],
+												);
+										}),
+						})),
+						body: lines.join("\n"),
+					});
+				}
+				ledger.settle(db, run.id);
+				return false;
+			});
+		const ref = await settle();
+		if (ref && (await runtime.closePlan?.(ref))) {
+			stoppedSession = ref;
+			await settle();
+		}
 	};
 }

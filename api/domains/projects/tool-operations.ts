@@ -171,6 +171,7 @@ export function createProjectToolOperations({
 			owner: string,
 			origin: ProjectToolOrigin,
 			planned: PlannedProject,
+			asNotice = false,
 		) {
 			const { projectId, requestId } = boundTurn(
 				db,
@@ -183,21 +184,34 @@ export function createProjectToolOperations({
 				planned.version.requestId !== requestId
 			)
 				throw new Error("project_revision_changed");
-			turns.respondInTransaction(
-				db,
-				owner,
-				origin.intakeId,
-				planned.workspaceName
-					? `作業フォルダーは「${planned.workspaceName}」です。この計画で実装を始めていいですか？`
-					: "この計画で実装を始めていいですか？",
-				planned.version.id,
-			);
+			const text =
+				planned.version.payload.preparation?.goal === "plan"
+					? "設計・実装計画書ができました。"
+					: planned.workspaceName
+						? `作業フォルダーは「${planned.workspaceName}」です。この計画で実装を始めていいですか？`
+						: "この計画で実装を始めていいですか？";
+			const answer = asNotice
+				? turns.noticeInTransaction(
+						db,
+						rows.readRequest(db, projectId, requestId)!,
+						planned.presentationId,
+						text,
+						planned.version.id,
+					)
+				: turns.respondInTransaction(
+						db,
+						owner,
+						origin.intakeId,
+						text,
+						planned.version.id,
+					);
 			saveResult(db, owner, origin.intakeId, {
 				state: "planned",
 				projectId,
 				requestId,
 				versionId: planned.version.id,
 			});
+			return answer;
 		},
 	};
 

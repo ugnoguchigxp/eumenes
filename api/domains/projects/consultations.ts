@@ -4,6 +4,8 @@ import { forgetLinkedTurns } from "./repository/consultation-links";
 import type { Database } from "bun:sqlite";
 import type { Options } from "./ports";
 import type { createProjectPlanning } from "./planning";
+import { consultationPlan, reserveConsultationPlan } from "./consultation-plan";
+import { preparationProgress } from "./repository/preparation-progress";
 import type { createProjectFolders } from "./folders";
 import type { createProjectScreens } from "./screens";
 import type { createProjectTurns } from "./turns";
@@ -17,12 +19,16 @@ import {
 	type ConsultationOrigin,
 	type ConsultationRoute,
 	type ConsultationDecision,
+	type ProjectGoalSelection,
 } from "./consultation-contracts";
+import type { ProjectGoalVersion, projectGoalLinks } from "./goal-links";
 import * as rows from "./repository";
 import * as records from "./repository/consultations";
 import { stale } from "./repository/consultations";
 import { adopt, items } from "./repository/adopted";
 import { setRequirementsQuestion } from "./repository/requirements";
+import { clearPendingFolder } from "./repository/pending-folder";
+import { defaultPlanning } from "./preparation-contracts";
 
 type Selected = {
 	projectId?: string;
@@ -43,6 +49,7 @@ type Dependencies = Pick<Options, "store" | "execution"> & {
 	folders: ReturnType<typeof createProjectFolders>;
 	turns: ReturnType<typeof createProjectTurns>;
 	tools: ReturnType<typeof createProjectToolOperations>;
+	goalLinks: ReturnType<typeof projectGoalLinks>;
 	settle(
 		db: Database,
 		owner: string,
@@ -52,6 +59,10 @@ type Dependencies = Pick<Options, "store" | "execution"> & {
 };
 type Snapshot = ReturnType<ReturnType<typeof consultationContext>["inspect"]>;
 type Ticket = ReturnType<Dependencies["plan"]["reserve"]>;
+export type BindConsultationGoal = (
+	message: ProjectMessage,
+	selection: ProjectGoalSelection,
+) => { version: ProjectGoalVersion; text?: string };
 function validateReply(
 	s: Snapshot,
 	d: Extract<ConsultationDecision, { text: string }>,
@@ -176,7 +187,7 @@ function persistTurn(
 		);
 	const display = data.displays.find((x) => x.ref === show);
 	db.run(
-		"UPDATE project_run_states SET consultation_id=?,plan_id=?,status=?,presentation=?,envelope=json_set(envelope,'$.effect',?),updated_at=? WHERE seq=?",
+		"UPDATE project_run_states SET consultation_id=?,plan_id=?,status=?,presentation=?,envelope=json_set(envelope,'$.effect',?,'$.background',?),updated_at=? WHERE seq=?",
 		[
 			id,
 			ticket?.id ?? null,
@@ -190,6 +201,7 @@ function persistTurn(
 					})
 				: null,
 			action ? "committed" : "none",
+			Number(!!ticket && !!o.conversationEntry),
 			time(),
 			state.seq,
 		],
@@ -299,6 +311,60 @@ function persistTurn(
 	}
 }
 
+function validateDelegations(
+	data: Snapshot["data"],
+	d: Extract<ConsultationDecision, { actionRef: string }>,
+) {
+	const ranges = d.delegationRanges ?? [];
+	if (
+		d.delegations.length !== ranges.length ||
+		new Set(d.delegations).size !== ranges.length ||
+		ranges.some((range, i) => {
+			const proof = data.input.text.slice(
+				range.start,
+				range.start + range.length,
+			);
+			return (
+				d.delegations[i] !== range.id ||
+				proof.length !== range.length ||
+				!proof.trim() ||
+				data.input.text.indexOf(proof) !== range.start ||
+				data.input.text.lastIndexOf(proof) !== range.start ||
+				(range.start <
+					data.input.text.indexOf(d.instruction) + d.instruction.length &&
+					range.start + range.length >
+						data.input.text.indexOf(d.instruction)) ||
+				ranges
+					.slice(0, i)
+					.some(
+						(r) =>
+							r.start < range.start + range.length &&
+							r.start + r.length > range.start,
+					) ||
+				!data.version?.delegations.some((x) => x.id === range.id)
+			);
+		})
+	)
+		rejectConsultation("invalid_delegation", "project_delegation_invalid");
+}
+
+function planningChoice(
+	deps: Dependencies,
+	s: Snapshot,
+	d: Extract<ConsultationDecision, { actionRef: string }>,
+	action: string,
+) {
+	if (action === "link") return s.folderWait;
+	if (action !== "plan" && action !== "revise") return null;
+	const prior = s.version?.payload.preparation;
+	return (
+		d.planning ??
+		s.folderWait ??
+		(prior && { goal: prior.goal, assignee: prior.assignee }) ??
+		(deps.plan.preparationEnabled ? defaultPlanning : null)
+	);
+}
+
 function commitTurn(
 	deps: Dependencies,
 	inspect: ReturnType<typeof consultationContext>["inspect"],
@@ -308,8 +374,9 @@ function commitTurn(
 	route: ConsultationRoute,
 	initial: Pick<Snapshot, "stamp" | "issuedFolders">,
 	decision: ConsultationDecision,
+	bindGoal?: BindConsultationGoal,
 ) {
-	const { time, settle, plan, folders, tools, turns } = deps;
+	const { time, settle, folders, tools, turns } = deps;
 	const { owner, conversationId, intakeId } = o;
 	const s = inspect(db, o, gate, route);
 	if (s.stamp !== initial.stamp) rejectConsultation("basis_changed");
@@ -351,6 +418,7 @@ function commitTurn(
 		let message: ProjectMessage | undefined;
 		let answer: ProjectMessage | null = null;
 		let ticket: Ticket | undefined;
+		let cancelPlan: string | undefined;
 		let show: string | null = null;
 		if ("text" in d) {
 			validateReply(s, d);
@@ -365,38 +433,17 @@ function commitTurn(
 				rejectConsultation("quote_mismatch");
 			if (d.inputRef !== intakeId) rejectConsultation("input_mismatch");
 			if (d.targetRef !== data.targetRef) rejectConsultation("target_changed");
-			const ranges = d.delegationRanges ?? [];
-			if (
-				d.delegations.length !== ranges.length ||
-				new Set(d.delegations).size !== ranges.length ||
-				ranges.some((range, i) => {
-					const proof = data.input.text.slice(
-						range.start,
-						range.start + range.length,
-					);
-					return (
-						d.delegations[i] !== range.id ||
-						proof.length !== range.length ||
-						!proof.trim() ||
-						data.input.text.indexOf(proof) !== range.start ||
-						data.input.text.lastIndexOf(proof) !== range.start ||
-						(range.start <
-							data.input.text.indexOf(d.instruction) + d.instruction.length &&
-							range.start + range.length >
-								data.input.text.indexOf(d.instruction)) ||
-						ranges
-							.slice(0, i)
-							.some(
-								(r) =>
-									r.start < range.start + range.length &&
-									r.start + r.length > range.start,
-							) ||
-						!data.version?.delegations.some((x) => x.id === range.id)
-					);
-				})
-			)
-				rejectConsultation("invalid_delegation", "project_delegation_invalid");
+			validateDelegations(data, d);
 			const editing = ["save", "plan", "revise"].includes(action);
+			if (
+				d.registeredGoal &&
+				(!bindGoal ||
+					(action !== "plan" && action !== "revise") ||
+					!data.input.text.includes(d.registeredGoal.evidence) ||
+					(d.registeredGoal.kind === "register" &&
+						!data.input.text.includes(d.registeredGoal.goal)))
+			)
+				rejectConsultation("invalid_payload");
 			if (
 				!editing &&
 				(d.optionRefs.length ||
@@ -461,6 +508,8 @@ function commitTurn(
 				versionHash: version?.hash ?? null,
 			};
 			const planning = action === "plan" || action === "revise";
+			const choice = planningChoice(deps, s, d, action);
+			const continuesPlan = action === "link" && !!choice;
 			message = settle(db, owner, intakeId, {
 				projectId: request?.projectId,
 				adoptedText: text,
@@ -473,21 +522,30 @@ function commitTurn(
 					: undefined,
 				revise: action === "revise",
 				action: {
-					action: planning
-						? action === "revise"
-							? "revise"
-							: request
-								? "continue"
-								: "new"
-						: action,
+					action:
+						planning || continuesPlan
+							? action === "revise"
+								? "revise"
+								: request
+									? "continue"
+									: "new"
+							: action,
 					guard,
 					delegations: d.delegations,
 					questionId: data.question?.id,
+					...(o.conversationEntry &&
+						planning &&
+						!d.folderRef &&
+						!data.workspace && { pendingFolder: choice ?? defaultPlanning }),
 				},
 			});
 			const previous = request;
 			request =
 				rows.readRequest(db, message.projectId, message.requestId) ?? stale();
+			const linked = d.registeredGoal && bindGoal?.(message, d.registeredGoal);
+			if (linked) deps.goalLinks.link(db, linked.version, request, message.id);
+			else if (action === "revise" && previous)
+				deps.goalLinks.carry(db, previous, request, message.id);
 			if (d.folderRef && previous)
 				folders.bind(db, owner, request.projectId, request.id, d.folderRef);
 			if (
@@ -497,7 +555,9 @@ function commitTurn(
 					"folder:" + d.folderRef
 			)
 				rejectConsultation("invalid_folder");
-			if (text) {
+			if (text || linked?.text) {
+				if (linked?.text && !additions.some(({ body }) => body === linked.text))
+					additions.unshift({ body: linked.text, sourceId: null });
 				adopt(
 					db,
 					request,
@@ -509,15 +569,26 @@ function commitTurn(
 			}
 			if (planning && !text && s.items.length && !items(db, request).length)
 				adopt(db, request, [], [], s.items);
-			if (planning)
-				ticket = plan.reserve(
+			if (planning || continuesPlan) {
+				({ ticket, answer } = reserveConsultationPlan(
+					deps,
+					db,
+					o,
+					request,
+					choice,
+				));
+				if (ticket && s.folderWait) clearPendingFolder(db, owner, request);
+			} else if (action === "cancel" && (s.preparingJob || s.folderWait)) {
+				cancelPlan = s.preparingJob;
+				if (cancelPlan) records.cancelPlan(db, cancelPlan, time());
+				if (s.folderWait) clearPendingFolder(db, owner, request);
+				answer = turns.respondInTransaction(
 					db,
 					owner,
-					request.projectId,
-					request.id,
-					o.publication,
+					intakeId,
+					"事前準備の停止を受け付けました。",
 				);
-			else if (
+			} else if (
 				action === "save" ||
 				action === "link" ||
 				action === "move" ||
@@ -571,6 +642,7 @@ function commitTurn(
 		});
 		return {
 			ticket,
+			cancelPlan,
 			wake:
 				action === "approve" ||
 				action === "answer" ||
@@ -581,8 +653,11 @@ function commitTurn(
 }
 
 export function createConsultations(deps: Dependencies) {
-	const { store, time, plan, tools, turns } = deps;
-	const { inspect, candidates } = consultationContext(deps);
+	const { store, time, plan } = deps;
+	const { inspect, candidates } = consultationContext({
+		...deps,
+		preparationEnabled: plan.preparationEnabled,
+	});
 	function start(db: Database, o: ConsultationOrigin) {
 		const s = records.active(db, o);
 		if (s.status !== "queued") return stale();
@@ -590,80 +665,6 @@ export function createConsultations(deps: Dependencies) {
 			"UPDATE project_run_states SET run_id=intake_id,status='running',updated_at=? WHERE seq=?",
 			[time(), s.seq],
 		);
-	}
-	async function launch(
-		o: ConsultationOrigin,
-		gate: ConsultationGate,
-		ticket: Ticket,
-		signal: AbortSignal,
-	) {
-		const { owner, intakeId, conversationId } = o;
-		try {
-			await plan.launch(ticket, signal, (db, _request, planned) => {
-				const s = records.active(db, o);
-				if (s.planId !== ticket.id || gate.publication(db) !== o.publication)
-					return stale();
-				const messageId = s.inputId ?? stale();
-				tools.presentInTransaction(
-					db,
-					owner,
-					{ intakeId, conversationId, messageId },
-					planned,
-				);
-				const answer = rows.response(db, owner, intakeId) ?? stale();
-				db.run(
-					"UPDATE project_consultation_turns SET answer_id=?,version_id=? WHERE seq=?",
-					[answer.id, planned.version.id, s.seq],
-				);
-				db.run(
-					"UPDATE project_run_states SET status='completed',presentation=?,updated_at=? WHERE seq=?",
-					[
-						JSON.stringify({
-							kind: "plan",
-							ref: planned.version.id,
-							revisionId: gate.artifact(db),
-							sessionId: o.screen?.sessionId,
-							focus: o.screen?.focus,
-						}),
-						time(),
-						s.seq,
-					],
-				);
-			});
-		} catch (error) {
-			await store.write((db) => {
-				const s = records.state(db, owner, intakeId);
-				if (!s || s.status !== "running" || s.planId !== ticket.id) return;
-				const current = rows.readRequest(
-					db,
-					ticket.projectId,
-					ticket.requestId,
-				);
-				if (
-					current?.conversationId !== conversationId ||
-					gate.publication(db) !== o.publication
-				) {
-					records.cancel(db, s, time(), "interrupted");
-					return;
-				}
-				const answer = turns.respondInTransaction(
-					db,
-					owner,
-					intakeId,
-					error instanceof Error && error.message === "project_folder_required"
-						? "要望を保存しました。計画には登録済みの作業フォルダーを指定してください。"
-						: "要望は保存済みです。計画は確定せず、実装は始めていません。",
-				);
-				db.run(
-					"UPDATE project_consultation_turns SET answer_id=? WHERE seq=?",
-					[answer.id, s.seq],
-				);
-				db.run(
-					"UPDATE project_run_states SET status='failed',updated_at=? WHERE seq=?",
-					[time(), s.seq],
-				);
-			});
-		}
 	}
 	return {
 		stage: (
@@ -676,7 +677,8 @@ export function createConsultations(deps: Dependencies) {
 		inspect,
 		commit: commitTurn.bind(null, deps, inspect),
 		start,
-		launch,
+		launch: consultationPlan(deps),
+		stopPlan: plan.cancel,
 		recover: () => store.write((db) => records.interrupt(db, time())),
 		replayable: (owner: string, state: records.State) =>
 			store.read((db) => records.replayable(db, owner, state)),
@@ -689,6 +691,15 @@ export function createConsultations(deps: Dependencies) {
 			}),
 		list: (owner: string, id: string) =>
 			store.read((db) => records.list(db, owner, id)),
+		progress: (owner: string, cid: string, jobId: string) =>
+			store.read((db) => {
+				const job = db
+					.query<{ requestId: string }, [string]>(
+						"SELECT request_id AS requestId FROM project_plan_jobs WHERE id=?",
+					)
+					.get(jobId);
+				return job && preparationProgress(db, owner, cid, job.requestId);
+			}) ?? null,
 		subscribe: store.onCommit,
 		async displayed(owner: string, conversationId: string, ids: string[]) {
 			if (

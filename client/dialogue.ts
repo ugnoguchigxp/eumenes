@@ -20,6 +20,7 @@ import {
 	type SpecialistCommandKind,
 	type SpecialistRetarget,
 } from "../api/domains/dialogue/contracts";
+import { projectPreparationProgress } from "../api/domains/projects/contracts";
 import { dialogueRunClient } from "./dialogue-run";
 import { callJson, json, type Transport } from "./transport";
 import { watchRun } from "./run-stream";
@@ -45,6 +46,8 @@ export function dialogueClient(transport: Transport) {
 					conversationId: z.string(),
 					status: z.string(),
 					planId: z.uuid().nullable(),
+					progress: projectPreparationProgress.optional(),
+					progressText: z.string().optional(),
 				}),
 				`/api/projects/intake/${encodeURIComponent(id)}`,
 				{ signal },

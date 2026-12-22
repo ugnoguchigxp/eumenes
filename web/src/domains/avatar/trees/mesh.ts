@@ -1,4 +1,5 @@
 import { createRandom } from "../backdrop-gl";
+import { writeCard } from "./cards";
 import type { Habit, Skeleton } from "./grow";
 import {
 	across,
@@ -16,63 +17,62 @@ import {
 	type V,
 } from "../vector";
 
-/** How a kind bears its foliage: leafy twigs ("sprays"), each a picture (sprays.ts) growing out of a branch. */
+/** How a kind bears its foliage: volumetric clusters, branch-tip pine pads, or twig sprays. */
 export type Foliage = {
-	/** A spray's length and width, in metres. */
 	long: number;
 	wide: number;
-	/** Branches thinner than this many twigs' radius bear sprays; how many at a node, besides one at each end. */
 	within: number;
 	per: number;
-	/** Away from the branch, in degrees; how far a spray hangs down or (less than 0) lifts; how level it lies, 0 to 1. */
 	angle: number;
 	hang: number;
 	level: number;
-	/** How far it droops along its own length. */
 	droop: number;
-	/** Short bare spurs along the branches at each node, seen only close by (cherry, ginkgo, larch). */
 	spurs?: number;
-	/** Two pictures across each other: foliage all round its twig, as full from any side. */
 	crossed?: boolean;
+	placement?: "crown" | "tips" | "branch";
 };
 
 /** What decides when a spray turns and drops its leaves among the others of its tree. */
 export type Falling = {
-	/** 1: the leaves in the light go first (beech, oak, maple); −1: the shaded ones inside do (birch) (Koike 1990). */
 	outer: number;
-	/** The top of the crown before its foot (wind), and the share left to chance. */
 	top: number;
 	chance: number;
 };
 
-export type Build = {
+/** One homogeneous mesh surface (either strictly opaque bark or alpha-tested foliage). */
+export type Surface = {
 	position: Float32Array;
 	normal: Float32Array;
 	uv: Float32Array;
 	/**
-	 * Bark: 0, a number for the limb, light, way along (metres, or nodes for a culm).
-	 * Sprays: 1, when its leaves go (0 first, 1 last), light, a number for the spray.
+	 * Bark: 0, branch seed, light, way along (metres, or nodes for a culm).
+	 * Sprays: 1, when its leaves go (0 first, 1 last), light, spray seed.
 	 */
 	part: Float32Array;
-	/** Bark: from the axis out to the surface, and 0. Sprays: where it grows from, and its rank: the last ones thin out first with distance. */
+	/**
+	 * Bark: local axis direction (xyz) and radius from axis (w).
+	 * Sprays: anchor point on branch (xyz) and LOD rank (w).
+	 */
 	stem: Float32Array;
 	index: Uint32Array;
 };
 
+export type Build = {
+	bark: Surface;
+	foliage: Surface;
+};
+
 export type TreeModel = {
-	/** For within a few steps, near by, and further off. */
 	close: Build;
 	full: Build;
 	light: Build;
 	half: number;
 	height: number;
-	/** What it was grown and built from, for tests. */
 	nodes: number;
 	sprays: number;
 	exponent: number;
 };
 
-/** Of the sprays, those that the light model keeps, each made larger to cover as much. */
 export const KEPT = 0.36;
 export const GROWN = 1.48;
 
@@ -86,9 +86,9 @@ type Spray = {
 	rank: number;
 	seed: number;
 	out: V;
+	limb: number;
 };
 
-/** Halves, quarters, eighths…: any first part of the row is spread evenly over the whole. */
 function spread(i: number) {
 	let r = 0;
 	let f = 0.5;
@@ -96,7 +96,7 @@ function spread(i: number) {
 	return r;
 }
 
-/** The shade under the sprays: each darkens the space below it, less further down (Pałubicki's shadow propagation). */
+/** The shade under the sprays: each darkens the space below it (Pałubicki's shadow propagation). */
 function shadeOf(places: readonly V[], cell: number) {
 	const dark = new Map<number, number>();
 	const key = (i: number, j: number, k: number) =>
@@ -131,7 +131,7 @@ function shadeOf(places: readonly V[], cell: number) {
 		);
 }
 
-/** Where the sprays grow on the skeleton, and in what light. */
+/** Where the sprays grow on the skeleton, with hierarchical crown + sub-crown normals. */
 function leafed(
 	tree: Skeleton,
 	habit: Habit,
@@ -139,14 +139,13 @@ function leafed(
 	falling: Falling,
 	random: () => number,
 ) {
-	const { at, parent, next, order, radius, count } = tree;
+	const { at, parent, next, order, limb, radius, count } = tree;
 	const sprays: Spray[] = [];
 	const thin = habit.tip * foliage.within;
 	const foot = habit.crown.base * habit.height;
 	const put = (node: number, dir: V, bend: V) => {
 		let way = add(dir, [0, -1, 0], foliage.hang * (0.6 + 0.8 * random()));
 		way = unit(add(way, anyway(random), 0.18));
-		// The face: level where the kind lays its sprays flat, any way round the twig otherwise.
 		const flat = cross(way, cross([0, 1, 0], way));
 		const any = cross(way, unit(add(anyway(random), bend, 0.3)));
 		const face = unit(
@@ -162,14 +161,29 @@ function leafed(
 			rank: 0,
 			seed: random(),
 			out: [0, 1, 0],
+			limb: limb[node] ?? -1,
 		});
 	};
+	const placement = foliage.placement ?? "branch";
 	for (let n = 0; n < at.length; n++) {
 		if (parent[n]! < 0 || at[n]![1] < foot * 0.98) continue;
-		if (radius[n]! > thin && order[n]! < habit.limbs.length) continue;
-		if (radius[n]! > thin * 2.2) continue;
 		const dir = unit(sub(at[n]!, at[parent[n]!]!));
 		const [a, b] = across(dir);
+		if (placement === "tips") {
+			// Japanese pines: cloud pads ONLY at branch tips and 1 node back; bare crooked limbs inside!
+			const isTip = next[n]! < 0;
+			const isNearTip = !isTip && next[next[n]!]! < 0;
+			if (!isTip && !isNearTip) continue;
+			if (order[n]! === 0 && !isTip) continue;
+			put(n, dir, a);
+			if (isTip && foliage.per > 1.2) {
+				const sideDir = unit(add(dir, a, (random() - 0.5) * 0.8));
+				put(n, sideDir, b);
+			}
+			continue;
+		}
+		if (radius[n]! > thin && order[n]! < habit.limbs.length) continue;
+		if (radius[n]! > thin * 2.2) continue;
 		if (next[n]! < 0) put(n, dir, a);
 		const whole = Math.floor(foliage.per);
 		const many = whole + (random() < foliage.per - whole ? 1 : 0);
@@ -194,7 +208,20 @@ function leafed(
 	const cell = Math.max(0.45, foliage.long * 0.6);
 	const shade = shadeOf(middles, cell);
 	let heart: V = [0, 0, 0];
-	for (const p of middles) heart = add(heart, p, 1 / (middles.length || 1));
+	const subSum = new Map<number, [number, number, number, number]>();
+	for (let i = 0; i < middles.length; i++) {
+		const p = middles[i]!;
+		heart = add(heart, p, 1 / (middles.length || 1));
+		const lid = sprays[i]!.limb;
+		if (lid >= 0) {
+			const entry = subSum.get(lid) ?? [0, 0, 0, 0];
+			entry[0] += p[0];
+			entry[1] += p[1];
+			entry[2] += p[2];
+			entry[3] += 1;
+			subSum.set(lid, entry);
+		}
+	}
 	let reach = 0.1;
 	for (const p of middles) reach = Math.max(reach, length(sub(p, heart)));
 	const tall = habit.height - foot;
@@ -202,11 +229,22 @@ function leafed(
 		const p = middles[i]!;
 		s.light = shade(p, 1);
 		s.rank = spread(i);
-		const from = sub(p, heart);
-		s.out = unit(add(from, [0, reach * 0.25, 0]));
-		const outside = clamp(0.6 * s.light + 0.4 * (length(from) / reach));
+		const fromCrown = sub(p, heart);
+		const crownOut = unit(add(fromCrown, [0, reach * 0.25, 0]));
+		const subEntry = s.limb >= 0 ? subSum.get(s.limb) : undefined;
+		if (subEntry && subEntry[3] >= 3) {
+			const subCenter: V = [
+				subEntry[0] / subEntry[3],
+				subEntry[1] / subEntry[3],
+				subEntry[2] / subEntry[3],
+			];
+			const subOut = unit(add(sub(p, subCenter), [0, 0.25, 0]));
+			s.out = unit(add(scale(crownOut, 0.56), subOut, 0.44));
+		} else {
+			s.out = crownOut;
+		}
+		const outside = clamp(0.6 * s.light + 0.4 * (length(fromCrown) / reach));
 		const high = clamp((p[1] - foot) / tall);
-		// The later, the higher: 0 goes first.
 		s.due =
 			falling.chance * random() -
 			falling.outer * (outside - 0.5) -
@@ -214,11 +252,9 @@ function leafed(
 	});
 	const ranked = (of: (s: Spray) => number) =>
 		[...sprays].sort((x, y) => of(x) - of(y));
-	// Ranked, so that a share of the leaves fallen is that share of the sprays, whatever the rule.
 	ranked((s) => s.due).forEach((s, k) => {
 		s.due = (k + 0.5) / sprays.length;
 	});
-	// A dense spire is as well modelled by its light as an airy crown.
 	ranked((s) => s.light).forEach((s, k) => {
 		s.light = mix(s.light, (k + 0.5) / sprays.length, 0.55);
 	});
@@ -252,7 +288,7 @@ function writer() {
 			stem.push(from[0], from[1], from[2], last);
 		},
 		index,
-		build: (): Build => ({
+		build: (): Surface => ({
 			position: Float32Array.from(position),
 			normal: Float32Array.from(normal),
 			uv: Float32Array.from(uv),
@@ -272,52 +308,67 @@ type Ring = {
 	flare: number;
 };
 
-/** A bent tube through `rings`, without twisting. */
+/**
+ * A bent tube through `rings` without twisting, split UV seam (sides + 1 vertices per ring),
+ * and strictly outward CCW winding for FrontSide backface culling.
+ */
 function tube(
 	out: Writer,
 	rings: readonly Ring[],
 	sides: number,
 	seed: number,
+	culm: boolean,
+	collarBlend = 0,
+	collarDir?: V,
 ) {
 	if (rings.length < 2) return;
 	let a: V | undefined;
 	const first = out.count;
+	const stride = sides + 1;
+	let avgR = 0;
+	for (const r of rings) avgR += r.radius;
+	avgR /= rings.length;
+	const wraps = Math.max(1, Math.round(avgR * 2 * Math.PI * 2.2));
 	rings.forEach((ring, i) => {
 		const before = rings[Math.max(0, i - 1)]!.at;
 		const after = rings[Math.min(rings.length - 1, i + 1)]!.at;
 		const dir = unit(sub(after, before));
 		a = a ? unit(add(a, dir, -dot(a, dir))) : across(dir)[0];
 		const b = cross(dir, a);
-		for (let k = 0; k < sides; k++) {
-			const turn = (k / sides) * Math.PI * 2;
+		const v = culm ? ring.along : ring.along * 0.85;
+		for (let k = 0; k <= sides; k++) {
+			const turn = ((k % sides) / sides) * Math.PI * 2;
 			const way = add(scale(a, Math.cos(turn)), b, Math.sin(turn));
-			// Buttresses where the roots leave the trunk.
 			const lobe =
 				1 + ring.flare * (0.6 + 0.55 * Math.cos(turn * 3 + seed * 9));
-			const off = scale(way, ring.radius * lobe);
+			const rad = ring.radius * lobe;
+			const off = scale(way, rad);
+			const n =
+				i === 0 && collarBlend > 0 && collarDir
+					? unit(add(scale(way, 1 - collarBlend), collarDir, collarBlend))
+					: way;
 			out.vertex(
 				add(ring.at, off),
-				way,
-				k / sides,
-				ring.along,
+				n,
+				(k / sides) * wraps,
+				v,
 				[0, seed, ring.light, ring.along],
-				off,
-				0,
+				dir,
+				rad,
 			);
 		}
 	});
+	// Outward CCW: cross(q - p, (p + stride) - p) = cross(b, dir) = +a = +way.
 	for (let i = 0; i + 1 < rings.length; i++)
 		for (let k = 0; k < sides; k++) {
-			const p = first + i * sides + k;
-			const q = first + i * sides + ((k + 1) % sides);
-			out.index.push(p, p + sides, q, q, p + sides, q + sides);
+			const p = first + i * stride + k;
+			const q = p + 1;
+			out.index.push(p, q, p + stride, q, q + stride, p + stride);
 		}
 }
 
-/** The point a share `t` of the way from `a` to `b`. */
 const between = (a: V, b: V, t: number) => add(a, sub(b, a), t);
 
-/** The rings with `parts` steps between each two of them, on a smooth curve through them all. */
 function smoothed(rings: readonly Ring[], parts: number) {
 	const out: Ring[] = [];
 	const ways = rings.map((_, i) =>
@@ -353,40 +404,53 @@ function smoothed(rings: readonly Ring[], parts: number) {
 	return out;
 }
 
-/** How finely the branches are drawn. */
 type Fineness = {
-	/** Sides to a tube of this radius, and steps to a node on the curve through them. */
 	sides: (radius: number) => number;
 	steps: (radius: number) => number;
-	/** Those thinner than this are left to the sprays' pictures. */
 	least: number;
-	/** Only every so manieth node. */
 	skip: number;
+	taperTip?: boolean;
 };
 const fineness = {
 	close: {
-		sides: (r) => (r > 0.08 ? 14 : r > 0.03 ? 9 : r > 0.014 ? 6 : 4),
-		steps: (r) => (r > 0.03 ? 4 : r > 0.012 ? 3 : 2),
+		sides: (r) => (r > 0.08 ? 10 : r > 0.03 ? 7 : r > 0.014 ? 5 : 4),
+		steps: (r) => (r > 0.03 ? 3 : r > 0.012 ? 2 : 1),
 		least: 0,
 		skip: 1,
+		taperTip: true,
 	},
 	full: {
-		sides: (r) => (r > 0.08 ? 9 : r > 0.03 ? 6 : r > 0.014 ? 4 : 3),
+		sides: (r) => (r > 0.08 ? 8 : r > 0.03 ? 5 : r > 0.014 ? 4 : 3),
 		steps: (r) => (r > 0.045 ? 2 : 1),
 		least: 0,
 		skip: 1,
 	},
+	light: {
+		sides: (r) => (r > 0.07 ? 5 : 3),
+		steps: () => 1,
+		least: 2.0,
+		skip: 2,
+	},
 } as const satisfies Record<string, Fineness>;
 
-/** The branches: every axis one tube. */
+/** Every branch axis built as one outward tube, with branch collars at forks. */
 function branches(
 	out: Writer,
 	tree: Skeleton,
 	habit: Habit,
 	shade: (p: V) => number,
-	{ sides, steps, least, skip }: Fineness,
+	{ sides, steps, least, skip, taperTip }: Fineness,
 ) {
 	const { at, parent, next, radius, along, count, order } = tree;
+	const hasChild = new Uint8Array(at.length);
+	const maxChildR = new Float32Array(at.length);
+	for (let n = 0; n < at.length; n++) {
+		const p = parent[n]!;
+		if (p >= 0) {
+			hasChild[p] = 1;
+			maxChildR[p] = Math.max(maxChildR[p]!, radius[n]!);
+		}
+	}
 	const culm = habit.internode.middle !== undefined;
 	const foot = Math.max(1, habit.crown.base * habit.height);
 	for (let start = 0; start < at.length; start++) {
@@ -398,43 +462,69 @@ function branches(
 			at: at[n]!,
 			radius: radius[n]! * wide,
 			along: culm ? count[n]! : along[n]!,
-			// Wood is never as deep in the shade as leaves are: light reaches it from every side.
 			light: mix(0.4, 1, shade(at[n]!)),
 			flare: 0,
 		});
+		let collarBlend = 0;
+		let collarDir: V | undefined;
 		if (from >= 0) {
-			// Out of the parent's middle, a little thicker where it joins; where a trunk forks every
-			// limb sets out nearly as thick as the trunk.
-			const forks = next[from]! >= 0 && order[next[from]!] !== order[from];
+			const childDir = unit(sub(at[start]!, at[from]!));
+			const pr = radius[from]!;
+			const forks =
+				order[from] === 0 &&
+				order[start] === 1 &&
+				(next[from]! < 0 || order[next[from]!] !== 0);
 			if (forks) {
-				// Set in below the fork, so that the limbs part from the trunk without a shoulder.
 				const under = parent[from]! >= 0 ? at[parent[from]!]! : at[from]!;
-				const wide = radius[from]!;
-				const out = (t: number, thick: number): Ring => ({
+				const outRing = (t: number, thick: number): Ring => ({
 					...ring(start),
 					at:
 						t < 0
 							? between(at[from]!, under, -t)
 							: between(at[from]!, at[start]!, t),
-					radius: wide * thick,
+					radius: pr * thick,
 					along: along[from]! + t * (along[start]! - along[from]!),
 				});
-				rings.push(out(-0.75, 0.7), out(0, 0.82), out(0.5, 0.78));
-			} else
+				rings.push(outRing(-0.55, 0.72), outRing(0, 0.86), outRing(0.35, 0.8));
+				collarBlend = 0.45;
+				collarDir = childDir;
+			} else {
+				// Start just inside the parent surface with a subtle flared collar and blended normal.
+				const collarR = Math.min(radius[start]! * 1.32, pr * 0.96);
+				const stepLen = length(sub(at[start]!, at[from]!));
+				const startOff = Math.min(pr * 0.18, stepLen * 0.12);
+				const midOff = Math.max(
+					startOff + 0.01,
+					Math.min(stepLen * 0.35, stepLen * 0.28 + pr * 0.2),
+				);
 				rings.push({
 					...ring(start),
-					at: at[from]!,
-					radius: Math.min(radius[start]! * 1.25, radius[from]! * 0.95),
+					at: add(at[from]!, childDir, startOff),
+					radius: collarR,
 					along: 0,
 				});
+				rings.push({
+					...ring(start),
+					at: add(at[from]!, childDir, midOff),
+					radius: mix(collarR, radius[start]!, 0.65),
+					along: along[start]! * (midOff / Math.max(stepLen, 0.001)),
+				});
+				collarBlend = 0.3;
+				collarDir = childDir;
+			}
 		} else {
 			const root = ring(start);
 			const flare = culm ? 0 : 1;
-			for (const [y, wide, lobes] of [
-				[-0.3, 1.5, 0.3],
-				[0.05, 1.28, 0.2],
-				[0.28, 1.1, 0.07],
-			] as const)
+			const flareRings = culm
+				? ([
+						[-0.3, 1, 0],
+						[0.02, 1, 0],
+					] as const)
+				: ([
+						[-0.3, 1.24, 0.14],
+						[0.0, 1.15, 0.1],
+					] as const);
+			for (const [y, wide, lobes] of flareRings)
 				rings.push({
 					...root,
 					at: add(root.at, [0, y, 0]),
@@ -452,17 +542,46 @@ function branches(
 			last = n;
 			if (i % skip && next[n]! >= 0 && radius[next[n]!]! >= least * 0.6)
 				continue;
-			// The bare trunk tapers, though it bears nothing there.
-			const taper = order[n] ? 1 : 1 + 0.12 * (1 - clamp(at[n]![1] / foot));
+			const baseFlare =
+				!culm && order[n] === 0 && at[n]![1] < 1.1
+					? 1 + 0.16 * Math.exp(-Math.max(0, at[n]![1]) * 2.6)
+					: 1;
+			const taper =
+				(order[n] ? 1 : 1 + 0.08 * (1 - clamp(at[n]![1] / foot))) * baseFlare;
 			const onward = ring(n, taper);
-			// Where it forks the wood narrows over a stretch, not at once.
 			onward.radius = Math.max(
 				onward.radius,
 				rings.at(-1)!.radius * 0.76 ** skip,
 			);
 			rings.push(onward);
 		}
-		if (last >= 0) rings.at(-1)!.radius *= 0.55;
+		if (last >= 0 && next[last]! < 0) {
+			const tail = rings.at(-1)!;
+			if (!hasChild[last]) {
+				const prev = rings.length >= 2 ? rings.at(-2)! : undefined;
+				if (taperTip && prev) {
+					tail.radius *= 0.65;
+					const stepVec = sub(tail.at, prev.at);
+					const stepLen = length(stepVec);
+					if (stepLen > 0.005) {
+						const tipExt = Math.min(0.12, stepLen * 0.35);
+						rings.push({
+							...tail,
+							at: add(tail.at, unit(stepVec), tipExt),
+							radius: Math.max(0.0018, Math.min(prev.radius * 0.22, 0.004)),
+							along: tail.along + tipExt,
+						});
+					}
+				} else {
+					tail.radius *= 0.35;
+				}
+			} else {
+				tail.radius = Math.min(
+					tail.radius,
+					Math.max(maxChildR[last]! * 1.05, 0.003),
+				);
+			}
+		}
 		const widest = Math.max(
 			radius[start]!,
 			...rings.slice(-2).map((r) => r.radius),
@@ -473,11 +592,13 @@ function branches(
 			parts > 1 ? smoothed(rings, parts) : rings,
 			sides(widest),
 			((start * 0.618) % 1) + 0.001,
+			culm,
+			collarBlend,
+			collarDir,
 		);
 	}
 }
 
-/** Short spurs standing off the branches, `many` to a node. */
 function spurs(
 	out: Writer,
 	{ at, parent, radius, order }: Skeleton,
@@ -487,7 +608,6 @@ function spurs(
 ) {
 	for (let n = 0; n < at.length; n++) {
 		const from = parent[n]!;
-		// Not on the limbs, nor on the last twigs, whose pictures have their own.
 		if (from < 0 || !order[n] || radius[n]! > 0.045 || radius[n]! < 0.009)
 			continue;
 		const dir = unit(sub(at[n]!, at[from]!));
@@ -515,53 +635,13 @@ function spurs(
 				[ring(0, 0.0065), ring(0.75, 0.0045), ring(1, 0.0058)],
 				3,
 				random(),
+				false,
 			);
 		}
 	}
 }
 
-/** One spray: a strip of two bent pieces, or a single flat one, growing from its foot. */
-function card(
-	out: Writer,
-	s: Spray,
-	foliage: Foliage,
-	bent: boolean,
-	grown: number,
-) {
-	const long = foliage.long * s.size * grown;
-	const wide = foliage.wide * s.size * grown * 0.5;
-	const across = unit(cross(s.dir, s.face));
-	const rows = bent ? 2 : 1;
-	// Lit as part of the crown first, and by the way it faces second.
-	const n = unit(add(add(scale(s.out, 0.62), s.face, 0.42), [0, 0.2, 0]));
-	for (const side of foliage.crossed ? [across, s.face] : [across]) {
-		const first = out.count;
-		let p = s.at;
-		let dir = s.dir;
-		for (let i = 0; i <= rows; i++) {
-			if (i > 0) {
-				p = add(p, dir, long / rows);
-				dir = unit(add(dir, [0, -1, 0], foliage.droop));
-			}
-			for (const hand of [-1, 1])
-				out.vertex(
-					add(p, side, hand * wide),
-					unit(add(n, side, hand * 0.22)),
-					(hand + 1) / 2,
-					i / rows,
-					[1, s.due, s.light, s.seed],
-					s.at,
-					s.rank,
-				);
-		}
-		for (let i = 0; i < rows; i++) {
-			const q = first + i * 2;
-			out.index.push(q, q + 1, q + 2, q + 2, q + 1, q + 3);
-		}
-	}
-}
-
-/** The tree's surfaces, near by and further off, from its skeleton. */
+/** Builds split bark/foliage surfaces at close, full, and light LODs from a skeleton. */
 export function buildTree(
 	tree: Skeleton,
 	habit: Habit,
@@ -576,39 +656,45 @@ export function buildTree(
 		falling,
 		createRandom(seed + 77),
 	);
-	const beside = writer();
-	branches(beside, tree, habit, shade, fineness.close);
+
+	const closeBark = writer();
+	branches(closeBark, tree, habit, shade, fineness.close);
 	if (foliage.spurs)
-		spurs(beside, tree, foliage.spurs, shade, createRandom(seed + 91));
-	// Pictures across each other hide that they are flat: no need to bend those.
-	for (const s of sprays) card(beside, s, foliage, !foliage.crossed, 1);
-	const near = writer();
-	branches(near, tree, habit, shade, fineness.full);
-	for (const s of sprays) card(near, s, foliage, !foliage.crossed, 1);
-	const far = writer();
-	branches(far, tree, habit, shade, {
-		sides: (r) => (r > 0.07 ? 5 : 3),
-		steps: () => 1,
-		least: habit.tip * 2.1,
-		skip: 2,
+		spurs(closeBark, tree, foliage.spurs, shade, createRandom(seed + 91));
+	const closeFoliage = writer();
+	for (const s of sprays) writeCard(closeFoliage, s, foliage, true, 1);
+
+	const fullBark = writer();
+	branches(fullBark, tree, habit, shade, fineness.full);
+	const fullFoliage = writer();
+	for (const s of sprays) writeCard(fullFoliage, s, foliage, true, 1);
+
+	const lightBark = writer();
+	branches(lightBark, tree, habit, shade, {
+		...fineness.light,
+		least: habit.tip * fineness.light.least,
 	});
+	const lightFoliage = writer();
 	for (const s of sprays)
-		if (s.rank < KEPT) card(far, s, foliage, false, GROWN);
+		if (s.rank < KEPT) writeCard(lightFoliage, s, foliage, false, GROWN);
+
+	const full: Build = { bark: fullBark.build(), foliage: fullFoliage.build() };
 	let half = 0;
 	let height = 0;
-	const full = near.build();
-	for (let i = 0; i < full.position.length; i += 3) {
-		half = Math.max(
-			half,
-			Math.abs(full.position[i]!),
-			Math.abs(full.position[i + 2]!),
-		);
-		height = Math.max(height, full.position[i + 1]!);
+	for (const surf of [full.bark, full.foliage]) {
+		for (let i = 0; i < surf.position.length; i += 3) {
+			half = Math.max(
+				half,
+				Math.abs(surf.position[i]!),
+				Math.abs(surf.position[i + 2]!),
+			);
+			height = Math.max(height, surf.position[i + 1]!);
+		}
 	}
 	return {
-		close: beside.build(),
+		close: { bark: closeBark.build(), foliage: closeFoliage.build() },
 		full,
-		light: far.build(),
+		light: { bark: lightBark.build(), foliage: lightFoliage.build() },
 		half,
 		height,
 		nodes: tree.at.length,

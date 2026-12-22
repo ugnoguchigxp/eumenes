@@ -1,7 +1,19 @@
 import { z } from "zod";
+import { planningChoice } from "./preparation-contracts";
 const ref = z.string().min(1).max(180);
 const refs = z.array(ref).max(32);
 const text = z.string().trim().min(1).max(4000);
+export const projectGoalSelection = z.discriminatedUnion("kind", [
+	z.strictObject({ kind: z.literal("register"), evidence: text, goal: text }),
+	z.strictObject({ kind: z.literal("link"), evidence: text, ref }),
+]);
+export type ProjectGoalSelection = z.infer<typeof projectGoalSelection>;
+export type ProjectGoalCandidate = {
+	ref: string;
+	text: string;
+	slot: number;
+	busy?: true;
+};
 export const consultationRoute = z.strictObject({
 	route: z.enum(["ordinary", "project", "clarify"]),
 	consultation: z.enum(["new", "continue", "clarify"]),
@@ -11,6 +23,7 @@ export const consultationRoute = z.strictObject({
 export type ConsultationRoute = z.infer<typeof consultationRoute> & {
 	selectionOnly?: true;
 	targetEvidence?: string;
+	progressOnly?: true;
 };
 export const consultationReply = z.strictObject({
 	kind: z.enum(["explain", "propose", "ask", "wait", "finish"]),
@@ -42,6 +55,8 @@ export const consultationReply = z.strictObject({
 });
 export const consultationChange = z.strictObject({
 	actionRef: ref,
+	planning: planningChoice.optional(),
+	registeredGoal: projectGoalSelection.optional(),
 	instruction: z
 		.string()
 		.min(1)
@@ -103,9 +118,15 @@ export type ConsultationOrigin = {
 	generation?: number;
 	publication: string;
 	screen?: ConsultationScreen;
+	conversationEntry?: true;
 	voice?: string;
 };
 export type ConsultationGate = {
+	goals?(origin: ConsultationOrigin): ProjectGoalCandidate[] | undefined;
+	bindGoal?(
+		db: import("bun:sqlite").Database,
+		origin: ConsultationOrigin,
+	): import("./consultations").BindConsultationGoal | undefined;
 	artifact(db: import("bun:sqlite").Database): string | undefined;
 	publication(db: import("bun:sqlite").Database): string | null;
 	screen(

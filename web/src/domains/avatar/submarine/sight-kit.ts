@@ -191,19 +191,75 @@ export function dwellers(
 	}
 }
 
-/** The reef's colours, each greyed: ochre, olive, dusty rose, grey violet, grey green, rust. */
+/** Of the corals that branch or spread, each greyed: ochre, olive, dusty rose, grey violet, grey green, rust. */
 export const reefColours: Rgb[] = [
-	[0.62, 0.5, 0.34],
-	[0.46, 0.44, 0.28],
-	[0.66, 0.44, 0.42],
-	[0.5, 0.44, 0.56],
-	[0.5, 0.58, 0.48],
-	[0.68, 0.42, 0.28],
+	[0.6, 0.49, 0.33],
+	[0.46, 0.43, 0.28],
+	[0.6, 0.42, 0.38],
+	[0.47, 0.42, 0.5],
+	[0.44, 0.48, 0.36],
+	[0.6, 0.41, 0.28],
+];
+/** The corals that grow as one rounded body. */
+export type HeadShape = "brain" | "starCoral" | "knobs" | "massive";
+/** The browns, ochres and olives these are found in: of any brighter colour they are taken for painted stones. */
+const headColours: Record<HeadShape, readonly Rgb[]> = {
+	brain: [
+		[0.54, 0.45, 0.3],
+		[0.44, 0.42, 0.28],
+		[0.47, 0.38, 0.27],
+	],
+	starCoral: [
+		[0.5, 0.39, 0.28],
+		[0.45, 0.41, 0.29],
+		[0.55, 0.45, 0.33],
+	],
+	knobs: [
+		[0.55, 0.47, 0.29],
+		[0.48, 0.42, 0.31],
+	],
+	massive: [
+		[0.5, 0.41, 0.28],
+		[0.45, 0.4, 0.28],
+		[0.52, 0.43, 0.33],
+	],
+};
+/** Metres across from which one may be the old boulder: its many swellings are not seen on a smaller. */
+const OLD = 1.1;
+/** One of the rounded corals, `width` across: its shape and its colour. */
+export function headOf(
+	next: () => number,
+	width: number,
+): { shape: HeadShape; colour: Rgb } {
+	const roll = next();
+	const shape =
+		width >= OLD
+			? roll < 0.35
+				? "brain"
+				: "massive"
+			: roll < 0.42
+				? "brain"
+				: roll < 0.84
+					? "starCoral"
+					: "knobs";
+	return { shape, colour: pick(headColours[shape], next) };
+}
+/** Of the plates, brown and olive: in rose they look like flowers. */
+export const plateColours: Rgb[] = [
+	[0.5, 0.42, 0.28],
+	[0.44, 0.44, 0.31],
+	[0.54, 0.44, 0.34],
+];
+/** Barrel sponges, brown and red-brown. */
+export const barrelColours: Rgb[] = [
+	[0.47, 0.35, 0.29],
+	[0.5, 0.41, 0.34],
+	[0.43, 0.35, 0.33],
 ];
 export const spongeColours: Rgb[] = [
-	[0.72, 0.58, 0.38],
-	[0.56, 0.45, 0.6],
-	[0.66, 0.46, 0.36],
+	[0.62, 0.5, 0.33],
+	[0.5, 0.42, 0.52],
+	[0.58, 0.41, 0.32],
 ];
 export const anemoneColours: Rgb[] = [
 	[0.74, 0.6, 0.48],
@@ -224,9 +280,13 @@ export const lilyColours: Rgb[] = [
 export const pick = <T>(list: readonly T[], next: () => number) =>
 	list[Math.floor(next() * list.length)]!;
 
-/** What the surface of a colony is made of: a brain's mazes, polyps with pale tips, pores. */
-const skins: Partial<Record<GrowthShape | "tube", number>> = {
-	massive: Skin.maze,
+/** What the surface of a colony is made of: a brain's valleys, cups, polyps, pores. */
+export const skins: Partial<Record<GrowthShape | "tube", number>> = {
+	brain: Skin.maze,
+	starCoral: Skin.cups,
+	knobs: Skin.polyps,
+	massive: Skin.cups,
+	sprigs: Skin.polyps,
 	thicketA: Skin.polyps,
 	thicketB: Skin.polyps,
 	thicketC: Skin.polyps,
@@ -350,7 +410,11 @@ export function plant(
 			),
 			swayTop: 0.12,
 		});
-	else if (kind === "massive" || kind === "thicketC")
+	else if (kind === "massive") {
+		const width = size(0.35, 0.85);
+		const { shape, colour } = headOf(next, width);
+		colony(out, shape, at, width, { turn, colour: vary(colour, next) });
+	} else if (kind === "thicketC")
 		colony(out, kind, at, size(0.35, 0.85), {
 			turn,
 			colour: vary(pick(reefColours, next), next),
@@ -358,7 +422,7 @@ export function plant(
 	else if (kind === "barrel")
 		colony(out, kind, at, size(0.35, 0.8), {
 			turn,
-			colour: vary([0.6, 0.4, 0.33], next),
+			colour: vary(pick(barrelColours, next), next),
 		});
 	else if (kind === "bamboo")
 		colony(out, kind, at, size(0.5, 1), {

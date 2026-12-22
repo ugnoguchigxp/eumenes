@@ -105,6 +105,19 @@ export function eraseRequests(
 ) {
 	forgetLinkedTurns(db, projectId, requestIds);
 	const affected = JSON.stringify(requestIds);
+	if (
+		db
+			.query(
+				"SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_evaluations'",
+			)
+			.get()
+	)
+		db.run(
+			`DELETE FROM project_evaluations WHERE project_id=? AND workspace_ref IN (
+			SELECT workspace_ref FROM project_finding_versions WHERE project_id=? AND request_id IN (SELECT value FROM json_each(?))
+		)`,
+			[projectId, projectId, affected],
+		);
 	db.run(
 		`DELETE FROM project_task_evidence WHERE project_id=? AND
 		(request_id IN (SELECT value FROM json_each(?)) OR execution_id IN (SELECT value FROM json_each(?)))`,
