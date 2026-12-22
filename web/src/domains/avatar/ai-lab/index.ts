@@ -32,7 +32,9 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 	void import("./scene")
 		.then(async ({ loadLab }) => {
 			if (controller.signal.aborted || lost) return;
-			const ready = await loadLab(canvas, controller.signal);
+			const ready = await loadLab(canvas, controller.signal, () => {
+				if (!controller.signal.aborted && !lost) wake?.();
+			});
 			if (controller.signal.aborted || lost) {
 				ready.dispose();
 				return;

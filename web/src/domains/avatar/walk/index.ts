@@ -58,6 +58,8 @@ export function createWalk(
 	let begun: number | undefined;
 	let choice: WalkChoice = { ...defaultWalkChoice };
 	let drawn = false;
+	/** The big mountains are still being made: nothing shows until they are. */
+	let waiting = false;
 	let gait: AvatarGait | null = null;
 	/** A new country chosen: fading out from the old road, or in on the new one, since `at`. */
 	let going: { phase: "out" | "in"; at?: number } | undefined;
@@ -65,12 +67,17 @@ export function createWalk(
 	function goElsewhere() {
 		seed = seedOf();
 		road = createRoad(createWorld(seed, choice.land), seed);
-		walker = createWalker(road, 0, choice.pace);
+		walker = createWalker(road, drawn ? 0 : (options.start ?? 0), choice.pace);
 		scene?.restart(road);
 	}
 	const whenLost = () => {
+		if (lost) return;
 		lost = true;
 		onLost?.();
+	};
+	/** Lost for want of the mountains: the context itself still lives, and is given back in dispose. */
+	const whenLostAlive = () => {
+		if (!disposed) whenLost();
 	};
 	canvas.addEventListener("webglcontextlost", whenLost);
 	function size() {
@@ -106,11 +113,30 @@ export function createWalk(
 				previous === undefined ? 0 : Math.min(0.25, seconds - previous);
 			previous = seconds;
 			begun ??= seconds;
+			const sky = daylight.frame(seconds, step, still, drawn);
+			if (!scene || lost) return !still;
+			if (!scene.ready) {
+				// Nothing to show yet: the area's own background, and then the walk fades in.
+				waiting = true;
+				canvas.style.opacity = "0";
+				// (Wakes a loop resting under reduced motion, as when the scene is loaded.)
+				scene.raise(() => {
+					if (!disposed && !lost) onLost?.();
+				}, whenLostAlive);
+				return true;
+			}
 			// Going elsewhere: out, then the new road made whole while nothing shows, then in.
 			let whole = still;
+			if (waiting) {
+				// The first picture comes in the same way.
+				waiting = false;
+				going = { phase: "in" };
+				whole = true;
+			}
 			if (going) {
 				if (still) {
-					goElsewhere();
+					// (A fade in is to the road already walked.)
+					if (going.phase === "out") goElsewhere();
 					going = undefined;
 				} else {
 					going.at ??= seconds;
@@ -130,8 +156,6 @@ export function createWalk(
 					: "";
 			}
 			if (!still) walker.step(step);
-			const sky = daylight.frame(seconds, step, still, drawn);
-			if (!scene || lost) return !still;
 			try {
 				const pose = walker.pose(step, whole);
 				scene.draw(pose, seconds - begun, sky, whole, step);
@@ -194,7 +218,8 @@ export function createWalk(
 			disposed = true;
 			canvas.removeEventListener("webglcontextlost", whenLost);
 			scene?.dispose();
-			if (!lost) scene?.renderer.forceContextLoss();
+			// (Also when lost for want of the mountains: the context itself still lives then.)
+			scene?.renderer.forceContextLoss();
 			canvas.remove();
 		},
 	};

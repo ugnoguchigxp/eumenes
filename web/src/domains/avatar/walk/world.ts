@@ -1,4 +1,5 @@
 import { fbm2, mixSeed, noise2, random } from "../submarine/noise";
+import { rangeShare, walkRangeAt, walkRanges } from "./ranges";
 
 /**
  * The land the walk goes through, made up from a seed as far as it is wanted: a line of regions
@@ -294,6 +295,21 @@ function keep(
 	}
 }
 
+/** How long the level takes to drift from one region's to the next: never past either one's middle. */
+const reachOf = (a: Region, b: Region) =>
+	Math.min(
+		Math.max(600, Math.abs(a.from - b.from) / DRIFT),
+		a.end - a.start,
+		b.end - b.start,
+	);
+
+/** From 0 to 1 as `t` does: straight in the middle, flattening out over `ease` at both ends. */
+function ramp(t: number, ease: number) {
+	if (t < ease) return (t * t) / (2 * ease * (1 - ease));
+	if (t > 1 - ease) return 1 - ((1 - t) * (1 - t)) / (2 * ease * (1 - ease));
+	return (t - ease / 2) / (1 - ease);
+}
+
 /**
  * The land for a seed, keeping to `land`. The same seed and land make the same country, read in
  * any order.
@@ -422,29 +438,13 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 		return i;
 	}
 
-	/** How long the level takes to drift from one region's to the next: never past either one's middle. */
-	const reachOf = (a: Region, b: Region) =>
-		Math.min(
-			Math.max(600, Math.abs(a.from - b.from) / DRIFT),
-			a.end - a.start,
-			b.end - b.start,
-		);
-
 	/** The general height: a climb rises (or falls) along its length, eased at its ends; elsewhere it drifts gently from one level to the next. */
 	function baseAt(x: number, i: number) {
 		const region = regions[i]!;
 		if (region.kind === "climb") {
 			const length = region.end - region.start;
-			const ease = Math.min(0.2, 140 / length);
-			const t = (x - region.start) / length;
-			// A ramp with rounded shoulders: straight in the middle, flattening out at both ends.
-			const ramp =
-				t < ease
-					? (t * t) / (2 * ease * (1 - ease))
-					: t > 1 - ease
-						? 1 - ((1 - t) * (1 - t)) / (2 * ease * (1 - ease))
-						: (t - ease / 2) / (1 - ease);
-			return region.from + (region.to - region.from) * ramp;
+			const up = ramp((x - region.start) / length, Math.min(0.2, 140 / length));
+			return region.from + (region.to - region.from) * up;
 		}
 		// Between two regions that are not climbs the level drifts over a long reach.
 		const blendTo = (other: Region | undefined, edge: number, sign: number) => {
@@ -538,9 +538,11 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 		};
 	}
 
-	/** The natural height of the ground at (x, z), before the road cuts into it. */
-	/** The ground's height at (x, z), leaving out what is finer than points `cell` m apart can show. */
-	function heightAt(x: number, z: number, place = placeAt(x), cell = 0) {
+	/** The big mountains off to either side: a share of their height is added to the land's (./ranges.ts). */
+	const ranges = walkRanges(mixSeed(seed, 0x3a7), placeAt);
+
+	/** The land at (x, z) without the big mountains, leaving out what is finer than points `cell` m apart can show. */
+	function landAt(x: number, z: number, place: Place, cell: number) {
 		const s = seeds;
 		const amp = 22 + 240 * place.relief * place.relief;
 		const hills = landFbm(x, z, s[0]!, 380, cell);
@@ -561,10 +563,6 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 			fall;
 		// Inland the ground keeps above the sea: low ground levels out a few metres up, no lakes.
 		if (h < LOWEST + 8) h = LOWEST + 8 * Math.exp((h - LOWEST - 8) / 8);
-		// Big mountains stand off to either side, far enough to be seen across a valley or a plain.
-		const far =
-			smooth(1000, 3000, Math.abs(z)) *
-			(160 + 560 * landRidge(x, z, s[3]!, 1900, cell));
 		if (place.sea > 0) {
 			// From the shore: under water, sand or the foot of a cliff, then the land rising inland.
 			const d = place.side * z + place.shore;
@@ -572,19 +570,24 @@ export function createWorld(seed: number, land: WalkLand = "auto") {
 				place.cliff * smooth(0, 8 + place.cliff * 0.7, d) +
 				(0.1 * d + amp * 0.9 * hills) * smooth(0, 160, d) +
 				detail * 4 * smooth(0, 30, d);
-			const coast =
-				d < 0
-					? Math.max(-40, -2.5 + d * 0.22) + detail * 2
-					: land + far * smooth(0, 300, d);
-			return h + far + (coast - h - far) * place.sea;
+			const coast = d < 0 ? Math.max(-40, -2.5 + d * 0.22) + detail * 2 : land;
+			return h + (coast - h) * place.sea;
 		}
-		return h + far;
+		return h;
+	}
+	/** The natural height of the ground at (x, z), before the road cuts into it. */
+	function heightAt(x: number, z: number, place = placeAt(x), cell = 0) {
+		const share = rangeShare(x, z, place);
+		const land = landAt(x, z, place, cell);
+		return share > 0 ? land + share * walkRangeAt(ranges, x, z) : land;
 	}
 
 	return {
 		seed,
 		placeAt,
 		heightAt,
+		landAt,
+		ranges,
 		/** The regions met from `from` up to `to`. */
 		regionsBetween(from: number, to: number) {
 			regionAt(to);

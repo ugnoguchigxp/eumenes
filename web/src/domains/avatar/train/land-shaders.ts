@@ -1,5 +1,7 @@
-import { common } from "./shaders";
+import { rangeGlsl } from "../mountains/glsl";
 import { WATER } from "./land";
+import { MEET } from "./ranges";
+import { common } from "./shaders";
 
 /**
  * The ground: town paving, roofs of the far town, fields and paddies, villages, woods, rock, sand
@@ -8,6 +10,8 @@ import { WATER } from "./land";
 export const groundVertex = /* glsl */ `
 attribute vec4 aLand;
 attribute vec2 aExtra;
+attribute vec3 aRange;
+varying vec3 vRange;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vLand;
@@ -18,6 +22,7 @@ void main() {
 	vNormal = normal;
 	vLand = aLand;
 	vExtra = aExtra;
+	vRange = aRange;
 	gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -88,12 +93,27 @@ vec3 woods(vec2 p) {
 export const groundFragment = /* glsl */ `
 ${common}
 ${ground}
+${rangeGlsl({ meet: MEET, reach: 1, none: 0 })}
+uniform vec2 uRangeAt;
+varying vec3 vRange;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vLand;
 varying vec2 vExtra;
 void main() {
 	vec3 n = normalize(vNormal);
+	// The mountains' own shape, finer than the grid: that carries their ridges and gullies far off.
+	vec2 q0 = vWorld.xz + uRangeAt;
+	vec2 qx = dFdx(q0);
+	vec2 qy = dFdy(q0);
+	// How far a place stands above the land round it (metres): a ridge, or below 0 a valley.
+	float standing = 0.0;
+	if (vRange.x > 0.001) {
+		vec4 mountain = massifs(q0, qx, qy);
+		vec2 slopes = vRange.yz + vRange.x * mountain.yz;
+		n = normalize(vec3(-slopes.x, 1.0, -slopes.y));
+		standing = vRange.x * mountain.w;
+	}
 	vec3 toEye = cameraPosition - vWorld;
 	float distance = length(toEye);
 	vec3 view = toEye / distance;
@@ -211,6 +231,8 @@ void main() {
 	vec3 ambient = mix(uGroundAmbient, uSkyAmbient, shadeN.y * 0.5 + 0.5) * mix(vec3(1.0), vec3(0.74, 0.78, 0.86), sOcc);
 	vec3 light = ambient + uSunColour * sun;
 	colour *= light;
+	// Less of the sky reaches down into a valley.
+	colour *= 1.0 + 0.3 * vRange.x * (smoothstep(-35.0, 35.0, standing) - 0.7);
 	float puddle = uWet * step(0.68, fbm2(p / 5.0)) * smoothstep(0.2, 0.5, max(town, village)) * (1.0 - snowy);
 	float sheen = uWet * pow(1.0 - max(dot(view, shadeN), 0.0), 3.0) * (0.3 + 0.5 * town) + puddle;
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.8, sheen * 0.5);

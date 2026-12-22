@@ -56,6 +56,8 @@ export function createTrain(
 	/** Whether a picture has been shown yet: the saved choice is the first one, with no turn to it. */
 	let drawn = false;
 	let sky = daylight.current;
+	/** The mountains are still being made: nothing shows until they are. */
+	let waiting = false;
 	/** A new landscape chosen: fading out from the old line, or in on the new one, since `at`. */
 	let going: { phase: "out" | "in"; at?: number } | undefined;
 	function goElsewhere() {
@@ -64,8 +66,13 @@ export function createTrain(
 		scene?.restart(route);
 	}
 	const whenLost = () => {
+		if (lost) return;
 		lost = true;
 		onLost?.();
+	};
+	/** Lost for want of the mountains: the context itself still lives, and is given back in dispose. */
+	const whenLostAlive = () => {
+		if (!disposed) whenLost();
 	};
 	canvas.addEventListener("webglcontextlost", whenLost);
 	function size() {
@@ -107,10 +114,29 @@ export function createTrain(
 			const step = previous === undefined ? 0 : seconds - previous;
 			previous = seconds;
 			begun ??= seconds;
+			sky = daylight.frame(seconds, step, still, drawn);
+			if (!scene || lost) return !still;
+			if (!scene.ready) {
+				// Nothing to show yet: the area's own background, and then the window fades in.
+				waiting = true;
+				canvas.style.opacity = "0";
+				// (Wakes a loop resting under reduced motion, as when the scene is loaded.)
+				scene.raise(() => {
+					if (!disposed && !lost) onLost?.();
+				}, whenLostAlive);
+				return true;
+			}
 			let whole = still;
+			if (waiting) {
+				// Made whole while nothing shows, then in, as on a new line.
+				waiting = false;
+				going = { phase: "in" };
+				whole = true;
+			}
 			if (going) {
 				if (still) {
-					goElsewhere();
+					// (A fade in is to the line already ridden.)
+					if (going.phase === "out") goElsewhere();
 					going = undefined;
 				} else {
 					going.at ??= seconds;
@@ -130,8 +156,6 @@ export function createTrain(
 					: "";
 			}
 			if (!still) ride.step(step);
-			sky = daylight.frame(seconds, step, still, drawn);
-			if (!scene || lost) return !still;
 			const clock = seconds - begun;
 			// A carriage sways a little, more at speed.
 			const pace = ride.speed / CRUISE;
@@ -199,7 +223,8 @@ export function createTrain(
 			disposed = true;
 			canvas.removeEventListener("webglcontextlost", whenLost);
 			scene?.dispose();
-			if (!lost) scene?.renderer.forceContextLoss();
+			// (Also when lost for want of the mountains: the context itself still lives then.)
+			scene?.renderer.forceContextLoss();
 			canvas.remove();
 		},
 	};

@@ -1,3 +1,5 @@
+import { TOP, skylineGlsl } from "../mountains/skyline";
+
 /** Fog and the sky's colours, shared by everything in the scene (train, walk, grass). */
 export const common = /* glsl */ `
 uniform vec3 uSunDir;
@@ -25,18 +27,31 @@ float hash(vec3 p) {
 	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 vec3 fogged(vec3 colour, float distance) {
-	// Keep near foreground crisp; contrast falls gradually past 120 m, tinted slightly cool by day.
+	// Keep near foreground crisp; contrast falls gradually past 120 m, tinted slightly cool under a clear day's sky.
 	float dull = smoothstep(120.0, 1100.0, distance) * 0.30;
 	float luma = dot(colour, vec3(0.3, 0.59, 0.11));
 	colour = mix(colour, mix(vec3(luma), uFog, 0.38), dull);
-	vec3 haze = mix(uFog, uFog * vec3(0.92, 0.98, 1.08), 1.0 - uNight);
+	vec3 haze = mix(uFog, uFog * vec3(0.92, 0.98, 1.08), (1.0 - uNight) * (1.0 - uCloud));
 	float amount = 1.0 - exp(-pow(distance / uFogDistance, 1.15));
 	return mix(colour, haze, clamp(amount, 0.0, 1.0));
 }
+/**
+ * A closed sky is dimmer than the horizon's air: how much of the haze's light is missing before it, along a ray rising by up. Without this
+ * a far mountain would shine against the clouds.
+ */
+float dimmed(float up) {
+	float seen = exp(-800.0 / (max(up, 1e-3) * 33600.0 * pow(uFogDistance / 1900.0, 1.3)));
+	return 0.5 * smoothstep(0.4, 0.95, uCloud) * seen;
+}
+/** fogged() for what may stand against the sky, along a ray rising by up. */
+vec3 hillFogged(vec3 colour, float dist, float up) {
+	float haze = 1.0 - exp(-pow(dist / uFogDistance, 1.15));
+	return fogged(colour, dist) - uFog * haze * dimmed(up);
+}
 /** Aerial perspective with subtle Mie-like forward scatter toward the sun. */
 vec3 sunFogged(vec3 colour, float dist, vec3 view) {
-	vec3 base = fogged(colour, dist);
 	float haze = 1.0 - exp(-pow(dist / uFogDistance, 1.15));
+	vec3 base = hillFogged(colour, dist, -view.y);
 	float glow = pow(max(dot(-view, uSunDir), 0.0), 6.0) * uSunStrength * (1.0 - uCloud * 0.75) * 0.14;
 	return base + uSunColour * glow * clamp(haze, 0.0, 1.0);
 }
@@ -62,7 +77,7 @@ vec3 weathered(vec3 colour, vec3 n, vec3 view, vec3 light, float lying) {
 }
 `;
 
-/** The sky behind everything: its colours, the sun or the moon, stars, clouds and three ridges of far mountains. */
+/** The sky behind everything: its colours, the sun or the moon, stars, clouds and the far mountains. */
 export const skyVertex = /* glsl */ `
 varying vec2 vScreen;
 void main() {
@@ -72,11 +87,11 @@ void main() {
 `;
 /**
  * The sky seen along a ray (y up), shared with the walk (../walk): its colours, the sun or the moon,
- * stars, clouds, and far ridges. The ridges stay off the sea's side where uRidgeSea says there is
- * one (uRidgeSide: the side, along z).
+ * stars, clouds, and the mountains many kilometres off (../mountains/skyline.ts), which stay off the
+ * sea's side where uRidgeSea says there is one (uRidgeSide: the side, along z).
  */
 export const skyAlong = /* glsl */ `
-uniform float uTravel;
+${skylineGlsl}
 uniform float uThick;
 uniform float uTower;
 uniform float uHaze;
@@ -100,23 +115,6 @@ float fbm(vec2 p) {
 		amp *= 0.5;
 	}
 	return sum;
-}
-/** A far ridge line: crests folded from noise, bent by more noise so they wander. */
-float ridge(float x, float seed) {
-	float warp = noise(vec2(x * 0.7, seed + 4.0)) * 0.8;
-	float h = 0.0;
-	float amp = 0.5;
-	float weight = 1.0;
-	x += warp;
-	for (int i = 0; i < 3; i++) {
-		float n = 1.0 - abs(2.0 * noise(vec2(x, seed)) - 1.0);
-		n = n * n * weight;
-		weight = clamp(n * 1.5, 0.0, 1.0);
-		h += amp * n;
-		x *= 1.9;
-		amp *= 0.45;
-	}
-	return h;
 }
 uniform float uRidgeSea;
 uniform float uRidgeSide;
@@ -167,29 +165,28 @@ vec3 skyAlong(vec3 ray) {
 	float towerShape = (1.0 - smoothstep(towerTop - 0.05, towerTop, up - billow * 0.06)) * smoothstep(0.0, 0.03, up) * step(0.01, uTower);
 	vec3 towerColour = mix(uSkyAmbient * 1.1, uSunColour * 1.1, clamp(billow + ray.x * uSunDir.x, 0.2, 1.0));
 	colour = mix(colour, towerColour, towerShape * 0.9);
-	// Three ridges of mountains many kilometres off, softly anti-aliased along their crests.
-	float r1 = ridge(around * 2.4 + uTravel * 0.00009, 3.0) * 0.05 - 0.006;
-	float r2 = ridge(around * 3.4 + uTravel * 0.00016 + 9.0, 5.0) * 0.042 - 0.01;
-	float r3 = ridge(around * 4.6 + uTravel * 0.00026 + 21.0, 8.0) * 0.034 - 0.014;
+	// The mountains many kilometres off, sunk out of sight on the sea's side.
 	float landward = 1.0 - uRidgeSea * smoothstep(-0.25, 0.35, uRidgeSide * normalize(ray.xz + vec2(1e-5)).y);
-	r1 = mix(-0.03, r1, landward);
-	r2 = mix(-0.03, r2, landward);
-	r3 = mix(-0.03, r3, landward);
-	float seen = smoothstep(500.0, 1900.0, uFogDistance);
-	vec3 range = mix(uFog, uFog * vec3(0.8, 0.86, 0.95), seen);
-	vec3 far = mix(uFog, range, 0.3 * (1.0 - uHaze));
-	vec3 mid = mix(uFog, range * 0.94, 0.45 * (1.0 - uHaze));
-	vec3 near = mix(uFog, range * 0.88, 0.6 * (1.0 - uHaze));
-	vec3 snowy = mix(uFog, vec3(0.9), 0.35 * (1.0 - uNight * 0.7));
-	float snowAmount = max(1.0 - smoothstep(500.0, 3000.0, uSnowLine), uCover) * seen;
-	float cap = 0.02 * snowAmount;
-	float aa = max(fwidth(up), 0.0012);
-	float m1 = 1.0 - smoothstep(r1 - aa, r1 + aa, up);
-	float m2 = 1.0 - smoothstep(r2 - aa, r2 + aa, up);
-	float m3 = 1.0 - smoothstep(r3 - aa, r3 + aa, up);
-	colour = mix(colour, mix(far, snowy, step(r1 - cap, up) * step(0.01, snowAmount)), m1);
-	colour = mix(colour, mix(mid, snowy, step(r2 - cap * 0.8, up) * step(0.01, snowAmount) * 0.8), m2);
-	colour = mix(colour, near, m3);
+	float over = up + 0.09 * (1.0 - landward);
+	vec2 du = vec2(dFdx(around), dFdy(around));
+	du -= 6.2831853 * floor(du / 6.2831853 + 0.5);
+	vec2 dv = vec2(dFdx(over), dFdy(over));
+	if (over < ${TOP} && uSkylineShown > 0.0) {
+		float seen = smoothstep(500.0, 1900.0, uFogDistance);
+		vec3 air = uFog * (1.0 - dimmed(over));
+		vec3 range = mix(air, air * vec3(0.8, 0.86, 0.95), seen);
+		for (int band = 0; band < 3; band++) {
+			float height;
+			float cover;
+			vec3 n = skylineAt(band, float[](20500.0, 14500.0, 10200.0)[band], ray, around, over, du, dv, height, cover);
+			float light = 0.74 + 0.5 * max(dot(n, uSunDir), 0.0) * uSunStrength;
+			vec3 land = mix(air, range * light, float[](0.3, 0.45, 0.6)[band] * (1.0 - uHaze));
+			// Snow by the season's line (they are drawn lower than they are), or after a snowfall.
+			float snow = max(smoothstep(-150.0, 250.0, 2.2 * height - uSnowLine), uCover) * smoothstep(0.7, 0.95, n.y) * seen;
+			land = mix(land, mix(air, vec3(0.9) * light, 0.45 * (1.0 - uNight * 0.7)), snow);
+			colour = mix(colour, land, cover * uSkylineShown);
+		}
+	}
 	if (up < -0.014) colour = uFog;
 	return colour;
 }

@@ -553,7 +553,10 @@ test("the train window is a theme of its own: a town passing under the local sky
 	page.on("pageerror", (error) => errors.push(error.message));
 	try {
 		await page.route("http://127.0.0.1/**", (route) => {
-			if (new URL(route.request().url()).pathname === "/fixture.js")
+			const path = new URL(route.request().url()).pathname;
+			const worker = fixture.workerAt(path);
+			if (worker) return route.fulfill(worker);
+			if (path === "/fixture.js")
 				return route.fulfill({
 					contentType: "text/javascript; charset=utf-8",
 					body: readFileSync(
@@ -565,6 +568,13 @@ test("the train window is a theme of its own: a town passing under the local sky
 				body: '<body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
+		/** The town shows once its mountains are made. */
+		const shown = async () => {
+			await page.waitForTimeout(1500);
+			await expect(page.locator(train)).toHaveCSS("opacity", "1", {
+				timeout: 30_000,
+			});
+		};
 		// Noon in the middle of a town on a known line.
 		await page.goto("http://127.0.0.1/__avatar_train__?hour=12&start=4400", {
 			waitUntil: "domcontentloaded",
@@ -590,7 +600,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await expect(page.locator(space)).toHaveCount(0);
 		await page.getByText("モデルの表示調整").click();
-		await page.waitForTimeout(1500);
+		await shown();
 		const noon = await sky(page, "train-noon");
 		// A lit town, in muted colours: nothing glaring. Tall buildings near the line hide much of
 		// the sky, so the town is not as bright as an open view.
@@ -649,7 +659,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 		await scene({ theme: "none" });
 		await expect(page.locator(train)).toHaveCount(0);
 		await scene({ theme: "train" });
-		await page.waitForTimeout(1500);
+		await shown();
 		const night = await sky(page, "train-night");
 		expect(night.red + night.green + night.blue).toBeLessThan(
 			(noon.red + noon.green + noon.blue) * 0.65,
@@ -660,19 +670,25 @@ test("the train window is a theme of its own: a town passing under the local sky
 		// With reduced motion one picture stays.
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		await page.waitForTimeout(800);
-		const still = await sky(page, "train-reduced");
-		await page.waitForTimeout(1200);
-		expect(
-			(await sky(page, "train-reduced-later")).picture.equals(still.picture),
-		).toBe(true);
+		// (It is drawn once more when the mountains many kilometres off are made.)
+		await expect(async () => {
+			const still = await sky(page, "train-reduced");
+			await page.waitForTimeout(1200);
+			expect(
+				(await sky(page, "train-reduced-later")).picture.equals(still.picture),
+			).toBe(true);
+		}).toPass({ timeout: 20_000 });
 		// Chosen with reduced motion from the start, the one picture still shows the lit town.
 		await scene({ theme: "none" });
 		await expect(page.locator(train)).toHaveCount(0);
 		await scene({ theme: "train" });
-		await page.waitForTimeout(1500);
+		await shown();
 		const fresh = await sky(page, "train-reduced-fresh");
-		expect(fresh.lit).toBeGreaterThan(2000);
-		expect(Math.abs(fresh.lit - night.lit)).toBeLessThan(night.lit * 0.5);
+		// (It stands where the line starts; the moving train had gone on past there, to other windows.)
+		expect(fresh.lit).toBeGreaterThan(night.lit * 0.25);
+		expect(fresh.red + fresh.green + fresh.blue).toBeLessThan(
+			(noon.red + noon.green + noon.blue) * 0.65,
+		);
 		await page.emulateMedia({ reducedMotion: "no-preference" });
 
 		// The ribbons take the window away.

@@ -15,6 +15,7 @@ import {
 	type Group,
 	type Material,
 } from "three";
+import { createSceneSkyline } from "../mountains/three";
 import { skyFragment } from "../train/shaders";
 import { createWeather } from "../train/weather";
 import { parseLabModel } from "./model";
@@ -56,7 +57,12 @@ async function exposure(url: URL, signal: AbortSignal) {
 	return texture;
 }
 
-export async function loadLab(canvas: HTMLCanvasElement, signal: AbortSignal) {
+export async function loadLab(
+	canvas: HTMLCanvasElement,
+	signal: AbortSignal,
+	/** Asks for another frame: the far mountains have just been made. */
+	wake: () => void,
+) {
 	const modelUrl = new URL("./assets/outlook.glb", import.meta.url);
 	const bytes = asset(modelUrl, signal).then((r) => r.arrayBuffer());
 	const geometry = bytes.then(parseLabModel);
@@ -78,7 +84,7 @@ export async function loadLab(canvas: HTMLCanvasElement, signal: AbortSignal) {
 		throw new Error("AI lab assets unavailable");
 	}
 	try {
-		return createScene(canvas, model.value, day.value, night.value);
+		return createScene(canvas, model.value, day.value, night.value, wake);
 	} catch (error) {
 		day.value.dispose();
 		night.value.dispose();
@@ -91,6 +97,7 @@ function createScene(
 	model: Group,
 	day: Texture<ImageBitmap>,
 	night: Texture<ImageBitmap>,
+	wake: () => void,
 ) {
 	const { pitch, tanHalfWidth } = model.userData;
 	const sphere = model.getObjectByName("sphere")!;
@@ -107,7 +114,10 @@ function createScene(
 	const inside = new Scene();
 	inside.add(sphere, arm);
 	outside.add(model);
+	/** The mountains many kilometres off, past the city. */
+	const skyline = createSceneSkyline();
 	const uniforms = {
+		...skyline.uniforms,
 		uRoomDay: { value: day },
 		uRoomNight: { value: night },
 		uCropUV: { value: view.crop },
@@ -139,7 +149,6 @@ function createScene(
 		uCover: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
-		uTravel: { value: 0 },
 	};
 	const quad = new PlaneGeometry(2, 2);
 	const materials = new Set<Material>();
@@ -227,6 +236,7 @@ function createScene(
 		powerPreference: "low-power",
 	});
 	const weather = createWeather(renderer);
+	skyline.make(wake);
 	return {
 		perform(time: number, engaged: boolean) {
 			return { pose: work.step(time, engaged), view: view.room };
@@ -275,6 +285,7 @@ function createScene(
 			u.uCover.value = sky.cover;
 			u.uLit.value = sky.lit;
 			u.uClock.value = clock;
+			skyline.come(clock, still);
 			u.uMeasure.value = still ? 0 : work.measure;
 			u.uTrace.value = still ? 0 : work.trace;
 			arm.rotation.y = restAngle + 0.43 * (1 - u.uMeasure.value);
@@ -302,6 +313,7 @@ function createScene(
 			renderer.autoClear = true;
 		},
 		dispose() {
+			skyline.dispose();
 			weather.dispose();
 			for (const g of geometries) g.dispose();
 			for (const m of materials) m.dispose();

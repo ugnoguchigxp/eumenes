@@ -197,6 +197,7 @@ test("ground tiles are made as the train comes and freed once passed", () => {
 		scene,
 		landOf(route),
 		{},
+		{},
 		{
 			count: 9,
 			heightOf: () => 10,
@@ -300,6 +301,7 @@ test("a chosen landscape stays that kind along the whole line, and ground.restar
 	const ground = createGround(
 		scene,
 		landOf(createRoute(3, "city")),
+		{},
 		{},
 		{ count: 9, heightOf: () => 10 },
 	);

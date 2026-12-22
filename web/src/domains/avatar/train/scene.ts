@@ -29,6 +29,8 @@ import {
 	type Chunk,
 	type Shape,
 } from "./city";
+import { createSceneMountains } from "../mountains/three";
+import { setTrainMassif, trainStock } from "./ranges";
 import { CHUNK, CRUISE, type Route } from "./route";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
@@ -333,13 +335,16 @@ export function createTrainScene(
 		vertexShader: stationSignVertex,
 		fragmentShader: stationSignFragment,
 	});
+	/** The mountains past the plain and the islands (./ranges.ts), and those many kilometres off. */
+	const mountains = createSceneMountains(renderer, trainStock, setTrainMassif);
+	const { range, skyline } = mountains;
 	const skyUniforms = {
 		...shared,
+		...skyline.uniforms,
 		uAspect: { value: 1 },
 		uTanHalf: { value: Math.tan((FOV * Math.PI) / 360) },
 		uPitch: { value: PITCH },
 		uCrop: { value: CROP },
-		uTravel: { value: 0 },
 		uThick: { value: 0 },
 		uTower: { value: 0 },
 		uHaze: { value: 0 },
@@ -357,7 +362,13 @@ export function createTrainScene(
 	);
 	scene.add(sky.mesh);
 	const forest = createForest(scene, renderer, shared);
-	const ground = createGround(scene, landOf(route), shared, forest);
+	const ground = createGround(
+		scene,
+		landOf(route),
+		shared,
+		range.uniforms,
+		forest,
+	);
 	const shadows = createTrainShadows(renderer, shared, forest.meshes);
 	const weather = createWeather(renderer);
 
@@ -395,6 +406,11 @@ export function createTrainScene(
 			skyUniforms.uAspect.value = camera.aspect;
 			weather.resize(width, height, pixels);
 		},
+		/** Whether the mountains are made: without them there is no far ground to draw. */
+		get ready() {
+			return range.whole;
+		},
+		raise: mountains.raise,
 		/** At `distance` along the line, `clock` seconds since the theme began, in the given light. */
 		draw(
 			distance: number,
@@ -460,12 +476,14 @@ export function createTrainScene(
 			else shared.uTunnelSpan.value.set(1e5, -1e5);
 			shared.uFogDistance.value = light.visibility;
 			skyUniforms.uTravel.value = distance % 1e6;
+			skyline.come(clock, still);
 			skyUniforms.uThick.value = light.thick;
 			skyUniforms.uTower.value = light.tower;
 			skyUniforms.uHaze.value = light.haze;
 			// How far either side the window sees, for each metre back.
 			const spread =
 				Math.tan((FOV * Math.PI) / 360) * camera.aspect * CROP * 1.05;
+			range.aim(landOf(route).ranges, distance, 0, distance, 0);
 			ground.update(distance, spread, still);
 			// The far trees' pictures are drawn again when the light or the season has moved on.
 			const r = (x: number) => Math.round(x * 20);
@@ -525,6 +543,7 @@ export function createTrainScene(
 			stationSignMaterial.dispose();
 			stationSignAtlas.dispose();
 			shadows.dispose();
+			mountains.dispose();
 			ground.dispose();
 			forest.dispose();
 			weather.dispose();

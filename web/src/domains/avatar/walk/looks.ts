@@ -21,6 +21,8 @@ import type { TreeStock } from "../trees/stock";
 import type { Atmosphere } from "../train/sky";
 import { createHalfSky } from "../train/half-sky";
 import { createWeather } from "../train/weather";
+import { createSceneMountains } from "../mountains/three";
+import { setWalkMassif, walkStock } from "./ranges";
 import {
 	fixtureFragment,
 	fixtureVertex,
@@ -38,39 +40,6 @@ import type { Place } from "./world";
 
 /** Nearer than this a tree is built whole; further, a card shows it. */
 export const WHOLE = 75;
-
-/**
- * The colour of the far air: the horizon's, or under cloud the deck's grey that the sky shows low
- * down (see skyAlong), so that land lost in the distance meets the sky without a seam.
- */
-export function airOf(light: Atmosphere): [number, number, number] {
-	const smooth = (a: number, b: number, x: number) => {
-		const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-		return t * t * (3 - 2 * t);
-	};
-	const grey =
-		(light.skyAmbient[0] + light.skyAmbient[1] + light.skyAmbient[2]) * 0.33;
-	const share = 0.45 * (1 - light.night) * (1 - light.thick * 0.7);
-	const deck = light.skyAmbient.map((c, i) => {
-		const belly = c * 0.8 + (grey * 0.7 - c * 0.8) * light.thick;
-		const bright = c * 1.3 + (light.sunColour[i]! * 1.05 - c * 1.3) * share;
-		return belly + (bright - belly) * 0.4;
-	});
-	// Just over the horizon, where far hills stand against it, the deck is part edge on (the
-	// cover's even grey) and part its own clouds (shape about 0.5 there).
-	const edgeOn = smooth(0.2, 0.9, light.cloud);
-	const own = smooth(
-		1 - light.cloud * 0.95 - 0.08,
-		1.12 - light.cloud * 0.95,
-		0.65,
-	);
-	const weight = (edgeOn * 0.4 + own * 0.6) * (0.75 + 0.2 * light.thick);
-	return light.horizon.map((c, i) => c + (deck[i]! - c) * weight) as [
-		number,
-		number,
-		number,
-	];
-}
 
 /**
  * What the walk is drawn with: the materials of the sky, the ground's rings, the sea, the road and
@@ -112,11 +81,13 @@ export function createLooks(
 		uShadowMatrix: { value: new Matrix4() },
 		uShadowStrength: { value: 0 },
 	};
+	/** The big mountains off to either side (./ranges.ts), and those many kilometres off. */
+	const mountains = createSceneMountains(renderer, walkStock, setWalkMassif);
 	const skyUniforms = {
 		...shared,
+		...mountains.skyline.uniforms,
 		uFog: { value: new Color() },
 		uUnproject: { value: new Matrix4() },
-		uTravel: { value: 0 },
 		uThick: { value: 0 },
 		uTower: { value: 0 },
 		uHaze: { value: 0 },
@@ -140,7 +111,7 @@ export function createLooks(
 	const groundMaterials = rings.map(
 		(_, r) =>
 			new ShaderMaterial({
-				uniforms: { ...shared, uHole: holes[r]! },
+				uniforms: { ...shared, ...mountains.range.uniforms, uHole: holes[r]! },
 				vertexShader: groundVertex,
 				fragmentShader: groundFragment,
 				polygonOffset: true,
@@ -200,6 +171,7 @@ export function createLooks(
 		skyUniforms,
 		sky,
 		holes,
+		mountains,
 		groundMaterials,
 		waterMaterials,
 		roadMaterial,
@@ -215,6 +187,7 @@ export function createLooks(
 			ground.setAttribute("position", new BufferAttribute(tile.position, 3));
 			ground.setAttribute("normal", new BufferAttribute(tile.normal, 3));
 			ground.setAttribute("aInfo", new BufferAttribute(tile.info, 4));
+			ground.setAttribute("aRange", new BufferAttribute(tile.range, 3));
 			ground.setIndex(new BufferAttribute(tile.index, 1));
 			ground.computeBoundingSphere();
 			meshes.push(new Mesh(ground, groundMaterials[r]));
@@ -260,18 +233,17 @@ export function createLooks(
 			return meshes;
 		},
 		/** Lights everything for `light` here; returns what the trees' pictures are painted for. */
-		light(light: Atmosphere, clock: number, walked: number, here: Place) {
+		light(light: Atmosphere, clock: number, here: Place) {
 			shared.uSunDir.value.set(...light.sun);
 			shared.uSunColour.value.setRGB(...light.sunColour);
 			shared.uSunStrength.value = light.sunStrength;
 			shared.uSkyAmbient.value.setRGB(...light.skyAmbient);
 			shared.uGroundAmbient.value.setRGB(...light.groundAmbient);
-			// The sky keeps the horizon's colour as the train's does; the land fades into what the sky
-			// shows low down, less the blue that fogged() gives the air by day.
+			// The far land fades into the horizon's colour, less the blue that fogged() gives the air by day.
 			skyUniforms.uFog.value.setRGB(...light.horizon);
-			const air = airOf(light);
+			const air = light.horizon;
 			const blue = [0.92, 0.98, 1.07].map(
-				(c) => 1 + (c - 1) * (1 - light.night),
+				(c) => 1 + (c - 1) * (1 - light.night) * (1 - light.cloud),
 			);
 			shared.uFog.value.setRGB(
 				air[0] / blue[0]!,
@@ -301,7 +273,6 @@ export function createLooks(
 			skyUniforms.uThick.value = light.thick;
 			skyUniforms.uTower.value = light.tower;
 			skyUniforms.uHaze.value = light.haze;
-			skyUniforms.uTravel.value = walked % 1e6;
 			skyUniforms.uRidgeSea.value = here.sea;
 			skyUniforms.uRidgeSide.value = here.side;
 			const r = (x: number) => Math.round(x * 20);
@@ -334,6 +305,7 @@ export function createLooks(
 				...cardMaterials,
 			])
 				material.dispose();
+			mountains.dispose();
 			kit.dispose();
 			card.dispose();
 			weather.dispose();

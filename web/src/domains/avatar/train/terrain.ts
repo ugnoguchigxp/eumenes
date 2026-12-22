@@ -41,6 +41,11 @@ export type Tile = {
 	normal: Float32Array;
 	land: Float32Array;
 	extra: Float32Array;
+	/**
+	 * The mountains' share of the ground at each corner, 0 to 1, and the slope of all the rest in x
+	 * and z: the mountains' own is read from their pictures for each picture element.
+	 */
+	range: Float32Array;
 	indices: Uint32Array;
 	/** The water over the dips, or null where the tile is dry. */
 	water: {
@@ -66,6 +71,9 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 	const W = columns + 2;
 	const H = rows + 2;
 	const heights = new Float32Array(W * H);
+	const ranges = new Float32Array(W * H);
+	const shares = new Float32Array(W * H);
+	const raised = { range: 0, share: 0 };
 	const zs = new Float32Array(H);
 	for (let k = 1; k < H - 1; k++) zs[k] = rowZ(ring, k - 1);
 	zs[0] = 2 * zs[1]! - zs[2]!;
@@ -74,11 +82,15 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 	const normal = new Float32Array(count * 3);
 	const looks = new Float32Array(count * 4);
 	const extra = new Float32Array(count * 2);
+	const range = new Float32Array(count * 3);
 	for (let i = 0; i < W; i++) {
 		const x = start + (i - 1) * step;
 		const column = land.column(x);
-		for (let k = 0; k < H; k++)
-			heights[k * W + i] = land.height(x, zs[k]!, column);
+		for (let k = 0; k < H; k++) {
+			heights[k * W + i] = land.height(x, zs[k]!, column, raised);
+			ranges[k * W + i] = raised.range;
+			shares[k * W + i] = raised.share;
+		}
 		if (i === 0 || i === W - 1) continue;
 		const { look } = column;
 		for (let k = 1; k < H - 1; k++) {
@@ -105,6 +117,16 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 			const nz = -dz / sz;
 			const length = Math.hypot(nx, 1, nz);
 			normal.set([nx / length, 1 / length, nz / length], v * 3);
+			const at = k * W + i;
+			const share = shares[at]!;
+			range.set(
+				[
+					share,
+					(dx - share * (ranges[at + 1]! - ranges[at - 1]!)) / sx,
+					(dz - share * (ranges[at + W]! - ranges[at - W]!)) / sz,
+				],
+				v * 3,
+			);
 		}
 	const quads: number[] = [];
 	for (let k = 0; k < rows - 1; k++)
@@ -143,5 +165,14 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 		}
 		water = { position: flat, depth, along, indices: Uint32Array.from(wet) };
 	}
-	return { index, position, normal, land: looks, extra, indices, water };
+	return {
+		index,
+		position,
+		normal,
+		land: looks,
+		extra,
+		range,
+		indices,
+		water,
+	};
 }

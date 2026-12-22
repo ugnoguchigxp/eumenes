@@ -34,12 +34,14 @@ export function createGround(
 	scene: Scene,
 	initialLand: Land,
 	uniforms: Record<string, { value: unknown }>,
+	/** The mountains' own, for the ground alone (../mountains/three.ts). */
+	rangeUniforms: Record<string, { value: unknown }>,
 	/** How many tree models there are, and each one's own height, so a card is scaled as the tree. */
 	models: { count: number; heightOf: (model: number) => number },
 ) {
 	let land = initialLand;
 	const groundMaterial = new ShaderMaterial({
-		uniforms,
+		uniforms: { ...uniforms, ...rangeUniforms },
 		vertexShader: groundVertex,
 		fragmentShader: groundFragment,
 	});
@@ -81,6 +83,7 @@ export function createGround(
 		geometry.setAttribute("normal", new BufferAttribute(tile.normal, 3));
 		geometry.setAttribute("aLand", new BufferAttribute(tile.land, 4));
 		geometry.setAttribute("aExtra", new BufferAttribute(tile.extra, 2));
+		geometry.setAttribute("aRange", new BufferAttribute(tile.range, 3));
 		geometry.setIndex(new BufferAttribute(tile.indices, 1));
 		meshes.push(new Mesh(geometry, groundMaterial));
 		if (tile.water) {

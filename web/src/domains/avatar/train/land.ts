@@ -1,3 +1,4 @@
+import { trainRangeAt, trainRanges } from "./ranges";
 import { landscapeAt, mix, noise, reliefAt, type Route } from "./route";
 
 /**
@@ -10,6 +11,8 @@ import { landscapeAt, mix, noise, reliefAt, type Route } from "./route";
 
 /** The surface of the sea and of rivers. */
 export const WATER = -0.5;
+/** Metres either side of a river within which the mountains draw back from it. */
+const RIVER_VALLEY = 600;
 
 function hash2(seed: number, x: number, z: number) {
 	return mix(mix(seed, x), z) / 4294967296;
@@ -42,24 +45,6 @@ function fbm(seed: number, x: number, z: number, octaves: number) {
 	}
 	return sum / total;
 }
-/** Sharp crests and soft valleys: noise folded at its middle, each octave weighted by the last. */
-function ridged(seed: number, x: number, z: number, octaves: number) {
-	let sum = 0;
-	let amp = 0.5;
-	let weight = 1;
-	let total = 0;
-	for (let i = 0; i < octaves; i++) {
-		let n = 1 - Math.abs(2 * noise2(seed + 40 + i, x, z) - 1);
-		n *= n * weight;
-		weight = Math.min(1, n * 1.6);
-		sum += amp * n;
-		total += amp;
-		x = x * 2.1 + 3.3;
-		z = z * 2.1 + 7.9;
-		amp *= 0.5;
-	}
-	return sum / total;
-}
 function smooth(a: number, b: number, x: number) {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 	return t * t * (3 - 2 * t);
@@ -74,6 +59,9 @@ export type Landscape = {
 	forest: number;
 	farm: number;
 };
+
+/** What the mountains have in a point's height: their own, and how much of it stands there (0 to 1). */
+export type Raised = { range: number; share: number };
 
 export function createLand(route: Route) {
 	const seed = route.seed;
@@ -111,50 +99,72 @@ export function createLand(route: Route) {
 			flat: look.urban > 0.25 ? Math.max(valley, 380) : valley,
 			edge: shore(x),
 			rivers: route.between(x - 30, x + 30).filter((e) => e.kind === "river"),
+			valleys: route
+				.between(x - RIVER_VALLEY, x + RIVER_VALLEY)
+				.filter((e) => e.kind === "river"),
 			tunnels: route
 				.between(x - 120, x + 120)
 				.filter((e) => e.kind === "tunnel"),
 		};
 	}
 	type Column = ReturnType<typeof column>;
-	/** The ground's height at (x, z). */
-	function height(x: number, z: number, at: Column = column(x)) {
+	/** How far from the line the mountains begin: past the plain, and at sea well off the shore. */
+	const clearOf = ({ look, flat, edge }: Column) =>
+		Number.isFinite(edge)
+			? flat + (Math.min(flat, edge + 350) - flat) * smooth(0.4, 0.8, look.sea)
+			: flat;
+	const ranges = trainRanges(seed, along, (x) => clearOf(column(x)));
+	/** How much of the mountains' height stands at (x, z), 0 to 1: they leave the rivers a valley. */
+	function shareAt(x: number, d: number, at: Column) {
+		const clear = clearOf(at);
+		let share = smooth(clear, clear + 250, d);
+		for (const event of at.valleys) {
+			const away =
+				Math.abs(x - (event.start + event.end) / 2) -
+				(event.end - event.start) / 2;
+			share *=
+				1 -
+				(1 - smooth(20, RIVER_VALLEY - 150, away)) *
+					(1 - smooth(1500, 3000, d));
+		}
+		return share;
+	}
+	/** The ground's height at (x, z); `raised`, if given, is told the mountains' part in it. */
+	function height(
+		x: number,
+		z: number,
+		at: Column = column(x),
+		raised?: Raised,
+	) {
 		const { look, flat } = at;
 		const d = -z;
 		// The plain is not quite flat away from the town.
+		const uneven = smooth(flat * 0.8, flat + 100, d);
 		let h =
-			3 *
-			(fbm(seed + 60, x / 220, z / 220, 3) - 0.5) *
-			smooth(flat * 0.8, flat + 100, d);
-		// Hills and mountains: crests from folded noise, bent by noise so they wander.
-		const wx = x / 1150 + 0.6 * fbm(seed + 70, x / 1500, z / 1500, 2);
-		const wz = z / 1150 + 0.6 * fbm(seed + 71, x / 1500, z / 1500, 2);
-		const crest =
-			0.62 * ridged(seed, wx, wz, 5) +
-			0.38 * fbm(seed + 80, x / 420, z / 420, 4);
-		const amp = (35 + 560 * look.relief ** 1.4) * (1 + d / 4000);
-		const rise = smooth(flat, flat + 220 + 900 * (1 - look.relief), d);
-		// Far off there are always mountains of some size: the plain ends somewhere.
-		const far = smooth(2500, 7000, d) * 260 * crest;
-		h += Math.max(amp * rise * crest, far);
-		// The sea: past its edge the ground drops below the water, but a high crest stays a cape or an island.
+			uneven > 0 ? 3 * (fbm(seed + 60, x / 220, z / 220, 3) - 0.5) * uneven : 0;
+		// The sea: past its edge the ground drops below the water.
 		const edge = at.edge;
 		if (Number.isFinite(edge)) {
 			// Where the sea first comes into view its edge is far off and the drop is gentle, so no
 			// cliff stands across the land as the train passes the place.
 			const out =
 				smooth(edge - 30, edge + 20, d) * smooth(0.04, 0.25, look.sea);
-			const island =
-				smooth(0.58, 0.72, crest) * smooth(edge + 150, edge + 400, d);
 			const seabed = -4 - Math.min(d - edge, 500) * 0.03;
-			h += (seabed - h) * out * (1 - island);
+			h += (seabed - h) * out;
 		}
+		// The mountains stand on the plain, or on the sea floor as islands.
+		let share = shareAt(x, d, at);
+		const range = share > 0 ? trainRangeAt(ranges, x, z) : 0;
+		h += share * range;
 		// The hill a tunnel runs through comes right down to the line, and falls away past its mouths.
 		for (const event of at.tunnels) {
 			const inside = Math.min(x - event.start, event.end - x);
 			const shoulder = smooth(-110, 30, inside);
 			const top = (28 + 60 * look.relief) * smooth(6, 45, d) * shoulder;
-			h = Math.max(h, top + 6 * (crest - 0.5));
+			const hill = top + 6 * (fbm(seed + 80, x / 420, z / 420, 4) - 0.5);
+			if (hill <= h) continue;
+			h = hill;
+			share = 0;
 		}
 		// Rivers cross under the line and run off between the hills.
 		for (const event of at.rivers) {
@@ -166,7 +176,13 @@ export function createLand(route: Route) {
 			const half = (event.end - event.start) / 2 - 6;
 			const away = Math.abs(x - middle) - half;
 			const channel = 1 - smooth(0, 12, away);
-			h += (WATER - 2 - h) * channel * (1 - smooth(1500, 3000, d));
+			const cut = channel * (1 - smooth(1500, 3000, d));
+			h += (WATER - 2 - h) * cut;
+			share *= 1 - cut;
+		}
+		if (raised) {
+			raised.range = range;
+			raised.share = share;
 		}
 		return h;
 	}
@@ -204,6 +220,7 @@ export function createLand(route: Route) {
 		floor: (x: number) => column(x).flat,
 		shore,
 		height,
+		ranges,
 		settled,
 		cover,
 		sea,

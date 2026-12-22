@@ -277,7 +277,8 @@ void main() {
 	vec3 colour = picture.rgb / max(picture.a, 0.14);
 	colour *= vec3(1.0 + vTint * 0.08, 1.0, 1.0 - vTint * 0.08);
 	float alpha = clamp(picture.a * (1.0 + distance / 260.0), 0.0, 1.0);
-	gl_FragColor = vec4(fogged(colour * vShade, distance), alpha);
+	float up = (vWorld.y - cameraPosition.y) / distance;
+	gl_FragColor = vec4(hillFogged(colour * vShade, distance, up), alpha);
 }
 `;
 

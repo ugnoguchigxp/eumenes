@@ -90,6 +90,7 @@ export function createWalkScene(
 	const camera = new PerspectiveCamera(FOV, 1, 0.25, 16000);
 	camera.rotation.order = "YXZ";
 	const {
+		mountains,
 		shared,
 		skyUniforms,
 		holes,
@@ -257,6 +258,11 @@ export function createWalkScene(
 			camera.updateProjectionMatrix();
 			weather.resize(width, height, pixels);
 		},
+		/** Whether the big mountains are made: without them there is no far ground to draw. */
+		get ready() {
+			return mountains.range.whole;
+		},
+		raise: mountains.raise,
 		/** One picture from `pose`, in `light`, at `clock` seconds; with `still` everything is made at once. */
 		draw(pose: Pose, clock: number, light: Atmosphere, still: boolean, dt = 0) {
 			const { eye } = pose;
@@ -269,6 +275,7 @@ export function createWalkScene(
 			}
 			if (shared.uBase.value[0] !== baseX || shared.uBase.value[1] !== baseZ)
 				shared.uBase.value = [baseX, baseZ];
+			mountains.range.aim(world.ranges, eye[0], eye[2], baseX, baseZ);
 			stretches.keep(pose.walked, still);
 			keepGround(eye, still);
 			nearTrees.keep(pose, [baseX, baseZ], camera.aspect, tileChanges, () =>
@@ -283,12 +290,8 @@ export function createWalkScene(
 			unproject.copy(camera.projectionMatrixInverse).premultiply(turning);
 			skyUniforms.uUnproject.value.copy(unproject);
 
-			const signature = looks.light(
-				light,
-				clock,
-				pose.walked,
-				world.placeAt(eye[0]),
-			);
+			const signature = looks.light(light, clock, world.placeAt(eye[0]));
+			mountains.skyline.come(clock, still);
 			camera.getWorldDirection(forward);
 			grass.update(
 				eye[0],
@@ -327,7 +330,7 @@ export function createWalkScene(
 		},
 		/** Lets everything of the old road go and draws `next` from the next picture on. */
 		restart(next: Road) {
-			for (const key of [...tiles.keys()]) drop(tiles, key);
+			for (const key of tiles.keys()) drop(tiles, key);
 			stretches.dispose();
 			road = next;
 			world = next.world;
@@ -477,7 +480,7 @@ function createStretches(
 			return stretches.size;
 		},
 		dispose() {
-			for (const k of [...stretches.keys()]) drop(k);
+			for (const k of stretches.keys()) drop(k);
 		},
 	};
 }

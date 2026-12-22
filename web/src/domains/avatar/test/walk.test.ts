@@ -13,7 +13,6 @@ import {
 } from "../walk/road";
 import { buildStretch, FOLD, Grows, Part } from "../walk/roadside";
 import { grassOf } from "../walk/grass";
-import { airOf } from "../walk/looks";
 import { buildTile, rings, TREE_STRIDE } from "../walk/terrain";
 import { createWalker, EYE } from "../walk/walker";
 import { createWorld, walkLands, type WalkLand } from "../walk/world";
@@ -434,18 +433,4 @@ test("automatic weather changes by itself, slowly, and snows only in winter", ()
 		before = cover;
 	}
 	expect(biggest).toBeLessThan(0.2);
-});
-
-test("far land fades into the grey the sky shows under cloud, and into the horizon when clear", () => {
-	const noon = new Date(2026, 1, 15, 12);
-	const clear = atmosphere(
-		inputsOf(noon, { ...defaultTrainChoice, weather: "fine" }),
-	);
-	const fog = atmosphere(
-		inputsOf(noon, { ...defaultTrainChoice, weather: "fog" }),
-	);
-	const near = (a: number[], b: number[]) =>
-		Math.max(...a.map((c, i) => Math.abs(c - b[i]!)));
-	expect(near(airOf(clear), clear.horizon)).toBeLessThan(0.03);
-	expect(near(airOf(fog), fog.horizon)).toBeGreaterThan(0.05);
 });

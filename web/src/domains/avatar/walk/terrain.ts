@@ -1,5 +1,6 @@
 import { Kind } from "../trees/species";
 import { HALF, VERGE, segmentsNear, shapeGround, type Road } from "./road";
+import { rangeShare, walkRangeAt } from "./ranges";
 import type { Place, World } from "./world";
 
 /**
@@ -37,6 +38,11 @@ export type Tile = {
 	/** Which side of the nearest road each corner is: 1 its right (the pavement's), −1 its left (the ditch's). */
 	side: Float32Array;
 	index: Uint32Array;
+	/**
+	 * The big mountains' share of the ground at each corner, 0 to 1, and the slope of all the rest
+	 * in x and z: the mountains' own is read from their pictures for each picture element.
+	 */
+	range: Float32Array;
 	/** The water over the dips below sea level: corners and how deep each is. */
 	water?: { position: Float32Array; depth: Float32Array; index: Uint32Array };
 	/** Trees: their Kind, x, ground, z, height, turn, seed, shade, relative to the tile's corner. */
@@ -87,6 +93,9 @@ export function buildTile(
 	const cut = new Float32Array(wide * wide);
 	const sea = new Float32Array(wide * wide);
 	const sides = new Float32Array(wide * wide);
+	/** The big mountains' height, and how much of it stands. */
+	const ranges = new Float32Array(wide * wide);
+	const shares = new Float32Array(wide * wide);
 	const segments = segmentsNear(
 		road,
 		x0 - step,
@@ -106,11 +115,17 @@ export function buildTile(
 			const x = x0 + (a - 1) * step;
 			const place = world.placeAt(x);
 			// Only as fine as this ring draws, so its ground does not break into facets.
-			const natural = world.heightAt(x, z, place, step);
+			const land = world.landAt(x, z, place, step);
+			const k = b * wide + a;
+			const share = rangeShare(x, z, place);
+			if (share > 0) {
+				shares[k] = share;
+				ranges[k] = walkRangeAt(world.ranges, x, z);
+			}
+			const natural = land + share * ranges[k]!;
 			const h = segments.length
 				? shapeGround(segments, x, z, natural, widen, shaped)
 				: natural;
-			const k = b * wide + a;
 			heights[k] = h;
 			near[k] = segments.length ? Math.min(shaped.distance, 200) : 200;
 			sides[k] = shaped.side;
@@ -128,6 +143,7 @@ export function buildTile(
 	const normal = new Float32Array(count * 3);
 	const info = new Float32Array(count * 4);
 	const side = new Float32Array(count);
+	const range = new Float32Array(count * 3);
 	const woods = new Float32Array(count);
 	for (let b = 0; b <= cells; b++)
 		for (let a = 0; a <= cells; a++) {
@@ -154,6 +170,16 @@ export function buildTile(
 				(1 - smooth(1500, 1800, heights[k]!));
 			woods[v] = forest;
 			info.set([near[k]!, forest, cut[k]!, sea[k]!], v * 4);
+			// Where the road has shaped the ground, that is all there is to it.
+			const share = cut[k] ? 0 : shares[k]!;
+			range.set(
+				[
+					share,
+					(dx - share * (ranges[k + 1]! - ranges[k - 1]!)) / (2 * step),
+					(dz - share * (ranges[k + wide]! - ranges[k - wide]!)) / (2 * step),
+				],
+				v * 3,
+			);
 			side[v] = sides[k]!;
 		}
 	const index = new Uint32Array(cells * cells * 6);
@@ -228,7 +254,18 @@ export function buildTile(
 			ring.trees,
 			trees,
 		);
-	return { position, normal, info, side, index, water, trees, low, high };
+	return {
+		position,
+		normal,
+		info,
+		side,
+		range,
+		index,
+		water,
+		trees,
+		low,
+		high,
+	};
 }
 
 /** Each tree is eight numbers (see Tile.trees). */
