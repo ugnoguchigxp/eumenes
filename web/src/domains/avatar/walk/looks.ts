@@ -23,6 +23,8 @@ import { createHalfSky } from "../train/half-sky";
 import { createSceneSky } from "../sky/three";
 import { createWeather } from "../train/weather";
 import { createSceneMountains } from "../mountains/three";
+import { bedUniforms } from "./flowers";
+import { createGrassFloor } from "./grass-floor";
 import { setWalkMassif, walkStock } from "./ranges";
 import {
 	fixtureFragment,
@@ -53,6 +55,7 @@ export function createLooks(
 ) {
 	/** The sky every scene shares; its map colours all that is far off or shines (../sky). */
 	const heaven = createSceneSky(renderer);
+	const grassFloor = createGrassFloor();
 	const shared = {
 		...heaven.map,
 		uSunDir: { value: new Vector3(0, 1, 0) },
@@ -79,8 +82,21 @@ export function createLooks(
 		uRain: { value: 0 },
 		uBase: { value: [0, 0] },
 		uCardNear: { value: WHOLE },
+		uSeason: { value: 1 },
+		uGrassHeight: { value: 0.3 },
 		uGrassDry: { value: 0 },
 		uGrassYoung: { value: 0 },
+		uStubble: { value: 0 },
+		uGrassGreen: { value: new Vector3() },
+		uGrassStraw: { value: new Vector3() },
+		uDeadBlade: { value: new Vector4() },
+		uReedCard: { value: 0.5 },
+		uPlume: { value: new Vector4() },
+		uBloom: { value: new Vector3() },
+		uFarGrass: { value: new Vector3() },
+		uFarSilver: { value: new Vector3() },
+		...bedUniforms(() => new Vector4()),
+		uGrassFloor: { value: grassFloor },
 		uShadowMap: { value: null as unknown },
 		uShadowMatrix: { value: new Matrix4() },
 		uShadowStrength: { value: 0 },
@@ -297,6 +313,7 @@ export function createLooks(
 				...cardMaterials,
 			])
 				material.dispose();
+			grassFloor.dispose();
 			mountains.dispose();
 			kit.dispose();
 			card.dispose();

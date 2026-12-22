@@ -14,6 +14,7 @@ import type { TreeKit } from "../trees/kit";
 import { modelOf } from "../trees/species";
 import type { TreeStock } from "../trees/stock";
 import { createGrass } from "./grass";
+import { REACH_MAX } from "./meadow-glsl";
 import { createLooks, WHOLE } from "./looks";
 import { STEP, type Road } from "./road";
 import { buildStretch } from "./roadside";
@@ -39,7 +40,13 @@ const REBASE = 1500;
 /** Milliseconds a moving frame may spend making ground. */
 const BUDGET = 7;
 
-type Piece = { x: number; z: number; meshes: Mesh[]; fixture?: Mesh };
+type Piece = {
+	x: number;
+	z: number;
+	meshes: Mesh[];
+	fixture?: Mesh;
+	weeds?: Mesh;
+};
 
 type TilePiece = Piece & {
 	ring: number;
@@ -304,6 +311,7 @@ export function createWalkScene(
 				(i, j) => tiles.get(`0:${i}:${j}`)?.tile,
 				rings[0]!.size,
 			);
+			stretches.showWeeds(camera.position.x, camera.position.z);
 			kit.paint(signature, clock, still);
 			shadows.update(
 				camera.position,
@@ -446,7 +454,7 @@ function createStretches(
 		const weeds = weedsOf(data.weeds.place, data.weeds.where);
 		if (weeds) meshes.push(weeds);
 		for (const mesh of meshes) scene.add(mesh);
-		const piece: Piece = { x: data.x, z: data.z, meshes, fixture };
+		const piece: Piece = { x: data.x, z: data.z, meshes, fixture, weeds };
 		place(piece);
 		stretches.set(k, piece);
 	}
@@ -483,6 +491,19 @@ function createStretches(
 				if (dx * dx + dz * dz <= r2) out.push(f);
 			}
 			return out;
+		},
+		/** Draws the weeds of the stretches near enough to (camX, camZ) to show any, and no others. */
+		showWeeds(camX: number, camZ: number) {
+			for (const { weeds } of stretches.values()) {
+				if (!weeds) continue;
+				const { center, radius } = weeds.geometry.boundingSphere!;
+				weeds.visible =
+					Math.hypot(
+						weeds.position.x + center.x - camX,
+						weeds.position.z + center.z - camZ,
+					) <
+					radius + REACH_MAX;
+			}
 		},
 		get count() {
 			return stretches.size;

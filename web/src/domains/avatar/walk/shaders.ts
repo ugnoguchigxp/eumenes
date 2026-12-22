@@ -1,9 +1,9 @@
 import { rangeGlsl } from "../mountains/glsl";
 import { shadowGlsl } from "../sun-shadows";
 import { common, skyAlong } from "../train/shaders";
-import { grassColour } from "./grass";
+import { grassColours, grassFloor, groundNoise, meadow } from "./meadow-glsl";
 import { MEET } from "./ranges";
-import { APRON, DITCH, HALF, VERGE } from "./road";
+import { APRON, DITCH, HALF, PAVEMENT, VERGE } from "./road";
 import { walkShadowMap } from "./shadows";
 
 /**
@@ -16,19 +16,7 @@ import { walkShadowMap } from "./shadows";
  */
 const place = /* glsl */ `
 uniform vec2 uBase;
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash(vec3(i, 4.0));
-	float b = hash(vec3(i + vec2(1.0, 0.0), 4.0));
-	float c = hash(vec3(i + vec2(0.0, 1.0), 4.0));
-	float d = hash(vec3(i + vec2(1.0, 1.0), 4.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm2(vec2 p) {
-	return 0.55 * noise2(p) + 0.3 * noise2(p * 2.1 + 3.1) + 0.15 * noise2(p * 4.3 + 7.7);
-}
+${groundNoise}
 ${shadowGlsl(walkShadowMap)}
 float sunFacing(vec3 n) {
 	float ndl = max(dot(n, uSunDir), 0.0);
@@ -88,11 +76,12 @@ export const groundFragment = /* glsl */ `
 ${common}
 ${place}
 ${hole}
-${grassColour}
+${grassColours}
+${grassFloor}
+${meadow}
 ${rangeGlsl({ meet: MEET, reach: 1, none: 0 })}
 uniform vec2 uRangeAt;
 varying vec3 vRange;
-uniform float uSnowLine;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vInfo;
@@ -189,27 +178,56 @@ void main() {
 	float pixel = max(fp.x, fp.y);
 	float patchy = fbm2(p / 35.0);
 	float fine = noise2(p / 1.3);
-	// Grass and scrub in the season's colour (the near blades', see grass.ts), worn to earth in places.
-	vec3 grass = grassColour(0.6) * 0.86;
-	grass *= 0.82 + 0.3 * patchy + 0.12 * (fine - 0.5) * (1.0 - smoothstep(0.5, 2.0, pixel));
-	vec3 colour = mix(grass, vec3(0.48, 0.44, 0.37), smoothstep(0.62, 0.8, noise2(p / 9.0)) * 0.4);
+	// Grass and scrub in the season's colour (the near blades', see meadow-glsl.ts), worn to earth in places.
+	vec3 grass = turf(patchy) + grassColour(0.6) * 0.1 * (fine - 0.5) * (1.0 - smoothstep(0.5, 2.0, pixel));
+	// Beyond where the meadow's clumps are drawn the ground goes on with the look of them, clump by clump.
+	Meadow meadowLook = meadowFar(p, patchy, clamp(forest, 0.0, 1.0), max(dot(view, n), 0.0));
+	float beyond = smoothstep(0.35, 0.8, distance / meadowLook.reach);
+	if (beyond > 0.0 && pixel < 2.2)
+		// Stubble is mottled the more, in soft patches: no blade shows from so far.
+		meadowLook.colour *= 1.0 + (mix(0.3, 1.1, uStubble) * (texture2D(uGrassFloor, p / 7.0, 3.5 * uStubble).r - 0.52) + 0.17 * (noise2(p / 4.5 + 17.0) - 0.5)) * (1.0 - smoothstep(0.6, 2.2, pixel));
+	// So do the beds of flowers beside the road, as patches of their colour. (Nearer than this no bed's clumps end.)
+	if (distance > 12.0 && distance < 240.0 && road < 28.0 && forest < 0.6) {
+		vec2 bed = bedAt(p, road);
+		int kind = int(bed.x);
+		float there = bed.y * uBedFar[kind].a;
+		if (there > 0.0) {
+			// Loosely strewn, the grass showing between: an even patch would look like water or bare ground.
+			float strewn = pixel < 1.0 ? mix(noise2(p / 0.8), 0.5, smoothstep(0.25, 1.0, pixel)) : 0.5;
+			there *= (0.3 + 0.9 * strewn) * smoothstep(0.35, 0.8, distance / bedReach(kind)) * (1.0 - smoothstep(140.0, 240.0, distance));
+			meadowLook.colour = mix(meadowLook.colour, uBedFar[kind].rgb, there);
+			beyond = max(beyond, there);
+		}
+	}
+	// Worn to earth in places, which the blades hide from afar.
+	float worn = wornAt(p);
+	grass = mix(
+		mix(grass, earthColour, worn) * mix(1.0, meadowLook.deep, UNDER_SHADE),
+		mix(meadowLook.colour, earthColour, worn * (1.0 - meadowLook.cover)),
+		beyond
+	);
+	vec3 colour = grass;
 	// Under the near trees, leaf litter in their shade; far off, the crowns seen from above.
 	// Woods clothe the big mountains from the foot up, highest in the valleys, not on the steepest rock.
 	float clad = vRange.x * (1.0 - smoothstep(420.0, 1050.0, h + 3.0 * relief)) * (1.0 - smoothstep(0.32, 0.42, slope));
 	float wooded = smoothstep(0.25, 0.6, max(forest, 0.8 * clad) + (patchy - 0.5) * 0.3);
-	// Undergrowth: bamboo grass and ferns, dark green, and the season's fallen leaves among them.
-	vec3 litter = mix(uEvergreen * 0.8, vec3(0.36, 0.32, 0.25), 0.25 + 0.45 * uBare) * (0.8 + 0.3 * fine);
-	float crowns = fbm2(p / 8.0);
-	float crownsSide = fbm2((p + uSunDir.xz * 1.5) / 8.0);
-	float bump = mix(1.0, 0.8 + 0.7 * (crownsSide - crowns) + 0.25 * crowns, 1.0 - smoothstep(2.0, 8.0, pixel));
-	vec3 canopy = woods(p) * bump * (0.6 + 0.3 * fbm2(p / 60.0));
-	colour = mix(colour, mix(litter, canopy, smoothstep(130.0, 320.0, distance)), wooded);
+	if (wooded > 0.0) {
+		// Undergrowth: bamboo grass and ferns, dark green, and the season's fallen leaves among them.
+		vec3 litter = litterColour() * (0.8 + 0.3 * fine);
+		float seenAbove = smoothstep(130.0, 320.0, distance);
+		if (seenAbove > 0.0) {
+			float crowns = fbm2(p / 8.0);
+			float crownsSide = fbm2((p + uSunDir.xz * 1.5) / 8.0);
+			float bump = mix(1.0, 0.8 + 0.7 * (crownsSide - crowns) + 0.25 * crowns, 1.0 - smoothstep(2.0, 8.0, pixel));
+			litter = mix(litter, woods(p) * bump * (0.6 + 0.3 * fbm2(p / 60.0)), seenAbove);
+		}
+		colour = mix(colour, litter, wooded);
+	}
 	// Rock where it is steep; sprayed mortar or grass on the cuttings by the road.
 	// Rock comes through in patches as the ground steepens, and is bare on a cliff.
 	// (On the big mountains only the steepest faces are bare.)
 	float steep = smoothstep(0.27, 0.33, slope - 0.09 * vRange.x + (fbm2(p / 9.0 + h / 12.0) - 0.5) * 0.14);
-	vec3 rock = rockFace(p, h, n, slope, pixel);
-	colour = mix(colour, rock, steep);
+	if (steep > 0.0) colour = mix(colour, rockFace(p, h, n, slope, pixel), steep);
 	float cutting = smoothstep(0.6, 1.6, cut) * (1.0 - smoothstep(14.0, 26.0, road)) * smoothstep(0.25, 0.45, slope);
 	if (cutting > 0.0) {
 		// Sprayed or grassed by stretches, with rounded edges, not by squares of the map.
@@ -223,48 +241,42 @@ void main() {
 		colour = mix(colour, mix(grassed, mortar, sprayed), cutting);
 	}
 	// The verge's weeds and grass beside the road (the gutter is the road's, see roadFragment).
-	vec3 weeds = grassColour(0.5) * 0.85 * (0.8 + 0.35 * fbm2(p * 1.7));
 	float verge = 1.0 - smoothstep(edge, edge + 3.0, road);
-	colour = mix(colour, weeds, verge * (1.0 - steep));
-	// Near by, the ground among the grass's blades: shaded under them, a mat of fine leaves and dead
-	// straws lying every way, bare earth showing in the gaps.
-	float close = (1.0 - smoothstep(0.02, 0.12, pixel)) * (1.0 - steep) * (1.0 - wooded);
-	if (close > 0.0) {
-		vec2 q = p * 14.0;
-		vec2 r = vec2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8);
-		float mat = noise2(q) * 0.5 + noise2(r * vec2(2.5, 0.35)) * 0.3 + noise2(q * 3.1) * 0.2;
-		float straw = smoothstep(0.62, 0.78, noise2(r * vec2(0.3, 3.0) + 5.0)) * (0.35 + 0.65 * uGrassDry);
-		float gap = smoothstep(0.6, 0.85, noise2(p * 3.3 + 9.0)) * (1.0 - 0.5 * uGrassYoung);
-		vec3 among = colour * (0.62 + 0.45 * mat);
-		among = mix(among, vec3(0.55, 0.5, 0.4), straw * 0.6);
-		among = mix(among, vec3(0.4, 0.35, 0.29) * (0.8 + 0.3 * mat), gap * 0.5);
-		colour = mix(colour, among, close);
+	if (verge > 0.0) {
+		vec3 weeds = mix(vergeTurf() * (0.82 + 0.36 * fbm2(p * 1.7)), grass, beyond);
+		colour = mix(colour, weeds, verge * (1.0 - steep));
 	}
+	// Near by, the ground among the grass's blades. (How much of it a pixel covers is worked out from
+	// the view and not from 'p', which would tell every triangle of the ground from the next.)
+	float facing = max(dot(view, n), 0.02);
+	float covers = 0.0008 * distance / facing;
+	float close = matSeen(covers) * (1.0 - steep) * (1.0 - wooded);
+	if (close > 0.0) colour = mix(colour, grassFloor(colour, p, covers), close);
 	// Sand where the sea meets the land, darker where the waves wet it.
 	float sand = smoothstep(0.15, 0.4, sea) * (1.0 - smoothstep(1.5, 3.6, h + (patchy - 0.5) * 1.5)) * (1.0 - steep);
 	vec3 beach = vec3(0.72, 0.68, 0.59) * (0.9 + 0.14 * patchy);
 	beach *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.7, h));
 	colour = mix(colour, beach, sand);
 	// Snow above the season's snow line, or lying everywhere after snowfall; less on steep rock.
-	float line = uSnowLine + (patchy - 0.5) * 220.0;
-	float snowy = max(smoothstep(line - 60.0, line + 60.0, h), uCover * (0.75 + 0.25 * patchy));
-	snowy *= smoothstep(0.35, 0.75, n.y + 0.15);
-	vec3 snowColor = vec3(0.86, 0.87, 0.9);
-	colour = mix(colour, snowColor, snowy);
+	float snowy = snowAt(patchy, h) * smoothstep(0.35, 0.75, n.y + 0.15);
+	colour = mix(colour, snowColour, snowy);
 	colour *= 1.0 - 0.22 * uWet * (1.0 - snowy);
 	// Micro-normal relief on bare rock, cuttings, and soil verges.
 	vec3 dpdx = dFdx(vWorld);
 	vec3 dpdy = dFdy(vWorld);
-	float rockBump = fbm2(p / 2.6 + h / 4.5) * steep;
-	float vergeBump = fbm2(p * 1.4) * verge * 0.45;
-	float cutBump = cutting * (noise2(p * 1.8 + h * 0.7) * 0.6);
+	float rockBump = steep > 0.0 ? fbm2(p / 2.6 + h / 4.5) * steep : 0.0;
+	float vergeBump = verge > 0.0 ? fbm2(p * 1.4) * verge * 0.45 : 0.0;
+	float cutBump = cutting > 0.0 ? cutting * (noise2(p * 1.8 + h * 0.7) * 0.6) : 0.0;
 	float bumps = (rockBump * 0.55 + vergeBump * 0.3 + cutBump * 0.4) * (1.0 - snowy * 0.7);
 	float bumpFade = 1.0 - smoothstep(10.0, 75.0, distance);
-	vec3 shadeN = reliefNormal(n, dpdx, dpdy, dFdx(bumps), dFdy(bumps), 0.28 * bumpFade);
+	vec3 lightN = normalize(mix(n, vec3(0.0, 1.0, 0.0), levelled(road) * smoothstep(0.8, 0.95, n.y)));
+	vec3 shadeN = reliefNormal(lightN, dpdx, dpdy, dFdx(bumps), dFdy(bumps), 0.28 * bumpFade);
 	colour *= lit(shadeN, vWorld);
 	// Less of the sky reaches down into a valley.
 	colour *= 1.0 + 0.3 * vRange.x * (smoothstep(-60.0, 60.0, relief) - 0.7);
 	float sheen = uWet * pow(1.0 - max(dot(view, shadeN), 0.0), 3.0) * 0.4;
+	// Standing grass does not mirror the sky as wet earth does.
+	sheen *= 1.0 - beyond * meadowLook.cover * (1.0 - steep) * (1.0 - wooded);
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.8, sheen * 0.5);
 	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);
 }
@@ -380,6 +392,9 @@ void main() {
 export const roadFragment = /* glsl */ `
 ${common}
 ${place}
+${grassColours}
+${grassFloor}
+${meadow}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vRoad;
@@ -550,6 +565,13 @@ void main() {
 		// The lip: gravel and grit down to the verge.
 		vec2 grit = stones(mat2(0.8, -0.6, 0.6, 0.8) * p, 45.0, pixel);
 		colour = mix(vec3(0.42, 0.4, 0.36), vec3(0.58, 0.56, 0.52), mix(0.3, grit.x, grit.y)) * (0.85 + 0.25 * noise2(p * 4.0));
+		// Grass creeps in over it from the verge, by no straight line.
+		float across = (abs(u) - (u > 0.0 ? ${(HALF + APRON + PAVEMENT + 0.1).toFixed(2)} : ${(HALF + APRON + DITCH + 0.12).toFixed(2)})) / 0.4;
+		float grown = smoothstep(0.25, 0.6, across + 0.9 * (fbm2(p * 5.0) - 0.5));
+		vec3 weeds = vergeTurf();
+		colour = mix(colour, mix(weeds, grassFloor(weeds, p, pixel), matSeen(pixel)), grown);
+		// It is one with the verge's ground, not a bank of its own.
+		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), grown));
 	} else {
 		// The ditch's lids: concrete slabs of 60 cm with their lifting notches; every eighth a
 		// steel grate.

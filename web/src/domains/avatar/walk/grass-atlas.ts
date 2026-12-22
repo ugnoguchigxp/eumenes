@@ -1,184 +1,148 @@
 import {
-	CanvasTexture,
-	DataTexture,
+	ClampToEdgeWrapping,
+	DataArrayTexture,
 	LinearFilter,
 	LinearMipmapLinearFilter,
 	NoColorSpace,
+	RepeatWrapping,
 	RGBAFormat,
 } from "three";
 import { createRandom } from "../backdrop-gl";
+import { flowerPainters } from "./flower-pictures";
+import {
+	type Ctx,
+	drawBlade,
+	drawBroadLeaf,
+	GRASS_FINE,
+	pack,
+	type Painter,
+	TILE,
+} from "./grass-strokes";
+
+type Head = { x: number; y: number; dx: number; dy: number };
 
 /**
- * Procedural 4x2 grass cluster atlas generated once at startup (no external assets).
- * Each 256x256 tile packs lighting and seasonal cues for one turf/weed archetype:
- * - R: blade brightness, root-to-tip AO (0.22..0.98), and subtle central vein contrast
- * - G: hue/dryness variation (0.25 lush young, 0.50 neutral, 0.85 dry straw)
- * - B: accent mask (0.00 grass blade, 0.56 fuzzy plume/foxtail spike, 0.92 flower head)
- * - A: mipmap-safe opaque silhouette anchored past the bottom edge so roots never float
- *
- * Tile layout (row 0 = top half, row 1 = bottom half):
- * 0 dense meadow, 1 airy wild, 2 roadside verge, 3 susuki silver grass,
- * 4 spring dandelion, 5 foxtail, 6 broadleaf roadside weeds, 7 winter stubble
+ * Draws the stalk of a plume or an ear, up to its head, and tells where that is and which way it
+ * points. It is marked as part of the head (B), so that it goes when the head is out of season, and
+ * as dry (G), which the shader draws as a blade.
  */
-export const GRASS_COLS = 4;
-export const GRASS_ROWS = 2;
-const TILE = 256;
-
-const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-const pack = (r: number, g: number, b: number, a = 1) =>
-	`rgba(${clampByte(r * 255)},${clampByte(g * 255)},${clampByte(b * 255)},${a})`;
-
-type Ctx = CanvasRenderingContext2D;
-
-/** Draws a curved, tapering grass blade polygon anchored below y=TILE so roots stay grounded. */
-function drawBlade(
+function drawStalk(
 	ctx: Ctx,
 	x0: number,
 	h: number,
-	wBase: number,
 	lean: number,
 	bend: number,
-	hueG: number,
-	aoBase: number,
-	accentB = 0,
-	yBase = TILE + 6,
-) {
-	const steps = 6;
-	const left: [number, number][] = [];
-	const right: [number, number][] = [];
-	for (let i = 0; i <= steps; i++) {
-		const t = i / steps;
-		const px = x0 + lean * t + bend * t * t;
-		const py = yBase - h * t + Math.abs(bend) * t * t * t * 0.14;
-		const w = wBase * (1 - 0.86 * t ** 1.35);
-		left.push([px - w * 0.5, py]);
-		right.push([px + w * 0.5, py]);
-	}
-	const tipX = x0 + lean + bend;
-	const tipY = yBase - h + Math.abs(bend) * 0.14;
-	const grad = ctx.createLinearGradient(x0, yBase, tipX, tipY);
-	grad.addColorStop(0, pack(aoBase * 0.55, hueG, accentB, 1));
-	grad.addColorStop(0.38, pack(aoBase * 0.84, hueG, accentB, 1));
-	grad.addColorStop(1, pack(Math.min(0.98, aoBase * 1.18), hueG, accentB, 1));
-	ctx.fillStyle = grad;
-	ctx.beginPath();
-	ctx.moveTo(left[0]![0], left[0]![1]);
-	for (let i = 1; i <= steps; i++) ctx.lineTo(left[i]![0], left[i]![1]);
-	for (let i = steps; i >= 0; i--) ctx.lineTo(right[i]![0], right[i]![1]);
-	ctx.closePath();
-	ctx.fill();
-	// Subtle bright central rib for crisp close-up texture.
-	ctx.strokeStyle = pack(Math.min(0.98, aoBase * 1.24), hueG, accentB, 0.35);
-	ctx.lineWidth = Math.max(0.8, wBase * 0.16);
-	ctx.beginPath();
-	ctx.moveTo(x0, yBase);
-	ctx.quadraticCurveTo(x0 + lean * 0.5, yBase - h * 0.5, tipX, tipY + 6);
-	ctx.stroke();
+	accentB: number,
+): Head {
+	drawBlade(ctx, x0, h, 3.8, lean, bend, 0.88, 0.7, accentB);
+	const dx = lean + 2 * bend;
+	const long = Math.hypot(dx, h);
+	return {
+		x: x0 + lean + bend,
+		y: TILE + 6 - h + Math.abs(bend) * 0.14,
+		dx: dx / long,
+		dy: -h / long,
+	};
 }
 
-/** Draws a broad ovate/lobed leaf radiating from the root base. */
-function drawBroadLeaf(
-	ctx: Ctx,
-	x0: number,
-	y0: number,
-	angle: number,
-	len: number,
-	wide: number,
-	hueG: number,
-	ao: number,
-	toothed: boolean,
-) {
-	ctx.save();
-	ctx.translate(x0, y0);
-	ctx.rotate(angle);
-	const grad = ctx.createLinearGradient(0, 0, 0, -len);
-	grad.addColorStop(0, pack(ao * 0.58, hueG, 0, 1));
-	grad.addColorStop(1, pack(Math.min(0.96, ao * 1.08), hueG, 0, 1));
-	ctx.fillStyle = grad;
-	ctx.beginPath();
-	ctx.moveTo(-wide * 0.18, 4);
-	const segs = toothed ? 7 : 5;
-	for (let i = 1; i <= segs; i++) {
-		const t = i / segs;
-		const env = Math.sin(Math.PI * t ** 0.78);
-		const tooth = toothed && i < segs && i % 2 === 1 ? 0.62 : 1.0;
-		ctx.lineTo(-wide * 0.5 * env * tooth, -len * t);
-	}
-	ctx.lineTo(0, -len - 4);
-	for (let i = segs; i >= 1; i--) {
-		const t = i / segs;
-		const env = Math.sin(Math.PI * t ** 0.78);
-		const tooth = toothed && i < segs && i % 2 === 1 ? 0.62 : 1.0;
-		ctx.lineTo(wide * 0.5 * env * tooth, -len * t);
-	}
-	ctx.lineTo(wide * 0.18, 4);
-	ctx.closePath();
-	ctx.fill();
-	ctx.restore();
-}
-
-/** Draws a delicate feathery plume / foxtail spike packed into B ≈ 0.56..0.58. */
-function drawSpike(
+/**
+ * Draws silver grass's plume: long silky branches from the stalk's end, fanning out and drooping to
+ * one side. `open` is how wide, from 0 (closed, as when it has just come out) to 1.
+ */
+function drawPlume(
 	ctx: Ctx,
 	random: () => number,
-	x0: number,
-	h: number,
-	lean: number,
-	bend: number,
-	headLen: number,
-	headWide: number,
-	accentB: number,
-	feathery = false,
+	top: Head,
+	side: number,
+	long: number,
+	open: number,
 ) {
-	drawBlade(ctx, x0, h, 3.2, lean, bend, 0.52, 0.78, 0);
-	const topX = x0 + lean + bend;
-	const topY = TILE + 6 - h + Math.abs(bend) * 0.14;
-	const dx = lean + 2 * bend;
-	const dy = -h;
-	const ang = Math.atan2(dy, dx) + Math.PI / 2;
-	ctx.save();
-	ctx.translate(topX, topY);
-	ctx.rotate(ang);
-	const count = feathery ? 28 : 22;
-	for (let i = 0; i < count; i++) {
-		const t = i / (count - 1);
-		const env = Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.08));
-		const y = t * headLen;
-		const ao = 0.72 + 0.24 * (1 - Math.abs(t - 0.45));
-		ctx.fillStyle = pack(ao, 0.5 + (random() - 0.5) * 0.1, accentB, 1);
-		if (feathery) {
-			const side = i % 2 === 0 ? 1 : -1;
-			const len = headWide * env * (0.65 + random() * 0.55);
-			ctx.strokeStyle = ctx.fillStyle;
-			ctx.lineWidth = 1.6 + random() * 1.1;
+	const branches = 16;
+	ctx.lineCap = "round";
+	for (let k = 0; k < branches; k++) {
+		// From the innermost, which stands on along the stalk, to the outermost, which hangs.
+		const f = k / (branches - 1);
+		const from = 32 * (1 - f) * random();
+		const x0 = top.x + top.dx * from;
+		const y0 = top.y + top.dy * from;
+		const len = long * (0.62 + 0.38 * random()) * (1 - 0.2 * f);
+		const turn = side * (open * (1.05 * f - 0.08) + (random() - 0.5) * 0.2);
+		const dx = top.dx * Math.cos(turn) - top.dy * Math.sin(turn);
+		const dy = top.dx * Math.sin(turn) + top.dy * Math.cos(turn);
+		const x1 = x0 + dx * len * 0.55;
+		const y1 = y0 + dy * len * 0.55;
+		const x2 = x0 + dx * len * 0.9 + side * 0.16 * len;
+		const y2 = y0 + dy * len * 0.9 + len * (0.08 + 0.34 * f * open);
+		const bright = 1 - 0.42 * f + 0.2 * (random() - 0.5);
+		const steps = 12;
+		let x = x0;
+		let y = y0;
+		for (let i = 1; i <= steps; i++) {
+			const t = i / steps;
+			const u = 1 - t;
+			const nx = u * u * x0 + 2 * u * t * x1 + t * t * x2;
+			const ny = u * u * y0 + 2 * u * t * y1 + t * t * y2;
+			// In shade where it leaves the stalk, silvery towards the tip.
+			const lit = bright * (0.34 + 0.66 * Math.min(1, t * 1.5));
+			ctx.strokeStyle = pack(lit, 0.5, 0.56, 1);
+			ctx.lineWidth = 0.35 + 1.15 * Math.sin(Math.PI * (0.04 + 0.82 * t));
 			ctx.beginPath();
-			ctx.moveTo(0, y);
-			ctx.quadraticCurveTo(
-				side * len * 0.55,
-				y - 3 + random() * 6,
-				side * len,
-				y - 10 + random() * 4,
-			);
+			ctx.moveTo(x, y);
+			ctx.lineTo(nx, ny);
 			ctx.stroke();
-		} else {
-			const w = headWide * env * (0.5 + random() * 0.45);
-			ctx.beginPath();
-			ctx.ellipse(
-				(random() - 0.5) * headWide * 0.25,
-				y,
-				Math.max(1.8, w * 0.42),
-				Math.max(2.2, 3.5 + env * 3.5),
-				(random() - 0.5) * 0.4,
-				0,
-				Math.PI * 2,
-			);
-			ctx.fill();
+			// Its silky hairs, standing off either way.
+			if (t > 0.25) {
+				const way = Math.atan2(ny - y, nx - x);
+				ctx.lineWidth = 0.55;
+				for (const off of [-0.55, 0.55]) {
+					const hair = 3 + 2.5 * random();
+					ctx.beginPath();
+					ctx.moveTo(nx, ny);
+					ctx.lineTo(
+						nx + Math.cos(way + off) * hair,
+						ny + Math.sin(way + off) * hair,
+					);
+					ctx.stroke();
+				}
+			}
+			x = nx;
+			y = ny;
 		}
 	}
-	ctx.restore();
 }
 
-/** Draws a round flower / daisy cluster packed into B ≈ 0.90..0.92. */
+/** Draws a foxtail's ear: a nodding bristly brush. */
+function drawEar(ctx: Ctx, random: () => number, top: Head, side: number) {
+	const beads = 20;
+	const long = 32;
+	const start = Math.atan2(top.dy, top.dx);
+	let x = top.x;
+	let y = top.y;
+	ctx.lineCap = "round";
+	for (let i = 0; i < beads; i++) {
+		const t = i / (beads - 1);
+		const along = start + side * 0.95 * t * t;
+		x += (Math.cos(along) * long) / beads;
+		y += (Math.sin(along) * long) / beads;
+		const wide = 3.7 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.14)) ** 0.6;
+		ctx.fillStyle = pack(0.68 + 0.24 * random(), 0.5, 0.58, 1);
+		ctx.beginPath();
+		ctx.ellipse(x, y, 3, Math.max(1.4, wide), along, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.strokeStyle = pack(0.86 + 0.1 * random(), 0.5, 0.58, 0.75);
+		ctx.lineWidth = 1;
+		for (const s of [-1, 1]) {
+			const out = along + s * (0.6 + 0.45 * random());
+			const reach = wide + 4 + 3 * random();
+			ctx.beginPath();
+			ctx.moveTo(x, y);
+			ctx.lineTo(x + Math.cos(out) * reach, y + Math.sin(out) * reach);
+			ctx.stroke();
+		}
+	}
+}
+
+/** Draws a round flower / daisy cluster packed into B ≈ 0.90..0.92, its eye told apart by G. */
 function drawFlowerHead(
 	ctx: Ctx,
 	random: () => number,
@@ -186,26 +150,59 @@ function drawFlowerHead(
 	cy: number,
 	r: number,
 	accentB: number,
+	eyeG = 0.48,
 ) {
-	const petals = 10;
-	for (let i = 0; i < petals; i++) {
-		const a = (i / petals) * Math.PI * 2 + random() * 0.2;
-		const px = cx + Math.cos(a) * r * 0.58;
-		const py = cy + Math.sin(a) * r * 0.58;
-		ctx.fillStyle = pack(0.88 + random() * 0.1, 0.5, accentB, 1);
+	// A daisy has one ring of petals; a dandelion is all petals, ring within ring.
+	const full = accentB > 0.91;
+	const petals = full ? 15 : 12;
+	// Few look straight at us: most are seen aslant, each its own way.
+	ctx.save();
+	ctx.translate(cx, cy);
+	ctx.rotate((random() - 0.5) * 1.2);
+	ctx.scale(1, 0.68 + 0.32 * random());
+	for (const ring of full ? [1, 0.68, 0.4] : [1]) {
+		const far = r * ring;
+		for (let i = 0; i < petals; i++) {
+			const a = ((i + ring) / petals) * Math.PI * 2 + random() * 0.2;
+			const bright = full
+				? 0.42 + 0.42 * ring + random() * 0.14
+				: 0.86 + random() * 0.12;
+			ctx.fillStyle = pack(bright, 0.5, accentB, 1);
+			ctx.beginPath();
+			ctx.ellipse(
+				Math.cos(a) * far * 0.58,
+				Math.sin(a) * far * 0.58,
+				far * 0.44,
+				r * (full ? 0.12 : 0.17),
+				a,
+				0,
+				Math.PI * 2,
+			);
+			ctx.fill();
+		}
+	}
+	if (!full) {
+		ctx.fillStyle = pack(0.72, eyeG, accentB, 1);
 		ctx.beginPath();
-		ctx.ellipse(px, py, r * 0.44, r * 0.24, a, 0, Math.PI * 2);
+		ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
 		ctx.fill();
 	}
-	ctx.fillStyle = pack(0.72, 0.48, accentB, 1);
-	ctx.beginPath();
-	ctx.arc(cx, cy, r * 0.34, 0, Math.PI * 2);
-	ctx.fill();
+	ctx.restore();
 }
+
+/** Where a picture's blades come out of the ground: `tufts` of them, with `under` short blades in all. */
+type Rooting = {
+	tufts: number;
+	under: number;
+	/** How far the tufts lie apart: 1 over the whole picture, less for one plant. */
+	apart: number;
+	random: () => number;
+};
 
 function paintMeadow(
 	ctx: Ctx,
 	random: () => number,
+	rooting: Rooting,
 	count: number,
 	hMin: number,
 	hMax: number,
@@ -213,50 +210,94 @@ function paintMeadow(
 	leanBias = 0,
 	baseHue = 0.45,
 ) {
+	const { tufts, under, apart, random: more } = rooting;
+	const roots = Array.from({ length: tufts }, (_, k) => ({
+		x:
+			TILE / 2 +
+			((k + 0.5 + (more() - 0.5) * 0.5) / tufts - 0.5) * (TILE - 48) * apart,
+		y: TILE + 3 - more() * 14,
+	}));
+	for (let i = 0; i < under; i++) {
+		const root = roots[i % tufts]!;
+		const x = root.x + (more() - 0.5) * 30;
+		drawBlade(
+			ctx,
+			x,
+			38 + more() * 52,
+			3 + more() * 2.5,
+			(x - root.x) * 0.9,
+			(more() - 0.5) * 26,
+			baseHue - 0.08 + (more() - 0.5) * 0.2,
+			0.42 + more() * 0.2,
+			0,
+			root.y - more() * 5,
+		);
+	}
 	for (let i = 0; i < count; i++) {
 		const u = (i + random() * 0.85) / count;
 		const x = 18 + u * (TILE - 36);
 		const h = hMin + random() * (hMax - hMin);
-		const w = 6 + random() * 6.5;
+		const w = 3.2 + 5.8 * random() ** 1.6;
 		const spread = (u - 0.5) * 72 + leanBias;
 		const bend = spread * (0.45 + random() * 0.7) + (random() - 0.5) * 38;
 		const isDry = random() < dryShare;
 		const hueG = isDry
 			? 0.78 + random() * 0.16
 			: baseHue + (random() - 0.5) * 0.26;
-		const ao = 0.48 + (i / count) * 0.34 + random() * 0.1;
-		drawBlade(ctx, x, h, w, spread * 0.4, bend, hueG, Math.min(0.95, ao));
-	}
-}
-
-function paintSusuki(ctx: Ctx, random: () => number) {
-	paintMeadow(ctx, random, 22, 118, 226, 0.2, 12, 0.48);
-	for (let i = 0; i < 4; i++) {
-		const x = 68 + i * 38 + (random() - 0.5) * 16;
-		const lean = (i - 1.5) * 18 + (random() - 0.5) * 16;
-		const bend = lean * 1.1 + (random() - 0.5) * 28;
-		drawSpike(
+		// Some stand forward in the light and some behind, all across the tuft.
+		const ao = 0.52 + more() * 0.32 + random() * 0.1;
+		// From its tuft, its tip where it would be growing straight up.
+		const root = roots[Math.min(tufts - 1, Math.floor(u * tufts))]!;
+		const x0 = root.x + (x - root.x) * 0.45 * apart + (more() - 0.5) * 4;
+		const y0 = root.y - more() * 5;
+		drawBlade(
 			ctx,
-			random,
-			x,
-			216 + random() * 28,
-			lean,
+			x0,
+			h - (TILE + 6 - y0),
+			w,
+			spread * 0.4 + x - x0,
 			bend,
-			64,
-			16,
-			0.56,
-			true,
+			hueG,
+			Math.min(0.95, ao),
+			0,
+			y0,
 		);
 	}
 }
 
-function paintDandelion(ctx: Ctx, random: () => number) {
+function paintSusuki(ctx: Ctx, random: () => number, more: () => number) {
+	for (const [i, high] of [226, 190, 210].entries()) {
+		const x = 64 + i * 50 + (more() - 0.5) * 20;
+		const lean = (i - 1) * 18 + (more() - 0.5) * 14 + 8;
+		const bend = lean * 0.9 + (more() - 0.5) * 20;
+		const h = high - 40 + (more() - 0.5) * 14;
+		const top = drawStalk(ctx, x, h, lean * 0.8, bend * 0.6, 0.56);
+		const long = 46 + more() * 26;
+		const open = [1.1, 0.4, 0.75][i]! + (more() - 0.5) * 0.2;
+		let side = lean < -4 === more() < 0.85 ? -1 : 1;
+		// Never past the picture's edge, where it would be cut off.
+		if (top.x + side * long > TILE - 6 || top.x + side * long < 6) side = -side;
+		drawPlume(ctx, more, top, side, long, open);
+	}
+	const rooting = { tufts: 5, under: 12, apart: 0.75, random: more };
+	paintMeadow(ctx, random, rooting, 34, 112, 208, 0.2, 12, 0.48);
+}
+
+function paintDandelion(ctx: Ctx, random: () => number, more: () => number) {
+	// Some wide open, some opening, one still a bud.
+	for (const [i, wide] of [15, 11, 17, 6, 13].entries()) {
+		const x = 58 + i * 35 + (random() - 0.5) * 14;
+		const h = 78 + random() * 66;
+		const lean = (i - 2) * 11 + (random() - 0.5) * 18;
+		drawBlade(ctx, x, h, 4.5, lean, lean * 0.4, 0.36, 0.78);
+		drawFlowerHead(ctx, random, x + lean * 1.4, TILE + 6 - h, wide, 0.92);
+	}
 	for (let i = 0; i < 6; i++) {
 		const ang = -1.05 + (i / 5) * 2.1 + (random() - 0.5) * 0.16;
 		drawBroadLeaf(
 			ctx,
-			TILE * 0.5 + (random() - 0.5) * 36,
-			TILE + 4,
+			TILE * 0.5 + (random() - 0.5) * 12,
+			TILE - 8,
 			ang,
 			74 + random() * 34,
 			24 + random() * 10,
@@ -265,50 +306,48 @@ function paintDandelion(ctx: Ctx, random: () => number) {
 			true,
 		);
 	}
-	paintMeadow(ctx, random, 14, 70, 146, 0.08, 0, 0.34);
+	const rooting = { tufts: 4, under: 0, apart: 0.45, random: more };
+	paintMeadow(ctx, random, rooting, 18, 70, 146, 0.08, 0, 0.34);
+}
+
+function paintFoxtail(ctx: Ctx, random: () => number, more: () => number) {
 	for (let i = 0; i < 4; i++) {
-		const x = 62 + i * 44 + (random() - 0.5) * 14;
-		const h = 112 + random() * 64;
-		const lean = (i - 1.5) * 14 + (random() - 0.5) * 18;
-		drawBlade(ctx, x, h, 4.5, lean, lean * 0.4, 0.36, 0.78);
+		const x = 64 + i * 42 + (more() - 0.5) * 16;
+		const lean = (i - 1.5) * 16 + (more() - 0.5) * 14;
+		const h = 128 + more() * 64;
+		const top = drawStalk(ctx, x, h, lean, lean * 0.6, 0.58);
+		drawEar(ctx, more, top, lean < 0 ? -1 : 1);
+	}
+	const rooting = { tufts: 5, under: 12, apart: 0.75, random: more };
+	paintMeadow(ctx, random, rooting, 23, 96, 182, 0.16, 0, 0.48);
+}
+
+function paintRoadsideWeeds(
+	ctx: Ctx,
+	random: () => number,
+	more: () => number,
+) {
+	for (let i = 0; i < 5; i++) {
+		const x = 68 + i * 30 + (random() - 0.5) * 18;
+		const h = 108 + random() * 62;
+		const lean = (i - 2) * 11 + (random() - 0.5) * 16;
+		drawBlade(ctx, x, h, 4.0, lean, lean * 0.35, 0.42, 0.78);
 		drawFlowerHead(
 			ctx,
 			random,
-			x + lean * 1.4,
+			x + lean * 1.35,
 			TILE + 6 - h,
-			14 + random() * 5,
-			0.92,
+			7.5 + random() * 3,
+			0.9,
+			0.96,
 		);
 	}
-}
-
-function paintFoxtail(ctx: Ctx, random: () => number) {
-	paintMeadow(ctx, random, 18, 96, 182, 0.16, 0, 0.48);
-	for (let i = 0; i < 4; i++) {
-		const x = 64 + i * 42 + (random() - 0.5) * 16;
-		const lean = (i - 1.5) * 16 + (random() - 0.5) * 14;
-		drawSpike(
-			ctx,
-			random,
-			x,
-			188 + random() * 34,
-			lean,
-			lean * 1.25,
-			38,
-			12,
-			0.58,
-			false,
-		);
-	}
-}
-
-function paintRoadsideWeeds(ctx: Ctx, random: () => number) {
 	for (let i = 0; i < 7; i++) {
 		const ang = -1.1 + (i / 6) * 2.2 + (random() - 0.5) * 0.14;
 		drawBroadLeaf(
 			ctx,
-			TILE * 0.5 + (random() - 0.5) * 58,
-			TILE + 4,
+			TILE * 0.5 + (random() - 0.5) * 16,
+			TILE - 8,
 			ang,
 			80 + random() * 44,
 			28 + random() * 14,
@@ -317,71 +356,95 @@ function paintRoadsideWeeds(ctx: Ctx, random: () => number) {
 			i % 2 === 1,
 		);
 	}
-	paintMeadow(ctx, random, 16, 62, 138, 0.12, 0, 0.42);
-	for (let i = 0; i < 3; i++) {
-		const x = 76 + i * 52 + (random() - 0.5) * 16;
-		const h = 116 + random() * 48;
-		const lean = (i - 1) * 18 + (random() - 0.5) * 14;
-		drawBlade(ctx, x, h, 4.0, lean, lean * 0.35, 0.42, 0.78);
-		drawFlowerHead(
-			ctx,
-			random,
-			x + lean * 1.35,
-			TILE + 6 - h,
-			10 + random() * 4,
-			0.9,
-		);
-	}
+	const rooting = { tufts: 4, under: 0, apart: 0.45, random: more };
+	paintMeadow(ctx, random, rooting, 20, 62, 138, 0.12, 0, 0.42);
 }
 
-const painters: readonly ((ctx: Ctx, random: () => number) => void)[] = [
-	(ctx, r) => paintMeadow(ctx, r, 26, 118, 214, 0.14, 0, 0.44),
-	(ctx, r) => paintMeadow(ctx, r, 22, 132, 232, 0.18, 18, 0.48),
-	(ctx, r) => paintMeadow(ctx, r, 26, 86, 166, 0.1, 0, 0.38),
+const field = (random: () => number): Rooting => ({
+	tufts: 6,
+	apart: 0.85,
+	under: 18,
+	random,
+});
+/**
+ * Procedural grass cluster pictures generated once at startup (no external assets), one layer of an
+ * array texture each. A tile packs lighting and seasonal cues for one turf/weed archetype:
+ * - R: blade brightness, root-to-tip AO (0.22..0.98), and subtle central vein contrast
+ * - G: hue/dryness variation (0.25 lush young, 0.50 neutral, 0.85 dry straw)
+ * - B: accent mask (0.00 grass blade, 0.56 fuzzy plume/foxtail spike, 0.92 flower head)
+ *   Plumes, ears, flowers and their stalks lie behind the blades: out of season the shader takes them
+ *   away, and they must leave no holes in what grows before them
+ * - A: the silhouette. The blades come out of the ground in tufts, at uneven heights just above the
+ *   bottom edge: rooted along the edge itself they would end in one dark straight line
+ *
+ * Colour is stored times its cover (A), so that the small copies for grass far off average the blades
+ * and not the empty picture round them; the shader divides by A where it wants a blade's own value.
+ *
+ * Layers:
+ * 0 dense meadow, 1 airy wild, 2 roadside verge, 3 susuki silver grass,
+ * 4 spring dandelion, 5 foxtail, 6 broadleaf roadside weeds, 7 winter stubble,
+ * and from FIRST_FLOWER (./flowers.ts) on, the flowers of the season's beds
+ */
+const painters: readonly Painter[] = [
+	(ctx, r, m) => paintMeadow(ctx, r, field(m), 42, 118, 214, 0.14, 0, 0.44),
+	(ctx, r, m) => paintMeadow(ctx, r, field(m), 36, 132, 232, 0.18, 18, 0.48),
+	(ctx, r, m) => paintMeadow(ctx, r, field(m), 42, 86, 166, 0.1, 0, 0.38),
 	paintSusuki,
 	paintDandelion,
 	paintFoxtail,
 	paintRoadsideWeeds,
-	(ctx, r) => paintMeadow(ctx, r, 20, 48, 116, 0.85, 8, 0.8),
+	(ctx, r, m) => {
+		const rooting = { tufts: 4, under: 0, apart: 0.8, random: m };
+		paintMeadow(ctx, r, rooting, 26, 48, 116, 0.85, 8, 0.8);
+	},
+	...flowerPainters,
 ];
 
-/** Builds the shared 1024x512 procedural grass atlas texture once per walk scene. */
-export function createGrassAtlas(): CanvasTexture | DataTexture {
-	if (typeof document === "undefined") {
-		const tex = new DataTexture(
-			new Uint8Array([180, 128, 0, 255]),
-			1,
-			1,
-			RGBAFormat,
-		);
-		tex.needsUpdate = true;
-		return tex;
-	}
+/** Builds the grass pictures, once per walk scene. */
+export function createGrassAtlas(): DataArrayTexture {
 	const canvas = document.createElement("canvas");
-	canvas.width = TILE * GRASS_COLS;
-	canvas.height = TILE * GRASS_ROWS;
-	const ctx = canvas.getContext("2d")!;
-	ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-	for (let i = 0; i < painters.length; i++) {
-		const col = i % GRASS_COLS;
-		const row = Math.floor(i / GRASS_COLS);
-		const random = createRandom(4100 + i * 97);
+	const side = TILE * GRASS_FINE;
+	canvas.width = side;
+	canvas.height = side;
+	const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+	const row = side * 4;
+	const data = new Uint8Array(row * side * painters.length);
+	painters.forEach((paint, layer) => {
+		ctx.clearRect(0, 0, side, side);
 		ctx.save();
-		ctx.beginPath();
-		ctx.rect(col * TILE, row * TILE, TILE, TILE);
-		ctx.clip();
-		ctx.translate(col * TILE, row * TILE);
-		painters[i]!(ctx, random);
+		ctx.scale(GRASS_FINE, GRASS_FINE);
+		paint(
+			ctx,
+			createRandom(4100 + layer * 97),
+			createRandom(7300 + layer * 97),
+		);
 		ctx.restore();
-	}
-
-	const texture = new CanvasTexture(canvas);
+		const picture = ctx.getImageData(0, 0, side, side).data;
+		for (let y = 0; y < side; y++) {
+			// The texture's first row is the foot of the grass.
+			const to = (layer * side + (side - 1 - y)) * row;
+			for (let k = y * row, o = to; o < to + row; k += 4, o += 4) {
+				const cover = picture[k + 3]!;
+				// Most of a picture is empty.
+				if (cover === 0) continue;
+				data[o] = (picture[k]! * cover) / 255 + 0.5;
+				data[o + 1] = (picture[k + 1]! * cover) / 255 + 0.5;
+				data[o + 2] = (picture[k + 2]! * cover) / 255 + 0.5;
+				data[o + 3] = cover;
+			}
+		}
+	});
+	const texture = new DataArrayTexture(data, side, side, painters.length);
+	texture.format = RGBAFormat;
 	texture.colorSpace = NoColorSpace;
-	texture.wrapS = texture.wrapT = 1001; // ClampToEdgeWrapping
+	// Cards far off show their picture more than once, side by side.
+	texture.wrapS = RepeatWrapping;
+	texture.wrapT = ClampToEdgeWrapping;
 	texture.magFilter = LinearFilter;
 	texture.minFilter = LinearMipmapLinearFilter;
 	texture.generateMipmaps = true;
+	// Short cards are squeezed far more upright than across: without this they blur into slabs.
+	texture.anisotropy = 8;
 	texture.needsUpdate = true;
 	return texture;
 }

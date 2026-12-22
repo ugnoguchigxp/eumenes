@@ -543,8 +543,10 @@ function weedsOf(own: RoadPoint[], rel: (p: V) => V) {
 			Grows.crack,
 		],
 		[
-			HALF + APRON + PAVEMENT + 0.04,
-			(p) => right(p) + KERB - 0.01,
+			// On the gravel behind the pavement's edging, clear of it: grass cannot stand in the stone.
+			HALF + APRON + PAVEMENT + 0.16,
+			// (The gravel falls from the edging's foot to the verge, see the lip in `bandsOf`.)
+			(p) => 0.85 * (right(p) - 0.12) - 0.15 * 0.2,
 			0.82,
 			Grows.gravel,
 		],
@@ -567,11 +569,12 @@ function weedsOf(own: RoadPoint[], rel: (p: V) => V) {
 		slots.forEach(([u, lift, likely, grows], slot) => {
 			if (chance(n, slot) > likely) return;
 			const shift = (chance(n, slot + 10) - 0.5) * STEP;
-			const wobble =
-				grows === Grows.gravel ? (chance(n, slot + 20) - 0.5) * 0.3 : 0;
+			// Out on the gravel it strays to either side; behind the edging there is little room to.
+			const room = grows === Grows.crack ? 0 : u > 0 ? 0.06 : 0.3;
+			const wobble = (chance(n, slot + 20) - 0.5) * room;
 			const at = rel([
 				p.x + side[0] * (u + wobble) + ahead[0] * shift,
-				p.y + lift(p),
+				p.y + lift(p) + p.grade * shift,
 				p.z + side[2] * (u + wobble) + ahead[2] * shift,
 			]);
 			place.push(...at, chance(n, slot + 30));

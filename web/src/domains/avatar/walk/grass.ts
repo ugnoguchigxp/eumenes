@@ -1,4 +1,5 @@
 import {
+	Box3,
 	BufferAttribute,
 	BufferGeometry,
 	DataTexture,
@@ -10,9 +11,12 @@ import {
 	RGBAFormat,
 	type Scene,
 	ShaderMaterial,
+	Sphere,
 	FloatType,
 	Vector2,
+	Vector3,
 } from "three";
+import { type Beds, setBeds } from "./flowers";
 import { createGrassAtlas } from "./grass-atlas";
 import {
 	FAR_FIELD,
@@ -27,51 +31,16 @@ import {
 	NEAR_SHIFT,
 	NEAR_SPACING,
 } from "./grass-shaders";
+import { type Season, setSeason } from "./meadow-season";
 import { edgeOf } from "./road";
 import type { Tile } from "./terrain";
 
-export { grassColour } from "./grass-shaders";
-
 /**
- * Grass round the walker using procedural 4x2 card clusters, forward-shifted 2-ring LOD
- * (near 0..31 m + mid-far 15..78 m), and continuous roadside verge patches out to 82 m.
+ * Grass round the walker using procedural card clusters, forward-shifted 2-ring LOD (near 0..31 m +
+ * mid-far from 15 m to 45 m, less where the grass is low), and continuous roadside verge patches as
+ * far. Beyond, the ground alone shows the meadow (./meadow-glsl.ts). As many clumps stand in every
+ * season; only their height, colour and kind change (./meadow-season.ts).
  */
-type Growth = {
-	at: number;
-	height: number;
-	density: number;
-	dry: number;
-	young: number;
-};
-const growth: Growth[] = [
-	{ at: 0, height: 0.05, density: 0.35, dry: 0.85, young: 0 },
-	{ at: 0.45, height: 0.13, density: 0.85, dry: 0.15, young: 1 },
-	{ at: 1, height: 0.32, density: 1, dry: 0, young: 0.5 },
-	{ at: 1.6, height: 0.55, density: 1, dry: 0.05, young: 0 },
-	{ at: 2.2, height: 0.5, density: 1, dry: 0.35, young: 0 },
-	{ at: 2.7, height: 0.42, density: 0.9, dry: 0.8, young: 0 },
-	{ at: 3.2, height: 0.12, density: 0.45, dry: 1, young: 0 },
-	{ at: 3.7, height: 0.05, density: 0.3, dry: 1, young: 0 },
-];
-
-/** The grass at `season` (0 to 4 from the start of March), turning smoothly round the year. */
-export function grassOf(season: number): Omit<Growth, "at"> {
-	const s = ((season % 4) + 4) % 4;
-	let i = growth.length - 1;
-	while (i > 0 && growth[i]!.at > s) i--;
-	const a = growth[i]!;
-	const b = growth[(i + 1) % growth.length]!;
-	const span = (b.at - a.at + 4) % 4 || 4;
-	const t = (((s - a.at + 4) % 4) / span) as number;
-	const e = t * t * (3 - 2 * t);
-	const mix = (x: number, y: number) => x + (y - x) * e;
-	return {
-		height: mix(a.height, b.height),
-		density: mix(a.density, b.density),
-		dry: mix(a.dry, b.dry),
-		young: mix(a.young, b.young),
-	};
-}
 
 /**
  * Builds an instanced grass cluster geometry of `planes` crossed tilted cards with `segments`
@@ -101,7 +70,10 @@ function makeClusterGeometry(planes: number, segments: number) {
 		"position",
 		new BufferAttribute(new Float32Array((card.length / 4) * 3), 3),
 	);
-	geometry.setAttribute("aCard", new BufferAttribute(new Float32Array(card), 4));
+	geometry.setAttribute(
+		"aCard",
+		new BufferAttribute(new Float32Array(card), 4),
+	);
 	geometry.setIndex(new BufferAttribute(new Uint32Array(index), 1));
 	return geometry;
 }
@@ -125,7 +97,10 @@ function attachFieldGrid(
 		}
 	}
 	const geometry = new InstancedBufferGeometry();
-	geometry.setAttribute("position", baseCluster.getAttribute("position").clone());
+	geometry.setAttribute(
+		"position",
+		baseCluster.getAttribute("position").clone(),
+	);
 	geometry.setAttribute("aCard", baseCluster.getAttribute("aCard").clone());
 	geometry.setIndex(baseCluster.getIndex()!.clone());
 	geometry.setAttribute("aOffset", new InstancedBufferAttribute(offsets, 2));
@@ -224,7 +199,13 @@ function fillMap(
 }
 
 function makeMapTexture(table: Float32Array) {
-	const map = new DataTexture(table, MAP_CELLS, MAP_CELLS, RGBAFormat, FloatType);
+	const map = new DataTexture(
+		table,
+		MAP_CELLS,
+		MAP_CELLS,
+		RGBAFormat,
+		FloatType,
+	);
 	map.magFilter = NearestFilter;
 	map.minFilter = NearestFilter;
 	map.needsUpdate = true;
@@ -235,7 +216,7 @@ const foldTo = (v: number, period: number) => ((v % period) + period) % period;
 
 export function createGrass(
 	scene: Scene,
-	shared: Record<string, { value: unknown }>,
+	shared: Season & Beds & Record<string, { value: unknown }>,
 ) {
 	const grassAtlas = createGrassAtlas();
 	const nearBase = makeClusterGeometry(3, 2);
@@ -253,9 +234,6 @@ export function createGrass(
 		uGrassAtlas: { value: grassAtlas },
 		uEye: { value: new Vector2() },
 		uForward: { value: new Vector2(1, 0) },
-		uGrassHeight: { value: 0.3 },
-		uGrassDensity: { value: 1 },
-		uSeason: { value: 1 },
 	};
 
 	const nearUniforms = {
@@ -346,12 +324,8 @@ export function createGrass(
 				foldTo(fcz, FAR_FIELD),
 			);
 
-			const grown = grassOf(season);
-			growing.uGrassHeight.value = grown.height;
-			growing.uGrassDensity.value = grown.density;
-			growing.uSeason.value = ((season % 4) + 4) % 4;
-			shared.uGrassDry!.value = grown.dry;
-			shared.uGrassYoung!.value = grown.young;
+			setSeason(shared, season);
+			setBeds(shared, season);
 
 			if (state.nearMissing > 0 || state.farMissing > 0) state.waited++;
 			const retry = state.waited >= 15;
@@ -413,6 +387,7 @@ export function createGrass(
 			state.farMissing = 0;
 			state.waited = 0;
 		},
+		/** A stretch's weeds: at each `place` (x, y, z, seed), as they grow `where` they stand. */
 		weeds(place: Float32Array, where: Float32Array) {
 			if (!where.length) return undefined;
 			const weeds = new InstancedBufferGeometry();
@@ -422,9 +397,14 @@ export function createGrass(
 			weeds.setAttribute("aPlace", new InstancedBufferAttribute(place, 4));
 			weeds.setAttribute("aWhere", new InstancedBufferAttribute(where, 1));
 			weeds.instanceCount = where.length;
-			const mesh = new Mesh(weeds, weedMat);
-			mesh.frustumCulled = false;
-			return mesh;
+			// Round where they stand, with room for the blades themselves in the wind.
+			const box = new Box3();
+			const at = new Vector3();
+			for (let k = 0; k < place.length; k += 4)
+				box.expandByPoint(at.fromArray(place, k));
+			weeds.boundingSphere = box.getBoundingSphere(new Sphere());
+			weeds.boundingSphere.radius += 1.5;
+			return new Mesh(weeds, weedMat);
 		},
 		dispose() {
 			scene.remove(nearMesh, farMesh);
