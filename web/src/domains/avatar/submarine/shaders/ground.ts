@@ -80,9 +80,11 @@ vec3 silty(vec2 p, float footprint) {
 /**
  * A crawler's trail, one in each square of 4 m at the most: a curving groove 5 cm wide (x), the
  * sand it has pushed up along both sides (y). Far off it is as faint as it is narrow beside a
- * picture element, or it would flicker.
+ * picture element, or it would flicker, and farther still it is not worked out.
  */
 vec2 trail(vec2 p, float footprint) {
+	float near = 1.0 - smoothstep(0.05, 0.09, footprint);
+	if (near <= 0.0) return vec2(0.0);
 	vec2 q = p / 4.0;
 	ivec2 cell = ivec2(floor(q));
 	float own = hash2(cell, uSeed + 71u);
@@ -91,10 +93,12 @@ vec2 trail(vec2 p, float footprint) {
 	at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * at;
 	float reach = mix(0.6, 1.4, hash2(cell, uSeed + 74u));
 	float curve = (hash2(cell, uSeed + 79u) - 0.5) * 0.7;
-	// It wanders as it goes: an arc, and the small turns of one feeling its way.
-	float off = abs(at.y - curve * at.x * at.x + 0.28 * curve - 0.22 * (noise2(vec2(at.x * 2.1, own * 90.0), uSeed + 72u) - 0.5));
-	float shown = (1.0 - smoothstep(reach * 0.6, reach, abs(at.x))) * min(1.0, 0.08 / footprint);
 	float soft = 0.006 + 0.5 * footprint;
+	float arc = at.y - curve * at.x * at.x + 0.28 * curve;
+	if (abs(at.x) >= reach || abs(arc) > 0.19 + soft) return vec2(0.0);
+	// It wanders as it goes: an arc, and the small turns of one feeling its way.
+	float off = abs(arc - 0.22 * (noise2(vec2(at.x * 2.1, own * 90.0), uSeed + 72u) - 0.5));
+	float shown = (1.0 - smoothstep(reach * 0.6, reach, abs(at.x))) * min(1.0, 0.08 / footprint) * near;
 	float groove = 1.0 - smoothstep(0.025 - soft, 0.025 + soft, off);
 	float rim = smoothstep(0.02, 0.035 + soft, off) * (1.0 - smoothstep(0.045, 0.075 + soft, off));
 	return vec2(groove, rim) * shown;
@@ -115,7 +119,7 @@ vec3 burrow(vec2 p) {
 	at += (vec2(noise2(p * 11.0, uSeed + 81u), noise2(p * 11.0, uSeed + 82u)) - 0.5) * size * 0.6;
 	float r = length(at) / size;
 	if (r >= 1.0) return vec3(0.0);
-	float open = step(0.45, fract(own * 217.3)) * (1.0 - smoothstep(0.1, 0.1 + 0.18 * fract(own * 33.1), r));
+	float open = step(0.45, fract(own * 217.3)) * (1.0 - smoothstep(0.1, 0.11 + 0.17 * fract(own * 33.1), r));
 	return vec3(open, at / size * (-2.3 * (1.0 - r * r)));
 }
 /** A stone too small to be a part of its own: how much of one is here, the shade it throws about its foot, its own number, and how its sides fall. */
@@ -151,8 +155,11 @@ vec3 rough(vec2 p, float footprint) {
 void main() {
 	if (uBreach > 0.5 && aboveLine(vWorld - uEye) > 0.0) discard;
 	vec2 p = vWorld.xz;
-	vec2 dx = dFdx(p);
-	vec2 dy = dFdy(p);
+	// Read here, before any branch.
+	vec3 worldX = dFdx(vWorld);
+	vec3 worldY = dFdy(vWorld);
+	vec2 dx = worldX.xz;
+	vec2 dy = worldY.xz;
 	float footprint = max(length(dx), length(dy));
 	vec4 hill = vFloor.z > 0.0 ? massifs(p, dx, dy) * vFloor.z : vec4(0.0);
 	vec2 slope = vFloor.xy + hill.yz;
@@ -171,7 +178,8 @@ void main() {
 	vec3 silt = bare < 1.0 ? silty(p, footprint) : vec3(0.0);
 	// What lives in the sand and the mud leaves its marks where it lies flat.
 	float soft = (1.0 - bare) * lies;
-	vec3 heap = soft > 0.0 ? burrow(p) * soft * shows(0.3, footprint) : vec3(0.0);
+	// (Past 'shows' there is nothing left of a heap.)
+	vec3 heap = soft > 0.0 && footprint < 0.126 ? burrow(p) * soft * shows(0.3, footprint) : vec3(0.0);
 	vec2 crawled = soft > 0.0 ? trail(p, footprint) * soft : vec2(0.0);
 	silt.yz += heap.yz;
 	bend = mix(vec3(silt.y, 0.0, silt.z), bend, bare);
@@ -205,14 +213,16 @@ void main() {
 	rock *= 1.0 - 0.5 * smoothstep(0.72, 0.97, ledge) * stands;
 	rn = normalize(rn + vec3(0.0, 0.55 * (1.0 - smoothstep(0.0, 0.16, ledge)) - 0.35 * smoothstep(0.72, 0.97, ledge), 0.0) * stands);
 	// Grown over as the parts are: thickest and brightest where the sun reaches, sparse in the deep.
-	if (bare > 0.0) {
+	if (bare > 0.03) {
 		// The face it is read on, the choice frayed by the rock's own roughness.
-		vec2 at = lies + 0.6 * (height - 0.5) > 0.5 ? p : acrossX ? vWorld.zy : vWorld.xy;
+		bool flatly = lies + 0.6 * (height - 0.5) > 0.5;
+		vec2 at = flatly ? p : acrossX ? vWorld.zy : vWorld.xy;
+		mat2 along = flatly ? mat2(dx, dy) : acrossX ? mat2(worldX.zy, worldY.zy) : mat2(worldX.xy, worldY.xy);
 		float depth = down + 24.0 * (height - 0.5);
 		float amount = depth < 45.0 ? 0.8 : depth < 200.0 ? 0.5 : 0.3;
 		float skin = depth < 45.0 ? ${Skin.shallow.toFixed(1)} : depth < 200.0 ? ${Skin.sponge.toFixed(1)} : ${Skin.deep.toFixed(1)};
 		vec3 on = rn;
-		rock = skinned(rock, on, at, amount, skin, down, max(length(dFdx(vWorld)), length(dFdy(vWorld))));
+		rock = skinned(rock, on, at, amount, skin, down, mat2x3(worldX, worldY), along);
 		rn = normalize(mix(rn, on, bare));
 	}
 	vec3 albedo = mix(sand, rock, bare);

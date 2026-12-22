@@ -67,7 +67,7 @@ export type TuftForm = (typeof tuftForms)[number];
 
 /**
  * What a part's surface is covered with, or made of: growth of the bright water, of the dusk, of
- * the deep and about hot vents; then a coral's mazes, its polyps with pale tips, a sponge's pores.
+ * the deep and about hot vents; then a coral's mazes, its polyps, a sponge's pores.
  */
 export const Skin = {
 	plain: 0,
@@ -115,6 +115,9 @@ export type Site = {
 	gardens: readonly Garden[];
 	footprint: Footprint;
 };
+
+/** What lies and grows along the way over the floor, by tiles of this many metres a side. */
+export const TILE = 32;
 
 /** Metres from the eye beyond which a part is drawn as its far shape. */
 export const FAR = 48;

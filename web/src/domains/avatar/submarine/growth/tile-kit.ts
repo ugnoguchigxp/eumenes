@@ -20,6 +20,8 @@ export const BESIDE = 6;
 export const UNDER = 2.5;
 /** A thing that would have to shrink below this share of itself to keep under is left out. */
 const SMALLEST = 0.45;
+/** Metres of height below which a tuft cannot reach the craft, near as this comes to the floor. */
+const LOW = 0.7;
 
 /** Ochre, olive, dull rose, grey violet, grey green and rust. */
 export const corals: readonly Rgb[] = [
@@ -148,16 +150,22 @@ export class Planting {
 		return true;
 	}
 
+	/** Puts a tuft down; tall weed too is kept under the craft's way (kelp stands clear of it aside). */
 	tuft(
 		form: TuftForm,
 		at: readonly [number, number, number],
 		size: number,
 		yaw = this.next() * Math.PI * 2,
 	) {
+		const high =
+			size < LOW || form === "kelp"
+				? size
+				: Math.min(size, this.ceiling(at[0], at[2], size / 2) - at[1]);
+		if (high < size * SMALLEST) return;
 		this.tufts.push({
 			form,
 			at: [at[0], at[1], at[2]],
-			size,
+			size: high,
 			yaw,
 			look: Math.floor(this.next() * 4),
 			tint: this.next() < 0.5 ? 0 : 1,

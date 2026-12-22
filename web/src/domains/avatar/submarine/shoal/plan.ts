@@ -16,13 +16,20 @@ import type { Haunt } from "../sight-kit";
 /** A shoal of the open water: as it is made, when the craft is level with it, and whether it goes through. */
 export type Passing = { plan: ShoalPlan; level: number; through: boolean };
 
-/** A shoal is there from this far off, metres over the ground, past anything seen. */
-export const THERE = 80;
+/** A shoal is there from this far off, metres, past anything seen. */
+const THERE = 80;
+/** Whether a shoal is there for a craft at `eye`: near it over the ground, and near its depth. */
+export const isThere = (
+	{ at: [x, y, z], half }: ShoalPlan,
+	eye: { x: number; y: number; z: number },
+) =>
+	Math.hypot(x - eye.x, z - eye.z) < THERE &&
+	Math.abs(y - eye.y) < THERE + half[1];
 /** The most fish of the open water there at once: a shoal the craft goes through, and one beside it. */
 export const MOST = 4000;
 /** Two shoals met within so many seconds may be there at once. */
 const BESIDE = (2 * THERE) / CRUISE;
-/** No longer than this without a living thing in sight, seconds. */
+/** No longer than this between the great shoals, the animals and the sight, seconds (small companies fill what is left: ./company.ts). */
 const EMPTY = 26;
 /** How long before and after the craft is level with it a shoal is in sight. */
 const COMES = 9;

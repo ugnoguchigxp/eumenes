@@ -1,14 +1,11 @@
 import { random } from "../noise";
 import type { Part } from "../parts";
 import { growGarden } from "./garden-grow";
-import type { Site, Tile, Tuft } from "./kinds";
+import { TILE, type Site, type Tile, type Tuft } from "./kinds";
 import { readTile } from "./tile-ground";
 import { Planting } from "./tile-kit";
 import { people } from "./tile-life";
 import { strew } from "./tile-stones";
-
-/** What lies and grows along the way over the floor, by tiles of this many metres a side. */
-export const TILE = 32;
 
 /** No more of either than this to a tile. */
 const PARTS = 400;

@@ -14,12 +14,14 @@ import {
 	stoneShapeNames,
 	type StoneShape,
 	type Tile,
+	TILE,
 } from "../submarine/growth/kinds";
-import { meadowGlsl, spotAt } from "../submarine/growth/habitat";
+import { onLava } from "../submarine/growth/garden";
+import { meadowAt, meadowGlsl, spotAt } from "../submarine/growth/habitat";
 import { outcropHeight } from "../submarine/growth/outcrop";
 import { gardenHaunts, siteOf } from "../submarine/growth/site";
 import { stoneGeometries } from "../submarine/growth/stones";
-import { buildTile, TILE } from "../submarine/growth/tile";
+import { buildTile } from "../submarine/growth/tile";
 import { poseAt } from "../submarine/journey";
 import { random } from "../submarine/noise";
 import type { Part } from "../submarine/parts";
@@ -79,19 +81,26 @@ function* over(dive: Dive, step: number) {
 	}
 }
 
-test("the same dive plants the same again, within its numbers to a tile", () => {
-	for (const dive of dives(7, 8)) {
+test("the same dive plants the same again, and seldom more than a tile holds", () => {
+	let tiles = 0;
+	let partsFull = 0;
+	let tuftsFull = 0;
+	for (const dive of [...dives(7, 8), ...dives(11, 8), ...dives(23, 8)]) {
 		const one = ready(dive);
 		const two = ready(dive);
 		for (const { pose } of over(dive, 12)) {
 			const [ix, iz] = [Math.floor(pose.x / TILE), Math.floor(pose.z / TILE)];
-			const tile = one.tile(ix, iz);
-			expect(two.tile(ix, iz)).toEqual(tile);
-			expect(tile.parts.length).toBeLessThanOrEqual(400);
-			expect(tile.tufts.length).toBeLessThanOrEqual(3000);
-			for (const part of tile.parts)
+			expect(two.tile(ix, iz)).toEqual(one.tile(ix, iz));
+			one.about(pose.x, pose.z);
+		}
+		for (const { parts, tufts } of one.made.values()) {
+			tiles++;
+			// What is over is cut to 400 parts and 3,000 tufts, so a full tile has lost some.
+			if (parts.length >= 399) partsFull++;
+			if (tufts.length >= 2999) tuftsFull++;
+			for (const part of parts)
 				expect(part.matrix.every(Number.isFinite)).toBe(true);
-			for (const tuft of tile.tufts) {
+			for (const tuft of tufts) {
 				expect([...tuft.at, tuft.size, tuft.yaw].every(Number.isFinite)).toBe(
 					true,
 				);
@@ -99,6 +108,9 @@ test("the same dive plants the same again, within its numbers to a tile", () => 
 			}
 		}
 	}
+	expect(tiles).toBeGreaterThan(500);
+	expect(partsFull).toBe(0);
+	expect(tuftsFull / tiles).toBeLessThanOrEqual(0.02);
 }, 60_000);
 
 /*
@@ -173,13 +185,34 @@ test("by the way there is enough that lives, at every depth", () => {
 
 test("nothing that keeps still by the way stands up into it", () => {
 	const hits: string[] = [];
+	let parted = 0;
+	let tufted = 0;
 	const corner = new Vector3();
 	const centred = new Set(["ring", "knob"]);
 	for (const dive of dives(13, 24)) {
 		const { about, made } = ready(dive);
 		for (const { pose } of over(dive, 6)) about(pose.x, pose.z);
 		const p = dive.path;
-		for (const [key, { parts }] of made)
+		/** The craft's lowest height within 6 m of a thing that reaches `reach` about (x, z). */
+		const lowest = (x: number, z: number, reach: number) => {
+			let height = Number.POSITIVE_INFINITY;
+			for (let at = 0; at < p.length; at += 6)
+				if (Math.hypot(p[at]! - x, p[at + 2]! - z) - reach < 6)
+					height = Math.min(height, p[at + 1]!);
+			return height;
+		};
+		for (const [key, { parts, tufts }] of made) {
+			// (The craft's way is told at steps of it here: as for the parts, a little short of 2.5 m.)
+			for (const { form, at, size } of tufts) {
+				const height = lowest(at[0], at[2], 0);
+				if (height === Number.POSITIVE_INFINITY) continue;
+				tufted++;
+				const top = at[1] + (form === "brittle" ? 0 : size);
+				if (top > height - 2.4)
+					hits.push(
+						`${dive.index} ${key} ${form} ${(height - top).toFixed(1)}`,
+					);
+			}
 			for (const part of parts) {
 				const m = new Matrix4().fromArray(part.matrix);
 				const [x, z] = [part.matrix[12]!, part.matrix[14]!];
@@ -188,11 +221,9 @@ test("nothing that keeps still by the way stands up into it", () => {
 						corner.setFromMatrixColumn(m, 0).length(),
 						corner.setFromMatrixColumn(m, 2).length(),
 					) / 2;
-				let height = Number.POSITIVE_INFINITY;
-				for (let at = 0; at < p.length; at += 6)
-					if (Math.hypot(p[at]! - x, p[at + 2]! - z) - reach < 6)
-						height = Math.min(height, p[at + 1]!);
+				const height = lowest(x, z, reach);
 				if (height === Number.POSITIVE_INFINITY) continue;
+				parted++;
 				const low = centred.has(part.shape) ? -0.5 : 0;
 				// The middle of its top.
 				const top = corner.set(0, low + 1, 0).applyMatrix4(m).y;
@@ -201,7 +232,10 @@ test("nothing that keeps still by the way stands up into it", () => {
 						`${dive.index} ${key} ${part.shape} ${(height - top).toFixed(1)}`,
 					);
 			}
+		}
 	}
+	expect(parted).toBeGreaterThan(3000);
+	expect(tufted).toBeGreaterThan(10_000);
 	expect(hits.slice(0, 6)).toEqual([]);
 }, 120_000);
 
@@ -216,14 +250,9 @@ test("every colony has its foot on the floor, on an outcrop or on a stone", () =
 	const local = new Vector3();
 	const floating: string[] = [];
 	const shapes = new Set<string>(growthShapeNames);
-	const supports = new Set<string>([
-		...stoneShapeNames,
-		"mound",
-		"stack",
-		"box",
-		"cylinder",
-		"fluted",
-	]);
+	const supports = new Set<string>([...stoneShapeNames, "mound", "stack"]);
+	/** What is left of people's things, which carries barnacles. */
+	const remains = new Set<string>(["box", "cylinder", "fluted"]);
 	let checked = 0;
 	let raised = 0;
 	for (const dive of [...dives(7, 6), ...dives(23, 6)]) {
@@ -233,7 +262,7 @@ test("every colony has its foot on the floor, on an outcrop or on a stone", () =
 		/** What may hold a thing up, by squares of the map. */
 		const near = new Map<string, Part[]>();
 		for (const part of all) {
-			if (!supports.has(part.shape)) continue;
+			if (!supports.has(part.shape) && !remains.has(part.shape)) continue;
 			const key = `${Math.floor(part.matrix[12]! / 8)},${Math.floor(part.matrix[14]! / 8)}`;
 			near.set(key, [...(near.get(key) ?? []), part]);
 		}
@@ -273,8 +302,12 @@ test("every colony has its foot on the floor, on an outcrop or on a stone", () =
 					const top = local.setY(high).applyMatrix4(m).y;
 					return high > 0 && Math.abs(top - y) <= 0.15;
 				});
-			// What is left of people's things carries its barnacles too.
-			const relic = held(["box", "cylinder", "fluted"], x, z).length > 0;
+			// (A column lies up to 5 m long, so its barnacles may be that far from its middle.)
+			const relic =
+				part.shape === "barnacles" &&
+				held([...remains], x, z).some(
+					(m) => Math.hypot(m.elements[12]! - x, m.elements[14]! - z) < 5,
+				);
 			if (![...supports].some((kind) => on(kind as Part["shape"])) && !relic)
 				floating.push(
 					`${part.shape} ${(y - floorAt(dive.floor, x, z)).toFixed(2)} at ${Math.round(x)},${Math.round(z)}`,
@@ -288,65 +321,128 @@ test("every colony has its foot on the floor, on an outcrop or on a stone", () =
 
 test("gardens follow one another by the way, each with those who live there", () => {
 	const gaps: number[] = [];
+	const counts: number[] = [];
 	const kinds = new Set<string>();
-	let most = 0;
-	for (const dive of [...dives(7, 9), ...dives(11, 9), ...dives(23, 9)]) {
-		const { site } = ready(dive);
-		most = Math.max(most, site.gardens.length);
-		expect(site.gardens.length).toBeLessThanOrEqual(14);
-		site.gardens.forEach((garden, i) => {
-			kinds.add(garden.kind);
-			const before = site.gardens[i - 1];
-			if (before)
-				gaps.push(
-					Math.hypot(
-						garden.centre[0] - before.centre[0],
-						garden.centre[1] - before.centre[1],
-					),
+	const misplaced: string[] = [];
+	const fish = {
+		coral: "reef",
+		kelp: "bream",
+		grove: "bream",
+		cold: "rattail",
+		sponge: "rattail",
+	};
+	const depths = {
+		coral: [5, 40],
+		kelp: [8, 35],
+		grove: [40, 200],
+		cold: [200, 2000],
+		sponge: [1000, 20_000],
+	};
+	// (Some dives of the fourth seed have room for more gardens than one may have.)
+	for (const seed of [4, 7, 11, 23])
+		for (const dive of dives(seed, 9)) {
+			const { site } = ready(dive);
+			counts.push(site.gardens.length);
+			site.gardens.forEach((garden, i) => {
+				const {
+					kind,
+					centre: [x, z],
+					depth,
+				} = garden;
+				kinds.add(kind);
+				const before = site.gardens[i - 1];
+				if (before)
+					gaps.push(Math.hypot(x - before.centre[0], z - before.centre[1]));
+				let off = Number.POSITIVE_INFINITY;
+				for (let at = 0; at < dive.path.length; at += 6)
+					off = Math.min(
+						off,
+						Math.hypot(dive.path[at]! - x, dive.path[at + 2]! - z),
+					);
+				// Beside the way, all but a kelp forest clear of it; at its depth, off new lava.
+				if (off > 23 || (kind !== "kelp" && off < 7.5))
+					misplaced.push(`${kind} ${off.toFixed(1)} m off`);
+				const [shallowest, deepest] = depths[kind];
+				if (depth < shallowest! || depth > deepest!)
+					misplaced.push(`${kind} ${depth.toFixed(0)} m down`);
+				if (onLava(dive.floor, x, z)) misplaced.push(`${kind} on lava`);
+			});
+			const haunts = gardenHaunts(site);
+			expect(haunts.length).toBe(site.gardens.length);
+			haunts.forEach((haunt, i) => {
+				expect(haunt.fish).toBe(fish[site.gardens[i]!.kind]);
+				expect(haunt.at[1]).toBeGreaterThan(
+					floorAt(dive.floor, haunt.at[0], haunt.at[2]) + 1,
 				);
-		});
-		const haunts = gardenHaunts(site);
-		expect(haunts.length).toBe(site.gardens.length);
-		haunts.forEach((haunt, i) => {
-			const { kind } = site.gardens[i]!;
-			const fish =
-				kind === "coral" ? "reef" : kind === "kelp" ? "bream" : undefined;
-			if (fish) expect(haunt.fish).toBe(fish);
-			expect(haunt.at[1]).toBeGreaterThan(
-				floorAt(dive.floor, haunt.at[0], haunt.at[2]),
-			);
-			expect(haunt.count).toBeGreaterThan(2);
-		});
-	}
+				expect(haunt.count).toBeGreaterThan(2);
+			});
+		}
+	expect(misplaced.slice(0, 6)).toEqual([]);
+	// One every 40 to 70 m of the way; further only where the floor is out of sight or full.
 	gaps.sort((a, b) => a - b);
-	expect(gaps[0]!).toBeGreaterThan(18);
+	expect(gaps[0]!).toBeGreaterThan(38);
 	const middle = gaps[Math.floor(gaps.length / 2)]!;
-	expect(middle).toBeGreaterThan(40);
-	expect(middle).toBeLessThan(75);
-	expect(most).toBeGreaterThanOrEqual(8);
-	expect(kinds).toEqual(new Set(["coral", "kelp", "grove", "cold", "sponge"]));
+	expect(middle).toBeGreaterThan(45);
+	expect(middle).toBeLessThan(70);
+	expect(gaps.filter((gap) => gap > 80).length / gaps.length).toBeLessThan(
+		0.15,
+	);
+	counts.sort((a, b) => a - b);
+	expect(counts[Math.floor(counts.length / 2)]!).toBeGreaterThanOrEqual(6);
+	expect(counts.at(-1)!).toBeGreaterThanOrEqual(8);
+	expect(counts.at(-1)!).toBeLessThanOrEqual(14);
+	expect(kinds).toEqual(new Set(Object.keys(fish)));
 }, 60_000);
 
 test("nothing is planted on the sight's own parts, but right up to them", () => {
+	const open: string[] = [];
+	const planted: string[] = [];
+	const point = new Vector3();
+	let taken = 0;
 	let beside = 0;
 	for (const seed of [4, 9])
 		for (const dive of dives(seed, 8)) {
-			const { site, tile } = ready(dive);
+			const { site, sight, tile } = ready(dive);
+			// The ground under what stands low is taken, out toward its corners.
+			for (const part of sight) {
+				const m = new Matrix4().fromArray(part.matrix);
+				const [x, y, z] = [12, 13, 14].map((i) => part.matrix[i]!);
+				if (y! > floorAt(dive.floor, x!, z!) + 2) continue;
+				for (const [lx, lz] of [
+					[0, 0],
+					[-0.4, -0.4],
+					[0.4, -0.4],
+					[-0.4, 0.4],
+					[0.4, 0.4],
+				] as const) {
+					point.set(lx, 0.25, lz).applyMatrix4(m);
+					taken++;
+					if (!site.footprint.covers(point.x, point.z, 1))
+						open.push(`${part.shape} ${seed}/${dive.index}`);
+				}
+			}
 			const [cx, cz] = dive.sight.centre.map((v) => Math.floor(v / TILE)) as [
 				number,
 				number,
 			];
-			for (let i = -1; i <= 1; i++)
-				for (let j = -1; j <= 1; j++)
-					for (const { matrix: m } of tile(cx + i, cz + j).parts) {
+			// Nothing of the open ground or of a garden stands or grows on what is taken.
+			for (let i = -2; i <= 2; i++)
+				for (let j = -2; j <= 2; j++) {
+					const { parts, tufts } = tile(cx + i, cz + j);
+					for (const { shape, matrix: m } of parts) {
 						const [x, z] = [m[12]!, m[14]!];
-						// (What stands on a boulder or lies by a fallen thing is a step from its middle.)
-						if (!site.footprint.covers(x, z, 0)) {
-							if (site.footprint.covers(x, z, 3)) beside++;
-						} else
-							expect(site.footprint.covers(x, z, 0) && m[0]! > 3).toBe(false);
+						if (site.footprint.covers(x, z, 0))
+							planted.push(`${shape} ${seed}/${dive.index}`);
+						else if (site.footprint.covers(x, z, 3)) beside++;
 					}
+					for (const { form, at } of tufts)
+						if (site.footprint.covers(at[0], at[2], 0))
+							planted.push(`${form} ${seed}/${dive.index}`);
+				}
 		}
+	expect(taken).toBeGreaterThan(1000);
+	expect(open.slice(0, 6)).toEqual([]);
+	expect(planted.slice(0, 6)).toEqual([]);
 	expect(beside).toBeGreaterThan(200);
 }, 60_000);
 
@@ -376,6 +472,7 @@ test("sea grass takes about two fifths of the sunlit sand, by the same rule as t
 		"smoothstep(0.5000, 0.6000",
 		"smoothstep(3.0000, 6.0000, down)",
 		"smoothstep(28.0000, 40.0000, down)",
+		"* lies;",
 	])
 		expect(meadowGlsl).toContain(part);
 }, 60_000);
@@ -383,6 +480,9 @@ test("sea grass takes about two fifths of the sunlit sand, by the same rule as t
 test("sea grass stands in clumps, thick in the heart of a meadow and alike from one to the next", () => {
 	const near: number[] = [];
 	const steps: number[] = [];
+	const clumping: number[] = [];
+	let sown = 0;
+	let astray = 0;
 	for (const dive of [...dives(7, 6), ...dives(11, 6), ...dives(23, 6)]) {
 		const { about, site } = ready(dive);
 		for (const { pose, floor } of over(dive, 8)) {
@@ -390,6 +490,14 @@ test("sea grass stands in clumps, thick in the heart of a meadow and alike from 
 			const blades = about(pose.x, pose.z)
 				.flatMap((tile) => tile.tufts)
 				.filter((tuft) => tuft.form === "blades");
+			for (const { at, size } of blades) {
+				expect(size).toBeGreaterThanOrEqual(0.25);
+				expect(size).toBeLessThanOrEqual(0.7);
+				sown++;
+				const down = -floorAt(dive.floor, at[0], at[2]);
+				const seed = dive.floor.to.seed;
+				if (meadowAt(at[0], at[2], seed, down, 1) < 0.01) astray++;
+			}
 			for (const [ahead, aside] of [
 				[6, -6],
 				[10, 0],
@@ -411,6 +519,18 @@ test("sea grass stands in clumps, thick in the heart of a meadow and alike from 
 					({ at }) => Math.abs(at[0] - x) < 2 && Math.abs(at[2] - z) < 2,
 				);
 				near.push(here.length / 16);
+				// How unevenly they stand over squares of half a metre: 1 if strewn at random.
+				const squares = Array.from({ length: 64 }, () => 0);
+				for (const { at } of here) {
+					const [i, j] = [at[0] - x, at[2] - z].map((d) =>
+						Math.min(7, Math.floor((d + 2) * 2)),
+					) as [number, number];
+					squares[i * 8 + j]!++;
+				}
+				const each = here.length / 64;
+				clumping.push(
+					squares.reduce((sum, n) => sum + (n - each) ** 2, 0) / 64 / each,
+				);
 				for (const one of here.slice(0, 12))
 					for (const other of here)
 						if (
@@ -419,15 +539,14 @@ test("sea grass stands in clumps, thick in the heart of a meadow and alike from 
 						)
 							steps.push(Math.abs(other.size - one.size));
 			}
-			for (const { size } of blades) {
-				expect(size).toBeGreaterThanOrEqual(0.25);
-				expect(size).toBeLessThanOrEqual(0.7);
-			}
 		}
 	}
 	const mean = (list: number[]) =>
 		list.reduce((a, b) => a + b, 0) / list.length;
 	expect(near.length).toBeGreaterThan(10);
-	expect(mean(near)).toBeGreaterThanOrEqual(2.5);
-	expect(mean(steps)).toBeLessThan(0.08);
+	expect(mean(near)).toBeGreaterThanOrEqual(3.5);
+	expect(mean(clumping)).toBeGreaterThan(1.3);
+	expect(mean(steps)).toBeLessThan(0.06);
+	// Only where the floor is coloured as meadow, but for a clump's rim.
+	expect(astray / sown).toBeLessThan(0.001);
 }, 60_000);

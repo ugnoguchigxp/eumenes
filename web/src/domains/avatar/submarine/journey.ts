@@ -22,6 +22,15 @@ import { seaLayout } from "./relief";
 const LEAN = 3;
 const LEAN_MOST = 0.14;
 
+/** Of each dive, the one worked out to come after it. */
+const following = new WeakMap<Dive, Dive>();
+/** The dive to come after `dive`, once it has been worked out (`prepare`, a while before). */
+export const nextOf = (dive: Dive) => following.get(dive);
+
+/** Whether the one floor goes on from a dive to the next: not once the boat has come up between them. */
+export const goesOn = (before: Dive, after: Dive) =>
+	after.floor.from === before.sight.ground;
+
 export function createJourney(seed: number) {
 	const layout = seaLayout(seed);
 	/** Where in a round it begins: a voyage may start in the shallows or over the deep. */
@@ -112,6 +121,8 @@ export function createJourney(seed: number) {
 				starts[i + 1] = dives[i]!.next;
 			}
 			const dive = dives[i]!;
+			const before = dives[i - 1];
+			if (before) following.set(before, dive);
 			if (t < dive.end) {
 				// Old dives' paths are let go; their starts are kept to make them again.
 				for (let j = 0; j < i - 2; j++)
@@ -134,6 +145,8 @@ export function createJourney(seed: number) {
 		while (chosen.length && chosen.at(-1)!.from >= from) chosen.pop();
 		chosen.push({ from, kind });
 		for (const index of calls.keys()) if (index >= from) calls.delete(index);
+		const kept = dives[from - 1];
+		if (kept) following.delete(kept);
 		dives.length = Math.min(dives.length, from);
 		starts.length = Math.min(starts.length, from + 1);
 	}
@@ -153,6 +166,9 @@ export function createJourney(seed: number) {
 	};
 }
 export type Journey = ReturnType<typeof createJourney>;
+
+/** How high the picture before the boat's window is, degrees. */
+export const FOV = 55;
 
 /** Where the boat is and how it looks. */
 export type Pose = {

@@ -41,11 +41,13 @@ type Manner = {
 	sinking: readonly [number, number];
 	bends: number;
 };
+/** Beyond it the floor alone wears the meadow's colour (../shaders/ground.ts). */
+const GRASS = [28, 36] as const;
 const NEAR_ONLY = [40, 48] as const;
 const MIDDLE = [56, 66] as const;
 const ALWAYS = [1e5, 2e5] as const;
 const manners: Record<TuftForm, Manner> = {
-	blades: { sinking: NEAR_ONLY, bends: 0.22 },
+	blades: { sinking: GRASS, bends: 0.22 },
 	turf: { sinking: NEAR_ONLY, bends: 0.15 },
 	ribbon: { sinking: MIDDLE, bends: 0.11 },
 	whips: { sinking: MIDDLE, bends: 0.05 },

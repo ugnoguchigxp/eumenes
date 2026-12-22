@@ -139,19 +139,22 @@ float atRim() {
  * Growth over the part. It is read on the planes of the part's own frame: on the one the face
  * looks most along, and where it looks between two, on both, so that no seam shows on a curve.
  */
-vec3 grownOver(vec3 albedo, inout vec3 n) {
+vec3 grownOver(vec3 albedo, inout vec3 n, mat2x3 world, vec3 skinX, vec3 skinY) {
 	vec3 weight = pow(abs(normalize(vSkinNormal)), vec3(12.0));
 	weight /= weight.x + weight.y + weight.z;
-	float footprint = max(length(dFdx(vSkinAt)), length(dFdy(vSkinAt)));
-	float amount = vCrust.x + (vCrust.y < 2.5 ? 0.5 * atRim() : 0.0);
+	// Living growth gathers at the edges; the mud of the deep lies thinnest there.
+	float amount = vCrust.x;
+	if (vCrust.y < 2.5) amount += 0.5 * atRim();
+	else if (vCrust.y < 3.5 && n.y > 0.7) amount *= 1.0 - 0.6 * atRim();
 	vec3 colour = vec3(0.0);
 	vec3 bent = vec3(0.0);
 	float total = 0.0;
 	for (int k = 0; k < 3; k++) {
 		if (weight[k] < 0.06) continue;
 		vec2 at = k == 0 ? vSkinAt.zy : k == 1 ? vSkinAt.xz : vSkinAt.xy;
+		mat2 along = k == 0 ? mat2(skinX.zy, skinY.zy) : k == 1 ? mat2(skinX.xz, skinY.xz) : mat2(skinX.xy, skinY.xy);
 		vec3 on = n;
-		colour += weight[k] * skinned(albedo, on, at, amount, vCrust.y, -vWorld.y, footprint);
+		colour += weight[k] * skinned(albedo, on, at, amount, vCrust.y, -vWorld.y, world, along);
 		bent += weight[k] * on;
 		total += weight[k];
 	}
@@ -217,7 +220,7 @@ void main() {
 	// Nothing that has lain in the sea is of one even colour.
 	if (glow <= 0.0) albedo *= 0.84 + 0.32 * noise2(vLocal.xz * 2.3 + vLocal.y * vec2(1.7, -1.3), 31u);
 	albedo *= pits;
-	if (vCrust.x > 0.0 && vCrust.y > 0.5) albedo = grownOver(albedo, n);
+	if (vCrust.x > 0.0 && vCrust.y > 0.5) albedo = grownOver(albedo, n, mat2x3(px, py), skinX, skinY);
 	// Silt on what looks up, and little light in the cracks of a heap and at its foot.
 	if (stony) albedo = mix(albedo, vec3(0.4, 0.375, 0.33), 0.2 * smoothstep(0.7, 0.97, n.y)) * vStone.w;
 	vec3 colour = lightWater(albedo, n, vWorld, emit);

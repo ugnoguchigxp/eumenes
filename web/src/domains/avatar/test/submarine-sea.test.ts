@@ -13,10 +13,10 @@ import { mixSeed, random } from "../submarine/noise";
 import { Glow, type Part } from "../submarine/parts";
 import { LAND_SHARE, landAfloat } from "../submarine/scene-frame";
 import { growthGeometries } from "../submarine/growth/forms";
-import { Skin, type TuftForm } from "../submarine/growth/kinds";
+import { Skin, type TuftForm, TILE } from "../submarine/growth/kinds";
 import { outcropHeight } from "../submarine/growth/outcrop";
 import { siteOf } from "../submarine/growth/site";
-import { buildTile, TILE } from "../submarine/growth/tile";
+import { buildTile } from "../submarine/growth/tile";
 import { finerGeometries } from "../submarine/shapes";
 import { buildSight } from "../submarine/sights";
 import { shoalsMet } from "../submarine/shoal/plan";
@@ -72,7 +72,7 @@ test("every animal at its own depths, whales and dolphins every so often", () =>
 	expect(dolphins / list.length).toBeLessThan(0.4);
 });
 
-test("a living thing or the sight is in view all but half a minute at the most, and most dives go right through a shoal", () => {
+test("no more than half a minute lies between the great shoals, the animals and the sight, and most dives go right through a shoal", () => {
 	const seen = new Set<string>();
 	let through = 0;
 	let count = 0;

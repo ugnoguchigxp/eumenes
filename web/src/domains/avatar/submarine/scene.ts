@@ -12,7 +12,7 @@ import { bubbleLayer, bubblesAbout } from "./bubbles";
 import { floorAt } from "./ground";
 import type { Dive, Leg } from "./dive";
 import { drawPictures } from "./growth/cards";
-import { poseAt, type Pose } from "./journey";
+import { FOV, poseAt, type Pose } from "./journey";
 import { bodied, createLife, LIFE_STRIDE } from "./life";
 import type { Optics } from "./optics/optics";
 import { seaStock, setSeaMassif } from "./relief";
@@ -30,7 +30,6 @@ import { createSeaLight } from "./scene-light";
 import { createShoals } from "./shoal/layer";
 import { surfaceLayer } from "./surface";
 
-const FOV = 55;
 /** Milliseconds of making pictures and shapes before the page gets its turn. */
 const MAKING = 8;
 /** One frame of the voyage, as the scene draws it. */
@@ -290,7 +289,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			else {
 				shoals.update({
 					dive,
-					haunts: build.haunts,
+					build,
 					eye,
 					time,
 					step: frame.step,

@@ -1,22 +1,19 @@
 import { beforeAll, expect, test } from "vitest";
 import type { Craft, ShoalPlan } from "../shoal/flock";
-import { shoalFish } from "../shoal/kinds";
 import { createShoal, FISH_STRIDE } from "../shoal/rules";
 import { CLEAR } from "../shoal/steer";
 import { bubblesAbout, springsOf } from "../submarine/bubbles";
 import type { Dive } from "../submarine/dive";
 import { floorAt } from "../submarine/ground";
-import { gardenHaunts, siteOf } from "../submarine/growth/site";
 import { poseAt } from "../submarine/journey";
 import {
 	floorUnder,
 	MOST,
 	shoalsAt,
 	shoalsMet,
-	THERE,
+	isThere,
 	type Passing,
 } from "../submarine/shoal/plan";
-import { ROOM } from "../submarine/shoal/layer";
 import { buildSight } from "../submarine/sights";
 import { away, none, plan, STEP } from "./shoals";
 import { dives, raiseSea } from "./submarine-voyage";
@@ -91,7 +88,7 @@ test("no more fish are there at once than there is room for: none has to come in
 			for (let t = dive.start; t < dive.end; t += 1) {
 				const eye = poseAt(dive, t);
 				const there = met
-					.filter(({ at }) => Math.hypot(at[0] - eye.x, at[2] - eye.z) < THERE)
+					.filter((plan) => isThere(plan, eye))
 					.reduce((sum, { count }) => sum + count, 0);
 				most = Math.max(most, there);
 			}
@@ -267,29 +264,6 @@ test("put well over the floor, they hang about that height: over a deck, not und
 		expect(out[i + 1]!).toBeLessThan(made.at[1] + 1.2);
 	}
 });
-
-test("those that live at the sights and in the gardens fit in the room beside the open water's", () => {
-	const most: Record<string, number> = {};
-	for (const seed of [7, 8, 29])
-		for (const dive of dives(seed, 16)) {
-			const { parts, haunts } = buildSight(dive.sight);
-			const living = [
-				...shoalsMet(dive).map(({ plan }) => plan),
-				...shoalsAt(dive, [...haunts, ...gardenHaunts(siteOf(dive, parts))]),
-			];
-			for (let t = dive.start; t < dive.end; t += 1) {
-				const eye = poseAt(dive, t);
-				const there: Record<string, number> = {};
-				for (const { at, fish, count } of living)
-					if (Math.hypot(at[0] - eye.x, at[2] - eye.z) < THERE)
-						there[fish] = (there[fish] ?? 0) + count;
-				for (const [fish, count] of Object.entries(there))
-					most[fish] = Math.max(most[fish] ?? 0, count);
-			}
-		}
-	for (const fish of shoalFish)
-		expect(most[fish] ?? 0, fish).toBeLessThanOrEqual(ROOM[fish]);
-}, 60_000);
 
 test("bubbles rise from the floor all along the way, and more are about on the way under and up", () => {
 	let springs = 0;

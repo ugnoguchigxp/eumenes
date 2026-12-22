@@ -9,6 +9,7 @@ import {
 	farShape,
 	stoneShapeNames,
 	type StoneShape,
+	TILE,
 } from "../submarine/growth/kinds";
 import { PEBBLE, SMALL } from "../submarine/growth/lay-stone";
 import { siteOf } from "../submarine/growth/site";
@@ -21,7 +22,7 @@ import {
 } from "../submarine/growth/stone-cut";
 import { pileUp } from "../submarine/growth/stone-heap";
 import { FOOT, stoneGeometries, stoneTop } from "../submarine/growth/stones";
-import { buildTile, TILE } from "../submarine/growth/tile";
+import { buildTile } from "../submarine/growth/tile";
 import { Planting } from "../submarine/growth/tile-kit";
 import { strew } from "../submarine/growth/tile-stones";
 import { poseAt } from "../submarine/journey";

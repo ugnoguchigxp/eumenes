@@ -24,7 +24,7 @@ const f = (x: number) => x.toFixed(6);
 const GROWS = Math.log(FAR / NEAR) / SLICES;
 
 /** How much of the lamps' light the water before them turns to the eye, a metre of it. */
-const BEAMS = 0.0017;
+const BEAMS = 0.00102;
 /** None of it this near: a lamp at the eye's side would only grey the picture. */
 const CLEAR = [2, 6] as const;
 /**
@@ -35,14 +35,15 @@ const FADED = 17;
 /**
  * The two swinging spots' beams, the last two lamps, seen as a thin bright core in a faint skirt:
  * the radius of each at the lamp and how much it grows each metre out. The skirt is as wide as the
- * cone of full light (5 degrees), the core a sixth of that: the screen's curve lifts what is faint,
- * and a brighter skirt would read as one broad band.
+ * cone of full light (5 degrees), the core a little over a quarter of that: the screen's curve
+ * lifts what is faint, and a brighter skirt would read as one broad band; a thinner, brighter core
+ * as a cross of two rods where the two meet.
  */
 const SPOTS = LAMPS - 2;
-const CORE = [0.048, 0.013] as const;
+const CORE = [0.06, 0.024] as const;
 const SKIRT = [0.3, 0.087] as const;
 /** The share of the light that is in the core. */
-const CORED = 0.82;
+const CORED = 0.6;
 
 /**
  * `beamAt(way, far)`: the spots' light that the water turns to the eye along `way` as far as `far`

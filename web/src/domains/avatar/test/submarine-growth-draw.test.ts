@@ -9,12 +9,11 @@ import {
 } from "three";
 import { beforeAll, expect, test } from "vitest";
 import { drawPictures, type PictureStock } from "../submarine/growth/cards";
-import { FAR, type TuftForm } from "../submarine/growth/kinds";
+import { FAR, type TuftForm, TILE } from "../submarine/growth/kinds";
 import { createPartLayer, packParts } from "../submarine/growth/parts-layer";
 import { createTufts } from "../submarine/growth/tufts-layer";
 import { gardenHaunts, siteOf } from "../submarine/growth/site";
-import { TILE } from "../submarine/growth/tile";
-import { poseAt } from "../submarine/journey";
+import { createJourney, nextOf, poseAt, type Pose } from "../submarine/journey";
 import { Parts, shapeNames, type ShapeName } from "../submarine/parts";
 import { createSeaFloor } from "../submarine/scene-floor";
 import { buildSight } from "../submarine/sights";
@@ -183,4 +182,107 @@ test("over the floor one tile is made a picture, no mesh made anew; after a jump
 	expect(after.tiles).toBe(25);
 	expect(after.made - before).toBeGreaterThan(9);
 	floor.dispose();
+}, 30_000);
+
+/** Where each thing drawn within 35 m ahead of `eye` stands: parts and tufts, by their mesh. */
+function ahead(scene: Scene, eye: Pose) {
+	const [ux, uz] = [
+		Math.cos(eye.heading + eye.look),
+		Math.sin(eye.heading + eye.look),
+	];
+	const seen = new Set<string>();
+	const take = (mesh: Mesh, at: ArrayLike<number>, from: number) => {
+		const [x, y, z] = [at[from]!, at[from + 1]!, at[from + 2]!];
+		const [dx, dz] = [x - eye.x, z - eye.z];
+		const along = dx * ux + dz * uz;
+		if (
+			along > 1 &&
+			Math.abs(dz * ux - dx * uz) < along &&
+			Math.hypot(dx, y - eye.y, dz) < 35
+		)
+			seen.add(`${mesh.id} ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}`);
+	};
+	for (const mesh of scene.children) {
+		if (!(mesh instanceof Mesh) || !mesh.visible) continue;
+		if (mesh instanceof InstancedMesh)
+			for (let i = 0; i < mesh.count; i++)
+				take(mesh, mesh.instanceMatrix.array, i * 16 + 12);
+		else if (mesh.geometry instanceof InstancedBufferGeometry) {
+			const at = mesh.geometry.getAttribute("aAt");
+			for (let i = 0; i < mesh.geometry.instanceCount; i++)
+				take(mesh, at.array, i * at.itemSize);
+		}
+	}
+	return seen;
+}
+
+test("where one dive gives way to the next over the one floor, what is seen ahead stays", () => {
+	let switches = 0;
+	let things = 0;
+	for (const seed of [7, 11, 23]) {
+		const journey = createJourney(seed);
+		const scene = new Scene();
+		const hills = { uniforms: {}, aim: () => {} };
+		const floor = createSeaFloor(
+			scene,
+			new Scene(),
+			{} as never,
+			hills as never,
+		);
+		floor.plant(pictures);
+		for (const making = floor.grow(); !making.next().done;);
+		let dive = journey.diveAt(0);
+		for (let i = 0; i < 8; i++) {
+			const eye = new Vector3();
+			const show = (now: typeof dive, time: number) => {
+				const pose = poseAt(now, time);
+				floor.show(
+					now,
+					eye.set(pose.x, pose.y, pose.z),
+					true,
+					true,
+					time,
+					false,
+				);
+				return floor.counts.made;
+			};
+			// The next dive is worked out a while before this one ends, as in the voyage.
+			let made = show(dive, dive.end - 25);
+			const next = journey.diveAt(dive.end + 0.01);
+			for (let time = dive.end - 24.75; time < dive.end; time += 0.25) {
+				const now = show(dive, time);
+				expect(now - made).toBeLessThanOrEqual(1);
+				made = now;
+			}
+			if (next.floor.from === dive.sight.ground) {
+				const pose = poseAt(next, next.start);
+				const before = ahead(scene, pose);
+				expect(show(next, next.start + 0.02) - made).toBeLessThanOrEqual(1);
+				const after = ahead(scene, pose);
+				const same = [...after].filter((thing) => before.has(thing)).length;
+				const most = Math.max(before.size, after.size);
+				expect(same).toBeGreaterThanOrEqual(most * 0.98);
+				switches++;
+				things += most;
+			}
+			dive = next;
+		}
+		expect(floor.counts.remade).toBe(0);
+		floor.dispose();
+	}
+	// The comparison is of something: most switches go on over the floor, some past much growth.
+	expect(switches).toBeGreaterThan(12);
+	expect(things).toBeGreaterThan(5000);
+}, 120_000);
+
+test("a dive chosen anew is the one laid ahead", () => {
+	const journey = createJourney(7);
+	const dive = journey.diveAt(0);
+	const known = journey.diveAt(dive.end + 0.01);
+	expect(nextOf(dive)).toBe(known);
+	journey.choose("galleon", 0);
+	expect(nextOf(dive)).toBeUndefined();
+	const anew = journey.diveAt(dive.end + 0.01);
+	expect(nextOf(dive)).toBe(anew);
+	expect(anew).not.toBe(known);
 });

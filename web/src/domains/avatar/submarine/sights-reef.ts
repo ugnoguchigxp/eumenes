@@ -231,11 +231,33 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 				...surface,
 			});
 	};
-	for (let i = 0; i < 10; i++)
-		put("lump", sized(next, 0.35, 0.95) * small, hue(), {
-			skin: next() < 0.5 ? Skin.maze : Skin.polyps,
-			crust: 1,
-		});
+	// Rounded heads in knots of one kind, each let into the rock and leaning on the next.
+	for (let knot = 0; knot < 4; knot++) {
+		const at = spot();
+		if (!at) continue;
+		const colour = hue();
+		const skin = next() < 0.75 ? Skin.maze : Skin.polyps;
+		const [high, deep] = growthProportions.lump;
+		let width = sized(next, 0.5, 1.05) * small;
+		let [x, z] = [at[0], at[2]];
+		for (let i = 2 + Math.floor(next() * 2); i > 0; i--) {
+			const y = faceAt(rock, x, z);
+			if (y !== undefined && y > floor(x, z)) {
+				const tall = width * high * between(next, 0.7, 1);
+				out.put("lump", [x, y - tall * 0.32, z], [width, tall, width * deep], {
+					turn: [next() * 6.3, between(next, -0.15, 0.15), 0],
+					colour: vary(colour, next, 0.06),
+					skin,
+					crust: 1,
+				});
+			}
+			const way = next() * 6.3;
+			const smaller = width * between(next, 0.5, 0.75);
+			x += Math.cos(way) * (width + smaller) * 0.4;
+			z += Math.sin(way) * (width + smaller) * 0.4;
+			width = smaller;
+		}
+	}
 	for (let i = 0; i < 2; i++)
 		put("thicketFar", sized(next, 0.35, 0.8) * small, hue());
 	if (next() < 0.15) put("massive", between(next, 0.7, 1.2) * small, hue());

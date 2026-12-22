@@ -2,7 +2,13 @@ import { SAMPLE, type Dive } from "../dive-plan";
 import { floorAt, type Floor } from "../ground";
 import { mixSeed, random } from "../noise";
 import { spotAt } from "./habitat";
-import type { Footprint, Garden, GardenKind, Way } from "./kinds";
+import {
+	TILE,
+	type Footprint,
+	type Garden,
+	type GardenKind,
+	type Way,
+} from "./kinds";
 import { headingNear } from "./way";
 
 /** Where much grows together by the way of one dive, one garden after another to either side. */
@@ -12,9 +18,16 @@ const APART = [40, 70] as const;
 const ASIDE = [9, 22] as const;
 /** A kelp forest may stand across the way itself; its stalks keep their own distance. */
 const KELP_ASIDE = [0, 22] as const;
-/** No garden so near a dive's start or end along the way: two dives meet there, unseen by each other. */
-const FROM_START = 45;
-const FROM_END = 30;
+/** Metres along the way from a dive's start and to its end before a garden may stand. */
+const FROM_START = 50;
+const FROM_END = 50;
+/**
+ * At either end the floor's tiles pass from one dive to the other, by the side of the line across
+ * the way that their middles lie on; neither knows the other's gardens. A garden keeps this far
+ * beyond its own radius from the line, so that all of it lies in its own dive's tiles: half a
+ * tile's corner, and how far things reach past the radius.
+ */
+const CLEAR = TILE * Math.SQRT1_2 + 2.5;
 /** The floor is out of sight where the craft is higher over it than this. */
 const SEEN = 30;
 const MOST = 14;
@@ -67,6 +80,17 @@ export function planGardens(
 				Math.hypot(p[at]! - p[at - SAMPLE]!, p[at + 2]! - p[at - SAMPLE + 2]!),
 		);
 	const long = along.at(-1)!;
+	/** Each end of the way, and the direction from it into the dive's own side. */
+	const ends = [0, p.length - SAMPLE].map((at) => {
+		const into = at ? -1 : 1;
+		const heading = p[at + 3]!;
+		return [
+			p[at]!,
+			p[at + 2]!,
+			Math.cos(heading) * into,
+			Math.sin(heading) * into,
+		] as const;
+	});
 	const gardens: Garden[] = [];
 	let wanted = FROM_START;
 	let side = next() < 0.5 ? -1 : 1;
@@ -101,6 +125,14 @@ export function planGardens(
 			if (kind === "coral" && (spot.depth < 5 || spot.depth > 40)) continue;
 			// Not on a wall, on new lava, among the sight's own parts or into the last garden.
 			if (spot.slope > 1.2 || onLava(dive.floor, cx, cz)) continue;
+			// Clear of where the tiles pass to another dive's (and alike where it surfaces).
+			if (
+				ends.some(
+					([ex, ez, ux, uz]) =>
+						(cx - ex) * ux + (cz - ez) * uz < radius + CLEAR,
+				)
+			)
+				continue;
 			if (footprint.covers(cx, cz, radius * 0.4)) continue;
 			if (
 				last &&

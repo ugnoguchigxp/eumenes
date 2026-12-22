@@ -5,16 +5,17 @@ import { FISH_STRIDE } from "../../shoal/rules";
 import { createSceneShoals } from "../../shoal/three";
 import type { Dive } from "../dive";
 import { LIFE_STRIDE, type Herd } from "../herd";
-import { poseAt } from "../journey";
+import { goesOn, poseAt } from "../journey";
 import type { Lit } from "../scene-layers";
 import { shoalLight } from "../shaders/shoal";
-import type { Haunt } from "../sight-kit";
+import type { Build } from "../sight-kit";
+import { companiesOf } from "./company";
 import {
 	floorUnder,
 	MOST,
 	shoalsAt,
 	shoalsMet,
-	THERE,
+	isThere,
 	type Passing,
 } from "./plan";
 
@@ -64,7 +65,18 @@ export function createShoals(scene: Scene, shared: Lit) {
 		shoals.put("tuna", swimmers, count);
 		return places;
 	}
-	let known: { dive: Dive; met: Passing[]; homes: ShoalPlan[] } | undefined;
+	let known:
+		| {
+				dive: Dive;
+				met: Passing[];
+				homes: ShoalPlan[];
+				/** Those of the open water, and the small companies as they are worked out. */
+				plans: ShoalPlan[];
+				coming: ReturnType<typeof companiesOf>;
+		  }
+		| undefined;
+	/** Those that live where the dive before went by: still about while they are near. */
+	let left: ShoalPlan[] = [];
 	const speed = new Vector3();
 	return {
 		/**
@@ -73,27 +85,33 @@ export function createShoals(scene: Scene, shared: Lit) {
 		 */
 		update(at: {
 			dive: Dive;
-			haunts: readonly Haunt[];
+			build: Pick<Build, "haunts" | "parts">;
 			eye: Vector3;
 			time: number;
 			step: number;
 			near: boolean;
 			tuna: Herd;
 		}) {
-			const { dive, eye, time, step } = at;
+			const { dive, build, eye, time, step } = at;
 			const hunters = hunt(at.tuna);
-			if (known?.dive !== dive)
-				known = {
-					dive,
-					met: shoalsMet(dive),
-					homes: shoalsAt(dive, at.haunts),
-				};
-			const away = ({ at: [x, , z] }: ShoalPlan) =>
-				Math.hypot(x - eye.x, z - eye.z);
+			if (known?.dive !== dive) {
+				left = known && goesOn(known.dive, dive) ? known.homes : [];
+				const met = shoalsMet(dive);
+				const homes = shoalsAt(dive, build.haunts);
+				const open = met.map(({ plan }) => plan);
+				const coming = companiesOf(dive, [...open, ...homes], build.parts);
+				known = { dive, met, homes, plans: open, coming };
+			}
+			// One company a picture, all of them for a still one.
+			do {
+				const { value } = known.coming.next();
+				if (!value) break;
+				known.plans.push(value);
+			} while (step <= 0);
 			const here = [
-				...known.met.map(({ plan }) => plan),
-				...(at.near ? known.homes : []),
-			].filter((plan) => away(plan) < THERE);
+				...known.plans,
+				...(at.near ? [...known.homes, ...left] : []),
+			].filter((plan) => isThere(plan, eye));
 			const next = poseAt(dive, time + 0.25);
 			const before = poseAt(dive, time - 0.25);
 			speed.set(next.x - before.x, next.y - before.y, next.z - before.z);

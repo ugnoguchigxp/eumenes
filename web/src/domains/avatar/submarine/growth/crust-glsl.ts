@@ -1,12 +1,12 @@
 /**
  * What covers a surface under the sea, or what a coral or sponge is made of, worked out for each
- * picture element from where it lies on its face: barnacles, coralline crusts, turf and sponges in
- * the bright water, sponges in the dusk, sparse white tufts in the deep, bacterial mats by the
- * vents; a coral's mazes or cups, its polyps, a sponge's pores (`Skin` in ./kinds.ts). Nothing is
- * placed, so nothing can stand off a curved hull. A pattern too small to be seen goes to its
- * average colour, or it would flicker.
+ * picture element from where it lies on its face: a living film, barnacles, coralline crusts, turf
+ * and sponges in the bright water, sponges in the dusk, stains, mud and sparse white tufts in the
+ * deep, bacterial mats by the vents; a coral's mazes or cups, its polyps, a sponge's pores
+ * (`Skin` in ./kinds.ts). Nothing is placed, so nothing can stand off a curved hull. A pattern too
+ * small to be seen goes to its average colour, or it would flicker.
  *
- * Uses the shader's `vWorld`, and `hash2` and `noise2` from the noise.
+ * Uses `hash2` and `noise2` from the noise.
  */
 export const crustGlsl = /* glsl */ `
 /** How much of a pattern whose pieces are this many metres across still shows. */
@@ -68,7 +68,7 @@ void barnacled(inout vec3 c, inout vec2 slope, vec2 at, float clump, float footp
 	float mouth = 1.0 - smoothstep(0.16, 0.34 + soft, length(off * vec2(1.0 + 0.7 * s.w, 1.7 - 0.7 * s.w)));
 	// The plates of its wall, seen as streaks running up to the rim.
 	float ribs = noise2(s.yz * 3.6 + s.w * 37.0, 63u);
-	vec3 wall = mix(vec3(0.44, 0.4, 0.3), vec3(0.66, 0.63, 0.53), s.w) * (0.55 + 0.85 * ribs) * (0.8 + 0.2 * smoothstep(1.0, 0.5, s.x));
+	vec3 wall = mix(vec3(0.44, 0.4, 0.3), vec3(0.66, 0.63, 0.53), s.w) * (0.55 + 0.85 * ribs) * (0.8 + 0.2 * (1.0 - smoothstep(0.5, 1.0, s.x)));
 	c = mix(c, mix(wall, vec3(0.23, 0.18, 0.14), mouth), body);
 	slope += s.yz * (s.x > 0.35 ? -1.2 : 0.8) * body;
 }
@@ -80,6 +80,7 @@ void crusted(inout vec3 c, inout vec2 slope, vec2 at, float cover, float footpri
 	float fine = mix(0.5, noise2(mat2(0.8, 0.6, -0.6, 0.8) * at * 38.0, 66u), grownSeen(0.028, footprint));
 	n += 0.14 * (fine - 0.5);
 	float sheet = smoothstep(0.55, 0.6, n) * cover;
+	if (sheet <= 0.0) return;
 	float rim = sheet * (1.0 - smoothstep(0.6, 0.66, n));
 	// Some sheets are of an ochre kind.
 	vec3 kind = mix(colour, vec3(0.55, 0.43, 0.31), smoothstep(0.5, 0.68, noise2(at * 1.9 + 31.0, 67u)));
@@ -101,79 +102,118 @@ void sponged(inout vec3 c, inout vec2 slope, vec2 at, float cover, float footpri
 	c = mix(c * (1.0 + 0.3 * lip), c * 0.3, hole);
 }
 /**
- * The colour of a surface at 'at' metres along its face, grown over as thickly as 'amount' with
- * 'skin' (a quarter over maze: a colony of cups), and 'n' bent as it stands up from the face. 'down': metres under the surface;
- * 'footprint': metres one picture element covers.
+ * A living film over pale stone, or no block would stand anything but clean: olive going brown, the
+ * corallines' mauve under it and in places. Dark wood and steel keep their own. 'up': how far the
+ * face looks up.
  */
-vec3 skinned(vec3 albedo, inout vec3 n, vec2 at, float amount, float skin, float down, float footprint) {
-	// The face's own directions, for the light on what stands up from it: read before any way out.
-	vec3 sx = dFdx(vWorld);
-	vec3 sy = dFdy(vWorld);
-	vec2 ux = dFdx(at);
-	vec2 uy = dFdy(at);
+void filmed(inout vec3 c, vec3 base, float up, vec2 turned, float amount, float fine) {
+	float pale = smoothstep(0.33, 0.52, dot(base, vec3(0.2126, 0.7152, 0.0722)));
+	if (pale <= 0.0) return;
+	float under = smoothstep(0.1, 0.5, -up);
+	// Bent out of true, or the noise's squares show as camouflage.
+	vec3 bend = grainAt(turned * 2.9, 100u);
+	vec2 q = turned + 0.45 * vec2(bend.x - 0.5, noise2(turned * 3.3 + 9.0, 101u) - 0.5) + 0.12 * (fine - 0.5);
+	float patchy = noise2(q * 1.7 + 4.0, 102u) * 0.55 + noise2(mat2(0.6, 0.8, -0.8, 0.6) * q * 4.7, 103u) * 0.45;
+	vec3 film = mix(vec3(0.24, 0.27, 0.13), vec3(0.33, 0.25, 0.14), smoothstep(0.3, 0.7, noise2(q * 1.1 + 23.0, 105u)));
+	film = mix(film, vec3(0.35, 0.25, 0.26), max(under, 0.7 * smoothstep(0.6, 0.85, noise2(q * 2.6 + 41.0, 106u))));
+	float thick = min(1.4 * amount, 1.0) * (0.55 + 0.2 * smoothstep(-0.1, 0.8, up) + 0.15 * under);
+	float lies = thick * (0.45 + 0.95 * smoothstep(0.25, 0.75, patchy)) + 0.8 * max(amount - 0.85, 0.0);
+	c = mix(c, film * (0.7 + 0.6 * fine), pale * min(lies, 0.78));
+}
+/**
+ * Long in the dark, no stone is new: iron and manganese stain its sides, running down from above,
+ * and mud lies thin on what looks up. Strong on pale stone, weak on what is dark already. A little
+ * growth is enough for the whole of it.
+ */
+void aged(inout vec3 c, vec3 base, float up, vec2 at, vec2 turned, float amount, float mottle, float fine) {
+	float pale = smoothstep(0.2, 0.55, dot(base, vec3(0.2126, 0.7152, 0.0722)));
+	float laid = min(3.5 * amount, 1.0);
+	float top = smoothstep(0.45, 0.85, up);
+	vec2 q = turned + 0.4 * (grainAt(turned * 2.6, 107u).x - 0.5);
+	c *= 1.0 - 0.36 * pale * laid;
+	if (top < 1.0) {
+		float run = noise2(vec2(at.x * 4.5 + 0.9 * mottle, at.y * 0.6), 108u);
+		float tone = 0.55 * run + 0.45 * noise2(q * 2.1 + 5.0, 109u) + 0.28 * (fine - 0.5);
+		vec3 stain = mix(vec3(0.18, 0.12, 0.08), vec3(0.09, 0.075, 0.07), smoothstep(0.35, 0.65, noise2(q * 1.3 + 37.0, 110u)));
+		c = mix(c, stain, smoothstep(0.34, 0.72, tone) * (1.0 - top) * laid * (0.2 + 0.56 * pale));
+	}
+	// The mud of the floor about it.
+	if (top > 0.0) {
+		float mud = top * laid * smoothstep(0.12, 0.6, noise2(q * 1.6 + 71.0, 111u) + 0.25 * (fine - 0.5));
+		c = mix(c, vec3(0.222, 0.208, 0.188) * (0.7 + 0.6 * fine), mud * (0.4 + 0.55 * pale));
+	}
+}
+/**
+ * The colour of a surface at 'at' metres along its face, grown over as thickly as 'amount' with
+ * 'skin' (a quarter over maze: a colony of cups), and 'n' bent as it stands up from the face. 'down':
+ * metres under the surface. 'world' and 'along': how the place in the world and 'at' run over the
+ * picture (their dFdx and dFdy). The caller reads them before any branch: within one, neighbouring
+ * picture elements may take other faces, and the difference between them means nothing.
+ */
+vec3 skinned(vec3 albedo, inout vec3 n, vec2 at, float amount, float skin, float down, mat2x3 world, mat2 along) {
 	if (amount <= 0.0 || skin < 0.5) return albedo;
+	// Metres one picture element covers.
+	float footprint = max(length(world[0]), length(world[1]));
 	vec3 c = albedo;
 	vec2 slope = vec2(0.0);
-	// Growth holds together in patches, bare places between them.
 	float mottle = noise2(at * 5.0, 70u);
-	float broad = noise2(at * 0.9, 71u) * 0.65 + noise2(at * 2.3 + 17.0, 72u) * 0.35 + 0.12 * (mottle - 0.5);
-	float grown = smoothstep(0.75 - 0.6 * amount, 0.95 - 0.6 * amount, broad);
 	// Across the grid of the face's own axes, or the noise's squares show.
 	vec2 turned = mat2(0.8, 0.6, -0.6, 0.8) * at;
-	float fine = mix(0.5, noise2(turned * 24.0, 73u), grownSeen(0.042, footprint));
+	float grainy = grownSeen(0.042, footprint);
+	float fine = grainy > 0.0 ? mix(0.5, noise2(turned * 24.0, 73u), grainy) : 0.5;
+	// How much has taken hold here: what grows holds together in patches, bare places between them.
+	float grown = 0.0;
 	if (skin < 4.5) {
+		float broad = noise2(at * 0.9, 71u) * 0.65 + noise2(at * 2.3 + 17.0, 72u) * 0.35 + 0.12 * (mottle - 0.5);
+		grown = smoothstep(0.75 - 0.6 * amount, 0.95 - 0.6 * amount, broad);
 		// Thick in some places, thin in others, metres across.
 		grown *= 0.35 + 0.65 * smoothstep(0.3, 0.66, noise2(turned * 0.4 + 11.0, 99u));
 		// Under all of it a thin film that stains and pits what it lies on.
 		c *= 1.0 - amount * (0.34 * (mottle - 0.45) + 0.3 * (fine - 0.5));
 	}
-	if (skin < 2.5) {
-		// A living film over pale stone, or no block would stand anything but clean: olive going
-		// brown, the corallines' mauve under it and in places. Dark wood and steel keep their own.
-		float pale = smoothstep(0.33, 0.52, dot(albedo, vec3(0.2126, 0.7152, 0.0722)));
-		float under = smoothstep(0.1, 0.5, -n.y);
-		float patchy = noise2(turned * 1.7 + 4.0, 100u) * 0.6 + noise2(turned * 4.7, 101u) * 0.4;
-		vec3 film = mix(vec3(0.24, 0.27, 0.12), vec3(0.34, 0.24, 0.13), smoothstep(0.35, 0.65, noise2(turned * 1.1 + 23.0, 102u)));
-		film = mix(film, vec3(0.37, 0.24, 0.28), max(under, smoothstep(0.66, 0.8, noise2(turned * 2.6 + 41.0, 103u))));
-		float thick = min(1.4 * amount, 1.0) * (0.55 + 0.2 * smoothstep(-0.1, 0.8, n.y) + 0.15 * under);
-		float lies = thick * (0.25 + 1.4 * smoothstep(0.3, 0.7, patchy)) + 0.8 * max(amount - 0.85, 0.0);
-		c = mix(c, film * (0.7 + 0.6 * fine), pale * min(lies, 0.78));
-	}
+	if (skin < 2.5) filmed(c, albedo, n.y, turned, amount, fine);
 	if (skin < 1.5) {
-		float up = smoothstep(0.35, 0.75, n.y);
-		float under = smoothstep(0.15, 0.55, -n.y);
-		crusted(c, slope, at, grown * (1.0 - 0.6 * under), footprint, vec3(0.45, 0.33, 0.34));
-		// Turf on what the light falls on: a ragged olive and brown felt.
-		float felt = up * grown * smoothstep(0.34, 0.6, noise2(at * 1.7 + 0.5 * mottle, 74u) + 0.3 * (fine - 0.5));
-		vec3 turf = mix(vec3(0.3, 0.33, 0.17), vec3(0.42, 0.32, 0.19), smoothstep(0.35, 0.7, noise2(at * 3.3, 75u))) * (0.55 + 0.9 * fine);
-		c = mix(c, turf, felt * 0.92);
-		sponged(c, slope, at, under * grown * smoothstep(0.35, 0.55, noise2(at * 3.1, 76u)), footprint, vec3(0.58, 0.38, 0.19));
-		float clump = grown * smoothstep(0.42, 0.68, noise2(at * 1.7 + 3.0, 77u)) * (1.0 - 0.55 * up);
-		barnacled(c, slope, at, clump, footprint);
+		if (grown > 0.02) {
+			float up = smoothstep(0.35, 0.75, n.y);
+			float under = smoothstep(0.15, 0.55, -n.y);
+			crusted(c, slope, at, grown * (1.0 - 0.6 * under), footprint, vec3(0.45, 0.33, 0.34));
+			// Turf on what the light falls on: a ragged olive and brown felt.
+			float felt = up * grown * smoothstep(0.34, 0.6, noise2(at * 1.7 + 0.5 * mottle, 74u) + 0.3 * (fine - 0.5));
+			vec3 turf = mix(vec3(0.3, 0.33, 0.17), vec3(0.42, 0.32, 0.19), smoothstep(0.35, 0.7, noise2(at * 3.3, 75u))) * (0.55 + 0.9 * fine);
+			c = mix(c, turf, felt * 0.92);
+			sponged(c, slope, at, under * grown * smoothstep(0.35, 0.55, noise2(at * 3.1, 76u)), footprint, vec3(0.58, 0.38, 0.19));
+			float clump = grown * smoothstep(0.42, 0.68, noise2(at * 1.7 + 3.0, 77u)) * (1.0 - 0.55 * up);
+			barnacled(c, slope, at, clump, footprint);
+		}
 	} else if (skin < 2.5) {
-		// Muted toward what they grow on, or they look like spilt paint.
-		float which = noise2(at * 1.9 + 5.0, 78u);
-		vec3 colour = mix(c, which < 0.42 ? vec3(0.56, 0.45, 0.31) : which < 0.6 ? vec3(0.49, 0.35, 0.29) : vec3(0.63, 0.61, 0.56), 0.66);
-		crusted(c, slope, at, grown * 0.8, footprint, vec3(0.52, 0.45, 0.45));
-		sponged(c, slope, at, grown * smoothstep(0.55, 0.63, noise2(turned * 4.2 + 0.8 * mottle, 79u) + 0.16 * (fine - 0.5)), footprint, colour);
-		barnacled(c, slope, at, 0.35 * grown * smoothstep(0.55, 0.75, noise2(at * 1.7 + 3.0, 77u)), footprint);
+		if (grown > 0.02) {
+			// Muted toward what they grow on, or they look like spilt paint.
+			float which = noise2(at * 1.9 + 5.0, 78u);
+			vec3 colour = mix(c, which < 0.42 ? vec3(0.56, 0.45, 0.31) : which < 0.6 ? vec3(0.49, 0.35, 0.29) : vec3(0.63, 0.61, 0.56), 0.66);
+			crusted(c, slope, at, grown * 0.8, footprint, vec3(0.52, 0.45, 0.45));
+			sponged(c, slope, at, grown * smoothstep(0.55, 0.63, noise2(turned * 4.2 + 0.8 * mottle, 79u) + 0.16 * (fine - 0.5)), footprint, colour);
+			barnacled(c, slope, at, 0.35 * grown * smoothstep(0.55, 0.75, noise2(at * 1.7 + 3.0, 77u)), footprint);
+		}
 	} else if (skin < 3.5) {
-		// A thin dark film of the deep; on it flat pale sponges, and small tufts here and there.
-		float film = grown * smoothstep(0.42, 0.66, noise2(at * 1.3, 80u) + 0.35 * (mottle - 0.5));
-		c = mix(c, vec3(0.19, 0.15, 0.12) * (0.55 + 0.9 * fine), film * 0.55);
-		sponged(c, slope, at, 0.8 * grown * smoothstep(0.64, 0.76, noise2(at * 4.6 + 0.8 * mottle, 79u) + 0.3 * (fine - 0.5)), footprint, vec3(0.47, 0.41, 0.34));
-		float clump = grown * smoothstep(0.35, 0.7, noise2(at * 1.9 + 9.0, 81u));
-		float seen = grownSeen(0.11, footprint);
-		c = mix(c, vec3(0.62, 0.6, 0.55), 0.06 * clump * (1.0 - seen));
-		if (seen > 0.0 && clump > 0.02) {
-			vec4 s = settlerAt(at, 0.12, 0.45 * clump, 82u);
-			float ragged = s.x * (1.6 + 1.5 * (noise2(s.yz * 2.6 + s.w * 53.0, 83u) - 0.5) + 0.8 * (fine - 0.5));
-			float tuft = (1.0 - smoothstep(0.35, 1.3, ragged)) * seen;
-			// Its shade on the face, and a hollow at its middle.
-			c *= 1.0 - 0.18 * (1.0 - smoothstep(1.2, 2.0, ragged)) * (1.0 - tuft) * seen;
-			vec3 kind = s.w < 0.55 ? vec3(0.66, 0.63, 0.56) : s.w < 0.8 ? vec3(0.6, 0.47, 0.42) : vec3(0.66, 0.42, 0.27);
-			c = mix(c, kind * (0.55 + 0.5 * smoothstep(0.0, 0.55, ragged)), tuft * 0.9);
-			slope -= s.yz * tuft * 0.8;
+		aged(c, albedo, n.y, at, turned, amount, mottle, fine);
+		if (grown > 0.02) {
+			// A thin dark film of the deep; on it flat pale sponges, and small tufts here and there.
+			float film = grown * smoothstep(0.42, 0.66, noise2(at * 1.3, 80u) + 0.35 * (mottle - 0.5));
+			c = mix(c, vec3(0.19, 0.15, 0.12) * (0.55 + 0.9 * fine), film * 0.55);
+			sponged(c, slope, at, 0.8 * grown * smoothstep(0.64, 0.76, noise2(at * 4.6 + 0.8 * mottle, 79u) + 0.3 * (fine - 0.5)), footprint, vec3(0.47, 0.41, 0.34));
+			float clump = grown * smoothstep(0.35, 0.7, noise2(at * 1.9 + 9.0, 81u));
+			float seen = grownSeen(0.11, footprint);
+			c = mix(c, vec3(0.62, 0.6, 0.55), 0.06 * clump * (1.0 - seen));
+			if (seen > 0.0 && clump > 0.02) {
+				vec4 s = settlerAt(at, 0.12, 0.45 * clump, 82u);
+				float ragged = s.x * (1.6 + 1.5 * (noise2(s.yz * 2.6 + s.w * 53.0, 83u) - 0.5) + 0.8 * (fine - 0.5));
+				float tuft = (1.0 - smoothstep(0.35, 1.3, ragged)) * seen;
+				// Its shade on the face, and a hollow at its middle.
+				c *= 1.0 - 0.18 * (1.0 - smoothstep(1.2, 2.0, ragged)) * (1.0 - tuft) * seen;
+				vec3 kind = s.w < 0.55 ? vec3(0.66, 0.63, 0.56) : s.w < 0.8 ? vec3(0.6, 0.47, 0.42) : vec3(0.66, 0.42, 0.27);
+				c = mix(c, kind * (0.55 + 0.5 * smoothstep(0.0, 0.55, ragged)), tuft * 0.9);
+				slope -= s.yz * tuft * 0.8;
+			}
 		}
 	} else if (skin < 4.5) {
 		// Soft mottles of black sulphide, yellow ochre and thin white mats of bacteria, run into
@@ -231,10 +271,10 @@ vec3 skinned(vec3 albedo, inout vec3 n, vec2 at, float amount, float skin, float
 		}
 	}
 	// What stands up from the face turns the light on it.
-	vec3 r1 = cross(sy, n);
-	vec3 r2 = cross(n, sx);
-	float det = dot(sx, r1);
-	if (abs(det) > 1e-14) n = normalize(abs(det) * n - sign(det) * (dot(slope, ux) * r1 + dot(slope, uy) * r2));
+	vec3 r1 = cross(world[1], n);
+	vec3 r2 = cross(n, world[0]);
+	float det = dot(world[0], r1);
+	if (abs(det) > 1e-14) n = normalize(abs(det) * n - sign(det) * (dot(slope, along[0]) * r1 + dot(slope, along[1]) * r2));
 	return c;
 }
 `;
