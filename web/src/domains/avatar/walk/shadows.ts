@@ -14,7 +14,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "../train/sky";
-import { treeShadowFragment, treeShadowVertex } from "../train/tree-shaders";
+import type { TreeKit } from "../trees/kit";
 
 const SHADOW_SIZE = 512;
 const FRUSTUM_HALF = 36;
@@ -50,7 +50,7 @@ function smoothstep(a: number, b: number, x: number) {
 export function createWalkShadows(
 	renderer: WebGLRenderer,
 	shared: Record<string, { value: unknown }>,
-	treeMeshes: Mesh[],
+	trees: TreeKit["draws"],
 ) {
 	const isWebGL2 = renderer.capabilities.isWebGL2;
 	let supported = isWebGL2;
@@ -104,20 +104,14 @@ export function createWalkShadows(
 		NEAR,
 		FAR,
 	);
-	const treeShadowMat = new ShaderMaterial({
-		uniforms: shared,
-		vertexShader: treeShadowVertex,
-		fragmentShader: treeShadowFragment,
-		side: DoubleSide,
-	});
 	const fixtureShadowMat = new ShaderMaterial({
 		vertexShader: fixtureShadowVertex,
 		fragmentShader: fixtureShadowFragment,
 		side: DoubleSide,
 	});
 
-	const treeWrappers = treeMeshes.map((src) => {
-		const m = new Mesh(src.geometry, treeShadowMat);
+	const treeWrappers = trees.map(({ mesh: src, shadow }) => {
+		const m = new Mesh(src.geometry, shadow);
 		m.frustumCulled = false;
 		m.visible = src.visible;
 		shadowScene.add(m);
@@ -222,7 +216,6 @@ export function createWalkShadows(
 			for (const entry of treeWrappers) shadowScene.remove(entry.dst);
 			for (const dst of fixtureWrappers.values()) shadowScene.remove(dst);
 			fixtureWrappers.clear();
-			treeShadowMat.dispose();
 			fixtureShadowMat.dispose();
 			target?.dispose();
 			depthTexture?.dispose();

@@ -14,9 +14,11 @@ import {
 	Vector4,
 	type WebGLRenderer,
 } from "three";
-import { createTreeKit } from "../train/forest";
+import { createTreeKit } from "../trees/kit";
+import { cardFragment, cardVertex } from "../trees/shaders";
+import { modelOf } from "../trees/species";
+import type { TreeStock } from "../trees/stock";
 import type { Atmosphere } from "../train/sky";
-import { cardFragment, cardVertex } from "../train/tree-shaders";
 import { createHalfSky } from "../train/half-sky";
 import { createWeather } from "../train/weather";
 import {
@@ -31,7 +33,6 @@ import {
 	waterFragment,
 	waterVertex,
 } from "./shaders";
-import { modelOf } from "../train/tree-models";
 import { rings, TREE_STRIDE, type Tile } from "./terrain";
 import type { Place } from "./world";
 
@@ -73,9 +74,13 @@ export function airOf(light: Atmosphere): [number, number, number] {
 
 /**
  * What the walk is drawn with: the materials of the sky, the ground's rings, the sea, the road and
- * its fixtures, the trees (the train window's), and the rain or snow; and the light they share.
+ * its fixtures, the trees (../trees), and the rain or snow; and the light they share.
  */
-export function createLooks(scene: Scene, renderer: WebGLRenderer) {
+export function createLooks(
+	scene: Scene,
+	renderer: WebGLRenderer,
+	trees: TreeStock,
+) {
 	const shared = {
 		uSunDir: { value: new Vector3(0, 1, 0) },
 		uSunColour: { value: new Color() },
@@ -166,7 +171,7 @@ export function createLooks(scene: Scene, renderer: WebGLRenderer) {
 		fragmentShader: fixtureFragment,
 		side: DoubleSide,
 	});
-	const kit = createTreeKit(scene, renderer, shared);
+	const kit = createTreeKit(scene, renderer, shared, trees);
 	// A ring's cards keep out of the finer ring's square, where that ring draws its own trees.
 	const cardMaterials = rings.map(
 		(_, r) =>
@@ -176,7 +181,7 @@ export function createLooks(scene: Scene, renderer: WebGLRenderer) {
 				fragmentShader: cardFragment,
 				alphaToCoverage: true,
 				depthWrite: true,
-				defines: { MODELS: kit.count, NEAR_CUT: "1" },
+				defines: { MODELS: kit.count },
 			}),
 	);
 	const card = new BufferGeometry();
@@ -285,6 +290,7 @@ export function createLooks(scene: Scene, renderer: WebGLRenderer) {
 			shared.uBare.value = light.bare;
 			shared.uBlossom.value = light.blossom;
 			shared.uAutumn.value = light.autumn;
+			kit.season(light.season);
 			shared.uSnowLine.value = light.snowLine;
 			shared.uWaves.value = light.waves;
 			shared.uRain.value = light.rain;

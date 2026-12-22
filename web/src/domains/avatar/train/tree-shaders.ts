@@ -235,10 +235,6 @@ attribute vec4 aAt;
 attribute vec4 aKind;
 uniform vec4 uFrames[MODELS];
 uniform vec2 uCellUv;
-#ifdef NEAR_CUT
-uniform float uCardNear;
-uniform vec4 uHole;
-#endif
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
@@ -251,12 +247,6 @@ void main() {
 	float high = frame.w * aAt.w;
 	vec3 base = (modelMatrix * vec4(aAt.xyz, 1.0)).xyz;
 	vec3 toEye = cameraPosition - base;
-#ifdef NEAR_CUT
-	if (length(toEye.xz) < uCardNear || (base.x > uHole.x && base.x < uHole.z && base.z > uHole.y && base.z < uHole.w)) {
-		gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
-		return;
-	}
-#endif
 	vec3 right = normalize(vec3(toEye.z, 0.0, -toEye.x));
 	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * high, 0.0);
 	float flip = step(0.5, fract(aKind.y * 0.37));

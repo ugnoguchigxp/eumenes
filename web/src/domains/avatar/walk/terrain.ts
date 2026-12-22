@@ -1,4 +1,4 @@
-import { Tree } from "../train/parts";
+import { Kind } from "../trees/species";
 import { HALF, VERGE, segmentsNear, shapeGround, type Road } from "./road";
 import type { Place, World } from "./world";
 
@@ -39,7 +39,7 @@ export type Tile = {
 	index: Uint32Array;
 	/** The water over the dips below sea level: corners and how deep each is. */
 	water?: { position: Float32Array; depth: Float32Array; index: Uint32Array };
-	/** Trees: model kind (Tree), x, ground, z, height, turn, seed, shade, relative to the tile's corner. */
+	/** Trees: their Kind, x, ground, z, height, turn, seed, shade, relative to the tile's corner. */
 	trees: number[];
 	/** The highest and lowest ground, for culling. */
 	low: number;
@@ -296,15 +296,7 @@ function plant(
 			const place = world.placeAt(x);
 			const kind = speciesAt(world, place, x, z, ground, pick);
 			const tall =
-				(kind === Tree.cedar
-					? 17
-					: kind === Tree.ginkgo
-						? 12
-						: kind === Tree.birch || kind === Tree.pine
-							? 10.5
-							: kind === Tree.maple
-								? 9.5
-								: 11) *
+				tallness[kind] *
 				(0.7 + 0.55 * hash(cx, cz, 4)) *
 				(1 - 0.35 * smooth(900, 1600, ground));
 			out.push(
@@ -320,6 +312,19 @@ function plant(
 		}
 }
 
+/** How tall each kind usually stands here, in metres. */
+const tallness: Record<Kind, number> = {
+	[Kind.broad]: 12,
+	[Kind.cedar]: 18,
+	[Kind.cherry]: 9,
+	[Kind.pine]: 11,
+	[Kind.bamboo]: 12.5,
+	[Kind.maple]: 9.5,
+	[Kind.birch]: 12,
+	[Kind.ginkgo]: 13,
+	[Kind.larch]: 16,
+};
+
 /** Which tree grows where: pines along the sea, cedar plantations up the slopes, broadleaf woods between, a stand of bamboo now and then low down. */
 function speciesAt(
 	world: World,
@@ -328,18 +333,20 @@ function speciesAt(
 	z: number,
 	ground: number,
 	pick: number,
-) {
+): Kind {
 	if (place.sea > 0.4 && place.side * z + place.shore < 200 && pick > 0.25)
-		return Tree.pine;
+		return Kind.pine;
 	const stand = world.noise(x / 160, z / 160, 3);
-	if (place.relief > 0.5 && stand > 0.55) return Tree.cedar;
-	if (ground < 160 && stand < 0.12 && place.sea < 0.5) return Tree.bamboo;
-	if (pick > 0.93 && place.relief < 0.9) return Tree.cherry;
-	if (ground > 1100 && pick > 0.4) return Tree.pine;
-	if (ground > 450 && pick > 0.62) return Tree.birch;
-	if (ground < 220 && pick > 0.87 && place.sea < 0.4) return Tree.ginkgo;
-	if (pick > 0.68 && place.sea < 0.5) return Tree.maple;
-	return pick < 0.18 ? Tree.cedar : Tree.broad;
+	if (place.relief > 0.5 && stand > 0.55) return Kind.cedar;
+	if (ground < 160 && stand < 0.12 && place.sea < 0.5) return Kind.bamboo;
+	if (pick > 0.93 && place.relief < 0.9) return Kind.cherry;
+	if (ground > 1100 && pick > 0.4) return Kind.pine;
+	// Larch stands in blocks on the high ground, gold in autumn and bare in winter.
+	if (ground > 380 && stand > 0.36 && stand < 0.5) return Kind.larch;
+	if (ground > 450 && pick > 0.62) return Kind.birch;
+	if (ground < 220 && pick > 0.87 && place.sea < 0.4) return Kind.ginkgo;
+	if (pick > 0.68 && place.sea < 0.5) return Kind.maple;
+	return pick < 0.18 ? Kind.cedar : Kind.broad;
 }
 
 /** 0 up to 1 for a cell and a use. */

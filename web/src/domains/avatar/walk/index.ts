@@ -78,10 +78,11 @@ export function createWalk(
 		scene?.resize(host.clientWidth, host.clientHeight, pixels);
 	}
 	// Load three.js only for this theme; until then the area's own background shows.
-	void import("./scene")
-		.then(({ createWalkScene }) => {
+	void Promise.all([import("./scene"), import("../trees/stock")])
+		.then(async ([{ createWalkScene }, { treeStock }]) => {
+			const trees = await treeStock();
 			if (disposed || lost) return;
-			scene = createWalkScene(canvas, road);
+			scene = createWalkScene(canvas, road, trees);
 			size();
 			// A loop resting under reduced motion would never draw the road.
 			onLost?.();

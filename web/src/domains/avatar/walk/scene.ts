@@ -10,7 +10,9 @@ import {
 	WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "../train/sky";
-import { modelOf } from "../train/tree-models";
+import type { TreeKit } from "../trees/kit";
+import { modelOf } from "../trees/species";
+import type { TreeStock } from "../trees/stock";
 import { createGrass } from "./grass";
 import { createLooks, WHOLE } from "./looks";
 import { STEP, type Road } from "./road";
@@ -29,6 +31,9 @@ const AHEAD = 1700;
 const LOOKAHEAD = 60;
 /** The whole trees are listed again after the walker has gone this far. */
 const REFILL = 8;
+/** Or turned this far (radians); and trees out of view are left out, but for those this near the view's edge, in metres. */
+const RETURN = 0.15;
+const ASIDE = 20;
 /** The scene's origin is moved to the walker after this many metres, so the numbers stay small. */
 const REBASE = 1500;
 /** Milliseconds a moving frame may spend making ground. */
@@ -70,14 +75,18 @@ function reachedBy(
 
 /**
  * The walk's picture: the sky, the ground in four rings, the sea, the road ahead and what stands
- * by it, the trees (from the train window's models), and the rain or snow, seen from the walker's
+ * by it, the trees (../trees), and the rain or snow, seen from the walker's
  * eyes. three.js is loaded only for this theme.
  */
-export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
+export function createWalkScene(
+	canvas: HTMLCanvasElement,
+	first: Road,
+	trees: TreeStock,
+) {
 	// The road walked, and its land; another when the walk starts again elsewhere (restart).
 	let road = first;
 	let world = road.world;
-	const { renderer, scene, looks, grass } = setUp(canvas);
+	const { renderer, scene, looks, grass } = setUp(canvas, trees);
 	const camera = new PerspectiveCamera(FOV, 1, 0.25, 16000);
 	camera.rotation.order = "YXZ";
 	const {
@@ -133,21 +142,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 		tileChanges++;
 	}
 
-	/** The near ring's trees near enough to build whole, relative to the scene's origin. */
-	let filledAt: [number, number] | undefined;
-	let filledTiles = -1;
-	function plantNear(eye: Pose["eye"]) {
-		if (
-			filledAt &&
-			tileChanges === filledTiles &&
-			Math.hypot(eye[0] - filledAt[0], eye[2] - filledAt[1]) < REFILL
-		)
-			return;
-		const near = [...tiles.values()].filter((t) => t.ring === 0);
-		filledAt = [eye[0], eye[2]];
-		filledTiles = tileChanges;
-		kit.plant(wholeTrees(near, eye, baseX, baseZ, kit.heightOf));
-	}
+	const nearTrees = createNearTrees(kit);
 
 	/** The rings' cells the eye was in, the road's end and the tiles when the ground was last kept. */
 	const keptAt: number[] = [];
@@ -245,7 +240,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 		);
 	let stretches = stretchesOf(road);
 
-	const shadows = createWalkShadows(renderer, shared, kit.meshes);
+	const shadows = createWalkShadows(renderer, shared, kit.draws);
 	const forward = new Vector3();
 
 	let width = 1;
@@ -270,13 +265,15 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 				baseZ = Math.round(eye[2] / 100) * 100;
 				for (const piece of tiles.values()) place(piece);
 				stretches.place();
-				filledAt = undefined;
+				nearTrees.again();
 			}
 			if (shared.uBase.value[0] !== baseX || shared.uBase.value[1] !== baseZ)
 				shared.uBase.value = [baseX, baseZ];
 			stretches.keep(pose.walked, still);
 			keepGround(eye, still);
-			plantNear(eye);
+			nearTrees.keep(pose, [baseX, baseZ], camera.aspect, tileChanges, () =>
+				[...tiles.values()].filter((t) => t.ring === 0),
+			);
 
 			camera.position.set(eye[0] - baseX, eye[1], eye[2] - baseZ);
 			// three.js looks down −z; the walk's yaw turns from +x towards +z.
@@ -335,7 +332,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 			road = next;
 			world = next.world;
 			stretches = stretchesOf(road);
-			filledAt = undefined;
+			nearTrees.again();
 			keptAt.length = 0;
 			groundDone = false;
 			grass.reset();
@@ -356,7 +353,7 @@ export function createWalkScene(canvas: HTMLCanvasElement, first: Road) {
 export type WalkScene = ReturnType<typeof createWalkScene>;
 
 /** The renderer, the scene, and the looks and grass drawn in it. */
-function setUp(canvas: HTMLCanvasElement) {
+function setUp(canvas: HTMLCanvasElement, trees: TreeStock) {
 	const renderer = new WebGLRenderer({
 		canvas,
 		// The post pass smooths the edges in its own target; the canvas only takes full-screen passes.
@@ -367,7 +364,7 @@ function setUp(canvas: HTMLCanvasElement) {
 	renderer.autoClear = true;
 	const scene = new Scene();
 	try {
-		const looks = createLooks(scene, renderer);
+		const looks = createLooks(scene, renderer, trees);
 		const grass = createGrass(scene, looks.shared);
 		return { renderer, scene, looks, grass };
 	} catch (error) {
@@ -485,6 +482,49 @@ function createStretches(
 	};
 }
 
+/** Keeps the near ring's trees that are near enough to build whole, and in view, planted in the kit. */
+function createNearTrees(kit: TreeKit) {
+	let at: { x: number; z: number; yaw: number; aspect: number } | undefined;
+	let laid = -1;
+	return {
+		/** `changes` counts the tiles made or let go; `near` lists those of the near ring. */
+		keep(
+			{ eye, yaw }: Pose,
+			base: readonly [number, number],
+			aspect: number,
+			changes: number,
+			near: () => { x: number; z: number; tile: Tile }[],
+		) {
+			if (
+				at &&
+				changes === laid &&
+				aspect === at.aspect &&
+				Math.abs(yaw - at.yaw) < RETURN &&
+				Math.hypot(eye[0] - at.x, eye[2] - at.z) < REFILL
+			)
+				return;
+			at = { x: eye[0], z: eye[2], yaw, aspect };
+			laid = changes;
+			// Only those in view until the next listing, and those whose shadows may fall into it.
+			const spread = Math.tan((FOV * Math.PI) / 360) * aspect + RETURN;
+			const seen = (x: number, z: number) => {
+				const ahead = x * Math.cos(yaw) + z * Math.sin(yaw);
+				const aside = Math.abs(z * Math.cos(yaw) - x * Math.sin(yaw));
+				return ahead > -ASIDE && aside < ASIDE + Math.max(0, ahead) * spread;
+			};
+			kit.plant(
+				wholeTrees(near(), eye, base[0], base[1], kit.heightOf, seen),
+				eye[0] - base[0],
+				eye[2] - base[1],
+			);
+		},
+		/** Has them listed again at the next picture: the scene's origin or its land has changed. */
+		again() {
+			at = undefined;
+		},
+	};
+}
+
 /** The trees of the near tiles `near` close enough to `eye` to be built whole, for the tree kit. */
 function wholeTrees(
 	near: { x: number; z: number; tile: Tile }[],
@@ -492,6 +532,7 @@ function wholeTrees(
 	baseX: number,
 	baseZ: number,
 	heightOf: (model: number) => number,
+	seen: (x: number, z: number) => boolean,
 ) {
 	const planted: number[] = [];
 	const reach = (WHOLE + REFILL + 4) ** 2;
@@ -501,6 +542,7 @@ function wholeTrees(
 			const x = piece.x + trees[t + 1]!;
 			const z = piece.z + trees[t + 3]!;
 			if ((x - eye[0]) ** 2 + (z - eye[2]) ** 2 > reach) continue;
+			if (!seen(x - eye[0], z - eye[2])) continue;
 			const model = modelOf(trees[t]!, trees[t + 6]!);
 			planted.push(
 				model,
