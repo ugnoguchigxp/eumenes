@@ -1,7 +1,29 @@
+import { ICE_HIGH, PATCH, createIceMesh } from "./ice-mesh";
+import { cloudUniforms, createClouds } from "../clouds/march";
+import { fullVertex, type CloudLayer } from "../clouds/volume";
+import {
+	createRangeTextures,
+	rangeUniforms,
+	type RangeTextures,
+} from "../mountains";
 import type { Atmosphere } from "../train/sky";
+import { cloudLayers, wisps } from "./cloud-layers";
 import type { FlightPose } from "./course";
 import { flightCountries, type FlightCountry } from "./environment";
-import { fjord, phasesOf } from "./ground";
+import { createDesertTextures, desertUniforms } from "./dunes";
+import {
+	TILE,
+	desertOasis,
+	desertRocks,
+	footing,
+	groundReady,
+	desertAt,
+	isMountainous,
+	plans,
+	setDesert,
+	setMassif,
+	stock,
+} from "./ground";
 import {
 	FFT_SIZE,
 	SEA_CHOP,
@@ -12,37 +34,37 @@ import {
 	resolveFragment,
 	spectrumOf,
 } from "./ocean";
+import { oasesAround } from "./oasis";
+import {
+	PALMS_SEEN,
+	SHADED,
+	createPalms,
+	palmFragment,
+	palmVertex,
+	shadeFragment,
+	shadeVertex,
+} from "./palms";
 import { sunOf } from "./sun";
 import {
 	MAP_SIZE,
 	MAP_SPAN,
-	RING_REACH,
-	ringHalf,
+	RING_FAR,
+	rings,
 	air,
 	brightFragment,
 	kawaseFragment,
 	mapFragment,
 	groundFragment,
+	iceFragment,
+	iceVertex,
 	groundVertex,
 	postFragment,
 	skyFragment,
 	skyVertex,
 } from "./shaders";
-import {
-	COVER_SIZE,
-	NOISE_SIZE,
-	cloudLayers,
-	cloudMarchFragment,
-	cloudOffsets,
-	coverFragment,
-	fullVertex,
-	noiseFragment,
-} from "./volume";
 
-/** Rings of ground, each twice the last across with half as many lines to a metre. */
-const RINGS = 8;
 /** Past this the ground has gone into the sky (inside the coarsest ring's square). */
-const FAR = RING_REACH * 2 ** (RINGS - 1) * 0.94;
+const FAR = RING_FAR * 0.94;
 /** A tall view, so that the ground below shows under the figure. */
 const VIEW = (52 * Math.PI) / 180;
 
@@ -99,29 +121,29 @@ const airs: Record<FlightCountry, Air> = {
 		visibility: 14000,
 		thins: 650,
 		from: 0,
-		tint: [1.12, 0.97, 0.8],
-		haze: 0.55,
+		tint: [1.07, 0.98, 0.86],
+		haze: 0.45,
 		glare: 1,
-		pale: 0.22,
-		blue: 0,
+		pale: 0.04,
+		blue: 0.3,
 		sun: 1.25,
 		heat: 1,
 		exposure: 0.92,
-		grade: [1.06, 1, 0.9],
+		grade: [1.05, 1, 0.94],
 	},
 	glacier: {
-		visibility: 24000,
-		thins: 2200,
-		from: -700,
-		tint: [0.96, 1, 1.06],
-		haze: 0.25,
-		glare: 0.5,
-		pale: 0,
-		blue: 0,
-		sun: 1,
+		visibility: 15000,
+		thins: 1500,
+		from: -300,
+		tint: [0.9, 0.98, 1.08],
+		haze: 0.55,
+		glare: 0.6,
+		pale: 0.38,
+		blue: -0.25,
+		sun: 0.85,
 		heat: 0,
 		exposure: 1,
-		grade: [1, 1, 1.02],
+		grade: [0.92, 1, 1.09],
 	},
 };
 
@@ -139,31 +161,38 @@ const airUniforms = [
 	"uGlare",
 	"uFog",
 ] as const;
-const cloudUniforms = [
-	"uCover",
-	"uNoise",
-	"uCoverOff",
-	"uShapeOff",
-	"uDetailOff",
-	"uLayer",
-	"uLayerLook",
-	"uCirrus",
-] as const;
+/** The country's mountains for a program that draws them, on units 9 and 10. */
+function setRange(
+	range: RangeTextures,
+	at: Program["at"],
+	land: FlightCountry,
+	{ tile, x, z }: FlightPose,
+) {
+	if (!isMountainous(land)) return;
+	range.set(at, plans[land], x, z, tile[0] * TILE, tile[1] * TILE, 9);
+}
 const groundUniforms = [
 	"uViewProj",
 	"uCam",
 	"uRing",
+	"uPatch",
 	"uInner",
 	"uFar",
 	"uNoiseTile",
-	"uPhase",
 	"uTime",
 	"uHeight",
 	"uMapCentre",
+	"uMapShift",
 	"uMirror",
 	"uWater",
 	"uReflection",
 	"uScreen",
+	...rangeUniforms,
+	...desertUniforms,
+	"uOases",
+	"uShade",
+	"uShadeAt",
+	"uGroveAt",
 	...cascades.flatMap((_, i) => [`uShift${i}`, `uSlope${i}`]),
 	...airUniforms,
 	...cloudUniforms,
@@ -222,9 +251,14 @@ function finish(
 	return { program, at };
 }
 
+/** A ring's grid is cut into BLOCKS × BLOCKS squares, so the parts out of sight are not drawn. */
+const BLOCKS = 8;
+
 /**
  * One ring's grid: (2·half + 1)² points in whole steps from the centre; its triangles, then
- * the same ring's triangles over every other point, for the mirrored ground.
+ * the same ring's triangles over every other point, for the mirrored ground. Both run square by
+ * square (row of squares by row), each square's triangles together: `fineCount` and
+ * `coarseCount` are one square's.
  */
 function grid(half: number) {
 	const side = half * 2 + 1;
@@ -233,22 +267,72 @@ function grid(half: number) {
 		for (let i = 0; i < side; i++)
 			points.set([i - half, j - half], (j * side + i) * 2);
 	const cells = half * 2;
-	const fineCount = cells * cells * 6;
-	const coarseCount = half * half * 6;
-	const indices = new Uint16Array(fineCount + coarseCount);
+	const block = cells / BLOCKS;
+	const fineCount = block * block * 6;
+	const coarseCount = (block / 2) * (block / 2) * 6;
+	const indices = new Uint16Array((fineCount + coarseCount) * BLOCKS * BLOCKS);
 	let k = 0;
 	for (const step of [1, 2])
-		for (let j = 0; j < cells; j += step)
-			for (let i = 0; i < cells; i += step) {
-				const a = j * side + i;
-				const b = a + step;
-				const c = a + side * step;
-				const d = c + step;
-				// Every cell split along the same diagonal, a to d, as the rings' shapes are matched.
-				indices.set([a, c, d, a, d, b], k);
-				k += 6;
-			}
+		for (let bj = 0; bj < BLOCKS; bj++)
+			for (let bi = 0; bi < BLOCKS; bi++)
+				for (let j = bj * block; j < (bj + 1) * block; j += step)
+					for (let i = bi * block; i < (bi + 1) * block; i += step) {
+						const a = j * side + i;
+						const b = a + step;
+						const c = a + side * step;
+						const d = c + step;
+						// Every cell split along the same diagonal, a to d, as the rings' shapes are matched.
+						indices.set([a, c, d, a, d, b], k);
+						k += 6;
+					}
 	return { points, indices, fineCount, coarseCount };
+}
+
+/**
+ * The lowest and highest each land's ground and sea come, metres, with room to spare (sampled
+ * from heightAt over many tiles, then widened by the unseen detail and a fifth).
+ */
+const groundSpan: Record<FlightCountry, readonly [number, number]> = {
+	clouds: [-340, 3000],
+	ocean: [-30, 200],
+	desert: [-50, 230],
+	glacier: [0, 3600],
+};
+
+/**
+ * Whether a box, given relative to the eye, lies wholly out of the picture `m` (column-major,
+ * from eye-relative metres to clip space): all its corners behind the eye, or past one edge.
+ */
+export function outOfSight(
+	m: Float32Array,
+	x0: number,
+	x1: number,
+	y0: number,
+	y1: number,
+	z0: number,
+	z1: number,
+) {
+	let left = 0;
+	let right = 0;
+	let below = 0;
+	let above = 0;
+	let behind = 0;
+	for (let n = 0; n < 8; n++) {
+		const x = n & 1 ? x1 : x0;
+		const y = n & 2 ? y1 : y0;
+		const z = n & 4 ? z1 : z0;
+		const cx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
+		const cy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
+		const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+		if (cw <= 0) behind++;
+		if (cx < -cw) left++;
+		if (cx > cw) right++;
+		if (cy < -cw) below++;
+		if (cy > cw) above++;
+	}
+	return (
+		behind === 8 || left === 8 || right === 8 || below === 8 || above === 8
+	);
 }
 
 /** Rotation from the world to the eye (rows: right, up, back), for yaw, pitch and roll. */
@@ -307,6 +391,11 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			[`${land} map`, start(gl, fullVertex, mapFragment(land))],
 		]),
 	);
+	started.set("ice", start(gl, iceVertex, iceFragment));
+	const iceMesh = createIceMesh(gl, FAR);
+	started.set("palms", start(gl, palmVertex, palmFragment));
+	started.set("palms' shade", start(gl, shadeVertex, shadeFragment));
+	const palms = createPalms(gl);
 	const programs = new Map<string, Program>();
 	const programOf = (name: string, uniforms: readonly string[]) => {
 		let program = programs.get(name);
@@ -319,22 +408,21 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	};
 	const groundOf = (land: FlightCountry) => programOf(land, groundUniforms);
 	const mapOf = (land: FlightCountry) =>
-		programOf(`${land} map`, ["uMapCentre", "uNoiseTile", "uPhase"]);
+		programOf(`${land} map`, [
+			"uMapStart",
+			"uMapFrom",
+			"uNoiseTile",
+			"uOases",
+			...rangeUniforms,
+			...desertUniforms,
+		]);
 	const sky = finish(gl, start(gl, skyVertex, skyFragment), [
 		"uSkyRay",
-		...airUniforms,
-	]);
-	const march = finish(gl, start(gl, fullVertex, cloudMarchFragment(air)), [
-		"uScene",
-		"uSkyRay",
 		"uCam",
-		"uVisibility",
-		"uTurn",
 		...airUniforms,
 		...cloudUniforms,
 	]);
-	/** Each picture starts the clouds' steps at a different place, so their grain moves and the eye averages it out. */
-	let turn = 0;
+	const clouds = createClouds(gl, { air, airUniforms });
 	const bright = finish(gl, start(gl, fullVertex, brightFragment), [
 		"uScene",
 		"uClouds",
@@ -361,7 +449,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	]);
 	/** The rings' grids, one for each fineness the countries use. */
 	const grids = new Map(
-		[...new Set(Object.values(ringHalf))].map((half) => {
+		[...new Set(Object.values(rings).map(({ half }) => half))].map((half) => {
 			const { points, indices, fineCount, coarseCount } = grid(half);
 			const vao = gl.createVertexArray();
 			gl.bindVertexArray(vao);
@@ -605,67 +693,16 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		sea = undefined;
 	}
 
-	// The clouds' noises, made once.
-	const noise3d = gl.createTexture();
-	gl.bindTexture(gl.TEXTURE_3D, noise3d);
-	gl.texStorage3D(
-		gl.TEXTURE_3D,
-		Math.log2(NOISE_SIZE) + 1,
-		gl.RGBA8,
-		NOISE_SIZE,
-		NOISE_SIZE,
-		NOISE_SIZE,
-	);
-	for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
-		gl.texParameteri(gl.TEXTURE_3D, wrap, gl.REPEAT);
-	gl.texParameteri(
-		gl.TEXTURE_3D,
-		gl.TEXTURE_MIN_FILTER,
-		gl.LINEAR_MIPMAP_LINEAR,
-	);
-	gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-	const cover = gl.createTexture();
-	gl.bindTexture(gl.TEXTURE_2D, cover);
-	gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, COVER_SIZE, COVER_SIZE);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-	{
-		const maker = gl.createFramebuffer();
-		gl.bindFramebuffer(gl.FRAMEBUFFER, maker);
-		gl.bindVertexArray(empty);
-		const slices = finish(gl, start(gl, fullVertex, noiseFragment), ["uSlice"]);
-		gl.useProgram(slices.program);
-		gl.viewport(0, 0, NOISE_SIZE, NOISE_SIZE);
-		for (let z = 0; z < NOISE_SIZE; z++) {
-			gl.framebufferTextureLayer(
-				gl.FRAMEBUFFER,
-				gl.COLOR_ATTACHMENT0,
-				noise3d,
-				0,
-				z,
-			);
-			gl.uniform1f(slices.at.uSlice!, z);
-			gl.drawArrays(gl.TRIANGLES, 0, 3);
-		}
-		gl.bindTexture(gl.TEXTURE_3D, noise3d);
-		gl.generateMipmap(gl.TEXTURE_3D);
-		const map = finish(gl, start(gl, fullVertex, coverFragment), []);
-		gl.useProgram(map.program);
-		gl.framebufferTexture2D(
-			gl.FRAMEBUFFER,
-			gl.COLOR_ATTACHMENT0,
-			gl.TEXTURE_2D,
-			cover,
-			0,
+	const range = createRangeTextures(gl, stock, anisotropy, setMassif);
+	const dunes = createDesertTextures(gl, anisotropy, setDesert);
+	/** The desert for a program that draws it, on units 9 to 12. */
+	function setDunes(at: Program["at"], { tile, x, z }: FlightPose) {
+		const from = [tile[0] * TILE, tile[1] * TILE] as const;
+		dunes.set(at, desertRocks(), x, z, ...from, 9);
+		gl.uniform4fv(
+			at.uOases!,
+			oasesAround(desertOasis, from[0] + x, from[1] + z, ...from).data,
 		);
-		gl.viewport(0, 0, COVER_SIZE, COVER_SIZE);
-		gl.drawArrays(gl.TRIANGLES, 0, 3);
-		gl.deleteProgram(slices.program);
-		gl.deleteProgram(map.program);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		gl.deleteFramebuffer(maker);
 	}
 
 	// The pictures drawn into: multisampled, then resolved for the later passes to read.
@@ -675,8 +712,6 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	const msFrame = gl.createFramebuffer();
 	const sceneTexture = gl.createTexture();
 	const sceneFrame = gl.createFramebuffer();
-	const cloudTexture = gl.createTexture();
-	const cloudFrame = gl.createFramebuffer();
 	const reflectTexture = gl.createTexture();
 	const reflectDepth = gl.createRenderbuffer();
 	const reflectFrame = gl.createFramebuffer();
@@ -753,7 +788,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			);
 		};
 		picture(sceneTexture, sceneFrame, width, height);
-		picture(cloudTexture, cloudFrame, cloudWidth, cloudHeight);
+		clouds.resize(width, height);
 		picture(reflectTexture, reflectFrame, cloudWidth, cloudHeight);
 		glows.forEach((glow, i) => {
 			glow.width = Math.max(1, Math.ceil(width / 2 ** (i + 1)));
@@ -783,11 +818,14 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, MAP_SIZE, MAP_SIZE);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
 	const mapFrame = gl.createFramebuffer();
-	/** What the height map was last drawn for: it changes only when the eye crosses a texel. */
-	let mapDrawn = "";
+	/**
+	 * What the height map holds: the country, and the texel (counted in the world, not the tile)
+	 * the eye was over. Only the strips the eye has come within reach of since are drawn.
+	 */
+	let mapDrawn: { land: FlightCountry; at: [number, number] } | undefined;
 	gl.bindFramebuffer(gl.FRAMEBUFFER, mapFrame);
 	gl.framebufferTexture2D(
 		gl.FRAMEBUFFER,
@@ -834,26 +872,24 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 		gl.uniform3f(at.uFog!, 1 / own.visibility, 1 / own.thins, own.from);
 	}
 
-	function setClouds(at: Program["at"], land: FlightCountry, pose: FlightPose) {
-		const layer = cloudLayers[land];
-		if (!layer || !at.uLayer) return;
-		const off = cloudOffsets(pose.tile, pose.drift);
-		gl.activeTexture(gl.TEXTURE1);
-		gl.bindTexture(gl.TEXTURE_2D, cover);
-		gl.uniform1i(at.uCover!, 1);
-		gl.activeTexture(gl.TEXTURE2);
-		gl.bindTexture(gl.TEXTURE_3D, noise3d);
-		gl.uniform1i(at.uNoise!, 2);
-		gl.activeTexture(gl.TEXTURE0);
-		gl.uniform2fv(at.uCoverOff!, off.cover);
-		gl.uniform2fv(at.uShapeOff!, off.shape);
-		gl.uniform2fv(at.uDetailOff!, off.detail);
-		gl.uniform4f(at.uLayer!, layer.base, layer.top, layer.towers, layer.cover);
-		gl.uniform2f(at.uLayerLook!, layer.density, layer.deck);
-		gl.uniform1f(at.uCirrus!, layer.cirrus);
-	}
+	/** Which clouds stand over the country, and where the flight is in them. */
+	const cloudsOf = (layer: CloudLayer, { tile, drift }: FlightPose) => ({
+		layer,
+		origin: [tile[0] * TILE, tile[1] * TILE] as const,
+		drift,
+	});
 
 	return {
+		/** Has the country's mountains or dunes made, if they are not yet: some seconds' work, off the page's thread. */
+		raise(done: () => void, failed: () => void, land: FlightCountry) {
+			if (land === "desert") dunes.make(done, failed);
+			else if (isMountainous(land)) range.make(done, failed);
+		},
+		/** Whether this country can be drawn: its mountains or dunes, if it has any, are made. */
+		ready: (land: FlightCountry) =>
+			land === "desert"
+				? groundReady(land) && dunes.whole
+				: !isMountainous(land) || (groundReady(land) && range.whole),
 		/** `pixels`: device pixels per CSS pixel. */
 		resize(cssWidth: number, cssHeight: number, pixels: number) {
 			width = Math.max(1, Math.round(cssWidth * pixels));
@@ -875,7 +911,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			const tanY = Math.tan(VIEW / 2);
 			const tanX = tanY * aspect;
 			const { right, up, forward } = eyeBasis(pose.yaw, pose.pitch, pose.roll);
-			const sunDir = sunOf(light.sun, pose.centre);
+			const sunDir = sunOf(light.sun, pose.centre, land);
 			const near = 2;
 			const far = FAR * 1.6;
 			// Projection × rotation, column-major; the eye sits at the origin.
@@ -896,32 +932,102 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				skyRay[4 + i] = up[i]! * tanY;
 				skyRay[8 + i] = forward[i]!;
 			}
-			// The height map, its texels fixed to the world so the shadows do not swim.
+			// The height map, its texels fixed to the world so the shadows do not swim. It wraps round,
+			// so as the eye moves only the strips coming into reach are drawn: a little each frame,
+			// never the whole map at once (which would make every few frames slow, a stutter).
 			const texel = MAP_SPAN / MAP_SIZE;
+			const perTile = TILE / texel;
+			const over: [number, number] = [
+				Math.round(pose.x / texel) + pose.tile[0] * perTile,
+				Math.round(pose.z / texel) + pose.tile[1] * perTile,
+			];
 			const mapCentre = [
-				Math.round(pose.x / texel) * texel,
-				Math.round(pose.z / texel) * texel,
+				(over[0] - pose.tile[0] * perTile) * texel,
+				(over[1] - pose.tile[1] * perTile) * texel,
 			] as const;
-			const mapKey = `${land} ${pose.tile[0]} ${pose.tile[1]} ${mapCentre[0]} ${mapCentre[1]}`;
-			if (mapKey !== mapDrawn) {
+			const wrap = (n: number, m: number) => ((n % m) + m) % m;
+			const mapShift = [
+				wrap(pose.tile[0] * TILE, MAP_SPAN),
+				wrap(pose.tile[1] * TILE, MAP_SPAN),
+			] as const;
+			const last = mapDrawn?.land === land ? mapDrawn.at : undefined;
+			const whole =
+				!last ||
+				Math.abs(over[0] - last[0]) >= MAP_SIZE ||
+				Math.abs(over[1] - last[1]) >= MAP_SIZE;
+			if (whole || over[0] !== last![0] || over[1] !== last![1]) {
 				const map = mapOf(land);
 				gl.bindFramebuffer(gl.FRAMEBUFFER, mapFrame);
 				gl.viewport(0, 0, MAP_SIZE, MAP_SIZE);
 				gl.disable(gl.DEPTH_TEST);
 				gl.useProgram(map.program);
-				gl.uniform2fv(map.at.uMapCentre!, mapCentre);
-				gl.uniform2i(map.at.uNoiseTile!, pose.tile[0], pose.tile[1]);
-				gl.uniform3fv(
-					map.at.uPhase!,
-					phasesOf(land, pose.tile[0], pose.tile[1]),
+				const start = [over[0] - MAP_SIZE / 2, over[1] - MAP_SIZE / 2];
+				gl.uniform2i(
+					map.at.uMapStart!,
+					wrap(start[0]!, MAP_SIZE),
+					wrap(start[1]!, MAP_SIZE),
 				);
+				gl.uniform2i(
+					map.at.uMapFrom!,
+					start[0]! - pose.tile[0] * perTile,
+					start[1]! - pose.tile[1] * perTile,
+				);
+				gl.uniform2i(map.at.uNoiseTile!, pose.tile[0], pose.tile[1]);
+				setRange(range, map.at, land, pose);
+				if (land === "desert") setDunes(map.at, pose);
 				gl.bindVertexArray(empty);
-				gl.drawArrays(gl.TRIANGLES, 0, 3);
-				mapDrawn = mapKey;
+				if (whole) gl.drawArrays(gl.TRIANGLES, 0, 3);
+				else {
+					// The texels (counted in the world) newly in reach along one axis, drawn where they
+					// wrap to: one or two strips.
+					gl.enable(gl.SCISSOR_TEST);
+					const strip = (axis: 0 | 1, from: number, count: number) => {
+						let first = wrap(from, MAP_SIZE);
+						let left = count;
+						while (left > 0) {
+							const n = Math.min(left, MAP_SIZE - first);
+							if (axis === 0) gl.scissor(first, 0, n, MAP_SIZE);
+							else gl.scissor(0, first, MAP_SIZE, n);
+							gl.drawArrays(gl.TRIANGLES, 0, 3);
+							left -= n;
+							first = 0;
+						}
+					};
+					for (const axis of [0, 1] as const) {
+						const moved = over[axis] - last![axis];
+						if (moved > 0) strip(axis, last![axis] + MAP_SIZE / 2, moved);
+						else if (moved < 0) strip(axis, over[axis] - MAP_SIZE / 2, -moved);
+					}
+					gl.disable(gl.SCISSOR_TEST);
+				}
+				mapDrawn = { land, at: over };
 			}
 
 			if (land === "ocean") moveSea(seconds);
-			const water = land === "glacier" ? fjord.water : undefined;
+			// (The lakes under the clouds are seen from high up: the sky alone in them is enough.)
+			const water = land === "glacier" ? footing.glacier.water : undefined;
+			if (land === "glacier") iceMesh.follow(pose.x, pose.z, pose.tile);
+			/** The nearest oasis, and how far off it is. */
+			const from = [pose.tile[0] * TILE, pose.tile[1] * TILE] as const;
+			const oasis =
+				land === "desert"
+					? oasesAround(
+							desertOasis,
+							from[0] + pose.x,
+							from[1] + pose.z,
+							...from,
+						).near[0]
+					: undefined;
+			const toOasis = oasis
+				? Math.hypot(oasis.x - from[0] - pose.x, oasis.z - from[1] - pose.z)
+				: Number.POSITIVE_INFINITY;
+			if (oasis && toOasis < PALMS_SEEN) {
+				palms.plant(oasis, desertAt);
+				if (toOasis < SHADED) {
+					const shade = programOf("palms' shade", ["uSunDir"]);
+					palms.shadow(shade.program, shade.at.uSunDir!, sunDir);
+				}
+			}
 			const ground = groundOf(land);
 			const at = ground.at;
 			/** The ground and the sky; mirrored, as seen in the water, coarser and smaller. */
@@ -934,22 +1040,63 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				gl.frontFace(gl.CCW);
 				gl.clearColor(0, 0, 0, 1);
 				gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+				/** What the ground's program and the ice's both take. */
+				const place = (at: Program["at"]) => {
+					setAir(at, light, land, sunDir);
+					const layer = cloudLayers[land];
+					if (layer) clouds.set(at, cloudsOf(layer, pose));
+					gl.uniformMatrix4fv(at.uViewProj!, false, viewProj);
+					gl.uniform3f(at.uCam!, pose.x, pose.y, pose.z);
+					gl.uniform1f(at.uFar!, FAR);
+					gl.uniform2i(at.uNoiseTile!, pose.tile[0], pose.tile[1]);
+					gl.uniform2fv(at.uMapCentre!, mapCentre);
+					gl.uniform2fv(at.uMapShift!, mapShift);
+					gl.uniform1f(at.uMirror!, mirror ? 1 : 0);
+					gl.uniform1f(at.uWater!, water ?? -1e5);
+					gl.activeTexture(gl.TEXTURE3);
+					gl.bindTexture(gl.TEXTURE_2D, heightMap);
+					gl.uniform1i(at.uHeight!, 3);
+				};
+				if (land === "glacier") {
+					// The ice first: it hides much of the ground, which then need not be coloured.
+					const ice = programOf("ice", groundUniforms);
+					gl.useProgram(ice.program);
+					place(ice.at);
+					gl.disable(gl.CULL_FACE);
+					const top = mirror ? water! + 10 : water! + ICE_HIGH;
+					const foot = mirror ? water! - ICE_HIGH : water! - 10;
+					iceMesh.draw(
+						(x, z) =>
+							!outOfSight(
+								viewProj,
+								x - pose.x,
+								x + PATCH - pose.x,
+								foot - pose.y,
+								top - pose.y,
+								z - pose.z,
+								z + PATCH - pose.z,
+							),
+						(x, z) => gl.uniform2f(ice.at.uPatch!, x, z),
+					);
+					gl.enable(gl.CULL_FACE);
+				}
 				gl.useProgram(ground.program);
-				setAir(at, light, land, sunDir);
-				setClouds(at, land, pose);
-				gl.uniformMatrix4fv(at.uViewProj!, false, viewProj);
-				gl.uniform3f(at.uCam!, pose.x, pose.y, pose.z);
-				gl.uniform1f(at.uFar!, FAR);
-				gl.uniform2i(at.uNoiseTile!, pose.tile[0], pose.tile[1]);
-				gl.uniform3fv(at.uPhase!, phasesOf(land, pose.tile[0], pose.tile[1]));
+				place(at);
+				setRange(range, at, land, pose);
+				if (land === "desert") {
+					setDunes(at, pose);
+					gl.activeTexture(gl.TEXTURE13);
+					gl.bindTexture(gl.TEXTURE_2D, palms.shade);
+					gl.uniform1i(at.uShade!, 13);
+					gl.uniform3f(
+						at.uShadeAt!,
+						(oasis?.x ?? 0) - from[0],
+						(oasis?.z ?? 0) - from[1],
+						Math.min(1, Math.max(0, (SHADED - toOasis) / 800)),
+					);
+				}
 				if (at.uTime) gl.uniform1f(at.uTime, seconds);
 				if (land === "ocean") setSea(at);
-				gl.uniform2fv(at.uMapCentre!, mapCentre);
-				gl.uniform1f(at.uMirror!, mirror ? 1 : 0);
-				gl.uniform1f(at.uWater!, water ?? -1e5);
-				gl.activeTexture(gl.TEXTURE3);
-				gl.bindTexture(gl.TEXTURE_2D, heightMap);
-				gl.uniform1i(at.uHeight!, 3);
 				if (at.uReflection) {
 					gl.activeTexture(gl.TEXTURE4);
 					gl.bindTexture(gl.TEXTURE_2D, mirror ? null : reflectTexture);
@@ -957,35 +1104,72 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 					gl.uniform2f(at.uScreen!, width, height);
 				}
 				gl.activeTexture(gl.TEXTURE0);
-				const half = ringHalf[land];
+				const { reach, half } = rings[land];
 				const { vao, fineCount, coarseCount } = grids.get(half)!;
 				gl.bindVertexArray(vao);
 				let inner = [1, 1, -1, -1];
-				for (let ring = 0; ring < RINGS; ring++) {
-					const spacing = (RING_REACH / half) * 2 ** ring;
+				for (let ring = 0; reach * 2 ** ring <= RING_FAR; ring++) {
+					const spacing = (reach / half) * 2 ** ring;
 					const snap = spacing * 2;
 					const cx = Math.floor(pose.x / snap) * snap;
 					const cz = Math.floor(pose.z / snap) * snap;
 					gl.uniform3f(at.uRing!, cx, cz, spacing);
 					gl.uniform4fv(at.uInner!, inner);
-					if (mirror)
+					// Only the squares in sight: none behind the eye or off to the sides. Seen in the
+					// water, the ground stands upside down about the water's level.
+					const size = ((half * 2) / BLOCKS) * spacing;
+					const margin = spacing * 2;
+					const span = groundSpan[land];
+					const [low, high] = mirror
+						? [2 * water! - span[1], 2 * water! - span[0]]
+						: span;
+					const count = mirror ? coarseCount : fineCount;
+					const first = mirror ? fineCount * BLOCKS * BLOCKS : 0;
+					for (let b = 0; b < BLOCKS * BLOCKS; b++) {
+						const x0 = cx - half * spacing + (b % BLOCKS) * size - pose.x;
+						const z0 =
+							cz - half * spacing + Math.floor(b / BLOCKS) * size - pose.z;
+						if (
+							outOfSight(
+								viewProj,
+								x0 - margin,
+								x0 + size + margin,
+								low - pose.y,
+								high - pose.y,
+								z0 - margin,
+								z0 + size + margin,
+							)
+						)
+							continue;
 						gl.drawElements(
 							gl.TRIANGLES,
-							coarseCount,
+							count,
 							gl.UNSIGNED_SHORT,
-							fineCount * 2,
+							(first + b * count) * 2,
 						);
-					else gl.drawElements(gl.TRIANGLES, fineCount, gl.UNSIGNED_SHORT, 0);
+					}
 					// The next ring leaves this one's square to it, all but a thin band along the edge,
-					// where the two lie on the same shape: no pixel falls between them.
-					const edge = half * spacing - spacing * 0.5;
+					// where the two lie on the same shape (the last twentieth, ./shaders.ts): no pixel falls
+					// between them, not even on a steep face seen along its slope.
+					const edge = (half - (half - 2) * 0.05) * spacing;
 					inner = [cx - edge, cz - edge, cx + edge, cz + edge];
 				}
 				gl.disable(gl.CULL_FACE);
+				if (oasis && toOasis < PALMS_SEEN) {
+					const palm = programOf("palms", groundUniforms);
+					gl.useProgram(palm.program);
+					place(palm.at);
+					gl.uniform2f(palm.at.uGroveAt!, oasis.x - from[0], oasis.z - from[1]);
+					palms.draw(toOasis);
+				}
 				// The sky only where no ground was drawn.
 				gl.depthMask(false);
 				gl.useProgram(sky.program);
 				setAir(sky.at, light, land, sunDir);
+				clouds.set(sky.at, cloudsOf(cloudLayers[land] ?? wisps, pose));
+				// Where there are clouds, their own pass draws the high ones too.
+				if (cloudLayers[land]) gl.uniform1f(sky.at.uCirrus!, 0);
+				gl.uniform3f(sky.at.uCam!, pose.x, pose.y, pose.z);
 				if (mirror) {
 					mirrorRay.set(skyRay);
 					for (const i of [1, 5, 9]) mirrorRay[i] = -mirrorRay[i]!;
@@ -1025,22 +1209,18 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			);
 			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
 
-			const clouded = cloudLayers[land] !== undefined;
-			if (clouded) {
-				gl.bindFramebuffer(gl.FRAMEBUFFER, cloudFrame);
-				gl.viewport(0, 0, cloudWidth, cloudHeight);
-				gl.useProgram(march.program);
-				setAir(march.at, light, land, sunDir);
-				setClouds(march.at, land, pose);
-				gl.activeTexture(gl.TEXTURE0);
-				gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
-				gl.uniform1i(march.at.uScene!, 0);
-				gl.uniformMatrix4fv(march.at.uSkyRay!, false, skyRay);
-				gl.uniform3f(march.at.uCam!, pose.x, pose.y, pose.z);
-				gl.uniform1f(march.at.uVisibility!, airs[land].visibility);
-				turn = (turn + 0.618034) % 1;
-				gl.uniform1f(march.at.uTurn!, turn);
-				gl.drawArrays(gl.TRIANGLES, 0, 3);
+			const layer = cloudLayers[land];
+			const clouded = layer !== undefined;
+			if (layer) {
+				clouds.draw({
+					...cloudsOf(layer, pose),
+					ray: skyRay,
+					eye: [pose.x, pose.y, pose.z],
+					visibility: airs[land].visibility,
+					scene: sceneTexture,
+					light: (at) => setAir(at, light, land, sunDir),
+				});
+				gl.bindVertexArray(empty);
 			}
 
 			// The glow.
@@ -1048,7 +1228,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.viewport(0, 0, glows[0]!.width, glows[0]!.height);
 			gl.useProgram(bright.program);
 			gl.activeTexture(gl.TEXTURE1);
-			gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
+			gl.bindTexture(gl.TEXTURE_2D, clouds.texture);
 			gl.uniform1i(bright.at.uClouds!, 1);
 			gl.activeTexture(gl.TEXTURE0);
 			gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
@@ -1076,7 +1256,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
 			gl.uniform1i(post.at.uScene!, 0);
 			gl.activeTexture(gl.TEXTURE1);
-			gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
+			gl.bindTexture(gl.TEXTURE_2D, clouds.texture);
 			gl.uniform1i(post.at.uClouds!, 1);
 			gl.activeTexture(gl.TEXTURE0);
 			gl.uniform1i(post.at.uClouded!, clouded ? 1 : 0);
@@ -1110,14 +1290,21 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		},
 		dispose() {
+			range.stop();
+			dunes.stop();
 			if (gl.isContextLost()) return;
+			range.dispose();
+			dunes.dispose();
+			palms.dispose();
+			iceMesh.dispose();
 			for (const program of programs.values())
 				gl.deleteProgram(program.program);
 			for (const { program, shaders } of started.values()) {
 				for (const shader of shaders) gl.deleteShader(shader);
 				gl.deleteProgram(program);
 			}
-			for (const program of [sky, march, bright, kawase, post])
+			clouds.dispose();
+			for (const program of [sky, bright, kawase, post])
 				gl.deleteProgram(program.program);
 			for (const glow of glows) {
 				gl.deleteTexture(glow.texture);
@@ -1129,11 +1316,8 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 				gl.deleteVertexArray(vao);
 			}
 			gl.deleteVertexArray(empty);
-			gl.deleteTexture(noise3d);
-			gl.deleteTexture(cover);
 			dropSea();
 			gl.deleteTexture(sceneTexture);
-			gl.deleteTexture(cloudTexture);
 			gl.deleteTexture(heightMap);
 			gl.deleteTexture(reflectTexture);
 			gl.deleteRenderbuffer(reflectDepth);
@@ -1141,8 +1325,7 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.deleteFramebuffer(mapFrame);
 			gl.deleteRenderbuffer(msColour);
 			gl.deleteRenderbuffer(msDepth);
-			for (const frame of [msFrame, sceneFrame, cloudFrame])
-				gl.deleteFramebuffer(frame);
+			for (const frame of [msFrame, sceneFrame]) gl.deleteFramebuffer(frame);
 		},
 	};
 }

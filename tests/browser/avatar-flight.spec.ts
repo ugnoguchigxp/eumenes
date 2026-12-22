@@ -51,6 +51,8 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 				return route.fulfill({
 					path: join(fixture.directory, "avatar-ribbons." + path.slice(1)),
 				});
+			const worker = fixture.workerAt(path);
+			if (worker) return route.fulfill(worker);
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
 				body: '<link rel="stylesheet" href="/fixture.css"><body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
@@ -72,9 +74,10 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 					[time, land] as const,
 				);
 				await expect(canvas).toHaveCount(1);
-				// The fade over to the country, and the sky's turn to the time.
+				// The mountains or the dunes being made (the first time), the fade over to the country, and
+				// the sky's turn to the time.
 				await page.waitForTimeout(7000);
-				await expect(canvas).toHaveCSS("opacity", "1");
+				await expect(canvas).toHaveCSS("opacity", "1", { timeout: 30_000 });
 				const picture = await stage.screenshot({
 					path: evidencePath(`avatar-flight/${land}-${time}.png`),
 				});

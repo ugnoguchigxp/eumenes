@@ -1,11 +1,28 @@
 import type { FlightCountry } from "./environment";
-import { TILE, clouds, heightAt, ocean, unseen } from "./ground";
+import {
+	TILE,
+	clouds,
+	desertOasis,
+	footing,
+	heightAt,
+	ocean,
+	unseen,
+} from "./ground";
+import { OASIS_CELL } from "./oasis";
 
 /**
  * How each country is flown: metres a second, the height kept over the ground ahead, the lowest
- * height flown, how far down the eye looks (radians), the steepest descent as a share of the speed
- * and how many seconds the descent takes to settle.
+ * height flown, how far down the eye looks (radians), the steepest climb toward a mountain far above
+ * and the steepest descent as a share of the speed
+ * and how many seconds the descent takes to settle; how many seconds ahead it looks for rising
+ * ground; and how it leans toward lower ground: how far it may go from its heading, how fast
+ * (radians, and a second), and how far ahead it compares the two sides (metres). Among mountains it
+ * looks farther and leans harder, so it goes by a peak rather than over every one.
  */
+const gentle = { most: 0.7, rate: 0.04, sides: [700, 1400] };
+const amongPeaks = { most: 0.9, rate: 0.075, sides: [800, 1600, 2600] };
+/** (Between the ice-cut peaks it follows the valleys instead, see `ways`; only how far it may turn counts.) */
+const amongHorns = { ...amongPeaks, most: 1.15 };
 export const flying: Record<
 	FlightCountry,
 	{
@@ -13,8 +30,11 @@ export const flying: Record<
 		clearance: number;
 		floor: number;
 		look: number;
+		climb: number;
 		sink: number;
 		settle: number;
+		ahead: number;
+		lean: { most: number; rate: number; sides: readonly number[] };
 	}
 > = {
 	clouds: {
@@ -22,32 +42,44 @@ export const flying: Record<
 		clearance: 220,
 		floor: -2000,
 		look: -0.07,
+		climb: 0.47,
 		sink: 0.4,
 		settle: 5,
+		ahead: 42,
+		lean: amongPeaks,
 	},
 	ocean: {
 		speed: 60,
 		clearance: 3,
 		floor: 15,
 		look: -0.075,
+		climb: 0.47,
 		sink: 0.2,
 		settle: 8,
+		ahead: 22,
+		lean: gentle,
 	},
 	desert: {
-		speed: 70,
-		clearance: 75,
-		floor: 90,
-		look: -0.11,
+		speed: 48,
+		clearance: 16,
+		floor: 0,
+		look: -0.09,
+		climb: 0.47,
 		sink: 0.2,
-		settle: 10,
+		settle: 5,
+		ahead: 8,
+		lean: gentle,
 	},
 	glacier: {
 		speed: 70,
-		clearance: 70,
+		clearance: 45,
 		floor: 110,
 		look: -0.05,
-		sink: 0.2,
-		settle: 10,
+		climb: 0.56,
+		sink: 0.36,
+		settle: 6,
+		ahead: 60,
+		lean: amongHorns,
 	},
 };
 
@@ -82,20 +114,108 @@ export function overSea(t: number, phase = 0) {
 	return 16 + 4 * Math.sin(t / 11 + phase) + 44 * up;
 }
 
+/**
+ * Through the fjords the flight keeps low between the mountains, and every two minutes or so climbs
+ * for a look over them, then dives back between: metres above the water at time t.
+ */
+export function overFjord(t: number, phase = 0) {
+	const ph = ((((t + 60) % 130) + 130) % 130) / 130;
+	const smooth = (a: number, b: number, x: number) => {
+		const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+		return u * u * (3 - 2 * u);
+	};
+	const up = smooth(0.0, 0.16, ph) * (1 - smooth(0.24, 0.42, ph));
+	return 60 + 15 * Math.sin(t / 17 + phase) + 560 * up;
+}
+/**
+ * The ways it compares to find the valley: first one of these angles off its heading (radians) for
+ * `firstLeg` metres, then one of the second ones off that for `secondLeg`, looked at every `legStep`;
+ * and how often it chooses anew, seconds. It takes the way whose ground lies lowest.
+ */
+const ways = [-1, -0.7, -0.45, -0.2, 0, 0.2, 0.45, 0.7, 1];
+const onward = [-0.8, -0.4, 0, 0.4, 0.8];
+const firstLeg = 1500;
+const secondLeg = 2400;
+const legStep = 300;
+const chooseEvery = 0.5;
+/** The fastest it turns into a valley, radians a second; and how much of the slow wander is left there. */
+const valleyTurn = 0.1;
+const valleyWander = 0.3;
+/** How much the highest ground along a way counts against the mean of it. */
+const ridgeCounts = 0.8;
+/** Metres to either side where the walls close by are looked for, and radians to either side farther off. */
+const wallAside = 45;
+const fan = [-0.4, -0.2, 0.2, 0.4];
+/** Of the steepest climb, how much it counts on gaining on the way to a ridge, along the way foreseen. */
+const counted = 0.5;
+
 /** The most the heading turns, radians a second; banking leans into a turn by this share of a real one. */
 const turnMost = 0.05;
 const bankShare = 0.35;
 const bankMost = 0.19;
-/** Seconds ahead the flight looks for rising ground, and metres between its looks. */
-const lookAhead = 22;
+/**
+ * An oasis is a rare sight, so the flight goes a little out of its way to pass one: metres from
+ * which it turns for it, metres to the side of its middle it passes, the farthest to the side
+ * it goes for (metres, and more for each metre still ahead), the most it turns for it, and
+ * from how far off it rises to look over the dunes round it, down to the water.
+ */
+const forOasis = {
+	from: 6500,
+	beside: 480,
+	reach: [600, 0.3],
+	rate: 0.055,
+	rises: 2600,
+};
+/**
+ * The turn that takes the flight past an oasis ahead, on the side it already lies, and how much
+ * it counts against the lean toward lower ground: more the nearer it is, until it is passed.
+ * And how far the flight has risen for it (0 to 1).
+ */
+function pastOasis(x: number, z: number, yaw: number) {
+	const i0 = Math.round(x / OASIS_CELL) - 1;
+	const j0 = Math.round(z / OASIS_CELL) - 1;
+	let best: { turn: number; share: number; near: number } | undefined;
+	for (let n = 0; n < 4; n++) {
+		const oasis = desertOasis(i0 + (n & 1), j0 + (n >> 1));
+		if (!oasis) continue;
+		const dx = oasis.x - x;
+		const dz = oasis.z - z;
+		const on = dx * Math.sin(yaw) - dz * Math.cos(yaw);
+		const side = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+		const [close, wider] = forOasis.reach as [number, number];
+		if (on < 0 || on > forOasis.from || Math.abs(side) > close + wider * on)
+			continue;
+		const share = Math.min(1, (forOasis.from - on) / 1500);
+		if (best && best.share >= share) continue;
+		const wrong = Math.atan2(
+			side - Math.sign(side) * forOasis.beside,
+			Math.max(on, 900),
+		);
+		best = {
+			turn: Math.max(-forOasis.rate, Math.min(forOasis.rate, 0.3 * wrong)),
+			share,
+			near: Math.min(1, Math.max(0, (forOasis.rises - on) / 800)),
+		};
+	}
+	return best;
+}
+/** Metres between its looks at the ground ahead. */
 const lookStep = 40;
-/** The steepest climb, as a share of the speed. */
+/** The steepest climb, as a share of the speed. Far below the height wanted it may be the country's `climb`. */
 const climbMost = 0.45;
+/**
+ * The hardest push up or down, metres a second each second: about four tenths of a g; six tenths
+ * far below the height it wants; and near the ground about one.
+ */
+const liftMost = 4;
+const liftFar = 6;
+const liftLow = 9;
 /** Metres to either side of the way ahead that the flight also keeps clear of. */
 const aside = 90;
-/** Radians a second at most of the lean toward lower ground, and how far it may take the heading. */
-const steerMost = 0.04;
-const offMost = 0.7;
+/** (Low over the dunes, less: one beside the way may stand as high as the flight.) */
+const asideDunes = 45;
+/** Metres higher than elsewhere that the flight goes by an oasis. */
+const overOasis = 55;
 
 /** Where the eye is and which way it looks. Positions are metres into the tile `tile`. */
 export type FlightPose = {
@@ -121,7 +241,19 @@ export type FlightPose = {
  * ground ahead in good time. The same seed flies the same way.
  */
 export function createCourse(land: FlightCountry, seed: number) {
-	const { speed, clearance, floor, look, sink, settle } = flying[land];
+	const {
+		speed,
+		clearance,
+		floor,
+		look,
+		climb,
+		sink,
+		settle,
+		ahead,
+		lean: leaning,
+	} = flying[land];
+	/** The most the slow wander turns it. */
+	const wanders = turnMost * (land === "glacier" ? valleyWander : 1);
 	const phase = [
 		(seed % 997) * 0.731,
 		(seed % 541) * 1.37,
@@ -130,8 +262,19 @@ export function createCourse(land: FlightCountry, seed: number) {
 	// Absolute metres, kept in float64; split into a tile and a place in it for drawing.
 	let x = ((seed * 7919) % 200) * TILE + TILE / 2;
 	let z = ((seed * 104729) % 200) * TILE + TILE / 2;
-	let yaw = (((seed % 1000) / 1000) * 2 - 1) * 0.5;
+	// How far the wander swings from its middle at the start.
+	const swung =
+		wanders *
+		(0.62 * 31 * Math.cos(phase[0]) + 0.38 * 13.3 * Math.cos(phase[1]));
+	// Over the desert the middle is always the same way, aslant to the wind and with the sun to the
+	// side (./sun.ts): the dunes are seen by their light and shade.
+	let yaw = land === "desert" ? -swung : (((seed % 1000) / 1000) * 2 - 1) * 0.5;
 	let time = 0;
+	/** The wander's own time, which stands still while the flight goes by an oasis; how far it is held. */
+	let swing = 0;
+	let held = 0;
+	/** How far it has risen for that oasis. */
+	let risen = 0;
 	let flown = 0;
 	// The heading is the slow wander plus a lean toward the lower ground ahead (round an island
 	// at sea), which is held to a little either side of the wander so the flight never circles.
@@ -139,10 +282,7 @@ export function createCourse(land: FlightCountry, seed: number) {
 	let off = 0;
 	let steer = 0;
 	// The wander swings about this heading: the integral of turnAt from 0, less its swing.
-	const centre =
-		yaw +
-		turnMost *
-			(0.62 * 31 * Math.cos(phase[0]) + 0.38 * 13.3 * Math.cos(phase[1]));
+	const centre = yaw + swung;
 	const drift: [number, number] = [0, 0];
 	const ground = (px: number, pz: number) => {
 		const tx = Math.floor(px / TILE);
@@ -159,43 +299,112 @@ export function createCourse(land: FlightCountry, seed: number) {
 		let pz = z;
 		let heading = yaw;
 		const dt = lookStep / speed;
-		for (let d = 0; d <= lookAhead * speed; d += lookStep) {
-			const sx = Math.cos(heading) * aside;
-			const sz = Math.sin(heading) * aside;
+		for (let d = 0; d <= ahead * speed; d += lookStep) {
+			const wide = land === "desert" ? asideDunes : aside;
+			const sx = Math.cos(heading) * wide;
+			const sz = Math.sin(heading) * wide;
+			// In the fjords a far ridge counts only for what the climb does not gain on the way to it,
+			// so the flight stays down in the valley until it must rise.
+			const gained =
+				land === "glacier" ? Math.max(0, d - 320) * climb * counted : 0;
 			high = Math.max(
 				high,
-				ground(px, pz),
-				ground(px + sx, pz + sz),
-				ground(px - sx, pz - sz),
+				Math.max(
+					ground(px, pz),
+					ground(px + sx, pz + sz),
+					ground(px - sx, pz - sz),
+				) - gained,
 			);
-			heading += (turnAt(time + d / speed) + steer) * dt;
+			heading += (turnAt(swing + d / speed) * (1 - held) + steer) * dt;
 			px += Math.sin(heading) * lookStep;
 			pz -= Math.cos(heading) * lookStep;
 		}
+		// Between the mountains it may yet bend another way than foreseen: the ground to either side
+		// counts too, less what the climb gains on the way.
+		if (land === "glacier")
+			for (const a of fan)
+				for (let d = 120; d <= ahead * speed; d += 120)
+					high = Math.max(
+						high,
+						ground(x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d) -
+							Math.max(0, d - 320) * climb,
+					);
 		// Over the sea the flight skims the waves; over an island it keeps as far above the
 		// ground as elsewhere.
 		const ashore =
 			land === "ocean"
 				? 20 * Math.min(1, Math.max(0, (high - ocean.surface) / 4.5))
 				: 0;
-		const over = high + unseen[land] + clearance + ashore;
+		const over = high + unseen[land] + clearance + ashore + overOasis * risen;
 		return Math.max(
 			floor,
 			over,
 			land === "clouds" ? clouds.top + overDeck(time, phase[2]) : -Infinity,
 			land === "ocean" ? overSea(time, phase[2]) : -Infinity,
+			land === "glacier"
+				? footing.glacier.water + overFjord(time, phase[2])
+				: -Infinity,
 		);
+	};
+	/** The heading off the present one toward the lowest valley ahead, chosen every little while. */
+	let aim = 0;
+	let chosen = -Infinity;
+	const intoValley = () => {
+		if (time - chosen < chooseEvery) return aim - yaw;
+		chosen = time;
+		/** Along one leg: how high the ground lies, summed, and at its highest. */
+		const leg = (fx: number, fz: number, a: number, length: number) => {
+			let sum = 0;
+			let top = 0;
+			for (let d = legStep; d <= length; d += legStep) {
+				const h =
+					ground(fx + Math.sin(a) * d, fz - Math.cos(a) * d) -
+					footing.glacier.water;
+				sum += h;
+				top = Math.max(top, h);
+			}
+			return { sum: (sum * legStep) / length, top };
+		};
+		const most = leaning.most;
+		let least = Infinity;
+		let best = Math.max(-most, Math.min(most, off)) + wander;
+		for (const a of ways) {
+			if (a !== 0 && Math.abs(off + a) > most) continue;
+			const first = leg(x, z, yaw + a, firstLeg);
+			const nx = x + Math.sin(yaw + a) * firstLeg;
+			const nz = z - Math.cos(yaw + a) * firstLeg;
+			for (const b of onward) {
+				if (b !== 0 && Math.abs(off + a + b) > most + 0.2) continue;
+				const second = leg(nx, nz, yaw + a + b, secondLeg);
+				const cost =
+					first.sum +
+					0.7 * second.sum +
+					ridgeCounts * Math.max(first.top, second.top) +
+					// Rather straight on, about the general heading, and as chosen before.
+					60 * a * a +
+					25 * b * b +
+					40 * (off + a) ** 2 +
+					60 * Math.min(1, Math.abs(yaw + a - aim));
+				if (cost < least) {
+					least = cost;
+					best = yaw + a;
+				}
+			}
+		}
+		aim = best;
+		return aim - yaw;
 	};
 	function turnAt(t: number) {
 		return (
-			turnMost *
+			wanders *
 			(0.62 * Math.sin(t / 31 + phase[0]) +
 				0.38 * Math.sin(t / 13.3 + phase[1]))
 		);
 	}
 	let y = wanted();
-	/** Metres a second, up above 0. */
+	/** Metres a second, up above 0; and how fast that changes (metres a second, each second). */
 	let rise = 0;
+	let lift = 0;
 	return {
 		land,
 		get flown() {
@@ -204,18 +413,31 @@ export function createCourse(land: FlightCountry, seed: number) {
 		/** Flies `step` seconds on. */
 		step(step: number) {
 			time += step;
-			wander += turnAt(time) * step;
+			swing += step * (1 - held);
+			wander += turnAt(swing) * step * (1 - held);
 			{
 				const side = (a: number) =>
-					ground(x + Math.sin(yaw + a) * 700, z - Math.cos(yaw + a) * 700) +
-					ground(x + Math.sin(yaw + a) * 1400, z - Math.cos(yaw + a) * 1400);
-				const lean = Math.max(
-					-1,
-					Math.min(1, (side(-0.35) - side(0.35)) / 600),
-				);
-				const toward = steerMost * lean - 0.06 * off;
+					leaning.sides.reduce(
+						(sum, d) =>
+							sum +
+							ground(x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d),
+						0,
+					);
+				const lean = () =>
+					Math.max(-1, Math.min(1, (side(-0.35) - side(0.35)) / 600));
+				let toward =
+					land === "glacier"
+						? Math.max(-valleyTurn, Math.min(valleyTurn, intoValley() * 0.3))
+						: leaning.rate * lean() - 0.06 * off;
+				const oasis = land === "desert" ? pastOasis(x, z, yaw) : undefined;
+				if (oasis) toward += (oasis.turn - toward) * oasis.share;
+				held += ((oasis?.share ?? 0) - held) * (1 - Math.exp(-step * 0.6));
+				risen += ((oasis?.near ?? 0) - risen) * (1 - Math.exp(-step * 0.25));
 				steer += (toward - steer) * (1 - Math.exp(-step * 0.8));
-				off = Math.max(-offMost, Math.min(offMost, off + steer * step));
+				off = Math.max(
+					-leaning.most,
+					Math.min(leaning.most, off + steer * step),
+				);
 			}
 			yaw = wander + off;
 			x += Math.sin(yaw) * speed * step;
@@ -224,27 +446,65 @@ export function createCourse(land: FlightCountry, seed: number) {
 			drift[0] += clouds.wind[0] * step;
 			drift[1] += clouds.wind[1] * step;
 			const target = wanted();
-			// Up in good time, down slowly, and never steeper than an aircraft would: the climb
-			// itself eases in and out.
-			const toward = Math.min(
-				climbMost * speed,
-				Math.max(-sink * speed, (target - y) / (target > y ? 3 : settle)),
+			// The rate it would take: up in good time, down slowly, and never steeper than an
+			// aircraft would; and never faster than the gentle push can bring to rest by the time it
+			// is there, so it comes to the height it wants without going past it.
+			const gap = target - y;
+			const rest = Math.sqrt(2 * liftMost * 0.7 * Math.abs(gap));
+			// (Far below it, before a mountain that rises steeply, the climb may be steeper.)
+			const far = gap > 2 * clearance;
+			let toward = Math.min(
+				(far ? climb : climbMost) * speed,
+				Math.max(
+					-sink * speed,
+					Math.sign(gap) *
+						Math.min(Math.abs(gap) / (gap > 0 ? 3 : settle), rest),
+				),
 			);
-			rise += (toward - rise) * (1 - Math.exp(-step * 1.5));
-			y += rise * step;
-			// Never near the ground right below: up quickly, not in a jump, and never under a
-			// quarter of the clearance.
-			const least = ground(x, z) + unseen[land] + clearance * 0.45;
-			if (y < least) {
-				y += (least - y) * (1 - Math.exp(-step * 3));
-				rise = Math.max(rise, 0);
+			// Near the ground below or within four seconds ahead (looked at every 35 m, so a narrow
+			// crag is not stepped over): up at once.
+			// `must`: the same, less what the climb still gains on the way there.
+			let near = ground(x, z);
+			let must = near;
+			for (let d = 35; d <= speed * 4; d += 35) {
+				const px = x + Math.sin(yaw) * d;
+				const pz = z - Math.cos(yaw) * d;
+				let there = ground(px, pz);
+				// Between the mountains, the walls close by on either side as well.
+				if (land === "glacier")
+					for (const w of [-wallAside, wallAside])
+						there = Math.max(
+							there,
+							ground(px + Math.cos(yaw) * w, pz + Math.sin(yaw) * w),
+						);
+				near = Math.max(near, there);
+				must = Math.max(must, there - d * climbMost * 0.8);
 			}
-			y = Math.max(y, least - clearance * 0.2);
+			const least = near + unseen[land] + clearance * 0.45;
+			const low = y < least;
+			if (low)
+				toward = Math.max(toward, Math.min(climb * speed, (least - y) * 1.5));
+			// The rate changes only with a gentle push up or down, which itself eases in and out: the
+			// height never jerks, and nor does the nose, which follows the rate. Far below the height
+			// it wants (high ground coming), and near the ground, the push may be harder.
+			const most = low ? liftLow : far ? liftFar : liftMost;
+			const want = Math.max(-most, Math.min(most, (toward - rise) * 1.2));
+			lift += (want - lift) * (1 - Math.exp(-step * 2.5));
+			rise += lift * step;
+			y += rise * step;
+			// A crag too steep to climb over in time (seldom), below or just ahead: the rate itself
+			// raised to clear it in half a second, so the height and the nose rise together, not the
+			// height alone in a jump.
+			const floorNow = must + unseen[land] + clearance * 0.3;
+			if (y < floorNow) {
+				lift = Math.max(lift, liftLow);
+				rise = Math.max(rise, Math.min(speed, (floorNow - y) / 0.5));
+			}
 		},
 		pose(): FlightPose {
 			const tx = Math.floor(x / TILE);
 			const tz = Math.floor(z / TILE);
-			const turn = turnAt(time) + steer;
+			const turn = turnAt(swing) * (1 - held) + steer;
 			return {
 				tile: [tx, tz],
 				x: x - tx * TILE,

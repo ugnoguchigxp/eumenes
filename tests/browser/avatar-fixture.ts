@@ -29,6 +29,7 @@ export function useAvatarFixture() {
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
  b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
+ const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","flight/dunes/dune-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
 			],
 			{ stdio: "pipe" },
@@ -40,6 +41,14 @@ export function useAvatarFixture() {
 	return {
 		get directory() {
 			return directory;
+		},
+		/** The workers that make a theme's land, asked for beside the page's own script: what to answer. */
+		workerAt(path: string) {
+			if (!/^\/[a-z]+-worker\.ts$/.test(path)) return;
+			return {
+				contentType: "text/javascript",
+				path: join(directory, path.slice(1).replace(".ts", ".js")),
+			};
 		},
 	};
 }

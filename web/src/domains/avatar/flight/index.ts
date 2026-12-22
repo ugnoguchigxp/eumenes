@@ -8,6 +8,7 @@ import {
 	type FlightChoice,
 	type FlightCountry,
 } from "./environment";
+import { groundReady } from "./ground";
 import type { FlightScene } from "./scene";
 import { sunOf } from "./sun";
 
@@ -64,13 +65,19 @@ export function createAerial(
 		options.seed !== undefined
 			? options.seed + flights++
 			: Math.floor(random() * 100000);
+	/** Countries that could not be made while another was flown: `auto` leaves them out. */
+	const barred = new Set<FlightCountry>();
 	const pick = (not?: FlightCountry) => {
-		const others = flightCountries.filter((land) => land !== not);
+		const others = flightCountries.filter(
+			(land) => land !== not && !barred.has(land),
+		);
 		return others[Math.floor(random() * others.length)] ?? "clouds";
 	};
 	let choice: FlightChoice = { ...defaultFlightChoice };
 	let country: FlightCountry = pick();
-	let course: Course = createCourse(country, seedOf());
+	/** Undefined while the country's mountains are still being made. */
+	let course: Course | undefined;
+	let seed = seedOf();
 	const stay = () => stayShortest + random() * (stayLongest - stayShortest);
 	/** With `auto`, when the next country comes (seconds flown in this one). */
 	let until = stay();
@@ -85,13 +92,16 @@ export function createAerial(
 	let previous: number | undefined;
 	let begun: number | undefined;
 	let drawn = false;
+	/** The country's mountains are still being made: nothing shows until they are. */
+	let waiting = false;
 	let pose: FlightPose | undefined;
 	/** Another country: fading out of the old one, or in over the new, since `at`. */
 	let going:
 		{ phase: "out" | "in"; at?: number; to: FlightCountry } | undefined;
 	function goTo(land: FlightCountry) {
 		country = land;
-		course = createCourse(land, seedOf());
+		course = undefined;
+		seed = seedOf();
 		flownHere = 0;
 		until = stay();
 	}
@@ -141,7 +151,7 @@ export function createAerial(
 		},
 		/** Metres flown over this country, for tests. */
 		get flown() {
-			return course.flown;
+			return course?.flown ?? 0;
 		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
@@ -151,15 +161,16 @@ export function createAerial(
 			previous = seconds;
 			begun ??= seconds;
 			if (!still) {
-				course.step(step);
+				course?.step(step);
 				flownHere += step;
 			}
 			// With `auto`, on to another country after a while.
 			if (!going && choice.land === "auto" && flownHere > until)
 				going = { phase: "out", to: pick(country) };
 			if (going) {
-				if (still || !drawn) {
-					goTo(going.to);
+				if (still || !drawn || waiting) {
+					// Nothing to fade out of. (A fade in is to the country already flown.)
+					if (going.phase === "out") goTo(going.to);
 					going = undefined;
 				} else {
 					going.at ??= seconds;
@@ -178,7 +189,39 @@ export function createAerial(
 					: "";
 			}
 			const sky = daylight.frame(seconds, step, still, drawn);
+			if (!course && groundReady(country)) course = createCourse(country, seed);
 			if (!scene || lost) return !still;
+			// The mountains and the dunes are made the first time they may be flown over: this
+			// country's first, and with `auto` the others' once it can be shown.
+			for (const land of choice.land === "auto" && scene.ready(country)
+				? flightCountries
+				: [country])
+				if (!scene.ready(land) && (land === country || !barred.has(land)))
+					scene.raise(
+						// (Wakes a loop resting under reduced motion, as when the scene is loaded.)
+						() => {
+							if (!disposed && !lost) onLost?.();
+						},
+						// Only the country flown over is missed; another is left out from now on.
+						() => {
+							if (disposed) return;
+							if (land === country) whenLost();
+							else barred.add(land);
+						},
+						land,
+					);
+			if (!course || !scene.ready(country)) {
+				// Nothing to show yet: the area's own background, and then the new country fades in.
+				waiting = true;
+				canvas.style.opacity = "0";
+				return true;
+			}
+			if (waiting) {
+				waiting = false;
+				// The one still picture shows at once: there is no next frame to fade in on.
+				if (still) canvas.style.opacity = "";
+				else going ??= { phase: "in", at: seconds, to: country };
+			}
 			try {
 				pose = course.pose();
 				scene.draw(country, pose, sky, seconds - begun);
@@ -194,7 +237,7 @@ export function createAerial(
 			}
 			// The figure is lit from where the flight's sun stands, seen from the heading; low sun
 			// or night throws less light on it.
-			const [sx, sy, sz] = sunOf(sky.sun, pose?.centre ?? 0);
+			const [sx, sy, sz] = sunOf(sky.sun, pose?.centre ?? 0, country);
 			const yaw = pose?.yaw ?? 0;
 			const dirX = Math.max(
 				-1,
@@ -239,7 +282,8 @@ export function createAerial(
 			disposed = true;
 			canvas.removeEventListener("webglcontextlost", whenLost);
 			scene?.dispose();
-			if (!lost) scene?.loseContext();
+			// (Also when lost for want of a country's making: the context itself still lives then.)
+			scene?.loseContext();
 			canvas.remove();
 		},
 	};

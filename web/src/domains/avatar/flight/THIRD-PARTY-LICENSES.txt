@@ -1,9 +1,8 @@
 Parts of the flight backdrop are adapted from claude-3d-worlds
 (https://github.com/code-frames/claude-3d-worlds, cloud-sea/assets/cloud-sea.html):
 
-- volume.ts: the cloud's boundary worn by billow and erosion noise and remapped by
-  smoothstep (cloudAt), the sun-ward optical depth in growing steps (towardSun), and the
-  light scattered many times as fainter, wider copies of the first, with the powder term.
+- ../clouds/volume.ts: the sun-ward optical depth in growing steps (towardSun), and the light
+  scattered many times as fainter, wider copies of the first.
 - shaders.ts: the bright-pass threshold and the four-tap Kawase pyramid for the glow.
 
 The code there carries this notice:

@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { createAerial } from "../flight";
 import { createCourse, flying, overSea } from "../flight/course";
 import { butterfly, cascades, FFT_SIZE, spectrumOf } from "../flight/ocean";
@@ -6,17 +6,41 @@ import { sunOf } from "../flight/sun";
 import { flightCountries, type FlightCountry } from "../flight/environment";
 import {
 	TILE,
-	desert,
-	duneProfile,
-	fjord,
+	footing,
 	hash,
 	heightAt,
-	mesaProfile,
 	noise,
+	plans,
+	setMassif,
+	stock,
 	unseen,
 } from "../flight/ground";
+import { MASSIF, erode } from "../mountains/erosion";
+import { HEIGHTS, mapsOf } from "../mountains/maps";
 import { groundGlsl } from "../flight/heights";
 import { groundFragment, groundVertex } from "../flight/shaders";
+import { cloudLayers } from "../flight/cloud-layers";
+import {
+	COVER,
+	DETAIL,
+	SHAPE,
+	cloudGlsl,
+	cloudMarchFragment,
+	detailFragment,
+	shapeFragment,
+} from "../clouds/volume";
+import { coarseDesert } from "./coarse-desert";
+
+const massifHeights: Float32Array[] = [];
+// In the page workers make the mountains; here they are made in place.
+beforeAll(() => {
+	stock.forEach(({ kind, seed, cells }, i) => {
+		massifHeights[i] = mapsOf(erode(kind, seed, cells)).height;
+		setMassif(i, massifHeights[i]!);
+	});
+	coarseDesert();
+	// (Seconds alone; minutes with every other test at work beside it.)
+}, 180_000);
 
 afterEach(() => {
 	document.body.replaceChildren();
@@ -61,25 +85,21 @@ test("the ground runs on across a tile's edge without a step", () => {
 	);
 });
 
-test("a dune rises gently to a sharp crest and falls steeply down its slip face", () => {
-	expect(duneProfile(0)).toBe(0);
-	expect(duneProfile(desert.crest)).toBeCloseTo(1, 6);
-	expect(duneProfile(0.999)).toBeLessThan(0.01);
-	const windward = (duneProfile(0.5) - duneProfile(0.4)) / 0.1;
-	const slip = (duneProfile(0.85) - duneProfile(0.95)) / 0.1;
-	expect(slip).toBeGreaterThan(windward * 2);
-});
-
-test("a mesa stands up in a cliff from the scree at its foot to a flat top, a smaller tier above", () => {
-	const { from, talus, cliff, upper } = desert.mesa;
-	expect(mesaProfile(from - talus - 0.01)).toBe(0);
-	const scree = (mesaProfile(from) - mesaProfile(from - talus)) / talus;
-	const face = (mesaProfile(from + cliff) - mesaProfile(from)) / cliff;
-	const top =
-		(mesaProfile(from + upper) - mesaProfile(from + cliff)) / (upper - cliff);
-	expect(face).toBeGreaterThan(scree * 10);
-	expect(top).toBeLessThan(face / 20);
-	expect(mesaProfile(from + upper + cliff)).toBeCloseTo(1, 6);
+test("no mountain reaches past the cells next to its own, so none is cut off where the look round ends", () => {
+	for (const plan of Object.values(plans)) {
+		let farthest = 0;
+		for (const height of massifHeights) {
+			const n = HEIGHTS;
+			for (let i = 0; i < n * n; i++)
+				if (height[i]! > 1)
+					farthest = Math.max(
+						farthest,
+						Math.hypot((i % n) - n / 2, ((i / n) | 0) - n / 2) * (MASSIF / n),
+					);
+		}
+		// The largest size, and the most a mountain stands off its cell's middle.
+		expect(farthest * 1.25 + 0.2 * plan.cell).toBeLessThan(1.5 * plan.cell);
+	}
 });
 
 test("the glacier's valleys hold still water, never ground below it", () => {
@@ -87,7 +107,7 @@ test("the glacier's valleys hold still water, never ground below it", () => {
 		const x = (i * 977.3) % TILE;
 		const z = (i * 613.7) % TILE;
 		expect(heightAt("glacier", x, z, i % 7, i % 5)).toBeGreaterThanOrEqual(
-			fjord.water,
+			footing.glacier.water,
 		);
 	}
 });
@@ -159,8 +179,13 @@ test("the flight goes on ahead, turning a little left and right, banking gently 
 			land === "ocean" ? 10 : unseen[land] + 10,
 		);
 		// It climbs and sinks as an aircraft would, and passes no cliff higher than itself.
-		expect(steepest, land).toBeLessThan(flying[land].speed * 0.5);
-		expect(beside, land).toBeLessThan(land === "ocean" ? -10 : -20);
+		expect(steepest, land).toBeLessThan(
+			flying[land].speed * (flying[land].climb + 0.03),
+		);
+		// (Low over the dunes, as over the sea.)
+		expect(beside, land).toBeLessThan(
+			land === "ocean" || land === "desert" ? -10 : -20,
+		);
 		expect(mostRoll, land).toBeLessThan(0.2);
 		expect(mostRoll, land).toBeGreaterThan(0.03);
 		// It turns both ways and never round in a circle.
@@ -168,7 +193,7 @@ test("the flight goes on ahead, turning a little left and right, banking gently 
 		expect(rightMost - leftMost, land).toBeLessThan(Math.PI);
 		expect(rightMost - leftMost, land).toBeGreaterThan(0.1);
 	}
-});
+}, 30_000);
 
 test("over the sea the flight skims the waves, climbs now and then to about sixty metres, and comes down again", () => {
 	const heights = Array.from({ length: 440 }, (_, i) => overSea(i * 0.5));
@@ -189,6 +214,30 @@ test("over the sea the flight skims the waves, climbs now and then to about sixt
 	expect(Math.min(...seen)).toBeLessThan(25);
 	expect(Math.max(...seen)).toBeGreaterThan(45);
 });
+
+test("through the fjords the flight stays low between the mountains, climbs to look over them, and comes down again", () => {
+	for (const seed of [3, 5]) {
+		const course = createCourse("glacier", seed);
+		const above: number[] = [];
+		for (let t = 0; t < 390; t += 0.25) {
+			course.step(0.25);
+			above.push(course.pose().y - footing.glacier.water);
+		}
+		const sorted = above.toSorted((a, b) => a - b);
+		const at = (share: number) => sorted[Math.floor(sorted.length * share)]!;
+		expect(at(0.5), `seed ${seed}`).toBeLessThan(450);
+		expect(at(0.1), `seed ${seed}`).toBeLessThan(200);
+		expect(sorted.at(-1), `seed ${seed}`).toBeGreaterThan(500);
+		// Down low, up, and down low again, several times over.
+		let ups = 0;
+		let high = false;
+		for (const h of above) {
+			if (!high && h > 450) ups++;
+			high = high ? h > 250 : h > 450;
+		}
+		expect(ups, `seed ${seed}`).toBeGreaterThanOrEqual(2);
+	}
+}, 20_000);
 
 test("the evening sun stands ahead of the heading the flight swings about", () => {
 	const evening = [0.35, 0.05, -0.94];
@@ -258,6 +307,51 @@ test("each patch of the sea holds only its own wavelengths, the same for the sam
 	// The patches meet without a gap or an overlap.
 	for (let i = 1; i < cascades.length; i++)
 		expect(cascades[i]!.from).toBe(cascades[i - 1]!.to);
+});
+
+test("every country's clouds are one part: the same density and light, only the layer's numbers differ", () => {
+	const layers = Object.values(cloudLayers).filter(
+		(layer) => layer !== undefined,
+	);
+	expect(layers.length).toBe(3);
+	for (const layer of layers) {
+		// The billows go a whole number of times into the shape noise's turn and into a tile, so
+		// the clouds have no seam where the tiles meet.
+		expect(Number.isInteger(SHAPE / layer.billow)).toBe(true);
+		expect(Number.isInteger(TILE / layer.billow)).toBe(true);
+		expect(layer.wear).toBeGreaterThan(0);
+		expect(layer.wear).toBeLessThan(1);
+	}
+	expect(Number.isInteger(TILE / DETAIL)).toBe(true);
+	expect(Number.isInteger(COVER / TILE)).toBe(true);
+	// Perlin-Worley shape cut by the cover, worn by the detail noise; lit by Beer's law along a
+	// second march to the sun, two Henyey-Greenstein lobes and the powder effect.
+	expect(shapeFragment).toContain("remap(pn, wf - 1.0, 1.0, 0.0, 1.0)");
+	expect(detailFragment).toContain("worley(p, 16)");
+	expect(cloudGlsl).toContain("remap(shape, 1.0 - c, 1.0, 0.0, 1.0)");
+	expect(cloudGlsl).toContain("textureLod(uDetail");
+	const march = cloudMarchFragment("");
+	expect(march).toContain("towardSun(p, cov, far");
+	expect(march).toContain("hg(mu, -0.3 * ecc)");
+	expect(march).toContain("float powder = 1.0 - exp(");
+	expect(march.match(/cloudAt\(/g)?.length).toBeGreaterThanOrEqual(4);
+});
+
+test("the ground's squares behind the eye or off the picture's sides are not drawn", async () => {
+	const { outOfSight } = await import("../flight/scene");
+	// Looking down -z, a 90° view: clip x = x, clip y = y, w = -z.
+	const m = new Float32Array(16);
+	m[0] = 1;
+	m[5] = 1;
+	m[11] = -1;
+	expect(outOfSight(m, -5, 5, -1, 1, -20, -10)).toBe(false);
+	expect(outOfSight(m, -5, 5, -1, 1, 10, 20)).toBe(true);
+	expect(outOfSight(m, 30, 40, -1, 1, -20, -10)).toBe(true);
+	expect(outOfSight(m, -40, -30, -1, 1, -20, -10)).toBe(true);
+	// A square reaching from behind the eye to ahead of it is drawn.
+	expect(outOfSight(m, -5, 5, -1, 1, -10, 10)).toBe(false);
+	// Far below a slanted view down, still drawn if any corner is in sight.
+	expect(outOfSight(m, -5, 5, -100, 100, -20, -10)).toBe(false);
 });
 
 test("the same seed flies the same way", () => {

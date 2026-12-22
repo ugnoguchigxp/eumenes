@@ -1,25 +1,26 @@
+import { rangeGlsl } from "../mountains";
 import type { FlightCountry } from "./environment";
 import { SEA_CHOP, oceanSampleGlsl } from "./ocean";
+import { iceShapeGlsl } from "./ice";
+import { outcropGlsl, sandGlsl } from "./dunes";
+import { oasisGlsl } from "./oasis";
 import {
 	TILE,
 	desert,
 	fjord,
-	mountains,
+	footing,
 	ocean,
-	sunk,
-	type MountainOctave,
+	plans,
+	type MountainCountry,
 	type Octave,
 } from "./ground";
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
-const v2 = (xy: readonly number[]) => `vec2(${f(xy[0]!)}, ${f(xy[1]!)})`;
 
 /** GLSL shared by the ground's shaders: the noise with its slope, counted from the tile. */
 export const noiseGlsl = /* glsl */ `
 const float TILE = ${f(TILE)};
 uniform ivec2 uNoiseTile;
-/** How far this tile shifts the patterns laid along a heading (see lines in ground.ts). */
-uniform vec3 uPhase;
 uint hash2(ivec2 p) {
 	uint h = (uint(p.x) * 0x8da6b343u) ^ (uint(p.y) * 0xd8163841u);
 	h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
@@ -76,13 +77,6 @@ vec4 sided(vec3 p, vec3 n, int m) {
 float keep(int m, float spacing) {
 	return smoothstep(3.0, 6.0, TILE / float(m) / spacing);
 }
-/** The smooth larger of two heights (value and slope), meeting over about k metres. */
-vec3 smax(vec3 a, vec3 b, float k) {
-	float t = clamp(0.5 + 0.5 * (b.x - a.x) / k, 0.0, 1.0);
-	vec3 h = mix(a, b, t);
-	h.x += k * t * (1.0 - t);
-	return h;
-}
 `;
 
 /** Plain octaves summed into `name`, each left out once too fine for the grid. */
@@ -96,56 +90,21 @@ function plain(name: string, octaves: Octave[], kept = true) {
 }
 
 /**
- * The range's layers as GLSL, the same sums as mountainHeights in ground.ts: `h` the height and
- * slope, `broad` the first layer, `crest` the second layer's ridge.
+ * The mountains with the flat land at their feet: `vec4 landAt(p, dx, dy)`, read as finely as the
+ * step dx, dy asks for; height, slope in x and z, and how far it stands above the land round it.
  */
-function mountainLayers(octaves: MountainOctave[], kept: boolean) {
-	return octaves
-		.map((o, i) => {
-			const ridge =
-				o.ridge > 0
-					? `v = vec3(1.0 - abs(n.x), -sign(n.x) * n.yz);${i === 1 ? " crest = v.x;" : ""}${
-							o.ridge === 2 ? " v = vec3(v.x * v.x, 2.0 * v.x * v.yz);" : ""
-						}`
-					: "";
-			return `{
-		vec3 n = noised(q, ${o.m});
-		vec3 v = n;
-		${ridge}
-		v.x -= ${f(o.mean)};
-		D += v.yz * ${f(TILE / o.m)};
-		h += ${f(o.a)} / (1.0 + ${f(mountains.damp)} * dot(D, D))${kept ? ` * keep(${o.m}, sEff)` : ""} * v;${
-			i === 0 ? "\n\t\tbroad = h;" : ""
-		}
-	}`;
-		})
-		.join("\n\t");
+export const landGlsl = (land: MountainCountry) => /* glsl */ `
+${rangeGlsl(plans[land])}
+const float WATER = ${f(footing[land].water)};
+vec4 landAt(vec2 p, vec2 dx, vec2 dy) {
+	vec4 r = massifs(p, dx, dy);
+	r.x -= ${f(footing[land].sunk)};
+${footing[land].plain.map((o) => `	r.xyz += ${f(o.a)} * noised(p, ${o.m});\n`).join("")}	return r;
 }
+${land === "glacier" ? iceShapeGlsl : ""}`;
 
-const mountainGlsl = (land: "clouds" | "glacier") => /* glsl */ `
-/** Rock: the range's height and slope; also its broad shape and the first layer's crest. */
-vec3 rock(vec2 q, float sEff, out vec3 broad, out float crest) {
-	vec3 h = vec3(0.0);
-	vec2 D = vec2(0.0);
-	broad = vec3(0.0);
-	crest = 0.0;
-	${mountainLayers(mountains.octaves, true)}
-	return h;
-}
-float rockCoarse(vec2 q, out float broad, out float crest) {
-	vec3 h = vec3(0.0);
-	vec2 D = vec2(0.0);
-	vec3 b = vec3(0.0);
-	crest = 0.0;
-	${mountainLayers(mountains.octaves.slice(0, 6), false).replaceAll("broad = h", "b = h")}
-	broad = b.x;
-	return h.x;
-}
-float iceDown(float crest) {
-	return ${f(mountains.fill)} + ${f(mountains.fillCrest)} * crest * crest * crest * crest;
-}
-const float WATER = ${land === "glacier" ? f(fjord.water) : "-1e5"};
-const float SUNK = ${f(sunk[land])};
+const mountainGlsl = (land: MountainCountry) => /* glsl */ `
+${landGlsl(land)}
 /** An iceberg on the water: its height above it, and slope. */
 vec3 berg(vec2 q, float sEff, bool fine) {
 	vec3 n = noised(q, ${fjord.berg.m}) + 0.25 * noised(q, 97) + 0.12 * noised(q, 6);
@@ -158,37 +117,28 @@ vec3 berg(vec2 q, float sEff, bool fine) {
 	return vec3(mask * tall, dm * tall + mask * r.yz);
 }
 /**
- * Rock, the ice in its hollows, and the sea in the valleys with icebergs on it. mark: ice depth,
- * rock above its broad shape, water depth (below 0 on land), a berg's height.
+ * The mountains, and the sea in the valleys with icebergs on it (the glaciers are a mesh of their
+ * own, ice-mesh.ts). mark.w: a berg's height above the water; the rest is unused, since the surface reads the land again for each picture element.
  */
 vec3 ground(vec2 p, float sEff, out vec4 mark) {
-	vec2 q = p;
-	vec3 broad;
-	float crest;
-	vec3 r = rock(q, sEff, broad, crest);
-	r.x -= SUNK;
-	broad.x -= SUNK;
-	vec3 ice = broad - vec3(iceDown(crest), 0.0, 0.0);
-	ice += 4.0 * keep(61, sEff) * noised(q, 61);
-	vec3 h = smax(r, ice, ${f(mountains.bank)});
-	mark = vec4(ice.x - r.x, r.x - broad.x, WATER - h.x, 0.0);
-	if (h.x >= WATER) return h;
-	float deep = smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - h.x);
-	vec3 b = berg(q, sEff, true) * deep;
+	vec4 r = landAt(p, vec2(sEff, 0.0), vec2(0.0, sEff));
+	mark = vec4(0.0);
+	if (r.x >= WATER) return r.xyz;
+${
+	land === "clouds"
+		? "	return vec3(WATER, 0.0, 0.0);"
+		: `	float deep = smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - r.x);
+	vec3 b = berg(p, sEff, true) * deep;
 	mark.w = b.x;
-	return vec3(WATER, 0.0, 0.0) + b;
+	return vec3(WATER, 0.0, 0.0) + b;`
 }
-/** The height alone, a little coarser, for the shadows. */
+}
+/** The height alone, for the shadows. */
 float coarse(vec2 q) {
-	float broad;
-	float crest;
-	float r = rockCoarse(q, broad, crest) - SUNK;
-	broad -= SUNK;
-	float ice = broad - iceDown(crest);
-	float t = clamp(0.5 + 0.5 * (ice - r) / ${f(mountains.bank)}, 0.0, 1.0);
-	float h = mix(r, ice, t) + ${f(mountains.bank)} * t * (1.0 - t);
+	float h = landAt(q, vec2(16.0, 0.0), vec2(0.0, 16.0)).x;
+	${land === "glacier" ? "vec2 ice = iceAt(q);\n\tif (ice.x > 0.0) return max(h, WATER + ice.y);" : ""}
 	if (h >= WATER) return h;
-	return WATER + berg(q, 1.0, false).x * smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - h);
+${land === "clouds" ? "	return WATER;" : `	return WATER + berg(q, 1.0, false).x * smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - h);`}
 }
 `;
 
@@ -267,119 +217,80 @@ float coarse(vec2 q) {
 }
 `;
 
-function desertGlsl() {
-	const s = desert.small;
-	return /* glsl */ `
-const float CREST = ${f(desert.crest)};
-/** The dune's profile over one length and its slope there. */
-vec2 dune(float u) {
-	float fr = fract(u);
-	if (fr < CREST) {
-		float s = fr / CREST;
-		return vec2(0.6 * s + 0.4 * s * s * (3.0 - 2.0 * s), (0.6 + 2.4 * s * (1.0 - s)) / CREST);
-	}
-	float s = (fr - CREST) / (1.0 - CREST);
-	return vec2(1.0 - s * s * (3.0 - 2.0 * s), -6.0 * s * (1.0 - s) / (1.0 - CREST));
-}
-/** A smooth step and its slope. */
-vec2 sstep(float a, float b, float x) {
-	float w = max(b - a, 1e-4);
-	float t = clamp((x - a) / w, 0.0, 1.0);
-	return vec2(t * t * (3.0 - 2.0 * t), 6.0 * t * (1.0 - t) / w);
-}
 /**
- * The rock before it meets the sand, below 0 where there is none (as desertRock in ground.ts);
- * \`tier\` is how far up its profile the point is (0 at the foot of the scree, 1 on the top). The
- * cliffs are made no sharper than the grid can hold, so they do not saw.
+ * The sand sea with its rocks and lakes: `vec3 desertAt(p, dx, dy, bare, shore, dunes)`, read as
+ * finely as the step dx, dy asks for: height and slope; how far the rock stands above the sand
+ * (below 0 under it), the way to the nearest shore, and the dunes' height over their floor.
  */
-vec3 stone(vec2 q, float sEff, int layers, out float tier) {
-	const float FROM = ${f(desert.mesa.from)};
-	tier = 0.0;
-	vec3 p = ${f(desert.mesa.at[0]!.a)} * noised(q, ${desert.mesa.at[0]!.m}) + ${f(desert.mesa.at[1]!.a)} * noised(q, ${desert.mesa.at[1]!.m});
-	// Far from any mesa (the finer noises could not lift it so far): no need to add them.
-	if (p.x < FROM - ${f(desert.mesa.talus + 0.8 * desert.mesa.at.slice(2).reduce((s, o) => s + o.a, 0))}) return vec3(-${f(desert.mesa.foot)}, 0.0, 0.0);
-	${desert.mesa.at
-		.slice(2)
-		.map(
-			(o, i) =>
-				`if (layers > ${i + 2}) p += ${f(o.a)} * keep(${o.m}, sEff) * noised(q, ${o.m});`,
-		)
-		.join("\n\t")}
-	if (p.x < FROM - ${f(desert.mesa.talus)}) return vec3(-${f(desert.mesa.foot)}, 0.0, 0.0);
-	float cliff = min(max(${f(desert.mesa.cliff)}, sEff * 0.002), ${f(desert.mesa.upper * 0.45)});
-	vec2 scree = sstep(FROM - ${f(desert.mesa.talus)}, FROM, p.x);
-	vec2 c1 = sstep(FROM, FROM + cliff, p.x);
-	vec2 bench = sstep(FROM + cliff, FROM + ${f(desert.mesa.upper)}, p.x);
-	vec2 c2 = sstep(FROM + ${f(desert.mesa.upper)}, FROM + ${f(desert.mesa.upper)} + cliff, p.x);
-	${(() => {
-		const [a, b, c, d] = desert.mesa.shares;
-		return `float shape = ${f(a)} * scree.x * scree.x + ${f(b)} * c1.x + ${f(c)} * bench.x + ${f(d)} * c2.x;
-	float dShape = ${f(a)} * 2.0 * scree.x * scree.y + ${f(b)} * c1.y + ${f(c)} * bench.y + ${f(d)} * c2.y;`;
-	})()}
-	tier = shape;
-	vec3 hb = noised(q, ${desert.mesa.heightBy.m});
-	float tall = ${f(desert.mesa.height)} * (0.75 + 0.4 * hb.x);
-	return vec3(tall * shape - ${f(desert.mesa.foot)}, tall * dShape * p.yz + ${f(desert.mesa.height * 0.4)} * hb.yz * shape);
-}
-/** The sand sea's shape: dunes (their profile too) over a rolling floor, flat on the gravel plains. */
-vec3 sand(vec2 q, float sEff, bool fine, out float profile, out float field) {
-	vec3 h = vec3(0.0);
-	${plain("h", desert.base)}
-	vec3 warp = vec3(0.0);
-	${desert.warp.map((o) => `warp += ${f(o.a)} * noised(q, ${o.m});`).join("\n\t")}
-	vec2 wind = ${v2(desert.wind)};
-	float u = (uPhase.x + dot(q, wind) + warp.x) / ${f(desert.length)};
-	vec2 du = (wind + warp.yz) / ${f(desert.length)};
-	vec3 fd = noised(q, ${desert.field.m});
-	float span = ${f(desert.field.to - desert.field.from)};
-	float ft = clamp((fd.x - ${f(desert.field.from)}) / span, 0.0, 1.0);
-	field = ft * ft * (3.0 - 2.0 * ft);
-	vec2 dField = 6.0 * ft * (1.0 - ft) / span * fd.yz;
-	float fieldAmp = 0.15 + 0.85 * field;
-	vec3 hb = noised(q, ${desert.heightBy.m});
-	float amp = ${f(desert.height)} * (0.6 + 0.5 * hb.x) * fieldAmp;
-	vec2 dAmp = ${f(desert.height)} * (0.5 * hb.yz * fieldAmp + (0.6 + 0.5 * hb.x) * 0.85 * dField);
-	vec2 pr = dune(u);
-	float k = smoothstep(1.6, 3.2, ${f(desert.length)} / sEff);
-	profile = pr.x;
-	float shape = mix(0.47, pr.x, k);
-	h += vec3(amp * shape, dAmp * shape + amp * pr.y * k * du);
-	if (!fine) return h + vec3(${f(s.height)}, 0.0, 0.0);
-	vec3 warp2 = ${f(s.warp.a)} * noised(q, ${s.warp.m});
-	vec2 wind2 = ${v2(s.wind)};
-	float u2 = (uPhase.y + dot(q, wind2) + warp2.x) / ${f(s.length)};
-	vec2 du2 = (wind2 + warp2.yz) / ${f(s.length)};
-	vec3 hb2 = noised(q, ${s.heightBy.m});
-	float amp2 = ${f(s.height)} * (0.5 + 0.5 * hb2.x) * (0.4 + 0.6 * shape) * (0.3 + 0.7 * field);
-	vec2 pr2 = dune(u2);
-	float k2 = smoothstep(1.6, 3.2, ${f(s.length)} / sEff);
-	float shape2 = mix(0.47, pr2.x, k2);
-	h += vec3(amp2 * shape2, amp2 * pr2.y * k2 * du2);
-	return h;
-}
-/** Sand and rock. mark: rock above the sand, the dune's profile, the sand sea (1) or gravel (0), how far up a mesa. */
-vec3 ground(vec2 p, float sEff, out vec4 mark) {
-	vec2 q = p;
-	float profile;
-	float field;
-	vec3 s = sand(q, sEff, true, profile, field);
-	float tier;
-	vec3 r = stone(q, sEff, ${desert.mesa.at.length}, tier);
-	mark = vec4(r.x - s.x, profile, field, tier);
-	return smax(s, r, ${f(desert.bank)});
-}
-float coarse(vec2 q) {
-	float sEff = 1.0;
-	float profile;
-	float field;
-	float tier;
-	float s = sand(q, sEff, false, profile, field).x;
-	float r = stone(q, sEff, 3, tier).x;
-	float t = clamp(0.5 + 0.5 * (r - s) / ${f(desert.bank)}, 0.0, 1.0);
-	return mix(s, r, t) + ${f(desert.bank)} * t * (1.0 - t);
+export const desertLandGlsl = /* glsl */ `
+${sandGlsl}
+${outcropGlsl}
+${oasisGlsl}
+const float BANK = 5.0;
+vec3 desertAt(vec2 p, vec2 dx, vec2 dy, out float bare, out float shore, out float dunes) {
+	vec3 low = noised(p, ${desert.floor.m});
+	vec2 warp = vec2(${desert.warp.map(({ m, a }) => `${f(a)} * noised(p, ${m}).x`).join(", ")});
+	vec2 border = vec2(${desert.border.map(({ m, a }) => `${f(a)} * ${m === desert.floor.m ? "low" : `noised(p, ${m})`}.x`).join(", ")});
+	vec4 s = sandAt(p + warp, p + border, dx, dy);
+	float left = sandLeft(p);
+	vec4 rock = massifs(p, dx, dy);
+	vec3 h = ${f(desert.floor.a)} * low + s.xyz * left;
+	dunes = s.x * left;
+	bare = rock.x - h.x;
+	// Sand banks up against the rock over a few metres.
+	float t = clamp(0.5 + 0.5 * bare / BANK, 0.0, 1.0);
+	h = mix(h, rock.xyz, t) + vec3(BANK * t * (1.0 - t), 0.0, 0.0);
+	return hollowed(p, h, shore);
 }
 `;
+
+const desertGlsl = () => /* glsl */ `
+${desertLandGlsl}
+/** The marks are unused: the surface reads the land again for each picture element. */
+vec3 ground(vec2 p, float sEff, out vec4 mark) {
+	float bare;
+	float shore;
+	float dunes;
+	mark = vec4(0.0);
+	followCrests = true;
+	vec3 h = desertAt(p, vec2(sEff, 0.0), vec2(0.0, sEff), bare, shore, dunes);
+	if (bare > -BANK || shore < 40.0) crest.z = 0.0;
+	return h;
 }
+/**
+ * A corner of a grid \`s\` metres apart, at p, where the ground was last read as h and the way to
+ * the crest as c: put on the crest if one runs by within half a step, so the grid's edges run
+ * along the crest and do not cut it off. The way is told from the slopes at p, so the ground is
+ * read again where it leads. \`soft\`: let go little by little past half a step, not at once.
+ */
+vec3 cornerAt(vec2 p, vec3 h, vec3 c, float s, float sEff, bool soft) {
+	vec3 as = vec3(p.x, h.x, p.y);
+	if (c.z <= 0.0) return as;
+	vec2 n = normalize(c.xy + 1e-6);
+	// The grid's triangles have edges along x, along z and from (0, 0) to (1, 1). A crest that runs
+	// the other way aslant has none along it: corners from both its sides go on it, by turns.
+	vec2 go = n.x * n.y > 0.0 ? vec2(1.0) : abs(n.x) > abs(n.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+	float way = length(c.xy) / dot(n, go);
+	if (abs(way) > 0.75 * s) return as;
+	vec4 mark;
+	vec3 g = ground(p + way * go, sEff, mark);
+	if (crest.z > 0.0) {
+		float more = dot(crest.xy, crest.xy) / dot(crest.xy, go);
+		if (abs(more) < 0.5 * s) {
+			way += more;
+			g.x += dot(g.yz, more * go);
+		}
+	}
+	vec3 on = vec3(p.x + way * go.x, g.x, p.y + way * go.y);
+	if (soft) return mix(on, as, smoothstep(0.5, 0.75, abs(way) / s));
+	return abs(way) > 0.5 * s ? as : on;
+}
+/** (Twice as smooth as the map's own texels: a sharp crest between two would throw a toothed shadow.) */
+float coarse(vec2 q) {
+	vec4 mark;
+	return ground(q, 34.0, mark).x;
+}
+`;
 
 /**
  * GLSL for the chosen country's ground: \`vec3 ground(vec2 p, float sEff, out vec4 mark)\` gives
