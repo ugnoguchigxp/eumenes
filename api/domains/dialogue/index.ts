@@ -21,6 +21,7 @@ export {
 	reportMessageInTransaction,
 	commitReportInTransaction,
 	reportsForMessage,
+	reportedResultsInTransaction,
 } from "./repository/reports";
 export type { GeneratedImagePort } from "./service/generated-images";
 export { registerDialogue } from "./controller";

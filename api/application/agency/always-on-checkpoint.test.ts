@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test";
-import { agendaFixture, promiseResearch, replyWith } from "./always-on.fixture";
+import { START_PREPARATION } from "eumenes-agency/agenda";
+import {
+	agendaFixture,
+	composeSay,
+	planNothing,
+	promiseResearch,
+	replyWith,
+} from "./always-on.fixture";
 import { createAgendaScope } from "./always-on-scope";
 import { createAgendaCheckpoints } from "./always-on-checkpoint";
 import { marksFor } from "./always-on-recall";
 import { recoverAgendaScope } from "./always-on-recovery";
-import { settle } from "../../infrastructure/wait-for";
-import { isAgendaSnapshot } from "../../domains/dialogue";
+import { settle, waitFor } from "../../infrastructure/wait-for";
+import { isAgendaSnapshot, reportsForMessage } from "../../domains/dialogue";
 import { saveItem } from "../../domains/memory/test/memory.fixture";
 
 test("a queued checkpoint rejects a changed capture and saves all latest scopes with the feed", async () => {
@@ -135,6 +142,90 @@ test("a checkpoint keeps the open promises and the quiet across a restart, and n
 			0,
 		);
 		expect(f.h.toolchain.agents.executions.list("ao")).toHaveLength(0);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a saved research report is already shared when the restored agent plans again", async () => {
+	const original = "展示会の最終入場は午後4時です。";
+	const restated = "会場に入れるのは夕方4時までです。";
+	let afterRestart = false;
+	const proposed: { id: string; talkedAbout: boolean }[] = [];
+	const f = await agendaFixture({
+		webNote: {
+			turn: async () => ({
+				text: "題: 展示会の入場時刻\n要約: 最終入場は午後4時。\n---\n## 案内\n公式案内では最終入場は16時です。\n\n## 出典\n- [展示会の案内](https://example.org/exhibition)",
+				searches: 1,
+				usage: null,
+			}),
+		},
+		script(kind, request) {
+			if (kind === "compose")
+				return composeSay(afterRestart ? restated : original);
+			if (kind !== "plan" || !afterRestart) return;
+			const { notes } = JSON.parse(request.prompt.split("\n\n")[0]!) as {
+				notes: { id: string; talkedAbout: boolean }[];
+			};
+			const note = notes[0];
+			if (!note) return planNothing();
+			proposed.push(note);
+			return {
+				add: [
+					{
+						kind: "talk",
+						refs: [note.id],
+						text: restated,
+						value: 5,
+						reason: "fixture",
+						topic: "展示会",
+					},
+				],
+				drop: [],
+				focus: "展示会",
+			};
+		},
+	});
+	const speeches = () =>
+		f.h.conversation
+			.get("ao")
+			.messages.filter((m) => m.id.startsWith("agency:"));
+	try {
+		await f.start();
+		await f.user("user-a", "ao", "展示会のお知らせを調べてください。");
+		await replyWith(f, [
+			{
+				name: START_PREPARATION,
+				arguments: { request: "展示会の最終入場を調べる", askedByUser: true },
+			},
+		]);
+		await waitFor(async () => {
+			await f.advance(1000);
+			return speeches().length > 0;
+		});
+		const [reported] = speeches();
+		expect(reported?.text).toBe(original);
+		const [receipt] = f.h.store.read((db) =>
+			reportsForMessage(db, "ao", reported!.id),
+		);
+		expect(receipt?.resultRef).toStartWith("note:");
+		const compositions = f.calls("compose").length;
+
+		afterRestart = true;
+		await f.restart();
+		await f.host.attend("ao");
+		await waitFor(async () => {
+			await f.advance(1000);
+			return proposed.length > 0;
+		});
+		await f.advance(35_000);
+
+		expect(proposed[0]).toMatchObject({
+			id: receipt!.resultRef,
+			talkedAbout: true,
+		});
+		expect(f.calls("compose")).toHaveLength(compositions);
+		expect(speeches().map((m) => m.id)).toEqual([reported!.id]);
 	} finally {
 		await f.close();
 	}

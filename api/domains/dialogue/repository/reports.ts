@@ -76,6 +76,23 @@ export function reportsForMessage(
 		.all(conversationId, messageId);
 }
 
+export function reportedResultsInTransaction(
+	db: Database,
+	conversationId: string,
+	scope: string,
+	resultRefs: readonly string[],
+) {
+	if (!resultRefs.length) return [];
+	return db
+		.query<Pick<ReportRef, "resultRef" | "resultRevision">, string[]>(
+			`SELECT DISTINCT result_ref AS resultRef, result_revision AS resultRevision
+			 FROM dialogue_report_messages
+			 WHERE conversation_id=? AND scope=?
+			 AND result_ref IN (SELECT value FROM json_each(?))`,
+		)
+		.all(conversationId, scope, JSON.stringify(resultRefs));
+}
+
 export function reportStatus(
 	db: Database,
 	conversationId: string,

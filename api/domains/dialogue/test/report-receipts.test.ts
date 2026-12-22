@@ -9,6 +9,7 @@ import {
 import {
 	ackReport,
 	commitReportInTransaction,
+	reportedResultsInTransaction,
 	reportMessageInTransaction,
 	reportStatus,
 } from "../repository/reports";
@@ -95,6 +96,52 @@ test("a rolled back report is still owed, a committed one reuses its message id 
 		});
 	} finally {
 		await store.close();
+		removeDialogueStore(f.dir);
+	}
+});
+
+test("the report lookup returns the saved versions of selected results in one scope", async () => {
+	const f = openDialogueStore("report-results-");
+	const { conversationId, scope, ref } = origin;
+	try {
+		await f.store.write((db) => {
+			commitReportInTransaction(db, origin, "first");
+			commitReportInTransaction(
+				db,
+				{ ...origin, ref: { ...ref, requestId: "a4" } },
+				"again",
+			);
+			commitReportInTransaction(
+				db,
+				{ ...origin, ref: { ...ref, resultRevision: "6" } },
+				"updated",
+			);
+			commitReportInTransaction(
+				db,
+				{ ...origin, ref: { ...ref, resultRef: "note:n8" } },
+				"other-note",
+			);
+			commitReportInTransaction(
+				db,
+				{ ...origin, scope: "other", ref: { ...ref, resultRevision: "7" } },
+				"other-scope",
+			);
+			commitReportInTransaction(
+				db,
+				{
+					...origin,
+					conversationId: "other",
+					ref: { ...ref, resultRevision: "8" },
+				},
+				"other-conversation",
+			);
+		});
+		const results = f.store.read((db) =>
+			reportedResultsInTransaction(db, conversationId, scope, [ref.resultRef]),
+		);
+		expect(results.map((r) => r.resultRevision).sort()).toEqual(["5", "6"]);
+	} finally {
+		await f.store.close();
 		removeDialogueStore(f.dir);
 	}
 });

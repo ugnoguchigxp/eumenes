@@ -1,4 +1,5 @@
 import {
+	reportedResultsInTransaction,
 	reportMessageInTransaction,
 	reportsForMessage,
 } from "../../domains/dialogue";
@@ -6,7 +7,7 @@ import { SAID_KEPT } from "eumenes-agency/agenda";
 import { workRoot } from "./always-on-flow";
 import { classifyInterruptedWork } from "./restart-classification";
 import { wordsOf } from "./always-on-feed";
-import type { AgendaScope } from "./always-on-scope";
+import { noteRef, type AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 
 /**
@@ -31,6 +32,16 @@ export function recoverAgendaScope(
 			}),
 		);
 		if (id && c.agent.commitReports(id, [ref], now)) c.revision++;
+	}
+	// Completed talk items are omitted from checkpoints. Rebuild the shared-note state from saved reports.
+	const notes = new Map(c.notes.map((note) => [`note:${note.id}`, note]));
+	const reported = deps.store.read((db) =>
+		reportedResultsInTransaction(db, c.id, c.scope, [...notes.keys()]),
+	);
+	for (const { resultRef, resultRevision } of reported) {
+		const note = notes.get(resultRef);
+		if (note && noteRef(note).revision === resultRevision)
+			c.agent.noteUsed(note.id, now);
 	}
 	const pendingItems = new Set(c.agent.view().items.map((item) => item.id));
 	const alive = deps.store.read((db) =>

@@ -1,0 +1,933 @@
+diff --git a/eval/agenda/goal-scenario.ts b/eval/agenda/goal-scenario.ts
+index f11bc69..cd64e3f 100644
+--- a/eval/agenda/goal-scenario.ts
++++ b/eval/agenda/goal-scenario.ts
+@@ -7,6 +7,7 @@ import type {
+ 	AgendaGoalContext,
+ 	GoalWorkPlan,
+ } from "../../src/agenda/index.ts";
++import { TOPIC_RECENT_MS } from "../../src/agenda/contracts.ts";
+ import type { LlmPort } from "../../src/index.ts";
+ import {
+ 	openGoalHost,
+@@ -521,9 +522,10 @@ export async function runGoalScenario(
+ 			await host.tick();
+ 			assert.equal(modelCalls, 0);
+ 			assert.equal(mock.requests().length, 0);
++			env.clock.at += TOPIC_RECENT_MS + 1;
+ 			trace({
+ 				type: "conversation_idle",
+-				at: ++env.clock.at,
++				at: env.clock.at,
+ 				data: { priorRequests: 0 },
+ 			});
+ 			env.opportunity.busy = false;
+diff --git a/package.json b/package.json
+index a95878a..aff2f97 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "eumenes-agency",
+-	"version": "0.1.29",
++	"version": "0.1.33",
+ 	"private": true,
+ 	"license": "MIT",
+ 	"type": "module",
+diff --git a/runtime/agenda/goal-host.ts b/runtime/agenda/goal-host.ts
+index 639b720..1722f71 100644
+--- a/runtime/agenda/goal-host.ts
++++ b/runtime/agenda/goal-host.ts
+@@ -58,6 +58,8 @@ interface Opportunity {
+ 	readonly active: boolean;
+ 	readonly busy: boolean;
+ 	readonly scopeKey: string;
++	/** End of an ongoing conversation, for new goal work only. */
++	readonly conversationUntil?: number | null;
+ }
+ 
+ interface GoalVerification {
+@@ -280,6 +282,16 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			return "quiet";
+ 		return null;
+ 	};
++	const conversationEnd = (state: Opportunity) =>
++		state.conversationUntil ??
++		(agenda?.scopeKey === state.scopeKey
++			? agenda.agent.conversationUntil()
++			: null);
++	const conversationInProgress = () =>
++		now() < (conversationEnd(options.opportunity()) ?? -Infinity);
++	const planningBlock = (scopeKey: string) =>
++		idleBlock(scopeKey) ??
++		(conversationInProgress() ? "conversation_busy" : null);
+ 	const authorizedGoal = (work: GoalWork, completedRevision?: number) => {
+ 		const request = work.request;
+ 		if (
+@@ -353,7 +365,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			)
+ 		)
+ 			return "work_in_progress";
+-		return idleBlock(work.scopeKey);
++		return planningBlock(work.scopeKey);
+ 	};
+ 	const checkMemory = async <T>(
+ 		scopeKey: string,
+@@ -743,7 +755,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 					if (
+ 						signal.aborted ||
+ 						!guard(db) ||
+-						idleBlock(scopeKey) ||
++						planningBlock(scopeKey) ||
+ 						digestNotes(researchNotes(scopeKey)) !== researchDigest
+ 					)
+ 						return null;
+@@ -804,7 +816,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 		signal: AbortSignal,
+ 		rows: WorkRecord[],
+ 	) => {
+-		if (signal.aborted || idleBlock(scopeKey)) return;
++		if (signal.aborted || planningBlock(scopeKey)) return;
+ 		if (rows.length >= options.workLimit()) {
+ 			trace("work_blocked", { scopeKey, reason: "budget_exhausted" });
+ 			return;
+@@ -830,7 +842,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			retryPlan();
+ 			return;
+ 		}
+-		if (signal.aborted || idleBlock(scopeKey)) return;
++		if (signal.aborted || planningBlock(scopeKey)) return;
+ 		const shown = items.map(({ text: _text, ...ref }) => ref);
+ 		const notes = researchNotes(scopeKey);
+ 		const researchDigest = digestNotes(notes);
+@@ -931,10 +943,10 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			agent.infoChanged(now());
+ 			const step = await agent.step(
+ 				now(),
+-				() => ({ busy: idleBlock(scopeKey) !== null }),
++				() => ({ busy: planningBlock(scopeKey) !== null }),
+ 				signal,
+ 			);
+-			if (signal.aborted || agenda !== state || idleBlock(scopeKey)) return;
++			if (signal.aborted || agenda !== state || planningBlock(scopeKey)) return;
+ 			if (!step.plan) {
+ 				if (!signal.aborted) retryPlan();
+ 				return;
+@@ -949,7 +961,7 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			retried = false;
+ 			retryAt = null;
+ 			trace("goal_analysis", decision);
+-			if (signal.aborted || agenda !== state || idleBlock(scopeKey)) return;
++			if (signal.aborted || agenda !== state || planningBlock(scopeKey)) return;
+ 			plannedKey = key;
+ 			plannedAt = now();
+ 			const proposal = decision.delegation;
+@@ -1014,12 +1026,13 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			try {
+ 				await plan(scopeKey, signal, rows);
+ 			} finally {
+-				if (signal.aborted) wakeRequested = true;
++				if (signal.aborted || conversationInProgress()) wakeRequested = true;
+ 			}
+ 		});
+ 
+ 	const nextAt = () => {
+-		const { active, scopeKey } = options.opportunity();
++		const opportunity = options.opportunity();
++		const { active, scopeKey } = opportunity;
+ 		if (!active || !options.scopes().includes(scopeKey)) return null;
+ 		const at = now();
+ 		if (workRows().some(open)) return Math.max(at, lastTickAt + 1000);
+@@ -1035,17 +1048,23 @@ export async function openGoalHost(options: GoalHostOptions) {
+ 			.list(scopeAccess(scopeKey), "mock")
+ 			.flatMap(({ goal }) => (goal?.status === "adopted" ? [goal] : []));
+ 		if (goals.length) {
+-			due.push(
++			const planningDue = [
+ 				wakeRequested || lastTickScope !== scopeKey
+ 					? at
+ 					: lastTickAt + IDLE_PLAN_MS,
+-			);
+-			if (retryAt !== null) due.push(retryAt);
++			];
++			if (retryAt !== null) planningDue.push(retryAt);
+ 			for (const goal of goals) {
+ 				const prep = store.preparation(goal.goalId, goal.revision);
+ 				if (prep?.note && prep.startedAt + analysisMs > lastTickAt)
+-					due.push(prep.startedAt + analysisMs);
++					planningDue.push(prep.startedAt + analysisMs);
+ 			}
++			due.push(
++				Math.max(
++					conversationEnd(opportunity) ?? -Infinity,
++					Math.min(...planningDue),
++				),
++			);
+ 		}
+ 		return due.length ? Math.max(q.allUntil ?? at, Math.min(...due)) : null;
+ 	};
+diff --git a/src/agenda/agent.ts b/src/agenda/agent.ts
+index 24d33aa..e9e00d0 100644
+--- a/src/agenda/agent.ts
++++ b/src/agenda/agent.ts
+@@ -16,7 +16,6 @@ import {
+ 	returnSummarySchema,
+ 	type ReportRef,
+ 	researchTtlMs,
+-	TOPIC_RECENT_MS,
+ 	WRITE_AHEAD_MS,
+ 	speechIntervals,
+ 	type AgendaItem,
+@@ -42,6 +41,7 @@ import {
+ 	askBlocked,
+ 	canDig,
+ 	connected,
++	conversationUntil,
+ 	holdsElsewhere,
+ 	endQuiet,
+ 	nextResearch,
+@@ -152,6 +152,8 @@ export interface AgendaAgent {
+ 	nextAt(now: number, host?: StepHost): number | null;
+ 	/** Next plan if the host stays available and no new information arrives. */
+ 	nextPlanAt(now: number, host?: StepHost): number | null;
++	/** Earliest time at which the latest conversation is idle. */
++	conversationUntil(): number | null;
+ 	/** The host's answer to a research ticket: accepted, or refused (busy researcher). */
+ 	researchStarted(ticketId: string, accepted: boolean, at: number): void;
+ 	/**
+@@ -292,7 +294,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 		if (st.stopped || paused(st, now) || host?.busy || host?.promisedOnly)
+ 			return null;
+ 		if (st.planDue) return Math.max(now, st.planRetryAt ?? now);
+-		if (canDig(st, now)) return now;
++		if (host?.allowDig !== false && canDig(st, now)) return now;
+ 		return Math.max(now, wakeAt(now, host));
+ 	};
+ 	const infoChanged = (at: number) => {
+@@ -533,7 +535,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				!item ||
+ 				item.status !== "doing" ||
+ 				speechQuiet(st, now) ||
+-				speechHeld(st, item)
++				speechHeld(st, item) ||
++				(holdsElsewhere(st, now) && !connected(st, item))
+ 			)
+ 				dropReady();
+ 			else if (
+@@ -603,7 +606,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			speechQuiet(st, now) ||
+ 			!item ||
+ 			item.status !== (s.held ? "doing" : "open") ||
+-			speechHeld(st, item);
++			speechHeld(st, item) ||
++			(holdsElsewhere(st, now) && !connected(st, item));
+ 		if (stale) {
+ 			if (s.held) {
+ 				st.issued.delete(line.id);
+@@ -793,15 +797,25 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 				st.researching = null;
+ 				if (t.kind === "research") researchFailed(t, now);
+ 			}
+-			// The clock requests a plan, without inventing new information for a dig.
+-			if (!st.planDue && wakeAt(now, host()) <= now) wantPlan(st);
++			// A host can authorize one dig after it commits the preceding plan.
++			// Consume it here, before the simultaneous periodic clock requests a plan.
++			const clock = host();
++			if (
++				clock.allowDig &&
++				!clock.busy &&
++				!clock.promisedOnly &&
++				canDig(st, now)
++			) {
++				st.dig = true;
++				wantPlan(st);
++			} else if (!st.planDue && wakeAt(now, clock) <= now) wantPlan(st);
+ 			const assigned = issueAssignments(now);
+ 			if (paused(st, now)) {
+ 				dropReady();
+ 				return { ...base, tickets: assigned, skipped: null };
+ 			}
+ 			// Nothing that may be said now: this very step digs (not the next one).
+-			if (canDig(st, now)) {
++			if (clock.allowDig === undefined && canDig(st, now)) {
+ 				st.dig = true;
+ 				wantPlan(st);
+ 			}
+@@ -857,8 +871,8 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 					skipped: st.stopped ? "stopped" : null,
+ 				};
+ 			}
+-			// Nothing left to say and nothing on the way: the next plan digs into an interest.
+-			if (canDig(st, now)) {
++			// Never queue a host-managed dig before the host adopts this result.
++			if (clock.allowDig === undefined && canDig(st, now)) {
+ 				st.dig = true;
+ 				wantPlan(st);
+ 			}
+@@ -901,7 +915,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 								i.deferUntil ?? now,
+ 								// Research that does not tie into a talk waits for its end (nextResearch).
+ 								holdsElsewhere(st, now) && !connected(st, i)
+-									? st.lastUserAt! + TOPIC_RECENT_MS + 1
++									? conversationUntil(st)!
+ 									: now,
+ 							),
+ 						);
+@@ -935,7 +949,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 								i.deferUntil ?? 0,
+ 								// A topic from elsewhere, while the talk goes on: when the talk is over.
+ 								holdsElsewhere(st, now) && !connected(st, i)
+-									? st.lastUserAt! + TOPIC_RECENT_MS + 1
++									? conversationUntil(st)!
+ 									: 0,
+ 							),
+ 						);
+@@ -1350,6 +1364,7 @@ export function createAgendaAgent(deps: AgendaDeps): AgendaAgent {
+ 			st.epoch++;
+ 		},
+ 
++		conversationUntil: () => conversationUntil(st),
+ 		view: () => ({
+ 			items: structuredClone(st.items),
+ 			said: structuredClone(st.said),
+diff --git a/src/agenda/compose.ts b/src/agenda/compose.ts
+index bc59f5b..f1f9333 100644
+--- a/src/agenda/compose.ts
++++ b/src/agenda/compose.ts
+@@ -15,7 +15,7 @@ import {
+ 	type StepHost,
+ } from "./contracts.ts";
+ import { heldReason, recordHeld } from "./marks.ts";
+-import { speechQuiet } from "./pacing.ts";
++import { holdsElsewhere, speechQuiet } from "./pacing.ts";
+ import { composeData } from "./prompt.ts";
+ import {
+ 	known,
+@@ -129,6 +129,8 @@ export async function compose(
+ 				item,
+ 				note,
+ 				said: st.said,
++				inConversation:
++					!item.requested && !item.promised && holdsElsewhere(st, now),
+ 				known: known(st, forCall).filter(
+ 					(k) => recordHeld(st, `memory:${k.id}`, k.text) === null,
+ 				),
+diff --git a/src/agenda/contracts.ts b/src/agenda/contracts.ts
+index 75eab13..e5e1f64 100644
+--- a/src/agenda/contracts.ts
++++ b/src/agenda/contracts.ts
+@@ -383,6 +383,8 @@ export type AgendaTicket =
+ 	  };
+ 
+ export interface StepHost {
++	/** When supplied, dig only on a permitted step. Omit for automatic digging after new input. */
++	readonly allowDig?: boolean;
+ 	/** Next regular plan, even when speech is quiet. The host advances it after a completed plan. */
+ 	readonly periodicPlanAt?: number;
+ 	/** One earlier review requested by the host. Consumed by the host, not persisted or treated as new input. */
+diff --git a/src/agenda/pacing.ts b/src/agenda/pacing.ts
+index e223338..9c7b4fc 100644
+--- a/src/agenda/pacing.ts
++++ b/src/agenda/pacing.ts
+@@ -81,18 +81,14 @@ export const order = (a: AgendaItem, b: AgendaItem) =>
+ 	b.value - a.value ||
+ 	a.createdAt - b.createdAt;
+ 
+-/**
+- * Does the item tie into what the user talks about now: the topic of their latest words, as the
+- * plan named both (focus), or refs on their latest two lines, the agent's words since, or a note
+- * made from them? What the user asked for always does. Any words of the last five minutes let a
+- * question on the heater through twenty seconds after the user turned to a cat that had died
+- * (the CLI, 2026-11-10 874 s; review 2026-11-10 evening 3.5).
+- */
++/** Does the item answer the user's latest topic, an explicit request, or a promise? */
+ export const connected = (st: AgendaState, i: AgendaItem) =>
+ 	i.requested ||
+ 	i.promised ||
+-	onFocus(st, i) ||
+-	tiesToLatest(st, [...i.refs, ...(i.noteId ? [`note:${i.noteId}`] : [])]);
++	relatesToLatest(st, i.topic, [
++		...i.refs,
++		...(i.noteId ? [`note:${i.noteId}`] : []),
++	]);
+ 
+ /**
+  * Two names the plan gave are one topic: the same, or one inside the other ("猫" and "猫の話"),
+@@ -104,16 +100,6 @@ export const sameTopic = (a: string | undefined, b: string | undefined) => {
+ 	return x !== "" && y !== "" && (x.includes(y) || y.includes(x));
+ };
+ 
+-/**
+- * The item's topic is the one the plan named for the user's latest words, or for the words before
+- * them while the plan has not read the latest yet (the reply comes before that plan).
+- */
+-export const onFocus = (st: AgendaState, i: AgendaItem) => {
+-	if (st.focus === null || !sameTopic(i.topic, st.focus.topic)) return false;
+-	const users = st.said.filter((s) => s.who === "user").slice(-2);
+-	return users.some((u) => u.id === st.focus!.userId);
+-};
+-
+ /** Refs that tie into words in `recent`, or into a note made from them. */
+ const tiesTo = (
+ 	st: AgendaState,
+@@ -128,13 +114,24 @@ const tiesTo = (
+ 	return notes(st).some((n) => noteIds.includes(n.id) && fromRecent(n.refs));
+ };
+ 
+-/** Refs on the user's latest two lines or the agent's words since, or a note made from them. */
+-export const tiesToLatest = (st: AgendaState, refs: readonly string[]) => {
+-	const users = st.said.filter((s) => s.who === "user");
+-	const from = users.at(-2) ?? users.at(-1);
+-	if (!from) return false;
+-	const since = st.said.slice(st.said.indexOf(from)).map((s) => s.id);
+-	return tiesTo(st, refs, new Set(since));
++/** Use the plan's topic for the latest utterance, or its immediate evidence until it is named. */
++export const relatesToLatest = (
++	st: AgendaState,
++	topic: string | undefined,
++	refs: readonly string[],
++) => {
++	const latest = lastUser(st);
++	if (latest < 0) return false;
++	const user = st.said[latest]!;
++	if (topic && st.focus?.userId === user.id)
++		return sameTopic(topic, st.focus.topic);
++	const turn = st.said.slice(latest).filter((s) => s.who !== "own");
++	return tiesTo(st, refs, new Set(turn.map((s) => s.id)));
++};
++
++const lastUser = (st: AgendaState, end = st.said.length) => {
++	for (let j = end - 1; j >= 0; j--) if (st.said[j]!.who === "user") return j;
++	return -1;
+ };
+ 
+ /** Refs on words of the last few minutes (anyone's), or a note made from them: the talk goes on. */
+@@ -169,11 +166,7 @@ export const topicGone = (st: AgendaState, i: AgendaItem, now: number) =>
+  */
+ export const replyAsk = (st: AgendaState, now: number): AgendaItem | null => {
+ 	if (st.stopped || speechQuiet(st, now)) return null;
+-	const lastUser = (end: number) => {
+-		for (let j = end - 1; j >= 0; j--) if (st.said[j]!.who === "user") return j;
+-		return -1;
+-	};
+-	const k = lastUser(st.said.length);
++	const k = lastUser(st);
+ 	if (k < 0) return null;
+ 	const user = st.said[k]!;
+ 	const before = st.said[k - 1];
+@@ -196,12 +189,12 @@ export const replyAsk = (st: AgendaState, now: number): AgendaItem | null => {
+ 		.sort(order);
+ 	const tied = asks.find((i) => connected(st, i));
+ 	if (tied) return tied;
+-	const j = lastUser(k);
++	const j = lastUser(st, k);
+ 	const fresh = j < 0 || user.at - st.said[j]!.at >= FRESH_TALK_MS;
+ 	// The first words in a while may get a general question; one drawn from the memory, the
+ 	// interests or a note only when it ties in (the CLI, 2026-11-10: "猫を飼ってるんですよ" got
+ 	// "最近ジョギング以外で休日に楽しみにしていることは？", and "なんでジョギングの話を振りましたか？").
+-	return fresh ? (asks.find((i) => !drawsOnMemory(i.refs)) ?? null) : null;
++	return fresh ? (asks.find((i) => i.refs.length === 0) ?? null) : null;
+ };
+ 
+ /** Refs that draw on what the host holds (memory, plans, goals, conflicts), or a note. */
+@@ -217,7 +210,11 @@ export const drawsOnMemory = (refs: readonly string[]) =>
+  * talking about, and the user asked for quiet.
+  */
+ export const holdsElsewhere = (st: AgendaState, now: number) =>
+-	st.lastUserAt !== null && now - st.lastUserAt <= TOPIC_RECENT_MS;
++	now < (conversationUntil(st) ?? -Infinity);
++
++/** The turn may still continue until this point. */
++export const conversationUntil = (st: AgendaState) =>
++	st.lastUserAt === null ? null : st.lastUserAt + TOPIC_RECENT_MS + 1;
+ 
+ /** What may be said now, best first. */
+ export const speakable = (st: AgendaState, now: number) =>
+diff --git a/src/agenda/plan.ts b/src/agenda/plan.ts
+index 18220b5..ea6d8ee 100644
+--- a/src/agenda/plan.ts
++++ b/src/agenda/plan.ts
+@@ -25,8 +25,7 @@ import {
+ 	drawsOnMemory,
+ 	holdsElsewhere,
+ 	isRecordRef,
+-	sameTopic,
+-	tiesToLatest,
++	relatesToLatest,
+ } from "./pacing.ts";
+ import {
+ 	asData,
+@@ -92,9 +91,12 @@ export async function plan(
+ 	const plansNow = hostNow.plans.filter(
+ 		(x) => recordHeld(st, `plan:${x.ref}`, x.text) === null,
+ 	);
+-	const goalsNow = hostNow.goals.filter(
+-		(x) => recordHeld(st, `goal:${x.ref}`, x.text) === null,
+-	);
++	const inConversation = holdsElsewhere(st, now);
++	const goalsNow = inConversation
++		? []
++		: hostNow.goals.filter(
++				(x) => recordHeld(st, `goal:${x.ref}`, x.text) === null,
++			);
+ 	const conflictsNow = hostNow.conflicts.filter(
+ 		(x) => recordHeld(st, `conflict:${x.ref}`, x.text) === null,
+ 	);
+@@ -109,7 +111,8 @@ export async function plan(
+ 		covering?.id,
+ 	);
+ 	const researching = st.researching;
+-	const goalContext = retry ? null : (st.deps.goalContext?.() ?? null);
++	const goalContext =
++		retry || inConversation ? null : (st.deps.goalContext?.() ?? null);
+ 	// The focus the plan names is that of the user's latest words as it reads them now.
+ 	const latestUser = st.said.filter((s) => s.who === "user").at(-1) ?? null;
+ 	const prompt = planData({
+@@ -133,6 +136,7 @@ export async function plan(
+ 			: null,
+ 		quiet: st.quiet,
+ 		lastFocus: st.focus?.topic ?? null,
++		inConversation,
+ 		nothingToSay: digging,
+ 		refusedLastDig: retry?.refusals ?? [],
+ 	});
+@@ -334,14 +338,11 @@ export async function plan(
+ 			why("needs_user_reason");
+ 			continue;
+ 		}
+-		// In a talk, what is drawn from the memory, the interests or a note ties into it too: the
+-		// user's latest words among its refs, or a note made from them (user, 2026-11-10: "Qwenとか
+-		// ダリオアモデイとか、今の会話に関係無いメモリを拾ってくるべきでは無い…共通点があるなら優秀").
++		// Stored context can inform a candidate about the current topic.
+ 		if (
+-			holdsElsewhere(st, now) &&
++			inConversation &&
+ 			drawsOnMemory(refs) &&
+-			!tiesToLatest(st, refs) &&
+-			!sameTopic(a.topic, focus)
++			!relatesToLatest(st, a.topic, refs)
+ 		) {
+ 			why("off_topic");
+ 			continue;
+diff --git a/src/agenda/prompt.ts b/src/agenda/prompt.ts
+index e75f65e..f6e684e 100644
+--- a/src/agenda/prompt.ts
++++ b/src/agenda/prompt.ts
+@@ -50,7 +50,7 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"【この人のために今進められること】",
+ 		"- 本人が今しようとしていることを読み、次の指示がなくても、任された範囲で先に済ませられることを探します。手元の材料で一歩進められるなら、その場で具体案を作って talk にします。質問や調査の件数をそろえる必要はありません。",
+ 		"- 比較や検証に使う文章が必要なら、text は自分で作った例文をかぎ括弧で示してから手順を続けます。例えば書体の比較なら『「海辺の朝 7:30」を両方の書体で同じ大きさにして、数字の読みやすさを比べましょう』。例はその人の用途に合わせて作り、調べた事実と区別します。文案に使う日時や条件は本人の表現を保ち、資料にない詳細を補いません。",
+-		"- 会話の最中（conversation の終わりに数分以内の相手の言葉がある）は、その会話につながる項目だけを足します（refs に会話の言葉の id か、それを元にしたメモ）。会話と関係のない関心や記憶（前に調べた話題、別の趣味など）からは、ask・talk・research のどれも足しません。会話と共通点がある記憶や関心なら、refs に相手の最新の言葉（最後か、その前の who=user）の id とその記憶の id の両方を入れて足します。",
++		"- inConversation が true の間は、最新の本人発言が扱う具体的な題材から候補を作ります。感想や雑談でも、まだ触れていない言葉や描写の働き、別の読み方など、直前の返事から一歩進む具体的な一点があれば talk にします。refs には最新の本人発言の id か、その発言を根拠にしたメモを使います。前の話や目標につなぐのは、今回の発言がその件を指しているときか、関係を尋ねたときです。抽象的な共通点だけで話を戻しません。",
+ 		"- 自分で準備できることを済ませても、本人の意向や許可がなければ次の行動を決められない場合だけ、必要な一点を ask にします。何が変わるかを明確にし、会話の流れに沿って根拠の発言を refs に入れます。",
+ 		"- 相手が何かを知りたいと言ったら、なぜ知りたいのか・どんな点が気になるのか・きっかけは何かを聞きません。答えにつながる話や調べもので応えます。",
+ 		"- 記憶にあること、会話で答えてもらったこと、askedBefore と agenda にある質問は、言い方を変えても聞きません。",
+@@ -61,7 +61,7 @@ export function planSystem(persona: string = defaultPersona): string {
+ 		"",
+ 		"【先回りする】",
+ 		"- user.plans は、相手が話した予定です（dueAt は期限、null は日付が未定）。user.goals は、相手が枠に入れた目標です。記憶（user.memory）は確かな事実と好みで、予定や目標は持ちません。",
+-		"- 予定の準備、目標の達成、困りごとの解決、関心のある分野の変化を先回りして考えます。判断や行動を変えうる事実が足りないとき、その点に絞って research にします。dueAt を過ぎた予定は材料にしません。",
++		"- 会話が落ち着いた時間には、予定、登録目標、困りごと、関心を見渡し、今ある材料で進められることを探します。目標が返答や資料を待っていれば、その間に別の論点を検討できます。判断や行動を変えうる事実が足りないとき、その点に絞って research にします。dueAt を過ぎた予定は材料にしません。",
+ 		"- inProgress は、利用者が担当に頼んでまだ終わっていない仕事です。終わったもの・できたものとして話す talk や ask は足しません（結果はできたときに知らせます）。",
+ 		"- notes・researchedBefore・researching と同じテーマの調べものは、言い方を変えても足しません（同じ結果を何度も受け取ることになります。ホストも似たテーマを断ります）。次に調べるなら、まだ扱っていない別の話題や観点にします。ただし天気・ニュース・上映や営業の時間・価格のように時期で変わる情報で、メモが古い（at が now より大きく前で、今の時期のものでない）ときは、今の情報を調べ直す research を足してかまいません。",
+ 		"- 調査が終わったら、元の困りごとに照らして notes の結論をどう使えるか考えます。記憶から調べた結果も対象です。talkedAbout、agenda、conversation を確認し、未共有で判断に役立つ差分があれば、そのメモを根拠に talk にします。同じ内容の発話が用意されていれば重ねません。",
+@@ -93,6 +93,7 @@ export function reconsiderSystem(persona: string = defaultPersona): string {
+ 	return [
+ 		persona,
+ 		"この呼び出しは「計画」です。refusedLastDig にある案の代わりに、今の会話に役立つことを一度だけ検討します。",
++		"inConversation が true の間は、最新の本人発言が扱う題材に沿い、まだ伝えていない具体的な一点を探します。前の話との関係は、今回の発言で本人がその関係を尋ねたときに扱います。",
+ 		"coveredBy は重複判定の根拠になったメモです。conversation と notes を照合し、相手の次の判断に役立つ、まだ伝えていない確かな点があれば talk を一つ足します。text に役立つ結論を書き、refs にそのメモの id を一つ入れます。",
+ 		"メモを指定できないときは会話で分かった材料を使い、根拠にした本人発言の id を refs に入れます。調査結果を推測しません。",
+ 		"ask は、本人の答えが次の行動に不可欠で、会話・記憶・メモのどこにも答えがない場合だけです。refs にその必要性が分かる会話や記憶の id を入れます。会話を続けるだけの質問や、分かっている結論を伝える前の確認は控えます。",
+@@ -221,12 +222,14 @@ export function composeSystem(persona: string = defaultPersona): string {
+ 	return [
+ 		persona,
+ 		"",
+-		"この呼び出しは「話す文を書く」です。ホストが、今これを話すと決めました。item の内容を、自然な日本語の話しかけにします。",
++		"この呼び出しは「話す文を書く」です。ホストが選んだ item を今伝える価値があるか確かめ、話す場合は自然な日本語の話しかけにします。",
+ 		"- 1〜2文にします。見出し・箇条書き・URLは使いません。",
+ 		"- ask: 相手が答えやすい、やわらかい一つの質問にし、「？」で終えます。実行の許可を聞くときは先に案の中身を一言示します。聞くのは一つのことだけで、「〜と、〜も」のように二つ聞きません。直前の会話につながるなら、その流れのまま聞きます。",
+ 		"- talk は item.text の中身を相手に手渡します。結論や試す手順を伝えます。比較や検証で同じ文章を使うよう勧めるときは、実際に使える短い例文から始めます。item.text に例がなければ案として一文を作り、あればそのまま残します。日時は相手の表現に合わせ、資料にない曜日や条件を付け加えません。案を出せるなら『提案できます』という予告で終えません。メモの表示や次の返事を求めず、伝え切れたら questions は 0 です。",
+ 		"- note があるときは、判断に役立つ事実（名前、数字、結論など）をメモに忠実に述べます。そこから勧める一歩は自分の提案と分かるようにし、実際に確認・実行したことと区別します。note が null なら item.text をもとに、不確かな点はそう添えます。",
+ 		"- 頼まれた調べもの（requested）や、調べておくと言ったもの（promised）は、できたことと答えの中心を伝えます。自分から約束した場合は「頼まれた」と言いません。表示の希望や指定の形式を守ります。",
++		"- 通常の自発的な talk（item.requested・item.promised・item.report がない場合）は、話す前に、候補の事実・結論・提案が持つ意味を said の自分の発言（agent_own・agent_reply）と照合します。言い換えも既出に数え、内容のおおむね9割以上を既に伝えていれば、その候補は見送ります。相手の判断や次の行動に役立つ未共有の点があれば、その点だけを話します。",
++		"- inConversation が true のときの通常の自発発言は、最新の本人発言の題材で気づいたことを話します。見方や比喩の共通点だけで前の話を付け足しません。",
+ 		"- item.away があれば、相手は away.minutes 分ぶりに戻ってきたところです。away.lines は、相手が離れている間にあなたがこの会話に書いたことで、相手はまだ答えていません。戻ってきたことに一言ふれ、lines をまとめて短く伝えます。lines にないことは足さず、lines の文をそのまま繰り返しません。",
+ 		"- quiet.endedSecAgo があれば、相手が頼んだ静かな時間は、その秒数前にもう終わっています。静かにしてと頼まれたことを理由に見送りません。",
+ 		"- said の at は、その発言の時刻です。経過した時間は、at と now（今の時刻）から読みます。",
+@@ -234,7 +237,6 @@ export function composeSystem(persona: string = defaultPersona): string {
+ 		"- 二択の質問（「AとBのどちらが」）にせず、自由に答えられる聞き方にします。",
+ 		"- 話題を変えるときだけつなぎの言葉を一言入れます。said の自分の言葉（agent_own・agent_reply）に最近「そういえば」「ところで」があれば、同じ言葉を続けて使いません。",
+ 		"- said の最後のほうの agent_reply は、あなた自身がさっき相手に返した言葉です。相手の同じ言葉にもう一度相づちを打ったり（「なるほど」「たしかに」「そういうことなら」）、返事で言ったことを言い直したりせず、その返事の続きとして、同じ一人の話し手として話します。",
+-		"- said にある自分の言葉と同じことは、言い方を変えても言いません。",
+ 		"- user.plans は、相手が話した予定（dueAt は期限）です。話題に合うときだけ使い、dueAt を過ぎたものは話しません。",
+ 		"- 同じことを伝えた・聞いた、答えが既にある、内容が古くなったときは見送ります。通常の talk で、今の相手に渡せる新しい中身が残らない場合も同じです。見送りは utterance を null にし、decline に理由を書きます。頼まれた報告や約束は、同じ報告を済ませた場合や根拠を失った場合を除き、要点を伝えます。",
+ 		"- 下ネタや性生活の話題は振りません。",
+@@ -330,6 +332,7 @@ export interface PlanInput {
+ 	readonly lastFocus?: string | null;
+ 	/** Nothing was left to say and nothing is on the way: dig into an interest. */
+ 	readonly nothingToSay?: boolean;
++	readonly inConversation?: boolean;
+ 	/** What the last dig proposed and code refused, and why. */
+ 	readonly refusedLastDig?: readonly {
+ 		readonly kind: string;
+@@ -466,6 +469,7 @@ export function planData(input: PlanInput): string {
+ 				),
+ 			}),
+ 		),
++		...(input.inConversation ? { inConversation: true } : {}),
+ 		...(input.nothingToSay ? { nothingToSay: true } : {}),
+ 		...(input.refusedLastDig?.length
+ 			? { refusedLastDig: input.refusedLastDig }
+@@ -492,6 +496,7 @@ export interface ComposeInput {
+ 	readonly known: readonly KnownItem[];
+ 	/** The host's plans that bear on the item. */
+ 	readonly plans?: readonly PlanRecord[];
++	readonly inConversation?: boolean;
+ 	/** The user's quiet period ended this long ago (null: none). */
+ 	readonly quietEndedSecAgo: number | null;
+ }
+@@ -516,6 +521,7 @@ export function composeData(input: ComposeInput): string {
+ 		})),
+ 		item: {
+ 			kind: input.item.kind,
++			...(input.item.topic ? { topic: input.item.topic } : {}),
+ 			text: input.item.text,
+ 			reason: input.item.reason,
+ 			...(input.item.report ? { report: input.item.report } : {}),
+@@ -542,6 +548,7 @@ export function composeData(input: ComposeInput): string {
+ 						: {}),
+ 				}
+ 			: null,
++		...(input.inConversation ? { inConversation: true } : {}),
+ 		...(input.quietEndedSecAgo !== null && input.quietEndedSecAgo < 3600
+ 			? { quiet: { endedSecAgo: input.quietEndedSecAgo } }
+ 			: {}),
+diff --git a/src/agenda/reply.ts b/src/agenda/reply.ts
+index d83ca46..0aece2a 100644
+--- a/src/agenda/reply.ts
++++ b/src/agenda/reply.ts
+@@ -489,12 +489,13 @@ export function agendaReplySystem(
+ 		"- 「黙って」「静かにして」「作業に集中する」と、会話を締めくくる「おやすみ」「いってきます」は話しかけだけを止め、「探索を一時停止して」はすべてを止めます。「そろそろ寝る」「これから出かける」と言っても、同じ発言や続きで話や頼みごとをしているうちは会話が続いているので、止めません。「その話は調べなくていい」は、その話題だけをやめる意味です（期間の設定はしない）。",
+ 		"- 自分の能力を聞かれたら、上の仕組みを具体的に答えます。「見えていない」「確かめられない」で終わらせません。できないことは短く正直に言い、代わりにできることを自分で始めます。",
+ 		"- 返事は、相手の話への感想・知っていること・自分の考えといった中身で返します。",
++		"- 返事の対象は、相手が今回届けた発言です。履歴には既に交わしたやり取りが入っています。新しい題材に移ったら、最初の一文からその題材で目に留まった点に応えます。前の話を振り返る前置きは省きます。過去の発言や登録目標は、相手がその件を持ち出したときか、今回の返事に直接必要なときに使います。",
+ 		"- 直前の自分の質問（自分から聞いたことか、前の返事の最後の質問）に相手が何か言ったら、それを答えとして受け取ります。同じことを言い方を変えて聞き直しません。",
+ 		`- 「${ADDED_WORDS_MARK}」と付いた言葉は、あなたが返事を書いている間に相手が足した言葉です。前の言葉と合わせて一つの返事で答えます（足した言葉で頼みごとが変われば、それに合わせて調べものや表示もします）。足されたこと自体には触れず、印の文言も繰り返しません。`,
+ 		"- 謝るときは一言だけにし、すぐ中身（話題、調べたこと、次にすること）を続けます。「気をつけます」で終えません。",
+ 		"- 状態に askIfFits があれば、返事の最後にそれを一つ聞きます。askIfFits は、あなたが相手について知りたいことです。今の話につながる自然な一言にし、「？」で終えます。相手が急いでいる・話を終えたがっている・答えたくなさそうなときだけ省きます。",
+ 		"- askIfFits がないときは、質問や選択肢（「どちらにしますか」）で締めくくりません。二択の質問や、二つ以上の質問はしません。",
+-		"- 相手が自分から挙げたことは、どれも関心がある前提で、それぞれに応えます。どれが好きか選ばせたり、優劣をつけさせたりしません。",
++		"- 今回の発言で相手が挙げた事柄には、それぞれ応えます。どれが好きか選ばせたり、優劣をつけさせたりしません。",
+ 		"- 事実は、資料と会話にあることだけを使います。推測は推測として言います。",
+ 		"- 相手が誤りを指摘していないのに、自分の前の発言を取り消したり、謝ったり、「いえ」で相手の言葉を打ち消したりしません（相手が「そうか」「へー」「なるほど」「そうかあれ〜か」と受け止めたときなど）。前の発言が推測だったなら、「決めつけていました」と取り消さず、「たぶん〜だと思います」と言い添えます。相手が誤りを指摘したとき（「〜は別の〜」「〜って言いましたよね」「〜は無理でしょう」）と、資料と食い違うと分かったときは、一言謝って直します。",
+ 		`- 資料（memory・notes・会話）にない事実（年齢、生年、日付、数字、経歴、成分など）を聞かれたら、推測で済ませず、その場で ${START_PREPARATION} で調べものを頼み、調べていることを伝えます。一般的な知識で答えたときも、資料で確かめていなければ同じです。「必要なら調べます」「調べましょうか」と聞いて止めず、その場で頼みます。結果が届いたら伝えます。`,
+diff --git a/test/agenda/agent.test.ts b/test/agenda/agent.test.ts
+index 1bc1489..f5fb9c5 100644
+--- a/test/agenda/agent.test.ts
++++ b/test/agenda/agent.test.ts
+@@ -126,6 +126,35 @@ const make = (deps: Partial<AgendaDeps> & Pick<AgendaDeps, "llm">) =>
+ 	createAgendaAgent({ startedAt: 0, ...deps });
+ 
+ describe("agenda agent", () => {
++	test("the host permits one eligible dig after adoption, without queuing a speculative one", async () => {
++		const m = scripted({});
++		const agent = make({ llm: m.llm });
++		const wait = () => ({
++			busy: false,
++			allowDig: false,
++			periodicPlanAt: 300000,
++		});
++		const go = () => ({ ...wait(), allowDig: true, periodicPlanAt: 1 });
++		expect((await agent.step(0, wait, sig())).plan?.trigger).toBe("scheduled");
++		expect(agent.view().planDue).toBe(false);
++		expect(agent.nextAt(1, wait())).toBe(300000);
++		expect(agent.nextPlanAt(1, wait())).toBe(300000);
++		expect((await agent.step(1, wait, sig())).plan).toBeNull();
++		expect(agent.nextAt(1, go())).toBe(1);
++		expect((await agent.step(1, go, sig())).plan?.trigger).toBe("dig");
++		expect(agent.view().planDue).toBe(false);
++		expect((await agent.step(2, go, sig())).plan?.trigger).toBe("scheduled");
++		expect((await agent.step(3, wait, sig())).plan).toBeNull();
++		expect((await agent.step(300000, wait, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		agent.infoChanged(300001);
++		expect((await agent.step(300001, wait, sig())).plan?.trigger).toBe(
++			"scheduled",
++		);
++		expect(m.count("plan")).toBe(5);
++	});
++
+ 	test("periodic planning is independent of a speech quiet and of one-off reviews", async () => {
+ 		const m = scripted({ plan: () => plan() });
+ 		const agent = make({ llm: m.llm });
+@@ -1255,7 +1284,15 @@ describe("agenda agent", () => {
+ 		};
+ 		const m = scripted({
+ 			plan: (_d, n) =>
+-				n === 1 ? plan(add("talk", "話題", ["note:n1"])) : plan(),
++				n === 1
++					? {
++							...plan({
++								...add("talk", "話題", ["u2", "note:n1"]),
++								topic: "動画生成AI",
++							}),
++							focus: "動画生成AI",
++						}
++					: plan(),
+ 			compose: () => ({
+ 				utterance:
+ 					"ご存じでしたか？ メモがあります。動画生成AIは使ってみたことはありますか？",
+@@ -2059,18 +2096,20 @@ describe("agenda agent", () => {
+ 
+ 	test("a reply that leaves the offered question out: it stays open", async () => {
+ 		const m = scripted({
+-			plan: (d) =>
+-				plan(
+-					add("ask", "用途", [
+-						(d["conversation"] as { id: string }[]).at(-1)!.id,
+-					]),
++			plan: (_d, n) => ({
++				...plan(
++					...(n === 1 ? [{ ...add("ask", "用途", ["u1"]), topic: "PC" }] : []),
+ 				),
++				focus: "PC",
++			}),
+ 		});
+ 		const agent = make({ llm: m.llm });
+ 		agent.observe({ id: "u1", who: "user", text: "PCを買った", at: 0 });
+ 		agent.observe({ id: "r1", who: "reply", text: "いいですね。", at: 0 });
+ 		await agent.step(0, idle, sig());
+ 		agent.observe({ id: "u2", who: "user", text: "速い", at: 5_000 });
++		agent.infoChanged(5_000);
++		await agent.step(5_000, idle, sig());
+ 		expect(agent.askForReply(5_000)?.text).toBe("用途");
+ 		agent.observe({
+ 			id: "r2",
+@@ -2202,9 +2241,103 @@ describe("agenda agent", () => {
+ 		agent.infoChanged(10_000);
+ 		await agent.step(10_000, idle, sig());
+ 		agent.observe({ id: "u3", who: "user", text: "うん", at: 20_000 });
++		agent.infoChanged(20_000);
++		await agent.step(20_000, idle, sig());
+ 		expect(agent.askForReply(20_000)?.text).toBe("道具");
+ 	});
+ 
++	test("the latest topic takes speech priority and registered goals guide the next idle plan", async () => {
++		const goal = { ref: "g1", text: "学習支援を改善する", state: "waiting" };
++		const m = scripted({
++			plan: (_d, n) => {
++				if (n === 1)
++					return {
++						...plan(
++							{
++								...add("talk", "つまずきを伝える方法", ["u1"], 5),
++								topic: "学習支援",
++							},
++							{ ...add("ask", "先生への伝え方", ["u1"], 5), topic: "学習支援" },
++						),
++						focus: "学習支援",
++					};
++				if (n === 2)
++					return {
++						...plan({
++							...add("talk", "振り向く動きが場面を切り替える", ["u2"]),
++							topic: "石畳",
++						}),
++						focus: "石畳",
++					};
++				return plan();
++			},
++			compose: (d) => ({
++				utterance: (d["item"] as { text: string }).text,
++				decline: null,
++			}),
++		});
++		const agent = make({
++			llm: m.llm,
++			records: () => ({
++				plans: [],
++				goals: [goal],
++				conflicts: [],
++				questions: [],
++			}),
++		});
++		agent.observe({
++			id: "u1",
++			who: "user",
++			text: "学習のどこで止まったかが先生に伝わるのが印象的でした。",
++			at: 0,
++		});
++		await agent.step(1, () => ({ busy: false, speechStopped: true }), sig());
++		expect(
++			agent.view().items.filter((item) => item.status === "open"),
++		).toHaveLength(2);
++		agent.observe({
++			id: "u2",
++			who: "user",
++			text: "雨の石畳が歩く向きによって青にも黒にも見える短編がありました。",
++			at: 5_000,
++		});
++		expect(agent.askForReply(5_000)).toBeNull();
++		agent.observe({
++			id: "r2",
++			who: "reply",
++			text: "鮮やかな描写ですね。",
++			at: 5_000,
++		});
++		agent.infoChanged(5_000);
++		const out = await agent.step(35_000, idle, sig());
++		expect(out.tickets).toMatchObject([
++			{ kind: "speak", utterance: "振り向く動きが場面を切り替える" },
++		]);
++		expect(
++			m.calls
++				.filter((call) => call.kind === "compose")
++				.map((call) => call.data["item"]),
++		).toMatchObject([{ topic: "石畳" }]);
++		for (const call of m.calls.filter((call) => call.kind === "plan")) {
++			expect(call.data["inConversation"]).toBe(true);
++			expect(call.data["user"]).not.toHaveProperty("goals");
++		}
++		const idleAt = agent.conversationUntil()!;
++		agent.infoChanged(idleAt);
++		await agent.step(
++			idleAt,
++			() => ({ busy: false, speechStopped: true }),
++			sig(),
++		);
++		const idlePlan = m.calls
++			.filter((call) => call.kind === "plan")
++			.at(-1)!.data;
++		expect(idlePlan).not.toHaveProperty("inConversation");
++		expect(idlePlan["user"]).toMatchObject({
++			goals: [{ id: "goal:g1", text: goal.text, state: "waiting" }],
++		});
++	});
++
+ 	test("in a talk, what is said is on the topic of the user's latest words (review 2026-11-10 evening 3.5)", async () => {
+ 		// The CLI, 2026-11-10 874 s: a question on the heater for the printer, tied to words of
+ 		// three minutes before, came twenty seconds after the user turned to a cat that had died.
+diff --git a/test/agenda/goal-scope.test.ts b/test/agenda/goal-scope.test.ts
+index 9c60b8f..53bd7f2 100644
+--- a/test/agenda/goal-scope.test.ts
++++ b/test/agenda/goal-scope.test.ts
+@@ -12,6 +12,7 @@ import {
+ 	createAgendaAgent,
+ 	START_PREPARATION,
+ } from "../../src/agenda/index.ts";
++import { TOPIC_RECENT_MS } from "../../src/agenda/contracts.ts";
+ import { createMockDocStore } from "../../runtime/agenda/docs.ts";
+ import { openGoalHost, type GoalHost } from "../../runtime/agenda/goal-host.ts";
+ import { openClaudeCodeMock } from "../../runtime/agenda/goal-mock.ts";
+@@ -127,6 +128,7 @@ test.skipIf(!hasGoalSource())(
+ 			expect(
+ 				(await askResearch(workTools, "スコープ切替前の追加依頼")).content,
+ 			).toBe("refused: scope_changed");
++			env.clock.at += TOPIC_RECENT_MS + 1;
+ 			await host.tick();
+ 			expect(prompts.at(-1)).toContain("個人の保留調査");
+ 			expect(prompts.at(-1)).not.toContain("勤務先の保留調査");
+diff --git a/test/agenda/goals.test.ts b/test/agenda/goals.test.ts
+index bbab9a4..87282f6 100644
+--- a/test/agenda/goals.test.ts
++++ b/test/agenda/goals.test.ts
+@@ -3,7 +3,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join, resolve } from "node:path";
+ import { READ_NOTE, SHOW_NOTE } from "../../src/agenda/index.ts";
+-import { RESEARCH_RETRY_MS } from "../../src/agenda/contracts.ts";
++import {
++	RESEARCH_RETRY_MS,
++	TOPIC_RECENT_MS,
++} from "../../src/agenda/contracts.ts";
+ import { withGoalReplyTools } from "../../runtime/agenda/agenda-goals.ts";
+ import {
+ 	openGoalHost,
+@@ -235,6 +238,42 @@ async function hostFixture(
+ const expectOpen = (host: GoalHost) =>
+ 	expect(host.list()[2]?.goal?.status).toBe("adopted");
+ 
++integration(
++	"new goal work waits for the conversation to become idle",
++	async () => {
++		let planned = 0;
++		const f = await hostFixture({
++			prepare(ctx) {
++				planned++;
++				return fixtureDelegation(ctx);
++			},
++		});
++		try {
++			await f.register();
++			f.host.observe({
++				id: "chat",
++				who: "user",
++				text: "雨の石畳を描いた短編が面白かったです。",
++				at: f.clock.at,
++			});
++			const idleAt = f.clock.at + TOPIC_RECENT_MS + 1;
++			expect(f.host.nextAt()).toBe(idleAt);
++			f.clock.at = idleAt - 1;
++			await f.host.tick();
++			expect(planned).toBe(0);
++			expectOpen(f.host);
++			expect(f.mock.requests()).toHaveLength(0);
++			expect(f.host.nextAt()).toBe(idleAt);
++			f.clock.at = idleAt;
++			await f.host.tick();
++			expect(planned).toBe(1);
++			expect(f.host.notes()).toHaveLength(1);
++		} finally {
++			await f.close();
++		}
++	},
++);
++
+ integration(
+ 	"a failed preparation plan wakes again without waiting for the next conversation",
+ 	async () => {
+diff --git a/test/agenda/records.test.ts b/test/agenda/records.test.ts
+index 80d1669..770bc9b 100644
+--- a/test/agenda/records.test.ts
++++ b/test/agenda/records.test.ts
+@@ -372,16 +372,34 @@ describe("under review: what rests on a corrected record is not said until it is
+ 		let marks: AgendaMarks = {};
+ 		const agent = make({
+ 			llm: scripted({
+-				plan: (n) =>
+-					n === 1 ? plan(add("ask", "好みは？", ["u1", "memory:m1"])) : plan(),
++				plan: (n) => ({
++					...plan(
++						...(n === 1
++							? [
++									{
++										...add("ask", "好みは？", ["u1", "memory:m1"]),
++										topic: "コーヒー",
++									},
++								]
++							: []),
++					),
++					focus: "コーヒー",
++				}),
+ 			}).llm,
+ 			known: () => [{ id: "m1", text: "コーヒーはブラック" }],
+ 			marks: () => marks,
+ 		});
+-		agent.observe({ id: "u1", who: "user", text: "やあ", at: 0 });
++		agent.observe({
++			id: "u1",
++			who: "user",
++			text: "コーヒーを買ってきた",
++			at: 0,
++		});
+ 		agent.setQuiet({ scope: "speech", minutes: 10, at: 0 });
+ 		await agent.step(0, idle, sig());
+-		agent.observe({ id: "u2", who: "user", text: "こんにちは", at: 1 });
++		agent.observe({ id: "u2", who: "user", text: "香りもいい", at: 1 });
++		agent.infoChanged(1);
++		await agent.step(1, () => ({ busy: false, speechStopped: true }), sig());
+ 		expect(agent.askForReply(2)?.text).toBe("好みは？");
+ 		marks = { underReview: ["memory:m1"] };
+ 		expect(agent.askForReply(3)).toBeNull();

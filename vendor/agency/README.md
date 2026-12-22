@@ -4,6 +4,8 @@
 
 Agency と同じ依存関係を用意し、同じ TypeScript 版で `bun scripts/pack.ts --out <out>` を実行する。生成された tgz に `python3 normalize-pack.py <built.tgz> <normalized.tgz>` を実行し、正規化後の SHA-256 を `manifest.json` と `.sha256` に照合する。
 
+0.1.33 は、自発発言の下書きで直近に伝えた内容と候補の意味を照合する。おおむね9割以上が既出なら発言を見送り、判断や次の行動に役立つ未共有の点があればその点だけを話す。直接の採用元は 0.1.32。`proactive-speech-overlap-adoption-source.patch` は 0.1.32 の変更を含む累積差分。直接参照から外れた 0.1.30 の配布物と照合ファイルを外した。[調査と初回の改修](../../spec/conversation-repetition-2026-12-22.md#初回の改修)
+
 0.1.32 は、会話中の自発発言を利用者の最新の話題から選び、会話が落ち着いた時間に登録目標を自主計画へ渡す。通常の返事は今回の発言の題材から始め、自発発言はまだ伝えていない点を扱う。着手済みの目標作業の照合と約束した報告は従来の時機で扱う。直接の採用元は 0.1.30。`topic-following-adoption-source.patch` は 0.1.30 の変更を含む累積差分。[会話中の話題と登録目標](../../spec/agency-proactive-action-2026-12-19.md#会話中の話題と登録目標2026年12月20日)
 
 0.1.30 は `StepHost.allowDig` が指定されたとき、許可がある回だけ掘り下げる。計画を保存する前に次の掘り下げを予約しない。指定のない利用元は従来どおり。直接の採用元は 0.1.29。再現用の `progress-dig-adoption-source.patch` は 0.1.29 のコミットからの差分。直接参照しなくなった 0.1.28 の配布物と照合ファイルを外した。[掘り下げの条件](../../spec/agency-thinking-progress-2026-12-20.md)
