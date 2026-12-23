@@ -2,7 +2,5 @@
 *.blend
 *.glb
 *.png
-!maid/source/trace_*.png
-!batler/source/trace_*.png
 work/
 __pycache__/

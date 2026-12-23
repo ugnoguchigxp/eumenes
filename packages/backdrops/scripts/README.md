@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [`creatures/`](creatures/GUIDE.md) | 海の動物・サンゴ・海綿・クジラの骨50点と、海草の絵（`src/parts/creatures/assets/`） | `bun creatures/make.ts <ID>…`、海草は `bun creatures/plants_webp.ts` |
 | [`birds/`](birds/README.md) | 鳥7種（使っているのは飛ぶ5種。`src/parts/birds/assets/`） | `bun birds/make.ts [ID…]` |
-| `ai-lab/AI-Lab-LowPoly.blend` | AI研究室の部屋の原本（Blender 5.3.1）。下の書き出しが読む | Blender で開いて直す |
+| `ai-lab/AI-Lab-LowPoly.blend` | AI研究室の部屋の原本（Blender 5.3.1）。下の書き出しが読む。git には入れていない（このMacの同じ場所だけにある） | Blender で開いて直す |
 | `bake-ai-lab*.{py,ts}` | AI研究室の絵とモデル（`src/themes/ai-lab/assets/`） | 各ファイルの先頭 |
 | `megacity/` | 巨大都市の通りの小物 | `make.ts` の先頭 |
 

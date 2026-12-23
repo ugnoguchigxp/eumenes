@@ -4,3 +4,20 @@ node_modules/
 verification-reports/
 test-results/
 playwright-report/
+# What the scripts make on their way: pictures to look at, and Blender's and Python's own leavings.
+__pycache__/
+*.pyc
+*.blend
+*.blend1
+*.blend2
+/scripts/**/*.png
+/scripts/**/*.jpg
+/scripts/**/*.jpeg
+/scripts/**/*.webp
+/scripts/**/*.avif
+/scripts/**/*.gif
+/scripts/**/*.bmp
+/scripts/**/*.tif
+/scripts/**/*.tiff
+/scripts/**/*.exr
+/scripts/**/*.hdr

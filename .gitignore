@@ -20,6 +20,11 @@ verification-reports/
 # The two pictures tests read as input.
 !/spec/verification/object-recognition-live-2026-10-13/bus.jpg
 !/spec/verification/docling-desk-2026-10-25/inputs/acceptance-scan.png
+# What Blender and Python leave beside the scripts and models.
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
 artifacts/
 test-results/
 playwright-report/

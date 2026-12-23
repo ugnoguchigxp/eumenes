@@ -50,7 +50,7 @@ git -C ../web-blender show e4edbc8^:examples/animation/AI-Maid-san-V12.glb > mod
 git -C ../web-blender show HEAD:examples/animation/Midnight-r46-Idle.glb > models/avatars/batler/rig/Midnight-r46-Idle.glb
 ```
 
-原図から測り直すのは `maid/source/measure.py`・`trace_expression.py`、`batler/source/measure.py` です（1画素は、メイドさんが1.6 mm、執事が1.8 m ÷ 945画素）。
+原図から測り直すのは `maid/source/measure.py`・`trace_expression.py`、`batler/source/measure.py` です。途中の `source/trace_*.png` もここで作り直せるので、git には入れていません（1画素は、メイドさんが1.6 mm、執事が1.8 m ÷ 945画素）。
 
 ## 形と動きを変えるとき
 
