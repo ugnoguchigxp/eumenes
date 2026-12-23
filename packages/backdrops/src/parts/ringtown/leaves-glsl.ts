@@ -14,7 +14,7 @@ vec4 leavesAt(vec2 m, vec2 size, bool above, int flag, vec3 colour, float seed, 
 	float wide = ivy ? 0.15 : 0.085;
 	vec3 green = blossoms ? vec3(0.27, 0.37, 0.19) : colour;
 	float clump = noise2(m * (ivy ? 1.1 : 2.6) + seed * 1.7);
-	float seen = 1.0 - smoothstep(0.1, 0.3, px / wide);
+	float seen = 1.0 - smoothstep(0.09, 0.22, px / wide);
 	// How far within the heap a place is: its upper edge rolls, and its sides are never quite straight.
 	#define ROLL(q) noise2(vec2((q).x * (ivy ? 1.3 : 4.0) + seed, seed))
 	#define SIDE(q) min((q).x, size.x - (q).x) - 0.05 * noise2(vec2((q).y * 6.0, seed + 3.0))
@@ -26,6 +26,7 @@ vec4 leavesAt(vec2 m, vec2 size, bool above, int flag, vec3 colour, float seed, 
 	if (seen <= 0.0) return far;
 	// (Behind the leaves is the dark of the heap; at its edge there is nothing behind them.)
 	vec4 near = vec4(deep, step(wide * 0.9, mass));
+	bool edge = mass < wide * 1.7;
 	for (int layer = 0; layer < 3; layer++) {
 		float cell = wide * (layer == 0 ? 1.05 : 0.92);
 		vec2 q = m / cell + float(layer) * vec2(0.37, 0.61) + seed;
@@ -35,7 +36,6 @@ vec4 leavesAt(vec2 m, vec2 size, bool above, int flag, vec3 colour, float seed, 
 			vec3 key = vec3(id, seed + float(layer) * 17.0);
 			float roll = hash(key);
 			vec2 middle = id + 0.5 + 0.55 * (vec2(hash(key + 3.1), hash(key + 5.7)) - 0.5);
-			if (WITHIN(m + (middle - q) * cell) < wide * 0.35) continue;
 			// Leaves hang down and to all sides; seen from above they lie every way.
 			float turn = above ? roll * 6.28 : (roll - 0.5) * 3.4 + 3.14;
 			vec2 at = (q - middle) * cell;
@@ -47,6 +47,8 @@ vec4 leavesAt(vec2 m, vec2 size, bool above, int flag, vec3 colour, float seed, 
 			float within = half_ - abs(at.x);
 			float cover = clamp(within / px + 0.5, 0.0, 1.0);
 			if (cover <= 0.0) continue;
+			// (Well within the heap every leaf is whole.)
+			if (edge && WITHIN(m + (middle - q) * cell) < wide * 0.35) continue;
 			float up = 0.5 + 0.22 * float(layer);
 			vec3 own = green * (0.7 + 0.5 * hash(key + 9.3)) * up * (0.75 + 0.55 * clump);
 			own = mix(own, own * vec3(1.35, 1.2, 0.8), step(0.86, hash(key + 12.9)));
