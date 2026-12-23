@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunProgress } from "../../api/domains/dialogue/contracts";
 
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 let directory: string;
 test.beforeAll(() => {
 	directory = mkdtempSync(join(tmpdir(), "eumenes-conversation-stream-"));

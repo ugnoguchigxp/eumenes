@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 let directory: string;
 let pageErrors: string[];
 test.beforeAll(() => {

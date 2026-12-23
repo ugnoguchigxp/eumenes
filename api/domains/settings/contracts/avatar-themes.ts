@@ -115,6 +115,7 @@ export const walkSettingsShape = {
 			"mountain",
 			"cyberpunk",
 			"steampunk",
+			"spacestation",
 		])
 		.default("auto"),
 };

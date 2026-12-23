@@ -112,10 +112,14 @@ export type CuriosityDrive = {
 		words: string,
 	): import("./curiosity-experience").ExperienceInput | null;
 
-	search?: import("./curiosity-search").GraphSearch;
 	judgment(conversationId: string): string | null;
 	connect(
 		attention: () => import("./curiosity-input").CuriosityAvailability["conversations"],
+		thought?: (
+			conversations: readonly string[],
+			kind: "plan" | "check",
+			text: string,
+		) => void,
 	): {
 		subscribe(wake: () => void): () => void;
 		step(): Promise<unknown>;

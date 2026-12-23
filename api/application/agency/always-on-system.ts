@@ -70,7 +70,10 @@ export function agendaReplyRules(): string {
 		.join("\n");
 }
 
-/** The left-out lines the package no longer has (its text changed): the test says so, a reply is not failed for it. */
+/**
+ * The left-out lines the package no longer has (its text changed): the test says so, a reply is not failed for it.
+ * @public
+ */
 export function missingLeftOut(): string[] {
 	const lines = ruleLines(agendaReplySystem()) ?? [];
 	return LEFT_OUT.filter((left) => !lines.includes(left));

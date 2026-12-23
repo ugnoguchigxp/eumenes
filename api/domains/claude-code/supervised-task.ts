@@ -16,14 +16,10 @@ import {
 	type SupervisedAnswer,
 	type SupervisedView,
 } from "./contracts";
-import {
-	closeQuestion,
-	finish,
-	workWorkspace,
-	supervisedAuthority,
-	supervisedView,
-} from "./lifecycle";
+import { supervisedView } from "./lifecycle";
 import { operation, read, recordOperation, save, terminal } from "./repository";
+import { closeQuestion, finish, workWorkspace } from "./work-closing";
+import { supervisedAuthority } from "./work-authority";
 
 const operationId = z.uuid();
 

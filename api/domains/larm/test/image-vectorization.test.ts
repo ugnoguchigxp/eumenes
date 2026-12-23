@@ -205,6 +205,36 @@ test.each([
 	[svgFixture.replace("<circle", '<circle onload="doSomething()"'), false],
 	[svgFixture.replace("<circle", '<use href="#dot"/><circle id="dot"'), true],
 	[svgFixture, true],
+	// What the parsed tree does not show: a document type, and instructions outside the root.
+	[
+		`<!DOCTYPE svg [<!ENTITY a "url(https://example.invalid/)">]>${svgFixture.replace("<circle", '<circle fill="&a;"')}`,
+		false,
+	],
+	[
+		`<?xml-stylesheet href="https://example.invalid/a.css"?>${svgFixture}`,
+		false,
+	],
+	[`${svgFixture}<?a b?>`, false],
+	[`<?xml version="1.0" encoding="UTF-8"?>\n${svgFixture}`, true],
+	// Names count by their namespace, whatever the prefix.
+	['<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:g/></s:svg>', true],
+	[
+		'<svg xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/1999/xhtml"/></svg>',
+		false,
+	],
+	['<svg xmlns="http://www.w3.org/2000/svg"><a:g/></svg>', false],
+	[
+		'<svg xmlns="http://www.w3.org/2000/svg" xmlns:l="http://www.w3.org/1999/xlink"><use l:href="https://example.invalid/"/></svg>',
+		false,
+	],
+	[
+		svgFixture.replace("<circle", '<circle fill="&#x75;rl(https://a.invalid)"'),
+		false,
+	],
+	[
+		svgFixture.replace("<circle", '<circle __proto__="url(https://a.invalid)"'),
+		false,
+	],
 ] as const)("checks the SVG subset (%#)", (svg, valid) =>
 	expect(isStaticSvg(svg)).toBe(valid),
 );

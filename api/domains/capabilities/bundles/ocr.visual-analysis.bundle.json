@@ -21,7 +21,7 @@
 	],
 	"definitions": [
 		{
-			"revision": 6,
+			"revision": 7,
 			"aliases": ["OCR"],
 			"tags": [],
 			"useWhen": [
@@ -43,15 +43,15 @@
 			"packageRevisionId": "package:ocr.manage@1",
 			"functionName": "ocr",
 			"redirects": [],
-			"bindingRevisionId": "binding:ocr.command@6",
-			"artifactRevisionId": "artifact:ocr.workspace@6"
+			"bindingRevisionId": "binding:ocr.command@7",
+			"artifactRevisionId": "artifact:ocr.workspace@7"
 		}
 	],
 	"bindings": [
 		{
 			"kind": "binding",
 			"id": "ocr.command",
-			"revision": 6,
+			"revision": 7,
 			"execution": "command",
 			"adapterRef": "adapter:ocr@1",
 			"availabilityRef": "availability:ocr@1",
@@ -72,7 +72,7 @@
 					"inputSchemaRef": "builtin:ocrTarget"
 				}
 			],
-			"artifactRevisionId": "artifact:ocr.workspace@6",
+			"artifactRevisionId": "artifact:ocr.workspace@7",
 			"outputSchemaRef": "domain:ocr.receipt@1",
 			"resultProjectionRef": "projection:ocr-result@1"
 		}
@@ -81,7 +81,7 @@
 		{
 			"kind": "artifact",
 			"id": "ocr.workspace",
-			"revision": 6,
+			"revision": 7,
 			"title": "文字を読み取る",
 			"variants": [
 				{
@@ -253,27 +253,6 @@
 					"eventAction": "ocr-region",
 					"source": "ocr",
 					"inputSchemaRef": "schema:ocr-region@1",
-					"effect": "local"
-				},
-				{
-					"actionId": "qr-cancel",
-					"eventAction": "ocr-qr-cancel",
-					"source": "ocr",
-					"inputSchemaRef": "schema:ocr-correction-candidate@1",
-					"effect": "local"
-				},
-				{
-					"actionId": "qr-incorporate",
-					"eventAction": "ocr-qr-incorporate",
-					"source": "ocr",
-					"inputSchemaRef": "schema:ocr-qr-item@1",
-					"effect": "local"
-				},
-				{
-					"actionId": "qr-evidence",
-					"eventAction": "ocr-qr-evidence",
-					"source": "ocr",
-					"inputSchemaRef": "schema:ocr-qr-item@1",
 					"effect": "local"
 				},
 				{

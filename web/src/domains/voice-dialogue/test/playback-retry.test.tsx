@@ -4,11 +4,8 @@ import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "bun:test";
 import { ApiConnectionError, ApiError } from "../../../../../client/transport";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
-import {
-	createAudioStore,
-	type CreateAudio,
-	type AudioController,
-} from "../../audio";
+import { type CreateAudio, type AudioController } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 import { inputClientFixture } from "./input-client.fixture";
 
@@ -113,10 +110,13 @@ function playback(
 			],
 		}),
 	} as unknown as VoiceDialogueClient);
-	const store = createAudioStore();
-	const hook = renderHook(() => useVoiceDialogue(client, store, createAudio), {
-		wrapper,
-	});
+	const audio = audioState();
+	const hook = renderHook(
+		() => useVoiceDialogue(client, audio.update, createAudio),
+		{
+			wrapper,
+		},
+	);
 	return {
 		hook,
 		started,

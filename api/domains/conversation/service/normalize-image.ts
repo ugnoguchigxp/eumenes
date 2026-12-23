@@ -1,5 +1,5 @@
 import sharp, { type Sharp } from "sharp";
-import * as bmp from "bmp-ts";
+import { bmpToPng, encodeBmp } from "../../../infrastructure/bmp";
 import {
 	attachmentLimits as cap,
 	type Attachment,
@@ -44,15 +44,19 @@ export async function normalizeImage(raw: Uint8Array, declaredMime: string) {
 			const compression = dib === 12 ? 0 : buffer.readUInt32LE(30);
 			if (![1, 4, 8, 16, 24, 32].includes(bpp) || ![0, 3].includes(compression))
 				throw new Error("image_format_unsupported");
-			const end = buffer.readUInt32LE(10) + Math.ceil((w * bpp) / 32) * 4 * h;
+			const start = buffer.readUInt32LE(10);
+			const end = start + Math.ceil((w * bpp) / 32) * 4 * h;
 			if (end > buffer.length || buffer.readUInt32LE(2) > buffer.length)
 				throw new Error("image_invalid");
-			const decoded = bmp.decode(buffer, { toRGBA: true });
-			// BI_RGB reserves the fourth byte; it is not transparency. Preserve alpha only when the DIB declares an alpha mask.
-			if (!(dib >= 56 && buffer.readUInt32LE(66) !== 0))
-				for (let i = 3; i < decoded.data.length; i += 4) decoded.data[i] = 255;
-			pipeline = sharp(decoded.data, {
-				raw: { width: w, height: h, channels: 4 },
+			// BI_RGB reserves the fourth byte, which the reader takes for alpha unless every one is 0. Only a DIB that
+			// declares an alpha mask means it.
+			if (
+				bpp === 32 &&
+				compression === 0 &&
+				!(dib >= 56 && buffer.readUInt32LE(66) !== 0)
+			)
+				for (let at = start + 3; at < end; at += 4) buffer[at] = 255;
+			pipeline = sharp(await bmpToPng(buffer, cap.maxPixels), {
 				limitInputPixels: cap.maxPixels,
 			});
 			originalMime = "image/bmp";
@@ -97,20 +101,13 @@ export async function normalizeImage(raw: Uint8Array, declaredMime: string) {
 		else if (originalMime === "image/webp")
 			bytes = await normalized.webp({ quality: 90 }).toBuffer();
 		else if (originalMime === "image/bmp") {
-			const rgb = await normalized.raw().toBuffer();
-			const abgr = Buffer.alloc(preview.info.width * preview.info.height * 4);
-			for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
-				abgr[j] = 255;
-				abgr[j + 1] = rgb[i + 2]!;
-				abgr[j + 2] = rgb[i + 1]!;
-				abgr[j + 3] = rgb[i]!;
-			}
-			bytes = bmp.encode({
-				data: abgr,
-				width: preview.info.width,
-				height: preview.info.height,
-				bitPP: 24,
-			}).data;
+			const raw = await normalized.raw().toBuffer({ resolveWithObject: true });
+			bytes = encodeBmp(
+				raw.data,
+				raw.info.width,
+				raw.info.height,
+				raw.info.channels,
+			);
 		} else bytes = preview.data;
 		if (bytes.length > cap.maxBytes) throw new Error("image_too_large");
 		return {

@@ -7,9 +7,9 @@ import {
 import {
 	libraryFeatures,
 	libraryPage,
-	libraryPath,
 	type LibraryCommand,
 } from "../contracts/library";
+import { libraryPath } from "../../../infrastructure/document-library";
 const doc = `wiki-${"1".repeat(32)}`,
 	copy = `wiki-${"2".repeat(32)}`,
 	folder = `folder-${"a".repeat(32)}`,

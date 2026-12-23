@@ -3,13 +3,8 @@ import { documentSummary, type DocumentCapabilities } from "./documents";
 
 export {
 	folder,
-	folderId,
-	libraryPath,
-	libraryItem,
 	libraryCommand,
 	type LibraryCommand,
-	type LibraryEntry,
-	type LibraryPage,
 } from "../../../infrastructure/document-library";
 
 export const { libraryEntry, libraryPage } =

@@ -19,8 +19,8 @@ import {
 	createLazyAttitudeStore,
 	registerAttitudeDataset,
 	migration,
-	openAttitudeStore,
 } from "..";
+import { openAttitudeStore } from "../repository";
 test("API provides control, blind sample lookup, review validation and empty safe export without opening client DB", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-dataset-api-"));
 	const store = openStore(join(dir, "test.sqlite3"), [migration]);

@@ -8,13 +8,20 @@ import {
 	UnsignedByteType,
 } from "three";
 import { createRandom } from "../backdrop-gl";
+import { cross } from "../vector";
 import {
 	buildAlphaMipmaps as buildMips,
 	dilateTile,
 	type FarTile,
 	type MipLevel,
 } from "./mipmaps";
-import { type Blossom, blossomSprig } from "./sprigs";
+import {
+	type Blossom,
+	blossomSprig,
+	type Leafy,
+	leafySprig,
+	type Sprig,
+} from "./sprigs";
 export type { MipLevel };
 
 /**
@@ -55,14 +62,21 @@ export type LeafPicture = {
 	};
 };
 
-/** Blossom is painted from a sprig that stands in space (./sprigs.ts), its flowers in their real size. */
-export type BlossomPicture = Blossom & {
+/** Painted from a sprig that stands in space (./sprigs.ts), its flowers or leaves in their real size. */
+export type SprigPicture = (Blossom | Leafy) & {
 	layout: "sprig";
-	/** So small, far off, that no flower is seen: how full and how light the picture is to look then. */
+	/** So small, far off, that no flower or leaf is seen: how full and how light the picture is to look then. */
 	far: FarTile;
 };
 
-export type SprayPicture = LeafPicture | BlossomPicture;
+export type SprayPicture = LeafPicture | SprigPicture;
+
+/** What the picture on tile `tile` is painted from. */
+export const sprigOn = (tile: number, picture: SprigPicture, long: number) =>
+	"umbels" in picture
+		? blossomSprig(long, picture, seedOf(tile))
+		: leafySprig(long, picture, seedOf(tile));
+const seedOf = (tile: number) => 1201 + tile * 211;
 
 export const SIDE = 256;
 export const ATLAS_COLS = 8;
@@ -596,16 +610,15 @@ function flowerOutline() {
 	return path;
 }
 
-/** Paints a sprig of blossom as it looks from the front of its card. */
-function paintBlossom(
-	picture: BlossomPicture,
+/** Paints a sprig as it looks from the front of its card. */
+function paintSprig(
+	{ twigs, flowers, leaves }: Sprig,
 	long: number,
 	wide: number,
-	seed: number,
+	blade: number,
 	shade: CanvasRenderingContext2D,
 	mask: CanvasRenderingContext2D,
 ) {
-	const { twigs, flowers } = blossomSprig(long, picture, seed);
 	for (const context of [shade, mask]) {
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.globalCompositeOperation = "source-over";
@@ -655,6 +668,41 @@ function paintBlossom(
 		shade.restore();
 		place(mask, at[0], at[1]);
 		mask.fill(whole);
+		mask.restore();
+	}
+	const leaf = outline("ovate", blade, false);
+	const half = outline("ovate", blade, true);
+	for (const { at, way, facing, long: size, light, due } of leaves.sort(
+		(a, b) => a.at[2] - b.at[2],
+	)) {
+		const side = cross(facing, way);
+		const own = Math.round(due * 255);
+		const tone = (k: number) =>
+			`rgb(${Math.round(Math.min(1, light * k) * 255)},${own},0)`;
+		const place = (context: CanvasRenderingContext2D, x: number, y: number) => {
+			context.save();
+			context.transform(
+				way[0] * size,
+				way[1] * size,
+				side[0] * size,
+				side[1] * size,
+				x,
+				y,
+			);
+		};
+		place(shade, at[0] + size * 0.04, at[1] - size * 0.1);
+		shade.globalAlpha = 0.2;
+		shade.fillStyle = `rgb(24,${own},0)`;
+		shade.fill(leaf);
+		shade.restore();
+		place(shade, at[0], at[1]);
+		shade.fillStyle = tone(1);
+		shade.fill(leaf);
+		shade.fillStyle = tone(0.84);
+		shade.fill(half);
+		shade.restore();
+		place(mask, at[0], at[1]);
+		mask.fill(leaf);
 		mask.restore();
 	}
 }
@@ -709,11 +757,12 @@ export async function paintSprays(
 	let tileIndex = 0;
 	for (const { picture, long, wide, variants } of kinds) {
 		for (let v = 0; v < variants && tileIndex < ATLAS_TILES; v++, tileIndex++) {
-			const seed = 1201 + tileIndex * 211;
 			if (picture.layout === "sprig") {
-				paintBlossom(picture, long, wide, seed, shade, mask);
+				const blade = "leaf" in picture ? picture.wide : 0;
+				const sprig = sprigOn(tileIndex, picture, long);
+				paintSprig(sprig, long, wide, blade, shade, mask);
 				far.set(tileIndex, picture.far);
-			} else paintLeaves(picture, long, wide, seed, shade, mask);
+			} else paintLeaves(picture, long, wide, seedOf(tileIndex), shade, mask);
 			readTile(shade, mask, tileBuf);
 			const tx = tileIndex % ATLAS_COLS;
 			const ty = Math.floor(tileIndex / ATLAS_COLS);

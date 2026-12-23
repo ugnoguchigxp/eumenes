@@ -16,7 +16,7 @@ import {
 	memoryLines,
 } from "../service/memory-lines";
 import { dataText, fitLines, jstNowLine } from "../service/input-text";
-import { resultText, toolResultText } from "../service/result-text";
+import { toolResultText } from "../service/result-text";
 import { estimateTextTokens } from "../../../infrastructure/context-budget";
 
 /**
@@ -251,104 +251,6 @@ test("the last message joins a trailing user message and carries `## Memory` whe
 		["assistant", "A"],
 		["user", "うん\n\n## State\n今: x"],
 	]);
-});
-
-test("a research result is what was and was not confirmed, with links to its own sources, within its bound", () => {
-	const { text, items } = resultText({
-		ref: "t7",
-		title: "鎌倉から東京駅",
-		status: "done",
-		outcome: "partial",
-		result: {
-			outcome: "partial",
-			summary: "s",
-			claims: [
-				{ text: "横須賀線で約1時間", evidence: [{ sourceId: "s1" }] },
-				{ text: "江ノ電の記録", evidence: [{ sourceId: "w1" }] },
-			],
-			limitations: ["始発の時刻"],
-			sources: [
-				{
-					sourceId: "s1",
-					title: "乗換[案内]",
-					url: "https://example.com/a",
-					kind: "web_source",
-				},
-				{
-					sourceId: "w1",
-					title: "x",
-					kind: "world_claim",
-					origin: "model_hypothesis",
-				},
-			],
-		},
-		made: [],
-		resource: () => null,
-	});
-	expect(items).toBe(2);
-	expect(text).toBe(
-		[
-			"t7「鎌倉から東京駅」の調査が終わりました（一部のみ確認できました）。",
-			"確認できたこと:",
-			"- 横須賀線で約1時間（[乗換案内](https://example.com/a)）",
-			"- 江ノ電の記録（World の記録（仮説））",
-			"確認できなかったこと:",
-			"- 始発の時刻",
-		].join("\n"),
-	);
-	const long = resultText({
-		ref: "t8",
-		title: "長い",
-		status: "done",
-		result: {
-			lines: Array.from({ length: 400 }, (_, i) => `行${i}`),
-			note: "x".repeat(4000),
-		},
-		made: ["a5「曲」"],
-		resource: () => null,
-	}).text;
-	expect(long).toContain("- できたもの: a5「曲」");
-	expect(estimateTextTokens(long)).toBeLessThanOrEqual(640);
-});
-
-test("a result names its resources by number, hides identifiers, and says failure plainly", () => {
-	const made = resultText({
-		ref: "t5",
-		title: "作曲",
-		status: "done",
-		result: {
-			title: "朝の曲",
-			trackIds: ["x1"],
-			uri: "eumenes://music.track/x1",
-		},
-		made: [],
-		resource: (uri) => (uri === "eumenes://music.track/x1" ? "a5" : null),
-	}).text;
-	expect(made).toContain("- title: 朝の曲");
-	expect(made).not.toContain("x1");
-	expect(made).not.toContain("eumenes://");
-	expect(
-		resultText({
-			ref: "t1",
-			title: "画像",
-			status: "done",
-			outcome: "failed",
-			result: null,
-			made: [],
-			resource: () => null,
-		}).text,
-	).toBe("t1「画像」は失敗しました。");
-	expect(
-		resultText({
-			ref: "t2",
-			title: "予約",
-			status: "waiting",
-			question: "何時？",
-			result: null,
-			made: [],
-			resource: () => null,
-		}).text,
-	).toBe("t2「予約」の担当から質問があります。\n質問: 何時？");
 });
 
 test("tool results are text: the search lists its candidates with how to call them, never JSON", () => {

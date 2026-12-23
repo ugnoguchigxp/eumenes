@@ -325,4 +325,3 @@ export function createDoclingDocuments(deps: {
 		},
 	};
 }
-export type DoclingDocuments = ReturnType<typeof createDoclingDocuments>;

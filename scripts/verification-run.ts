@@ -60,42 +60,7 @@ export type VerificationReport = {
 	totalMs: number;
 	stopReason?: string;
 	integrityErrors: string[];
-	build: {
-		inputRevision?: string;
-		distAfterBuild?: string;
-		distAfterConsumers?: string;
-		sharedOutput: true;
-	};
 };
-
-/** Hash all output paths and bytes. Missing entries, links and read errors fail closed. */
-export function distRevision(root: string) {
-	const hash = new Bun.CryptoHasher("sha256");
-	const paths: string[] = [];
-	function walk(dir: string) {
-		for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-			const path = dir ? `${dir}/${entry.name}` : entry.name;
-			if (entry.isDirectory()) walk(path);
-			else if (entry.isFile()) paths.push(path);
-			else throw new Error(`Unsupported build output: ${path}`);
-		}
-	}
-	walk("");
-	for (const required of [
-		"index.js",
-		"index.mjs",
-		"index.d.ts",
-		"design-system.css",
-	])
-		if (!paths.includes(required))
-			throw new Error(`Missing build output: ${required}`);
-	for (const path of paths.sort()) {
-		const content = readFileSync(join(root, path));
-		hash.update(`${Buffer.byteLength(path)}:${path}:${content.length}:`);
-		hash.update(content);
-	}
-	return hash.digest("hex");
-}
 
 /** CSI sequences, built without a control character in the source (lint rule no-control-regex). */
 const ANSI = new RegExp(
@@ -245,7 +210,6 @@ export function createReport(
 		steps: [],
 		totalMs: 0,
 		integrityErrors: [],
-		build: { sharedOutput: true },
 	};
 }
 
@@ -441,21 +405,6 @@ export async function executeVerification(
 				report.integrityErrors.push("Source changed during verification");
 		} catch (error) {
 			report.integrityErrors.push(`Source hash failed: ${error}`);
-		}
-		if (report.build.distAfterBuild) {
-			try {
-				report.build.distAfterConsumers = distRevision(
-					join(root, "packages/design-system/dist"),
-				);
-				if (report.build.distAfterConsumers !== report.build.distAfterBuild)
-					report.integrityErrors.push(
-						"DesignSystem dist changed during verification",
-					);
-			} catch (error) {
-				report.integrityErrors.push(
-					`DesignSystem output hash failed: ${error}`,
-				);
-			}
 		}
 		if (report.integrityErrors.length && report.result !== "interrupted") {
 			report.result = "invalidated";

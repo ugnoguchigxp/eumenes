@@ -4,8 +4,11 @@ import {
 	copyFileSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	renameSync,
 	rmSync,
+	statSync,
+	utimesSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +45,21 @@ function templateKey(
 	return hash.digest("hex").slice(0, 32);
 }
 
-const templateRoot = () => join(tmpdir(), "eumenes-sqlite-tpl-v1");
+const templateRoot = () =>
+	join(process.env.EUMENES_TEST_CACHE ?? tmpdir(), "eumenes-sqlite-tpl-v1");
+
+/** A changed migration makes a new template; the old one is never asked for again. */
+const TEMPLATE_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
+
+function removeUnusedTemplates(dir: string) {
+	for (const name of readdirSync(dir)) {
+		const path = join(dir, name);
+		// Another test run may remove the same file.
+		const used = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+		if (used !== undefined && Date.now() - used > TEMPLATE_UNUSED_MS)
+			rmSync(path, { force: true });
+	}
+}
 
 /**
  * Copies a content-addressed pre-migrated SQLite template to `target`.
@@ -60,7 +77,11 @@ export function copyMigratedTemplate(
 		dir,
 		`${templateKey(ordered, incrementalVacuum)}.sqlite3`,
 	);
-	if (!existsSync(cached)) {
+	if (existsSync(cached)) {
+		const now = new Date();
+		utimesSync(cached, now, now);
+	} else {
+		removeUnusedTemplates(dir);
 		const tmp = join(
 			dir,
 			`.build-${process.pid}-${randomBytes(6).toString("hex")}.sqlite3`,

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
-import * as bmp from "bmp-ts";
+import { encodeBmp } from "../api/infrastructure/bmp";
 import { createLarm } from "../api/domains/larm";
 import { liveLarmSettings } from "./live-larm";
 import { resolveLarmToken } from "../api/infrastructure/auth-config";
@@ -68,14 +68,15 @@ try {
 	})
 		.png()
 		.toBuffer();
-	const bitmap = bmp.encode({
-		data: Buffer.from(
-			Array.from({ length: 64 * 48 }, () => [255, 0, 220, 0]).flat(),
-		),
-		width: 64,
-		height: 48,
-		bitPP: 24,
-	}).data;
+	const bitmap = encodeBmp(
+		await sharp({
+			create: { width: 64, height: 48, channels: 3, background: "#00dc00" },
+		})
+			.raw()
+			.toBuffer(),
+		64,
+		48,
+	);
 	const ids: string[] = [];
 	for (const [name, mime, bytes] of [
 		["red.jpg", "image/jpeg", jpeg],

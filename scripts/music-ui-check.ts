@@ -148,7 +148,6 @@ try {
 		webPort,
 		apiPort: server.port!,
 		token,
-		cacheDir: `/tmp/eumenes-openui-${webPort}`,
 	});
 	await f.waitUntil(async () => (await fetch(origin)).ok, {
 		message: "web_not_ready",

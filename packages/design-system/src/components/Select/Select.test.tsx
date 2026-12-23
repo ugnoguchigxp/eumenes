@@ -11,7 +11,7 @@ import {
 	SelectSeparator,
 	SelectTrigger,
 	SelectValue,
-} from "@/components/Select/Select";
+} from "./Select";
 
 // Mocking pointer capture methods for Radix UI
 window.HTMLElement.prototype.setPointerCapture = vi.fn();

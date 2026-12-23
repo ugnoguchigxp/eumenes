@@ -19,8 +19,6 @@ import {
 } from "../api/domains/settings/contracts";
 import { callJson, json, withQuery, type Transport } from "./transport";
 
-export type { LastAccepted } from "../api/domains/inference/contracts";
-
 const worldReviewSubjectsSchema = z.object({
 	items: z.array(z.object({ id: z.string(), label: z.string() })),
 });

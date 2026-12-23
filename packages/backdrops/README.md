@@ -8,7 +8,7 @@
 
 | 場所 | 中身 | 読んでよいもの |
 | --- | --- | --- |
-| `src/parts/` | 部品20種（空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・石造りの古い町・宇宙船・時刻と天候・雨と雪・ビジョン）と、共通のファイル | 部品、three.js |
+| `src/parts/` | 部品21種（空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・石造りの古い町・回る輪の町・宇宙船・時刻と天候・雨と雪・ビジョン）と、共通のファイル | 部品、three.js |
 | `src/themes/` | テーマ7つ（`ai-lab`・`flight`・`snow-globe`・`space`・`submarine`・`train`・`walk`） | 自分のフォルダ、部品、three.js |
 | `src/testing.ts` | 人物と背景を合わせて試すときに使うもの。画面のコードからは読まない | テーマ、部品 |
 | `test/` | 固定試験（`bun test`） | このパッケージの中 |
@@ -27,7 +27,8 @@
 | `@eumenes/backdrops/parts/climate/choice` | 時刻・季節・天候の選択肢 |
 | `@eumenes/backdrops/parts/pixels` | 描く画素数の決め方 |
 | `@eumenes/backdrops/parts/compile-ahead` | 描く前のシェーダーの準備 |
-| `@eumenes/backdrops/parts/vision/kinds`・`/patterns`・`/boards` | ビジョンの名前、模様の式、画面いっぱいに式を描く道具（人物を同じ見え方で描くため） |
+| `@eumenes/backdrops/parts/vision/kinds`・`/patterns`・`/boards`・`/three` | ビジョンの名前、模様の式、画面いっぱいに式を描く道具、描き終えた絵を描き替える段（人物を同じ見え方で描くため） |
+| `@eumenes/backdrops/parts/making` | 画面を止めずに、時間のかかる物を別スレッドで作る道具（人物の立方体の模型を作るため） |
 | `@eumenes/backdrops/parts/backdrop-gl` | three.js なしの WebGL2 の道具（光のリボンが使う） |
 | `@eumenes/backdrops/testing`・`/testing/files` | 試験用。後者は、別スレッドと素材を試験のページへ渡す |
 
@@ -39,7 +40,7 @@ walk?.render(seconds, false); // 毎コマ。時計は呼ぶ側が持つ
 walk?.dispose();
 ```
 
-使う側の Vite に設定は要りません。素材は `new URL("./assets/….glb?no-inline", import.meta.url)` の形で1つずつ書きます。名前を組み立てて書くと、`node_modules` の中では見つからなくなります。
+Vite で使う側に設定は要りません。`Bun.build` で使う側は、素材と Worker を出力する変換（Eumenes では `scripts/web-build-files.ts` の `neighbourFiles`）を加えます。素材は `new URL("./assets/….glb?no-inline", import.meta.url)` の形で1つずつ書きます。名前を組み立てて書くと、`node_modules` の中では見つからなくなります。
 
 canvas の置き方（親いっぱいに広げ、人物の後ろに置く）は使う側の CSS が決めます。class は `avatar-<テーマ名>` です。
 

@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 // Shadcn components (assumed existing in project)
-import { Modal } from "@/components/Modal"; // lightweight local implementation
-import { cn } from "@/utils/cn";
+import { Modal } from "../Modal"; // lightweight local implementation
+import { cn } from "../../utils/cn";
 import { ImageFrame } from "./ImageFrame";
 
 interface IImageViewerProps {

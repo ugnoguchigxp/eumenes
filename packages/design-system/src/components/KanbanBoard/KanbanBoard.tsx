@@ -7,7 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cn } from "@/utils/cn";
+import { cn } from "../../utils/cn";
 import { Button } from "../Button";
 import { TaskForm } from "./CardForms";
 import { ExecutorQueues } from "./ExecutorQueues";

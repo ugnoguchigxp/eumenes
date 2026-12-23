@@ -1,27 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { buildScreen } from "./screen";
 
 // Component acceptance in the real ArtifactPanel; no HTTP server or live Brave session.
 let directory: string;
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-browser-components-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/browser-workspace.fixture.tsx",
-			"--target=browser",
-			"--format=iife",
-			'--define=process.env={"NODE_ENV":"production"}',
-			"--outdir",
-			directory,
-		],
-		{ stdio: "pipe" },
-	);
+	directory = buildScreen("tests/browser/browser-workspace.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 for (const width of [320, 420, 700])

@@ -9,8 +9,6 @@ import type { useArtifactWorkspace } from "../domains/artifact";
 import {
 	onScreenObservation,
 	readScreenState,
-	confirmViewport,
-	viewportKey,
 } from "../domains/toolchain-artifacts/screen-observation";
 
 type ActiveTab = ReturnType<typeof useArtifactWorkspace>["active"];
@@ -62,7 +60,6 @@ export function useScreenReporter(
 		let last = "";
 		let reported: ScreenObservation | undefined;
 		let shownTab: string | undefined;
-		let lastViewport: string | undefined;
 		let disposed = false;
 		let lastPhase:
 			NonNullable<ReturnType<typeof readScreenState>>["phase"] | undefined;
@@ -105,9 +102,6 @@ export function useScreenReporter(
 			if (state?.sessionId) sessionId = state.sessionId;
 			shownTab = currentTab;
 			lastPhase = state?.phase;
-			const viewport = viewportKey(state?.viewport, state?.contentRevision);
-			if (viewport !== lastViewport || !state) confirmViewport(undefined);
-			lastViewport = viewport;
 			if (!state) return;
 			const key = JSON.stringify(state);
 			if (!again && key === last) return reported;
@@ -127,16 +121,7 @@ export function useScreenReporter(
 			reported = report.screen;
 			const accepted = client
 				.reportScreen(conversationId, report)
-				.then(({ accepted }) => {
-					if (
-						!disposed &&
-						session === sessionId &&
-						sent === sequence &&
-						accepted
-					)
-						confirmViewport(viewport);
-					return accepted;
-				})
+				.then(({ accepted }) => accepted)
 				.catch(() => false);
 			if (state.sessionId && state.focus)
 				receipts.set(report.screen, async () => {
@@ -181,7 +166,6 @@ export function useScreenReporter(
 					shownTab ||
 				(!!state?.sessionId &&
 					(state.sessionId !== sessionId || state.focus !== reported?.focus)) ||
-				viewportKey(state?.viewport, state?.contentRevision) !== lastViewport ||
 				state?.phase !== lastPhase;
 			timer = setTimeout(
 				() => send(false),
@@ -195,7 +179,6 @@ export function useScreenReporter(
 		}, SCREEN_REPORT_HEARTBEAT_MS);
 		return () => {
 			disposed = true;
-			confirmViewport(undefined);
 			stop();
 			clearTimeout(timer);
 			clearInterval(heartbeat);

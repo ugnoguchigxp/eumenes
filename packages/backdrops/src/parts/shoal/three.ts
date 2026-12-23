@@ -285,4 +285,3 @@ export function createSceneShoals({
 		},
 	};
 }
-export type SceneShoals = ReturnType<typeof createSceneShoals>;

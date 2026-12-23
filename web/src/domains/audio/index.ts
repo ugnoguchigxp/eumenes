@@ -10,9 +10,14 @@ export {
 } from "./controller/voice-detector-error";
 export { useTimerTone } from "./useTimerTone";
 export { createScreenOutput, type ScreenOutput } from "./screen-output";
-export type { AudioStore } from "./store";
+export type { UpdateAudio } from "./store";
 export type { SegmentTiming } from "./controller/segment-timing";
-export { createAudioStore } from "./store";
+export {
+	AudioProvider,
+	useAudioLevel,
+	useAudioStatus,
+	useUpdateAudio,
+} from "./store";
 export { createLivePcm } from "./live-pcm";
 
 export { readAssistantMouth, type MouthArticulation } from "./assistant-speech";

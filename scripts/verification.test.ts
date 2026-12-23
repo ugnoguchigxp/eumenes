@@ -4,7 +4,6 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
-	renameSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
@@ -15,7 +14,6 @@ import { testInventory } from "./test-inventory";
 import { verificationRevision } from "./verification-inputs";
 import {
 	createReport,
-	distRevision,
 	executeVerification,
 	NL_ACCEPTANCE_RUNS_KEPT,
 	pruneVerificationReports,
@@ -50,18 +48,6 @@ function reportFor(dir: string): VerificationReport {
 	const report = createReport(root, { all: false, selected: ["ocr"] });
 	report.revision = verificationRevision(dir);
 	return report;
-}
-function outputs(dir: string) {
-	const dist = join(dir, "packages/design-system/dist");
-	mkdirSync(dist, { recursive: true });
-	for (const file of [
-		"index.js",
-		"index.mjs",
-		"index.d.ts",
-		"design-system.css",
-	])
-		writeFileSync(join(dist, file), file);
-	return dist;
 }
 describe("verification selection and runner coverage", () => {
 	test("repeated domains form a union, with strict argument validation and legacy support", () => {
@@ -168,7 +154,7 @@ describe("verification selection and runner coverage", () => {
 		expect(runnerFor("tests/acceptance/nl/driver.test.ts")).toBeUndefined();
 		expect(runnerFor("tests/browser/ocr.spec.ts")).toBeUndefined();
 	});
-	test("production plan builds DS before root check/tests and never rebuilds at web build", () => {
+	test("a full run checks the types before the tests and builds the screen last", () => {
 		const report = createReport(root, { all: true, selected: [] });
 		const plan = verificationPlan(root, fixture(), report);
 		const names = plan.map((step) => step.name);
@@ -176,7 +162,6 @@ describe("verification selection and runner coverage", () => {
 			"format",
 			"lint",
 			"design-system typecheck",
-			"design-system build",
 			"typecheck",
 			"bun tests",
 			"web tests",
@@ -190,10 +175,7 @@ describe("verification selection and runner coverage", () => {
 			);
 		expect(plan.find((step) => step.name === "web build")?.command).toEqual([
 			process.execPath,
-			"x",
-			"--no-install",
-			"vite",
-			"build",
+			"scripts/web-build.ts",
 		]);
 		const commands = plan.flatMap((step) => step.command ?? []);
 		expect(commands).toContain("./scripts/dots-oauth/provider.test.mjs");
@@ -216,6 +198,7 @@ test("a domain run performs every static check of a full run, over the whole rep
 		"domain-docs",
 		"format",
 		"lint",
+		"deadcode",
 		"design-system typecheck",
 		"typecheck",
 	];
@@ -304,43 +287,6 @@ describe("verification evidence and integrity", () => {
 				"utf8",
 			),
 		).toContain("(fail) sample > case");
-	});
-	test("output hash covers names and bytes, rejects missing outputs", () => {
-		const dir = fixture();
-		const dist = outputs(dir);
-		const before = distRevision(dist);
-		writeFileSync(join(dist, "extra.js"), "extra");
-		expect(distRevision(dist)).not.toBe(before);
-		const added = distRevision(dist);
-		renameSync(join(dist, "extra.js"), join(dist, "renamed.js"));
-		expect(distRevision(dist)).not.toBe(added);
-		rmSync(join(dist, "index.d.ts"));
-		expect(() => distRevision(dist)).toThrow("Missing build output");
-	});
-	test("a successful consumer cannot pass after dist changes or disappears", async () => {
-		for (const remove of [false, true]) {
-			const dir = fixture();
-			const dist = outputs(dir);
-			const report = reportFor(dir);
-			report.build.distAfterBuild = distRevision(dist);
-			const code = await executeVerification(
-				dir,
-				join(dir, "verification-reports"),
-				report,
-				[
-					{
-						name: "consumer",
-						action() {
-							if (remove) rmSync(join(dist, "index.mjs"));
-							else writeFileSync(join(dist, "index.mjs"), "another build");
-						},
-					},
-				],
-			);
-			expect(code).toBe(1);
-			expect(report.result).toBe("invalidated");
-			expect(report.integrityErrors.length).toBe(1);
-		}
 	});
 	test("source edits invalidate results even if all commands succeeded", async () => {
 		const dir = fixture();

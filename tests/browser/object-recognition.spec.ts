@@ -2,10 +2,12 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createFixture } from "./fixture";
 import { evidencePath } from "./evidence";
+import { launchArgs } from "./launch-args";
 test.setTimeout(120000);
 test.use({
 	launchOptions: {
 		args: [
+			...launchArgs,
 			"--use-fake-device-for-media-stream",
 			"--use-fake-ui-for-media-stream",
 		],
@@ -26,7 +28,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-recognition-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });

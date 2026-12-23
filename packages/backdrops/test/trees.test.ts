@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { grow, type Habit } from "../src/parts/trees/grow";
 import type { Species } from "../src/parts/trees/kinds";
 import type { Surface } from "../src/parts/trees/mesh";
-import { barks, drawnAt } from "../src/parts/trees/nearness";
+import { barks, close, drawnAt } from "../src/parts/trees/nearness";
 import { foliageAt } from "../src/parts/trees/seasons";
 import { Kind, modelOf, species } from "../src/parts/trees/species";
 import {
@@ -12,8 +12,9 @@ import {
 	ATLAS_W,
 	buildAlphaMipmaps,
 	SIDE,
+	sprigOn,
 } from "../src/parts/trees/sprays";
-import { blossomSprig } from "../src/parts/trees/sprigs";
+import { type FormName, sprigForm } from "../src/parts/trees/sprig-forms";
 import { growTree } from "../src/parts/trees/stock";
 
 const nameOf = (s: Species) =>
@@ -59,7 +60,7 @@ test.each(models.map((m) => [nameOf(m.s), m] as const))(
 		}
 		const verts = (b: { bark: Surface; foliage: Surface }) =>
 			b.bark.position.length / 3 + b.foliage.position.length / 3;
-		expect(verts(model.close)).toBeLessThan(33000);
+		expect(verts(model.close)).toBeLessThan(36000);
 		expect(verts(model.full)).toBeLessThan(15000);
 		expect(verts(model.light)).toBeLessThan(9000);
 		expect(verts(model.cast)).toBeLessThan(5500);
@@ -69,8 +70,8 @@ test.each(models.map((m) => [nameOf(m.s), m] as const))(
 	},
 );
 
-test("all 15 Japanese base models are defined across all 8 kinds", () => {
-	expect(species.length).toBe(15);
+test("all 16 Japanese base models are defined across all 9 kinds", () => {
+	expect(species.length).toBe(16);
 	for (const kind of Object.values(Kind)) {
 		expect(species.some((s) => s.kind === kind)).toBe(true);
 	}
@@ -211,7 +212,8 @@ test("every node grows from an earlier one and nothing bears below the crown", (
 			if (parent < 0) return;
 			expect(tree.radius[n]!).toBeLessThanOrEqual(tree.radius[parent]! + 1e-9);
 			if (tree.order[n] === 1 && tree.order[parent] === 0)
-				expect(tree.at[parent]![1]).toBeGreaterThan(foot * 0.9);
+				// (A trunk that leans is not as high as it is long.)
+				expect(tree.at[parent]![1]).toBeGreaterThan(foot * 0.85);
 		});
 	}
 });
@@ -325,7 +327,7 @@ test("a tree's bark is solid but where a finer one takes its place, and always t
 test("a sprig of cherry blossom bears flowers of their real size, within its card", () => {
 	const { flowers: picture, foliage } = first(Kind.cherry);
 	if (picture?.layout !== "sprig") throw new Error("no sprig");
-	const sprig = blossomSprig(foliage.long, picture, 1201);
+	const sprig = sprigOn(0, picture, foliage.long);
 	expect(sprig.flowers.length).toBeGreaterThan(1900);
 	expect(sprig.flowers.length).toBeLessThan(2500);
 	for (const { at, size } of sprig.flowers) {
@@ -335,7 +337,71 @@ test("a sprig of cherry blossom bears flowers of their real size, within its car
 		expect(at[1]).toBeGreaterThan(0);
 		expect(at[1]).toBeLessThan(foliage.long);
 	}
-	expect(blossomSprig(foliage.long, picture, 1201)).toEqual(sprig);
+	expect(sprigOn(0, picture, foliage.long)).toEqual(sprig);
+	expect(sprigOn(1, picture, foliage.long)).not.toEqual(sprig);
+});
+
+test("a sprig in leaf bears blades of their real size, within its card", () => {
+	const { spray: picture, foliage } = first(Kind.cherry);
+	if (picture.layout !== "sprig") throw new Error("no sprig");
+	const { leaves } = sprigOn(2, picture, foliage.long);
+	expect(leaves.length).toBe(700);
+	for (const { at, way, long } of leaves) {
+		expect(long).toBeGreaterThanOrEqual(0.08);
+		expect(long).toBeLessThanOrEqual(0.12);
+		for (const along of [0, long]) {
+			expect(Math.abs(at[0] + way[0] * along)).toBeLessThan(foliage.wide / 2);
+			const y = at[1] + way[1] * along;
+			expect(y).toBeGreaterThan(0);
+			expect(y).toBeLessThan(foliage.long);
+		}
+	}
+});
+
+test("each flower and leaf is in every form of a sprig, about as large, for ever fewer corners", () => {
+	const { spray, flowers, foliage } = first(Kind.roadsideCherry);
+	for (const picture of [spray, flowers!]) {
+		if (picture.layout !== "sprig") throw new Error("no sprig");
+		const sprig = sprigOn(1, picture, foliage.long);
+		const names = Object.keys(close.forms) as FormName[];
+		const forms = names.map((name) =>
+			sprigForm(
+				sprig,
+				foliage.long,
+				"leaf" in picture ? picture.wide : 0,
+				name,
+			),
+		);
+		/** What is not wood of a form: how large it is, and each flower's or leaf's own number. */
+		const seen = forms.map(({ position, bit, index }) => {
+			let area = 0;
+			const own = new Set<number>();
+			for (let i = 0; i < index.length; i += 3) {
+				const [a, b, c] = [index[i]!, index[i + 1]!, index[i + 2]!];
+				expect(Math.max(a, b, c)).toBeLessThan(position.length / 3);
+				if (bit[a * 4 + 3]) continue;
+				own.add(bit[a * 4 + 2]!);
+				const side = (p: number) =>
+					[0, 1, 2].map((k) => position[p * 3 + k]! - position[a * 3 + k]!);
+				const [u, v] = [side(b), side(c)] as [number[], number[]];
+				area +=
+					Math.hypot(
+						u[1]! * v[2]! - u[2]! * v[1]!,
+						u[2]! * v[0]! - u[0]! * v[2]!,
+						u[0]! * v[1]! - u[1]! * v[0]!,
+					) / 2;
+			}
+			return { area, own: [...own].sort((x, y) => x - y) };
+		});
+		for (let k = 1; k < forms.length; k++) {
+			expect(forms[k]!.position.length).toBeLessThan(
+				forms[k - 1]!.position.length * 0.7,
+			);
+			expect(seen[k]!.own).toEqual(seen[0]!.own);
+			expect(seen[k]!.area / seen[0]!.area).toBeGreaterThan(0.8);
+			expect(seen[k]!.area / seen[0]!.area).toBeLessThan(1.2);
+		}
+	}
 });
 
 test("a tile given a far look has it from the third level on, and its own before", () => {

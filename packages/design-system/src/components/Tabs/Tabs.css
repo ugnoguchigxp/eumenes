@@ -1,3 +1,5 @@
+/* The order of Tailwind's layers. The first file of a build that names one decides it. */
+@layer properties, theme, base, components, utilities;
 @layer components {
 	.ds-tabs-list {
 		display: flex;

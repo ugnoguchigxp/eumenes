@@ -1,24 +1,14 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-test.use({ channel: "chromium", launchOptions: { args: ["--mute-audio"] } });
+import { buildScreen } from "./screen";
+test.use({ channel: "chromium" });
 test("consult and approve from the Project screen, then return to ordinary dialogue", async ({
 	page,
 }) => {
-	const assets = JSON.parse(
-		execFileSync(
-			"bun",
-			[
-				"-e",
-				`
- const result=await Bun.build({entrypoints:["tests/browser/fixtures/projects.tsx"],target:"browser",format:"esm",define:{"process.env":JSON.stringify({NODE_ENV:"production"})}});
- if(!result.success)throw new AggregateError(result.logs);
- const assets={};for(const output of result.outputs)assets[output.path.split(".").pop()]=await output.text();
- console.log(JSON.stringify(assets));`,
-			],
-			{ encoding: "utf8", maxBuffer: 40 * 1024 * 1024 },
-		),
-	);
+	const build = buildScreen("tests/browser/fixtures/projects.tsx");
 	const api = spawn("bun", ["tests/browser/fixtures/projects-api.ts"]);
 	const requests = new Map<
 		number,
@@ -47,13 +37,8 @@ test("consult and approve from the Project screen, then return to ordinary dialo
 					contentType: "text/html",
 					body: '<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script></html>',
 				});
-			if (pathname === "/fixture.js" || pathname === "/fixture.css") {
-				const css = pathname.endsWith(".css");
-				return route.fulfill({
-					contentType: css ? "text/css" : "text/javascript",
-					body: assets[css ? "css" : "js"],
-				});
-			}
+			if (pathname === "/fixture.js" || pathname === "/fixture.css")
+				return route.fulfill({ path: join(build, pathname) });
 			const result = await new Promise<{ status: number; data: unknown }>(
 				(resolve) => {
 					requests.set(++seq, resolve);
@@ -134,6 +119,7 @@ test("consult and approve from the Project screen, then return to ordinary dialo
 		expect(errors).toEqual([]);
 	} finally {
 		api.stdin.end();
+		rmSync(build, { recursive: true, force: true });
 		await closed;
 	}
 });

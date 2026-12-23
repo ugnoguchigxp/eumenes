@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import { createFixture } from "./fixture";
 
 test.setTimeout(60000);
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 const fixture = createFixture();
 let origin: string;
 let apiOrigin: string;
@@ -20,7 +19,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-claude-code-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });

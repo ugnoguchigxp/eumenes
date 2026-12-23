@@ -19,8 +19,8 @@ import {
 import { cycleOf, withCycle } from "./goal-deliberation";
 import { goalAccess, goalDigest } from "./goal-progress-context";
 import type { GoalProgressPorts } from "./goal-progress";
-import { goalTerminal } from "./goal-receipts";
 import { thoughtLimitReached } from "./goal-thought-budget";
+import { goalTerminal } from "./goal-phase";
 
 export type GoalMemoryPort = {
 	principal: string;

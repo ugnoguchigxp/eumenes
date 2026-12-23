@@ -5,7 +5,6 @@ import { imageLarmFixture } from "../../domains/larm/test/chat-input.fixture";
 import type { AgendaHostSnapshot } from "../../domains/dialogue";
 import { settle, waitFor } from "../../infrastructure/wait-for";
 import { imageFixture } from "../media/image.fixture";
-import { researchRevision } from "./always-on-flow";
 import { noteFromResult } from "./always-on-memory";
 import { agendaClock } from "./always-on-scope";
 import {
@@ -17,6 +16,7 @@ import {
 } from "./always-on.fixture";
 import { createRebuildingAgencyHost } from "./rebuilding-host";
 import { agencyReplyParts } from "./system-context";
+import { researchRevision } from "./research-admission";
 
 test("a caption and image sent during a reply stay together for their own model call", async () => {
 	const model = imageLarmFixture();

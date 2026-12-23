@@ -317,6 +317,7 @@ export function createWalkScene(
 				ground: meadow,
 			});
 			stretches.showWeeds(camera.position.x, camera.position.z);
+			kit.closeUp(camera);
 			kit.paint(signature, clock, still);
 			shadows.update(
 				camera.position,

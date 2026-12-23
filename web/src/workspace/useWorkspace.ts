@@ -24,7 +24,6 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { useStore } from "zustand";
 import type { EumenesClient } from "../../../client";
 import { useImageArtifacts } from "../domains/image";
 import { useMusicArtifacts, usePlaylistArtifacts } from "../domains/music";
@@ -32,7 +31,11 @@ import { activeTimersQuery } from "../domains/timers/queries";
 import { TIMER_ADAPTER_REF } from "../domains/timers/adapter-ref";
 import { useTimerArtifacts } from "../domains/timers/useTimerArtifacts";
 import { useToolchainArtifacts } from "../domains/toolchain-artifacts/launcher";
-import { createScreenOutput, type AudioStore } from "../domains/audio";
+import {
+	createScreenOutput,
+	useAudioStatus,
+	useUpdateAudio,
+} from "../domains/audio";
 import { useArtifactWorkspace } from "../domains/artifact";
 import { useConversation } from "../domains/conversation";
 import {
@@ -62,20 +65,13 @@ function useRecognitionInbox(
 	addSavedImages: ReturnType<typeof useChatAttachments>["addSaved"],
 ) {
 	// The recognition screen's "会話に追加" lands in this chat input, not as a sent message.
-	const inboxCount = useRecognitionChatInbox((s) => s.items.length);
+	const { items, take } = useRecognitionChatInbox();
 	useEffect(() => {
-		if (!inboxCount) return;
-		addSavedImages(useRecognitionChatInbox.getState().take());
-	}, [inboxCount, addSavedImages]);
+		if (items.length) addSavedImages(take());
+	}, [items, take, addSavedImages]);
 }
 
-export function useWorkspace({
-	client,
-	store,
-}: {
-	client: EumenesClient;
-	store: AudioStore;
-}) {
+export function useWorkspace({ client }: { client: EumenesClient }) {
 	const [input, setInput] = useState({ text: "", dictated: false });
 	const draft = input.text;
 	const artifacts = useArtifactWorkspace();
@@ -167,9 +163,10 @@ export function useWorkspace({
 	const [screenOutput] = useState(() => createScreenOutput());
 	const [screenId] = useState(() => crypto.randomUUID());
 	const interruptReading = useRef<() => void>(() => {});
+	const { phase, error: audioError } = useAudioStatus();
 	const voice = useVoiceDialogue(
 		client,
-		store,
+		useUpdateAudio(),
 		undefined,
 		settings.data?.voice,
 		screenOutput.noticeQuiet,
@@ -214,8 +211,6 @@ export function useWorkspace({
 		watchTimerRun,
 	);
 	useVoiceSettingsRevocation(settings.data, voice.stop, replay.stop);
-	const phase = useStore(store, (state) => state.phase);
-	const audioError = useStore(store, (state) => state.error);
 	const cache = useQueryClient();
 	useEffect(() => {
 		if (!debugMode)

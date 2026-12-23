@@ -13,7 +13,7 @@ import {
 } from "../../../src/components/ImageViewer/ImageViewer";
 
 // Mock the cn utility
-vi.mock("@/utils/../", () => ({
+vi.mock("../..", () => ({
 	cn: (...classes: (string | undefined)[]) => classes.filter(Boolean).join(" "),
 }));
 

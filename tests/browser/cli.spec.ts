@@ -18,7 +18,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-cli-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });

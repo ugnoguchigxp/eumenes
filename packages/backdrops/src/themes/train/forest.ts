@@ -98,4 +98,3 @@ export function createForest(
 		dispose: kit.dispose,
 	};
 }
-export type Forest = ReturnType<typeof createForest>;

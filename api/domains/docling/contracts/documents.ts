@@ -4,7 +4,6 @@ import { createDocumentSummarySchema } from "../../../infrastructure/document-li
 export {
 	documentEtag,
 	documentId,
-	documentUpdatedAt,
 } from "../../../infrastructure/document-library";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);

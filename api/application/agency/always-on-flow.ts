@@ -1,11 +1,11 @@
 export {
-	keepNote,
 	restoreNoteDocuments,
 	startNoteDocument,
 	prepareNoteDisplay,
 	logChipLinkFailure,
 	logNoteDisplayFailure,
 } from "./always-on-documents";
+import { workRoot } from "./work-observation";
 import type { Database } from "bun:sqlite";
 import { emotionName, type InputContext } from "eumenes-agency";
 import {
@@ -59,12 +59,7 @@ import {
 	type GoalWorkView,
 } from "./goal-assignments";
 
-export { researchRevision } from "./research-admission";
-
 const log = getLogger("agency");
-
-export const workRoot = (c: AgendaScope, ticketId: string) =>
-	`agency:${c.scope}:${ticketId}`;
 
 const RESEARCH_REFUSALS_KEPT = 100;
 const RETRYABLE = new Set([

@@ -75,17 +75,3 @@
 .fullscreen-dialog .ocr-preview-tools {
 	padding-right: 3rem;
 }
-.ocr-qr {
-	margin-top: 1.2rem;
-	border-top: 1px solid var(--border);
-	padding-top: 1rem;
-}
-.ocr-qr pre {
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-.ocr-qr-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.4rem;
-}

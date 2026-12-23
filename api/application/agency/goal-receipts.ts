@@ -1,3 +1,4 @@
+import { goalTerminal } from "./goal-phase";
 import {
 	currentGoalAction,
 	sendGoalAction,
@@ -79,11 +80,6 @@ function lookup(
 	}
 	return { status: "unknown" };
 }
-
-export const goalTerminal = (row: GoalProgress) =>
-	row.phase === "completed" ||
-	row.phase === "withdrawn" ||
-	row.phase === "superseded";
 
 // GoalStore keeps answered questions for history and appends a new owner question.
 // Select the current question before testing whether it still needs delivery.

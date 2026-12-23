@@ -139,11 +139,11 @@ export async function invokeSpecialistTool(
 	if (isSpecialistReadTool(action.tool)) {
 		const tool = action.tool;
 		try {
-			const read = deps.store.read((tx) => {
+			const read = await deps.store.write((tx) => {
 				authorized(tx);
 				if (!specialistReadTools(deps, tx).includes(tool))
 					throw new Error("read_unavailable");
-				return specialistRead(
+				const result = specialistRead(
 					deps,
 					tx,
 					{
@@ -154,12 +154,10 @@ export async function invokeSpecialistTool(
 					tool,
 					action.arguments,
 				);
+				record(tx, { ok: true });
+				return result;
 			});
 			if (read.sources) (input.reads ??= []).push(read.sources);
-			await deps.store.write((tx) => {
-				authorized(tx);
-				record(tx, { ok: true });
-			});
 			return { ok: true, result: read.text };
 		} catch (error) {
 			if (error instanceof StaleTurn || signal.aborted) throw error;

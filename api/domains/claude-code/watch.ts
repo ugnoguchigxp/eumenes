@@ -445,5 +445,3 @@ export function createWatch(input: {
 		},
 	};
 }
-
-export type ClaudeCodeWatch = ReturnType<typeof createWatch>;

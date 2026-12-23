@@ -1,4 +1,5 @@
 import { Kind } from "../../parts/trees/species";
+import { APART, type RoadsideTree, roadsideTrees } from "./avenue";
 import { HALF, VERGE, segmentsNear, shapeGround, type Road } from "./road";
 import { rangeShare, walkRangeAt } from "./ranges";
 import type { Place, World } from "./world";
@@ -239,6 +240,14 @@ export function buildTile(
 	if (ring.trees > 0)
 		plant(
 			world,
+			// (As far out as any keeps the wild ones off this tile.)
+			roadsideTrees(
+				road,
+				x0 - APART,
+				z0 - APART,
+				x0 + size + APART,
+				z0 + size + APART,
+			),
 			x0,
 			z0,
 			size,
@@ -270,11 +279,13 @@ export const TREE_STRIDE = 8;
 const SPACING = 4.6;
 
 /**
- * Trees on a tile, from a grid that is the same for every ring: a coarser ring keeps only some of
- * the cells (`share`), and those stand exactly where the finer ring puts them.
+ * Trees on a tile: those `beside` the road, all of them in every ring, and the wild ones, from a grid that is
+ * the same for every ring: a coarser ring keeps only some of the cells (`share`), and those stand exactly
+ * where the finer ring puts them.
  */
 function plant(
 	world: World,
+	beside: readonly RoadsideTree[],
 	x0: number,
 	z0: number,
 	size: number,
@@ -289,6 +300,34 @@ function plant(
 	const wide = cells + 3;
 	const first = Math.ceil(x0 / SPACING);
 	const firstZ = Math.ceil(z0 / SPACING);
+	/** The place in the grid round (x, z): its corner, the way across it, and the drawn ground's height there. */
+	const under = (x: number, z: number) => {
+		const fa = (x - x0) / step;
+		const fb = (z - z0) / step;
+		const a = Math.min(cells - 1, Math.floor(fa));
+		const b = Math.min(cells - 1, Math.floor(fb));
+		const ta = fa - a;
+		const tb = fb - b;
+		const k = (b + 1) * wide + a + 1;
+		const h0 = heights[k]! + (heights[k + 1]! - heights[k]!) * ta;
+		const h1 =
+			heights[k + wide]! + (heights[k + wide + 1]! - heights[k + wide]!) * ta;
+		return { a, b, ta, tb, k, ground: h0 + (h1 - h0) * tb };
+	};
+	for (const { x, z, tall, turn, seed, shade } of beside) {
+		if (x < x0 || x >= x0 + size || z < z0 || z >= z0 + size) continue;
+		const { ground } = under(x, z);
+		out.push(
+			Kind.roadsideCherry,
+			x - x0,
+			ground - 0.15,
+			z - z0,
+			tall,
+			turn,
+			seed,
+			shade,
+		);
+	}
 	const last = Math.floor((x0 + size) / SPACING - 1e-6);
 	const lastZ = Math.floor((z0 + size) / SPACING - 1e-6);
 	for (let cz = firstZ; cz <= lastZ; cz++)
@@ -299,19 +338,13 @@ function plant(
 			const x = (cx + 0.15 + 0.7 * hash(cx, cz, 2)) * SPACING;
 			const z = (cz + 0.15 + 0.7 * hash(cx, cz, 3)) * SPACING;
 			// The ground and the woods at the tree's foot, from the grid round it.
-			const fa = (x - x0) / step;
-			const fb = (z - z0) / step;
-			const a = Math.min(cells - 1, Math.floor(fa));
-			const b = Math.min(cells - 1, Math.floor(fb));
-			const ta = fa - a;
-			const tb = fb - b;
+			const { a, b, ta, tb, k, ground } = under(x, z);
 			const v = b * (cells + 1) + a;
 			const w0 = woods[v]! + (woods[v + 1]! - woods[v]!) * ta;
 			const w1 =
 				woods[v + cells + 1]! +
 				(woods[v + cells + 2]! - woods[v + cells + 1]!) * ta;
 			const wooded = w0 + (w1 - w0) * tb;
-			const k = (b + 1) * wide + a + 1;
 			const roadNear = Math.min(
 				near[k]!,
 				near[k + 1]!,
@@ -321,11 +354,8 @@ function plant(
 			// Thinner at the woods' edge; now and then a lone tree in the open, never on the road.
 			if (roll > wooded * 0.92 + (roadNear > 14 ? 0.012 : 0)) continue;
 			if (roadNear < HALF + VERGE + 1.8) continue;
-			const h0 = heights[k]! + (heights[k + 1]! - heights[k]!) * ta;
-			const h1 =
-				heights[k + wide]! + (heights[k + wide + 1]! - heights[k + wide]!) * ta;
-			const ground = h0 + (h1 - h0) * tb;
 			if (ground < 1.5) continue;
+			if (beside.some((t) => Math.hypot(t.x - x, t.z - z) < APART)) continue;
 			const place = world.placeAt(x);
 			const kind = speciesAt(world, place, x, z, ground, pick);
 			const tall =
@@ -346,7 +376,7 @@ function plant(
 }
 
 /** How tall each kind usually stands here, in metres. */
-const tallness: Record<Kind, number> = {
+const tallness: Record<ReturnType<typeof speciesAt>, number> = {
 	[Kind.broad]: 12,
 	[Kind.cedar]: 18,
 	[Kind.cherry]: 9,
@@ -365,7 +395,7 @@ function speciesAt(
 	z: number,
 	ground: number,
 	pick: number,
-): Kind {
+): Exclude<Kind, typeof Kind.roadsideCherry> {
 	if (place.sea > 0.4 && place.side * z + place.shore < 200 && pick > 0.25)
 		return Kind.pine;
 	const stand = world.noise(x / 160, z / 160, 3);

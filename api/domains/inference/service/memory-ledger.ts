@@ -23,13 +23,7 @@ import {
 	type StoredRequest,
 } from "./memory-ledger-types";
 
-export {
-	toInferenceError,
-	type AttemptRow,
-	type AttemptUsageRecord,
-	type LastAcceptedEntry,
-	type StoredRequest,
-} from "./memory-ledger-types";
+export { toInferenceError } from "./memory-ledger-types";
 
 interface LedgerCore {
 	committed: CommittedState;

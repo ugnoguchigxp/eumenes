@@ -10,10 +10,7 @@ import {
 
 export {
 	documentUpdatedAt as libraryUpdatedAt,
-	folder,
-	folderId,
 	libraryPath,
-	libraryItem,
 	libraryCommand,
 	type LibraryCommand,
 	type LibraryEntry,

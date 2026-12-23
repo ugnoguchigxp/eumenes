@@ -1,94 +1,193 @@
 import {
+	BufferGeometry,
+	Camera,
+	GLSL3,
 	HalfFloatType,
 	Matrix3,
 	NearestFilter,
+	NoBlending,
+	Points,
 	RGBAFormat,
+	RGBAIntegerFormat,
+	Scene,
+	ShaderMaterial,
+	UnsignedIntType,
 	Vector2,
-	Vector3,
 	WebGLRenderTarget,
 	type Texture,
+	type WebGLRenderer,
 } from "three";
-import { blocksOf, leastCube, type Blocky } from "./blocks";
+import {
+	blocksOf,
+	firstTurns,
+	keepCubes,
+	knownWide,
+	nextEra,
+	stillKnown,
+	type Blocky,
+} from "./blocks";
 import type { createBoards } from "./boards";
 import { inverse, type Sight } from "./fire";
-import { blockSteps } from "./picture";
+import { blockSteps, cubesStep } from "./picture";
 
-/** From how far aside and above cubes are looked at where there is no perspective. */
-const lean = [-0.14, 0.24] as const;
-/** How wide its cubes are else, about, in the page's pixels. */
-const figureWide = 6;
 /** What is told of a thing by itself, unlike a landscape. */
 export type Figure = {
-	/** How large its cubes are, in metres, where it is seen as large however far off: else they go by that. */
-	cube: number;
 	/** How much slighter a step in depth makes an outline. */
 	keen: number;
-	/** It is seen as large however far off; how deep its middle is then. */
+	/** It is seen as large however far off. */
 	level: boolean;
-	middle: number;
 };
 
+const small = {
+	minFilter: NearestFilter,
+	magFilter: NearestFilter,
+	depthBuffer: false,
+} as const;
+/** A picture of cubes, each told in four whole numbers. */
+const cubesIn = (width: number, height: number) =>
+	new WebGLRenderTarget(width, height, {
+		...small,
+		type: UnsignedIntType,
+		format: RGBAIntegerFormat,
+		internalFormat: "RGBA32UI",
+	});
+
+/** What keeps the cubes: a table of all that are known, and the picture of them before this one. */
+function createKept(renderer: WebGLRenderer) {
+	const uniforms = {
+		uCubes: { value: null as Texture | null },
+		/** Which picture this is. */
+		uCount: { value: 0 },
+	};
+	const material = new ShaderMaterial({
+		uniforms,
+		vertexShader: keepCubes.vertex,
+		fragmentShader: keepCubes.fragment,
+		glslVersion: GLSL3,
+		depthTest: false,
+		depthWrite: false,
+		blending: NoBlending,
+	});
+	const points = new Points(new BufferGeometry(), material);
+	points.frustumCulled = false;
+	const scene = new Scene().add(points);
+	const camera = new Camera();
+	let made:
+		| {
+				known: WebGLRenderTarget;
+				now: WebGLRenderTarget;
+				last: WebGLRenderTarget;
+		  }
+		| undefined;
+	function rest() {
+		if (made) for (const one of Object.values(made)) one.dispose();
+		made = undefined;
+	}
+	return {
+		/** Ready for the next picture. */
+		turned(width: number, height: number) {
+			if (made?.now.width !== width || made.now.height !== height) {
+				rest();
+				made = {
+					known: cubesIn(knownWide, knownWide),
+					now: cubesIn(width, height),
+					last: cubesIn(width, height),
+				};
+				// They are read before anything is drawn onto them.
+				for (const one of Object.values(made)) renderer.initRenderTarget(one);
+			}
+			const { known, now, last } = made;
+			return (made = { known, now: last, last: now });
+		},
+		/** Puts those of this picture down in the table. */
+		keep(
+			{ known, now }: { known: WebGLRenderTarget; now: WebGLRenderTarget },
+			count: number,
+		) {
+			uniforms.uCount.value = count;
+			uniforms.uCubes.value = now.texture;
+			points.geometry.setDrawRange(0, 2 * now.width * now.height);
+			const { autoClear } = renderer;
+			renderer.autoClear = false;
+			renderer.setRenderTarget(known);
+			renderer.render(scene, camera);
+			renderer.autoClear = autoClear;
+		},
+		rest,
+		dispose() {
+			rest();
+			material.dispose();
+			points.geometry.dispose();
+		},
+	};
+}
+
 /** The small pictures that dots and cubes are painted from (./blocks.ts), made anew for every picture. */
-export function createBlocks() {
+export function createBlocks(renderer: WebGLRenderer) {
 	const uniforms = {
 		uGathered: { value: null as Texture | null },
 		uPlanes: { value: null as Texture | null },
 		uBlock: { value: new Vector2(1, 1) },
 		uCube: { value: 1 },
-		uSize: { value: 0 },
-		uLeast: { value: leastCube },
 		uLevel: { value: 0 },
 		uKeen: { value: 1 },
-		uLean: { value: new Vector3() },
 		uOut: { value: new Matrix3() },
 		uInto: { value: new Matrix3() },
+		uCubes: { value: null as Texture | null },
+		uKnown: { value: null as Texture | null },
+		uBefore: { value: null as Texture | null },
+		uEra: { value: 1 },
+		uCount: { value: 0 },
 	};
+	const kept = createKept(renderer);
+	/** When the last picture was. */
+	let last: number | undefined;
+	let shown: Blocky | undefined;
 	let made: WebGLRenderTarget[] = [];
 	function rest() {
 		for (const one of made) one.dispose();
 		made = [];
+		kept.rest();
+		last = undefined;
 	}
 	return {
 		/** To be among those of the boards that `gather` is given. */
 		uniforms,
-		/** `host` says what there is to see (./picture.ts), `out` from where: as a Sight has it. */
+		/** `host` says what there is to see (./picture.ts), `sight` from where, `clock` when. */
 		gather(
 			vision: Blocky,
 			host: string,
 			boards: ReturnType<typeof createBoards>,
 			{ width, height }: { width: number; height: number },
 			pixels: number,
-			out: Sight["out"],
+			sight: Sight,
+			clock: number,
 			figure?: Figure,
 		) {
 			const { block, size, cube } = blocksOf(vision, width, height, pixels);
 			const steps = blockSteps[vision];
 			if (
-				made.length !== steps.length ||
-				made[0]!.width !== size[0] ||
-				made[0]!.height !== size[1]
+				made[0]?.width !== size[0] ||
+				made[0].height !== size[1] ||
+				shown !== vision
 			) {
 				rest();
+				shown = vision;
 				made = steps.map(
 					() =>
 						new WebGLRenderTarget(...size, {
+							...small,
 							type: HalfFloatType,
 							format: RGBAFormat,
-							minFilter: NearestFilter,
-							magFilter: NearestFilter,
-							depthBuffer: false,
 						}),
 				);
 			}
 			uniforms.uBlock.value.fromArray(block);
-			uniforms.uCube.value = figure ? figureWide * pixels : cube;
-			uniforms.uSize.value = figure?.level ? figure.cube : 0;
-			uniforms.uLeast.value = figure ? -20 : leastCube;
+			uniforms.uCube.value = cube;
 			uniforms.uLevel.value = figure?.level ? 1 : 0;
 			uniforms.uKeen.value = figure?.keen ?? 1;
-			uniforms.uLean.value.set(...lean, figure?.level ? figure.middle : 0);
-			uniforms.uOut.value.fromArray(out);
-			uniforms.uInto.value.fromArray(inverse(out));
+			uniforms.uOut.value.fromArray(sight.out);
+			uniforms.uInto.value.fromArray(inverse(sight.out));
 			const names = [uniforms.uGathered, uniforms.uPlanes];
 			// None of them reads what it is drawn onto.
 			for (const name of names) name.value = null;
@@ -99,8 +198,22 @@ export function createBlocks() {
 				);
 				names[i]!.value = made[i]!.texture;
 			}
+			if (vision !== "voxel") return;
+			const known = stillKnown(clock, last);
+			last = clock;
+			if (!known) uniforms.uEra.value = nextEra(uniforms.uEra.value);
+			for (let turn = known ? 1 : firstTurns; turn > 0; turn--) {
+				const pictures = kept.turned(...size);
+				uniforms.uCount.value = (uniforms.uCount.value + 1) % 65536;
+				uniforms.uKnown.value = pictures.known.texture;
+				uniforms.uBefore.value = pictures.last.texture;
+				boards.draw(host + cubesStep, pictures.now);
+				uniforms.uCubes.value = pictures.now.texture;
+				kept.keep(pictures, uniforms.uCount.value);
+			}
 		},
 		/** Gives them back. */
 		rest,
+		dispose: kept.dispose,
 	};
 }

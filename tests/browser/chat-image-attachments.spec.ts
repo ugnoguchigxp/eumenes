@@ -1,15 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { createFixture } from "./fixture";
 import { syntheticImages } from "../../api/domains/conversation/test/image.fixture";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { evidencePath } from "./evidence";
 test.setTimeout(60000);
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 const fixture = createFixture();
 let origin: string;
-let webDir: string;
 test.beforeAll(async () => {
 	const [apiPort, webPort] = (await fixture.ports(2)) as [number, number];
 	origin = `http://127.0.0.1:${webPort}`;
@@ -19,24 +14,14 @@ test.beforeAll(async () => {
 		{ ports: [apiPort] },
 	);
 	await fixture.ready(`http://127.0.0.1:${apiPort}/api/status`);
-	// Test an immutable production bundle: concurrent repository edits must not HMR-reload a draft.
-	webDir = mkdtempSync(join(tmpdir(), "eumenes-chat-images-web-"));
-	cpSync("dist-web", webDir, { recursive: true });
-	await fixture.launch(
-		["scripts/chat-image-browser-server.ts"],
-		{
-			EUMENES_PORT: String(webPort),
-			EUMENES_WEB_DIR: webDir,
-			EUMENES_PROXY_URL: `http://127.0.0.1:${apiPort}`,
-		},
-		{ ports: [webPort] },
-	);
+	await fixture.launchWeb({
+		webPort,
+		apiPort,
+		token: "fixture-token-for-toolchain-browser",
+	});
 	await fixture.ready(origin);
 });
-test.afterAll(async () => {
-	await fixture.stopAll();
-	if (webDir) rmSync(webDir, { recursive: true, force: true });
-});
+test.afterAll(() => fixture.stopAll());
 
 test("wide and narrow composer keeps upload below the full-width input", async ({
 	page,

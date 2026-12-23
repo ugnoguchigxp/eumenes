@@ -1,6 +1,6 @@
 import type React from "react";
-import { Button } from "@/components/Button";
-import { Modal } from "@/components/Modal";
+import { Button } from "../Button";
+import { Modal } from "../Modal";
 
 interface IConfirmModalProps {
 	open: boolean;

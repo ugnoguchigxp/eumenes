@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 /**
  * Ratchet for the browser's initial JavaScript, measured on the built dist-web:
  * the entry chunk (the module script in index.html) and every script the page
- * loads at startup (entry plus its modulepreload chunks), as gzip bytes.
+ * loads at startup (the entry and what it imports, down to the last), as gzip bytes.
  *   bun scripts/bundle-budget.ts            check against bundle-budget.json
  *   bun scripts/bundle-budget.ts --write    record the current values
  * Run `bun run build:web` first. A value may grow by at most TOLERANCE; a build
@@ -20,37 +20,42 @@ const root = resolve(import.meta.dir, "..");
 const dist = join(root, "dist-web");
 const budgetPath = join(root, "scripts/bundle-budget.json");
 
-/** Scripts index.html loads before any user action, as dist-relative paths. */
-export function initialScripts(html: string): {
-	entry: string;
-	preloaded: string[];
-} {
-	const attr = (tag: string, name: string) =>
-		new RegExp(`${name}="([^"]+)"`).exec(tag)?.[1]?.replace(/^\//, "");
+/** The script that index.html loads, as a dist-relative path. */
+export function entryScript(html: string): string {
 	const entries = [...html.matchAll(/<script\b[^>]*>/g)]
-		.filter((m) => /type="module"/.test(m[0]))
-		.map((m) => attr(m[0], "src"))
+		.filter((m) => m[0].includes('type="module"'))
+		.map((m) => /src="\/?([^"]+)"/.exec(m[0])?.[1])
 		.filter((src): src is string => !!src);
-	const preloaded = [...html.matchAll(/<link\b[^>]*>/g)]
-		.filter((m) => /rel="modulepreload"/.test(m[0]))
-		.map((m) => attr(m[0], "href"))
-		.filter((href): href is string => !!href);
 	const entry = entries[0];
 	if (!entry || entries.length !== 1)
 		throw new Error("index.html must load exactly one module entry script");
-	return { entry, preloaded };
+	return entry;
+}
+
+/** The scripts that a built one imports, without those it asks for later with `import()`. */
+export function importedScripts(source: string): string[] {
+	return [
+		...new Set(
+			[...source.matchAll(/(?:\bfrom|\bimport)\s*"\/([^"]+\.js)"/g)].map(
+				(m) => m[1]!,
+			),
+		),
+	];
 }
 
 export function measure(distDir = dist): Measure {
 	const indexPath = join(distDir, "index.html");
 	if (!existsSync(indexPath))
 		throw new Error("dist-web/index.html is missing: run `bun run build:web`");
-	const { entry, preloaded } = initialScripts(readFileSync(indexPath, "utf8"));
+	const entry = entryScript(readFileSync(indexPath, "utf8"));
 	const files: Record<string, number> = {};
-	for (const file of new Set([entry, ...preloaded]))
-		files[file] = gzipSync(readFileSync(join(distDir, file)), {
-			level: 9,
-		}).length;
+	const waiting = [entry];
+	for (let file = waiting.pop(); file; file = waiting.pop()) {
+		if (file in files) continue;
+		const bytes = readFileSync(join(distDir, file));
+		files[file] = gzipSync(bytes, { level: 9 }).length;
+		waiting.push(...importedScripts(bytes.toString("utf8")));
+	}
 	return {
 		entryGzip: files[entry]!,
 		initialGzip: Object.values(files).reduce((a, b) => a + b, 0),

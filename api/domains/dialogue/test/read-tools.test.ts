@@ -140,7 +140,7 @@ test("read_memory asks the memory for the query's records, leaves out what `## M
 			alwaysScope: "responses",
 		}),
 		// The memory's own recall is being built beside this host: it answers as its contract says.
-		recall: (input: Record<string, unknown>) => {
+		recallInTransaction: (_db: unknown, input: Record<string, unknown>) => {
 			asked.push(input);
 			const item = (id: string, text: string, more = {}) => ({
 				id,

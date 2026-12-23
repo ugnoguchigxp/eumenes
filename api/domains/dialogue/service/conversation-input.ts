@@ -28,10 +28,10 @@ import { conversationHasActiveRun } from "./active-run";
 import { backgroundHarness, type ConversationHarness } from "./harness";
 import { INPUT_HEADINGS, dataText, joinSections, section } from "./input-text";
 import {
-	alwaysBudgetInTransaction,
-	currentProfileItems,
-	memoryDigestOf,
-	memoryLines,
+	memoryDigestInTransaction,
+	memoryLinesWithRefs,
+	profileLinesInTransaction,
+	reviewedMemoryInput,
 } from "./memory-lines";
 import {
 	compactHistoryInTransaction,
@@ -48,10 +48,8 @@ import {
 } from "./run-screen";
 
 export {
-	RECENT,
 	keepNewestCut,
 	tokensOf,
-	utteranceTokens,
 	workingLimits,
 	type WorkingLimits,
 } from "./summary-format";
@@ -178,10 +176,7 @@ export function placeCutInTransaction(
 	const systemDigest = systemDigestOf(input.system);
 	const at = new Date(input.nowMs).toISOString();
 	let window = input.window;
-	const memoryDigest = memoryDigestOf(
-		window,
-		alwaysBudgetInTransaction(deps, tx),
-	);
+	const memoryDigest = memoryDigestInTransaction(deps, tx, window);
 	const prior = store.cutInTransaction(tx, conversationId);
 	const existing =
 		prior ??
@@ -309,7 +304,7 @@ export function moveCutInTransaction(
 			systemDigest: systemDigestOf(
 				input.system ?? conversationSystem(deps, tx, conversationId),
 			),
-			memoryDigest: memoryDigestOf(window, alwaysBudgetInTransaction(deps, tx)),
+			memoryDigest: memoryDigestInTransaction(deps, tx, window),
 			at: new Date(input.nowMs).toISOString(),
 		},
 	);
@@ -369,6 +364,7 @@ export type ConversationPrefix = {
 	since: number | null;
 	/** The memory items `## Memory` shows. */
 	memoryItemIds: string[];
+	reviewedMemory?: { peerIds: string[]; refs: string[] };
 	/** The window the short references of `## Memory` belong to; null when memory gave no window. */
 	refsKey: string | null;
 	/** `## Memory` as this prefix shows it, when it shows any item (a routed turn's choice reads the same). */
@@ -469,14 +465,13 @@ export function conversationPrefixFrom(
 	const serves =
 		deps.agency?.servesRepliesInTransaction?.(tx, conversationId) ?? false;
 	const recent = recentUtterances(collapsed, input.pending, history.users);
-	const profile = currentProfileItems(
+	const fitted = profileLinesInTransaction(
 		deps,
 		tx,
 		conversationId,
-		input.window?.profile.items ?? [],
+		input.window,
 	);
-	const budget = alwaysBudgetInTransaction(deps, tx);
-	const fitted = memoryLines(profile, budget);
+	const reviewed = fitted.review;
 	// The memory numbers the references on and never reuses them: a generation hands them out for what it shows (and
 	// saves them), every other drawing of the same text reads them back.
 	let refs: ReadonlyMap<string, string> | undefined;
@@ -487,7 +482,10 @@ export function conversationPrefixFrom(
 			? assignWindowRefs(deps.memory, tx, conversationId, refsKey, fitted.shown)
 			: (readMemoryRefs(tx, conversationId, refsKey) ?? undefined);
 	}
-	const { lines, ids } = memoryLines(profile, budget, refs);
+	const ids = fitted.ids;
+	const lines = memoryLinesWithRefs(fitted.shown, refs);
+	if (input.assignRefs && reviewed?.displays.length)
+		deps.memory?.review?.recordInTransaction(tx, reviewed.displays);
 	// Always there before a recent conversation, so the conversation never opens with the agent's message.
 	const memory = section(
 		INPUT_HEADINGS.memory,
@@ -554,7 +552,7 @@ export function conversationPrefixFrom(
 		markInput(messages[0]!, { kind: "system" });
 		let from = INPUT_HEADINGS.memory.length + 1;
 		for (const [index, line] of lines.entries()) {
-			const item = profile.find((entry) => entry.id === ids[index]);
+			const item = fitted.shown[index];
 			markInput(
 				memoryFrame,
 				{
@@ -622,6 +620,7 @@ export function conversationPrefixFrom(
 				? Date.parse(cut.at)
 				: null,
 		memoryItemIds: ids,
+		reviewedMemory: reviewedMemoryInput(reviewed),
 		refsKey,
 		memory: lines.length ? memory : null,
 		summary: summarySection,

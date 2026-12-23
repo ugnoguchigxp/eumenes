@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** What a test page that is built without Vite has to be given beside its own script. */
+/** What a test page has to be given beside its own script, which Bun builds without the files it names. */
 const src = join(import.meta.dirname, "../src");
 /** The threads of the parts, each to be built into a file of its own name. */
 export const workers = [

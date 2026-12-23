@@ -11,6 +11,7 @@ const OAK = 0;
 const CEDAR = 3;
 const CHERRY = 6;
 const PINE = 7;
+const ROADSIDE_CHERRY = 15;
 const [SPRING, SUMMER, WINTER] = [0.4, 1.5, 3.5];
 /** What the walker goes in a second, and in a picture. */
 const SECOND = 0.98;
@@ -100,13 +101,14 @@ async function mostChange(
 }
 
 test("a tree in leaf hardly changes by itself as one walks past: nothing grows", async () => {
-	for (const [model, season] of [
-		[OAK, SUMMER],
-		[CEDAR, SUMMER],
-		[PINE, SUMMER],
-		[CHERRY, SPRING],
+	for (const [model, season, to] of [
+		[OAK, SUMMER, 2],
+		[CEDAR, SUMMER, 2],
+		[PINE, SUMMER, 2],
+		// (Nearer, its sprigs become solid: see below.)
+		[CHERRY, SPRING, 14],
 	] as const) {
-		const most = await mostChange(model, season, SECOND, 44, 2, 1.5);
+		const most = await mostChange(model, season, SECOND, 44, to, 1.5);
 		console.log(model, most);
 		expect.soft(most.pixels, `${model}`).toBeLessThan(0.01);
 		expect.soft(most.mass, `${model}`).toBeLessThan(0.3);
@@ -188,6 +190,96 @@ test("a cherry blooms in flowers of their real size, and from afar as full as ev
 			Buffer.from(url.split(",")[1]!, "base64"),
 		);
 	}
+});
+
+/** A row of cherries on either side of a road along x, 8 m from one to the next. */
+const avenue = Array.from({ length: 12 }, (_, n) => [
+	ROADSIDE_CHERRY,
+	n * 4 - 20,
+	0,
+	n % 2 ? -5.5 : 6.7,
+	1,
+	n * 1.7,
+	n * 13,
+	1,
+]).flat();
+/** On the pavement under them, looking ahead and a little up. */
+const under = (x: number, season: number) => ({
+	eye: [x, 1.6, 4.8] as [number, number, number],
+	to: [x + 10, 3.4, 3] as [number, number, number],
+	trees: avenue,
+	season,
+});
+
+test("under the cherries sprigs become solid flower by flower, with nothing lost or grown", async () => {
+	for (const season of [SPRING, SUMMER])
+		for (const [step, pixels, mass] of [
+			[SECOND, 0.2, 3],
+			[PICTURE, 0.02, 0.2],
+		] as const) {
+			const changes = await page.evaluate(
+				({ states, step }) =>
+					states.map((state) => {
+						const [x, y, z] = state.eye;
+						return window.trees.change(state, {
+							chosenFrom: [x - step, y, z],
+						});
+					}),
+				{ step, states: [0, 1.3, 2.9, 5.2].map((x) => under(x, season)) },
+			);
+			console.log(season, step, changes);
+			for (const change of changes) {
+				expect.soft(change.pixels).toBeLessThan(pixels);
+				expect.soft(change.mass).toBeLessThan(mass);
+			}
+		}
+});
+
+test("under the cherries solid sprigs stand where the cards were, and leave no hole", async () => {
+	for (const season of [SPRING, SUMMER])
+		for (const x of [0, 4]) {
+			const state = under(x, season);
+			// (Seen from so high no branch is near, while all else is as it is from below.)
+			const above: [number, number, number] = [x, 1000, 4.8];
+			const { solid, flat } = await page.evaluate(
+				({ state, above }) => {
+					const seen = (chosenFrom?: typeof above) => ({
+						triangles: window.trees.shot({ ...state, chosenFrom }).triangles,
+						covered: window.trees.covered({ ...state, chosenFrom }),
+					});
+					return { solid: seen(), flat: seen(above) };
+				},
+				{ state, above },
+			);
+			console.log(season, x, solid, flat);
+			expect(solid.triangles).toBeGreaterThan(flat.triangles + 100_000);
+			expect(solid.covered).toBeGreaterThan(flat.covered - 0.02);
+			expect(solid.covered).toBeLessThan(flat.covered + 0.05);
+		}
+});
+
+test("under the cherries no more is drawn than keeps to 24 pictures a second", async () => {
+	const directory = evidencePath("avatar-walk-cherry-avenue-2026-12-23");
+	mkdirSync(directory, { recursive: true });
+	for (const [name, season] of [
+		["spring", SPRING],
+		["summer", SUMMER],
+		["winter", WINTER],
+	] as const)
+		for (const x of [0, 4]) {
+			const { url, error, triangles } = await page.evaluate(
+				(state) => window.trees.shot(state),
+				under(x, season),
+			);
+			console.log(name, x, triangles);
+			expect(error).toBe(0);
+			expect(triangles).toBeLessThan(2_100_000);
+			if (!x)
+				writeFileSync(
+					join(directory, `built-${name}.png`),
+					Buffer.from(url.split(",")[1]!, "base64"),
+				);
+		}
 });
 
 test("nothing of the trees stays on the graphics card once they are left", async () => {

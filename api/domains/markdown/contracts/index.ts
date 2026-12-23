@@ -8,7 +8,6 @@ export const limits = {
 } as const;
 export type JsonValue =
 	string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-export type EditorNode = { [key: string]: JsonValue };
 const nodeTypes = new Set([
 	"p",
 	"h1",

@@ -3,17 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "bun:test";
 import { CreateButton } from "../../../src/components/ActionButton/CreateButton";
 
 // Mock dependencies
-vi.mock("@/hooks/useMobile", () => ({
+vi.mock("../../hooks/useMobile", () => ({
 	useIsMobile: () => false, // Default to desktop
 }));
 
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({
-		t: (key: string) => key,
-	}),
-}));
-
-vi.mock("@/components/Button", () => ({
+vi.mock("../Button", () => ({
 	Button: ({
 		children,
 		variant,
@@ -42,7 +36,7 @@ vi.mock("@/components/Button", () => ({
 	),
 }));
 
-vi.mock("@/utils/../", () => ({
+vi.mock("../..", () => ({
 	cn: (...classes: (string | undefined)[]) => classes.filter(Boolean).join(" "),
 }));
 

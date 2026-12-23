@@ -1,6 +1,5 @@
 import { useVisualAnalysis } from "../../hooks/use-visual-analysis";
 import { useOcrSelection } from "./use-ocr-selection";
-import { useOcrQr } from "./use-ocr-qr";
 import { useEffect, useRef, useState } from "react";
 import {
 	useQuery,
@@ -156,13 +155,6 @@ export function useOcrRuntime(client: EumenesClient, conversationId = "main") {
 		setHighlightRegion,
 		selectionRegion,
 	} = selectionRuntime;
-	const qrRuntime = useOcrQr(
-		client,
-		conversationId,
-		selected,
-		frameIndex,
-		(region) => setHighlightRegion(region),
-	);
 	const correctionRuntime = useOcrCorrections(
 		client,
 		conversationId,
@@ -204,7 +196,6 @@ export function useOcrRuntime(client: EumenesClient, conversationId = "main") {
 		selectedLines.reduce((sum, i) => sum + i + 1, 0) +
 		(highlightRegion?.reduce((sum, value) => sum + value, 0) ?? 0) +
 		correctionRuntime.revision +
-		qrRuntime.revision +
 		analyses.revision +
 		(selectionRegion?.reduce((sum, n) => sum + n, 0) ?? 0);
 	const resource: OcrResource = {
@@ -218,7 +209,6 @@ export function useOcrRuntime(client: EumenesClient, conversationId = "main") {
 		selectedLines,
 		highlightRegion,
 		selectionRegion,
-		...qrRuntime.resource,
 		...analyses.resource,
 		...correctionRuntime.resource,
 		busy,
@@ -234,7 +224,6 @@ export function useOcrRuntime(client: EumenesClient, conversationId = "main") {
 			records.refetch(),
 			connection.refetch(),
 			correctionRuntime.refresh(),
-			qrRuntime.refresh(),
 			analyses.refresh(),
 		]);
 	}
@@ -341,7 +330,6 @@ export function useOcrRuntime(client: EumenesClient, conversationId = "main") {
 			return { status: "accepted", message: "接続先を保存しました。" };
 		}
 		const id = typeof event.values.id === "string" ? event.values.id : "";
-		if (event.action.startsWith("ocr-qr-")) return qrRuntime.dispatch(event);
 		if (event.action === "ocr-region")
 			return selectionRuntime.dispatchRegion(event);
 		if (event.action.startsWith("ocr-correction-"))

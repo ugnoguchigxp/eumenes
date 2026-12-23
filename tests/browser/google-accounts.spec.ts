@@ -1,10 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createFixture } from "./fixture";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 const fixture = createFixture();
-const buildDir = mkdtempSync(join(tmpdir(), "eumenes-google-built-web-"));
 const token = "fixture-token-for-toolchain-browser";
 let apiPort: number, webPort: number;
 // Three consent round trips, persistence checks and revocation share this full journey.
@@ -20,41 +17,7 @@ test.beforeAll(async () => {
 		},
 		{ ports: [apiPort] },
 	);
-	// A fixed production build prevents another task's DesignSystem rebuild from reloading this test.
-	const build = await fixture.launch([
-		"x",
-		"vite",
-		"build",
-		"--outDir",
-		buildDir,
-	]);
-	const buildCode =
-		build.exitCode ??
-		(await new Promise<number | null>((resolve) =>
-			build.once("exit", resolve),
-		));
-	expect(buildCode).toBe(0);
-	await fixture.launch(
-		[
-			"x",
-			"vite",
-			"preview",
-			"--host",
-			"127.0.0.1",
-			"--strictPort",
-			"--port",
-			String(webPort),
-			"--outDir",
-			buildDir,
-		],
-		{
-			EUMENES_PROXY_URL: `http://127.0.0.1:${apiPort}`,
-			EUMENES_API_TOKEN: token,
-			EUMENES_ORIGIN: `http://127.0.0.1:${webPort}`,
-		},
-		{ ports: [webPort] },
-	);
-
+	await fixture.launchWeb({ webPort, apiPort, token });
 	await fixture.waitUntil(
 		async () => {
 			const [web, api] = await Promise.all([
@@ -68,10 +31,7 @@ test.beforeAll(async () => {
 		{ message: "fixture_not_ready" },
 	);
 });
-test.afterAll(async () => {
-	await fixture.stopAll();
-	rmSync(buildDir, { recursive: true, force: true });
-});
+test.afterAll(() => fixture.stopAll());
 async function open(page: Page, navigate = true) {
 	if (navigate)
 		await page.goto(`http://127.0.0.1:${webPort}`, {

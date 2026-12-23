@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
-import { Modal, ModalFooter } from "@/components/Modal/Modal";
+import { Modal, ModalFooter } from "./Modal";
 
 describe("Modal Components", () => {
 	const user = userEvent.setup();

@@ -102,12 +102,6 @@ export type BackgroundControlInference = Required<
 > &
 	Pick<InferencePort, "rejectControlInTransaction">;
 
-export type BackgroundInference = Omit<
-	BackgroundControlInference,
-	"rejectControlInTransaction"
-> &
-	Required<Pick<InferencePort, "cancelSubject">>;
-
 export function planningInference(
 	source: PlanningInference,
 ): PlanningInference {
@@ -135,17 +129,5 @@ export function cancellablePlanningInference(
 		...planningInference(source),
 		cancelRequestsInTransaction:
 			source.cancelRequestsInTransaction?.bind(source),
-	};
-}
-
-export function backgroundInference(
-	source: BackgroundInference,
-): BackgroundInference {
-	return {
-		captureBackgroundControlInTransaction:
-			source.captureBackgroundControlInTransaction.bind(source),
-		executeControl: source.executeControl.bind(source),
-		acceptInTransaction: source.acceptInTransaction.bind(source),
-		cancelSubject: source.cancelSubject.bind(source),
 	};
 }

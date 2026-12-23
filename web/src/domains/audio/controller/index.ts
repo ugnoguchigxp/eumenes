@@ -9,7 +9,6 @@ import {
 	watchInputDevices,
 } from "./recording-input";
 import { createIncrementalEncoder } from "./encoder";
-export { createIncrementalEncoder } from "./encoder";
 import { createSegmentClock, type SegmentTiming } from "./segment-timing";
 import {
 	createSpeechClassifier,

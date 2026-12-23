@@ -291,4 +291,3 @@ export function createRide(route: Route, start = 0) {
 		},
 	};
 }
-export type Ride = ReturnType<typeof createRide>;

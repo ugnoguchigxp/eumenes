@@ -233,9 +233,15 @@ export const countries = [
 export type Country = (typeof countries)[number];
 /**
  * Or a town without end, which is no country's and never comes by itself: a megacity
- * (../../parts/megacity) or an old European town (../../parts/steamtown).
+ * (../../parts/megacity), an old European town (../../parts/steamtown), or one in a turning ring in
+ * space (../../parts/ringtown).
  */
-export const walkLands = [...countries, "cyberpunk", "steampunk"] as const;
+export const walkLands = [
+	...countries,
+	"cyberpunk",
+	"steampunk",
+	"spacestation",
+] as const;
 export type WalkLand = (typeof walkLands)[number];
 
 /** What makes the regions: adds one, draws a number between two, picks among weighted options. */

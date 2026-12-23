@@ -11,7 +11,8 @@ import {
 import { afterEach, expect, test, vi } from "bun:test";
 import { ApiConnectionError } from "../../../client/transport";
 import type { VoiceDialogueClient } from "../../../client/voice-dialogue";
-import { createAudioStore, type CreateAudio } from "../domains/audio";
+import type { CreateAudio } from "../domains/audio";
+import { audioState } from "../domains/voice-dialogue/test/audio-state.fixture";
 import { useVoiceDialogue } from "../domains/voice-dialogue";
 import { ConversationFailures } from "./ConversationFailures";
 import type { WorkspaceState } from "./useWorkspace";
@@ -22,7 +23,7 @@ function renderPlaybackFailure(failingIndex: number) {
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false, gcTime: 0 } },
 	});
-	const store = createAudioStore();
+	const audio = audioState();
 	const failure = Promise.withResolvers<never>();
 	let segment!: (wav: Uint8Array) => void;
 	let sessionId = "";
@@ -82,7 +83,7 @@ function renderPlaybackFailure(failingIndex: number) {
 		voiceCancel,
 	} as unknown as VoiceDialogueClient;
 	function Harness() {
-		const voice = useVoiceDialogue(client, store, createAudio);
+		const voice = useVoiceDialogue(client, audio.update, createAudio);
 		const state = {
 			conversation: {},
 			runs: {},

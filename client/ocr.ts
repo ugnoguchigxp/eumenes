@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-	correctionRecord,
-	ocrRecord,
-	qrRecord,
-} from "../api/domains/ocr/contracts";
+import { correctionRecord, ocrRecord } from "../api/domains/ocr/contracts";
 import { runSchema } from "../api/domains/dialogue/contracts";
 import { callJson, json, withQuery, type Transport } from "./transport";
 
@@ -76,65 +72,6 @@ export function ocrClient(t: Transport) {
 				runSchema,
 				`${root}/${encodeURIComponent(id)}/conversation`,
 				json({ requestId, frameIndex, lineIndexes }),
-			),
-		ocrQr: async (
-			id: string,
-			conversationId: string,
-			frameIndex?: number,
-			signal?: AbortSignal,
-		) =>
-			callJson(
-				t,
-				qrRecord.nullable(),
-				withQuery(`${root}/${encodeURIComponent(id)}/qr`, {
-					conversationId,
-					frameIndex,
-				}),
-				{ signal },
-			),
-		ocrQrCreate: async (
-			id: string,
-			input: {
-				requestId: string;
-				conversationId: string;
-				expectedRevision: number;
-				frameIndex?: number;
-			},
-		) =>
-			callJson(
-				t,
-				qrRecord,
-				`${root}/${encodeURIComponent(id)}/qr`,
-				json(input),
-			),
-		ocrQrGet: async (id: string, qrId: string, conversationId: string) =>
-			callJson(
-				t,
-				qrRecord,
-				withQuery(
-					`${root}/${encodeURIComponent(id)}/qr/${encodeURIComponent(qrId)}`,
-					{ conversationId },
-				),
-			),
-		ocrQrCancel: async (id: string, qrId: string, conversationId: string) =>
-			callJson(
-				t,
-				qrRecord,
-				`${root}/${encodeURIComponent(id)}/qr/${encodeURIComponent(qrId)}/cancel`,
-				json({ conversationId }),
-			),
-		ocrQrIncorporate: async (
-			id: string,
-			qrId: string,
-			conversationId: string,
-			index: number,
-			requestId: string,
-		) =>
-			callJson(
-				t,
-				runSchema,
-				`${root}/${encodeURIComponent(id)}/qr/${encodeURIComponent(qrId)}/conversation`,
-				json({ conversationId, index, requestId }),
 			),
 		ocrCorrectionCreate: async (
 			id: string,

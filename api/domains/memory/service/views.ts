@@ -1,10 +1,11 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
+import type { Database } from "bun:sqlite";
 import type { ContinuityService, PlanItem } from "../../continuity";
 import type { MemoryContextDto, MemoryTendencyDto } from "../contracts";
 import { listActiveTendencies, readSettings } from "../repository";
 import { referenceJson } from "../../../infrastructure/reference-json";
-import type { ContextWindowStore, WindowSnapshot } from "./context-window";
-import { profileItemFields } from "./profile";
+import { profileTokens, type ContextWindowStore } from "./context-window";
+import { profileItemFields, type ProfileItem } from "./profile";
 
 /**
  * What the settings screen reads besides State: plans (L3), tendencies, and the long-term part of the
@@ -16,16 +17,9 @@ export function createMemoryViews(deps: {
 	continuity: ContinuityService;
 	windows: ContextWindowStore;
 	healthy: () => boolean;
+	visible(db: Database, items: readonly ProfileItem[]): readonly ProfileItem[];
 }) {
 	const { store, continuity, windows, healthy } = deps;
-	const contextOf = (window: WindowSnapshot): MemoryContextDto => ({
-		version: window.version,
-		profile: {
-			text: referenceJson(window.profile.items.map(profileItemFields)),
-			tokens: window.profile.tokens,
-		},
-		newMemories: window.newMemories.length,
-	});
 	return {
 		/**
 		 * The open plans (L3: plans, intents, open questions, decisions; also those waiting for confirmation) of a
@@ -56,7 +50,19 @@ export function createMemoryViews(deps: {
 			return store.read((db): MemoryContextDto | null => {
 				if (!healthy() || !readSettings(db).enabled) return { disabled: true };
 				const window = windows.storedInTransaction(db, conversationId);
-				return window ? contextOf(window) : null;
+				if (!window) return null;
+				const items = deps.visible(db, window.profile.items);
+				return {
+					version: window.version,
+					profile: {
+						text: referenceJson(items.map(profileItemFields)),
+						tokens:
+							items === window.profile.items
+								? window.profile.tokens
+								: profileTokens(items),
+					},
+					newMemories: window.newMemories.length,
+				};
 			});
 		},
 	};

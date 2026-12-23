@@ -65,14 +65,6 @@ vi.mock("../../../src/components/Button/Button", () => ({
 	),
 }));
 
-// Mock translation function
-const mockT = vi.fn((key: string) => key);
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({
-		t: mockT,
-	}),
-}));
-
 describe("ConfirmModal Component", () => {
 	const mockOnOpenChange = vi.fn();
 	const mockOnConfirm = vi.fn();
@@ -80,7 +72,6 @@ describe("ConfirmModal Component", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockT.mockImplementation((key: string) => key);
 	});
 
 	describe("Basic Rendering", () => {

@@ -1,69 +1,20 @@
 import type { Database } from "bun:sqlite";
 import {
-	isStandardExecutionSource,
 	isGoalExecutionSource,
 	isSupervisedExecutionSource,
 } from "../tool-runtime";
 import { codingCanonicalJSON } from "../coding";
 export { view, supervisedView, commonView } from "./progress";
-import type {
-	Decision,
-	Host,
-	Observation,
-	SupervisedAuthority,
-	Work,
-} from "./contracts";
+import type { Decision, Host, Observation, Work } from "./contracts";
 import {
 	describeRunningProgress,
 	knownEvidenceRefs,
 	workerName,
 } from "./progress";
 import { terminal } from "./repository";
+import { closeQuestion, finish, newId, workWorkspace } from "./work-closing";
 import { requestWorksDependency } from "./works-dependency";
-import {
-	codexCompletionMessage,
-	worksChecksPassed,
-	worksDevelopmentSource,
-} from "./works-result";
-
-export const newId = () => crypto.randomUUID();
-
-const unavailableWorkspace: Host["workspace"] = {
-	hold: () => false,
-	release: () => {},
-};
-
-export function workWorkspace(
-	host: Host,
-	work: Pick<Work, "source" | "supervision" | "works" | "codexWorkspaceRef">,
-) {
-	if (work.works)
-		return host.works?.workspace(work.works) ?? unavailableWorkspace;
-	const authorization = work.supervision?.authorization;
-	const sharedRef = work.codexWorkspaceRef ?? authorization?.workspaceRef;
-	const shared = sharedRef ? host.codexWorkspace?.(sharedRef) : undefined;
-	if (shared || work.codexWorkspaceRef) return shared ?? unavailableWorkspace;
-	return authorization &&
-		isSupervisedExecutionSource(work.source) &&
-		work.source.goal
-		? (host.goalWorkspace?.(authorization.workspaceRef) ?? host.workspace)
-		: host.workspace;
-}
-
-export function closeQuestion(db: Database, host: Host, work: Work) {
-	if (work.supervision) work.supervision.presentation = undefined;
-	if (isStandardExecutionSource(work.source)) {
-		if (work.notice) host.revokeInTransaction(db, work.notice);
-		if (work.deliveredNotice)
-			host.revokeInTransaction(db, work.deliveredNotice);
-	}
-	work.notice = null;
-	work.deliveredNotice = undefined;
-	work.question = null;
-	work.questionFromRunner = false;
-	work.pendingRunnerQuestion = null;
-	delete work.parkedQuestionExecutionId;
-}
+import { worksChecksPassed, worksDevelopmentSource } from "./works-result";
 
 export function escalatePendingQuestion(work: Work, prompt?: string) {
 	const pending = work.pendingRunnerQuestion;
@@ -81,45 +32,6 @@ export function escalatePendingQuestion(work: Work, prompt?: string) {
 			: "Claude Code からの質問に対する利用者の回答を待っています。";
 	work.notice = newId();
 	return true;
-}
-
-export function finish(
-	db: Database,
-	host: Host,
-	work: Work,
-	status: NonNullable<Work["result"]>["status"],
-	summary: string,
-	result: Pick<
-		NonNullable<Work["result"]>,
-		"fulfilled" | "missing" | "refs" | "developmentSource"
-	> = {
-		fulfilled: [],
-		missing: [],
-		refs: [],
-	},
-) {
-	closeQuestion(db, host, work);
-	delete work.dependency;
-	if (work.supervision?.answerDelivery?.state === "pending")
-		work.supervision.answerDelivery.state = "failed";
-	work.status = status;
-	work.summary = summary;
-	work.result = { status, summary, ...result };
-	Object.assign(work.result, codexCompletionMessage(work, status, summary));
-	work.notice = work.forgotten ? null : newId();
-	work.effect = null;
-	work.decisionId = null;
-	if (work.holdsWorkspace) {
-		const confirmed = !work.executionId || work.stop === "confirmed";
-		workWorkspace(host, work).release(
-			db,
-			work.id,
-			confirmed,
-			work.supervision?.lease,
-		);
-		work.holdsWorkspace = false;
-		if (work.works && work.executions > 0 && confirmed) work.idlePending = true;
-	}
 }
 
 export function requestStop(
@@ -704,78 +616,4 @@ export function applyDecision(
 				"追加の観測が得られず、作業を中断しました。",
 			);
 	}
-}
-
-export function supervisedAuthority(
-	host: Host,
-	db: Database,
-	work: Work,
-	action: SupervisedAuthority["action"],
-	input: Pick<
-		SupervisedAuthority,
-		"operationId" | "questionId" | "parentQuestionId" | "messageId"
-	> = {},
-) {
-	if (
-		work.works &&
-		work.supervision &&
-		isStandardExecutionSource(work.source)
-	) {
-		return action === "stop" ||
-			action === "view" ||
-			(host.validSourceInTransaction(db, work.source) &&
-				host.works?.current(work.works))
-			? work.supervision.authorization
-			: null;
-	}
-	if (!work.supervision || !isSupervisedExecutionSource(work.source))
-		return null;
-	return (
-		host.supervised?.authorizeInTransaction(db, {
-			source: work.source,
-			workId: work.id,
-			bindingRevisionId: work.binding,
-			toolchainRevisionId: work.supervision.toolchainRevisionId,
-			request: work.request,
-			action,
-			...(input.operationId ? { operationId: input.operationId } : {}),
-			...(input.questionId ? { questionId: input.questionId } : {}),
-			...(input.parentQuestionId
-				? { parentQuestionId: input.parentQuestionId }
-				: {}),
-			...(input.messageId ? { messageId: input.messageId } : {}),
-		}) ?? null
-	);
-}
-
-export function authorityCurrent(
-	host: Host,
-	db: Database,
-	work: Work,
-	action: "continue" | "inspect" = "continue",
-) {
-	if (isGoalExecutionSource(work.source))
-		return host.goal?.modeInTransaction(db, work.source) === work.mode;
-	const valid = work.supervision
-		? codingCanonicalJSON(supervisedAuthority(host, db, work, action)) ===
-			codingCanonicalJSON(work.supervision.authorization)
-		: isStandardExecutionSource(work.source) &&
-			host.validSourceInTransaction(db, work.source);
-	return (
-		valid &&
-		(!work.image ||
-			(typeof work.source.conversationId === "string" &&
-				codingCanonicalJSON(
-					host.imageInTransaction?.(
-						db,
-						work.source.conversationId,
-						work.references[0]!,
-					) ?? null,
-				) === codingCanonicalJSON(work.image))) &&
-		work.references.every(
-			(reference) =>
-				typeof work.source.conversationId === "string" &&
-				host.validReferenceInTransaction(db, work.source, reference),
-		)
-	);
 }

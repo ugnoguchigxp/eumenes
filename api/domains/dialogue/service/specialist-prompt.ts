@@ -16,7 +16,6 @@ import type { RejectedShape } from "./specialist-brackets";
 export {
 	parseSpecialistAction,
 	specialistViolations,
-	statefulSpecialistContract,
 	violationNames,
 	type SpecialistAction,
 } from "./specialist-action";

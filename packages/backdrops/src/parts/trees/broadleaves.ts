@@ -218,6 +218,7 @@ export const cherry: Species = {
 		],
 		flower: [0.93, 0.8, 0.85],
 		through: 0.58,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "cherry",
@@ -230,10 +231,11 @@ export const cherry: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 6, angle: 40, reach: 0.28, bend: 0.1, fine: 1 },
-		leaf: { shape: "ovate", long: 0.14, wide: 0.56 },
-		seat: { how: "alternate", gap: 0.06, angle: 56 },
+		layout: "sprig",
+		leaves: 700,
+		leaf: [0.08, 0.12],
+		wide: 0.52,
+		far: { cover: 0.385, light: 0.62 },
 	},
 	flowers: {
 		layout: "sprig",
@@ -241,6 +243,20 @@ export const cherry: Species = {
 		flower: [0.034, 0.041],
 		far: { cover: 0.37, light: 0.645 },
 	},
+};
+
+/** The same cherry as it is kept beside a road: its lower boughs taken off, so that one walks under the others. */
+export const roadsideCherry: Species = {
+	...cherry,
+	kind: Kind.roadsideCherry,
+	seed: 73,
+	habit: {
+		...cherry.habit,
+		height: 9.6,
+		crown: { ...cherry.habit.crown, base: 0.35 },
+	},
+	// (One looks along under the whole row.)
+	look: { ...cherry.look, glows: 2000 },
 };
 
 /** Iroha-momiji: graceful leaning trunk and horizontal layered tiers of palmate leaves. */

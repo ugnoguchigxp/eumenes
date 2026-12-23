@@ -25,7 +25,7 @@ bun run nl-acceptance -- --run --pilot --baseline-url <移行前UIのorigin>
 bun run nl-acceptance -- --rejudge <runDir>         # 保存済み証拠の再判定（criteriaは凍結版）
 ```
 
-- 群: `baseline`（移行前UI。`--baseline-url` で外部から与える）、`standard`・`variant-a`・`variant-b`（共通hostの登録variant。`?artifactVariant=` で選ぶ）。`standard` 以降は run ごとに隔離DB・隔離サーバ（`scripts/toolchain-fixture-server.ts`＋Vite）を起動する。
+- 群: `baseline`（移行前UI。`--baseline-url` で外部から与える）、`standard`・`variant-a`・`variant-b`（共通hostの登録variant。`?artifactVariant=` で選ぶ）。`standard` 以降は run ごとに隔離DB・隔離サーバ（`scripts/toolchain-fixture-server.ts`＋`scripts/web-server.ts`）を起動する。
 - 会話LLMを使うケース（会話開始・会話取消。未凍結の質問継続・カード選択も）は `--with-product-llm` が必要。隔離DBへ保存済みLARM設定を設定APIで保存する。UIだけのケースと結果を混ぜない。
 - 予算（wallSeconds・maxActions・maxModelCalls・maxCostUSD）のいずれかに達したら停止する。合格するまで自動反復しない。pilotの形（群・試行数・総上限）はコマンドラインから変えられない。
 - 担当への質問は、状態の `assignments[].question` をエージェントが会話で利用者に尋ね、利用者の答えが返事の `assignment(answer)` で担当へ届く流れである。受入は新しいAPIを足さず、会話 `main` のメッセージ（質問は `？` で終わる等のエージェントの発言、答えはその後の利用者の発言）と結果（timer）の出現順で見る。`assignee-question` は質問の件数（上限あり）、質問への答え、結果が答えより後に出たこと、`question-mentions` は質問が選べる形で対象を示すこと。「二つ目の担当」は専用の読みがないため、余計なtimer・質問件数で検出する。

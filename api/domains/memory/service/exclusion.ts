@@ -39,6 +39,7 @@ export function createExclusion(
 		journalPath: string;
 		access: (db: Database, purpose: string) => AccessContext;
 		forgetter: Pick<ReturnType<typeof createForget>, "expandItems">;
+		beforeForget?(db: Database, itemIds: readonly string[]): void;
 	},
 ) {
 	const { windows } = deps;
@@ -131,6 +132,7 @@ export function createExclusion(
 			if (planned.status !== "planned") throw new Error("memory_blocked");
 			// Already excluded: nothing to journal (a line for it would change no state).
 			if (planned.plan.affected === 0) continue;
+			if (journaled === 0) deps.beforeForget?.(db, [...itemIds]);
 			onJournaled();
 			appendJournal(deps.journalPath, planned.plan.entry);
 			applyExclusion(db, {

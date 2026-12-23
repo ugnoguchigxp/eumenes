@@ -5,7 +5,6 @@ export {
 	agencyStatusSchema,
 	agencyThoughtsSchema,
 	type AgencyActivity,
-	type AgencyThought,
 } from "./agency-status";
 import { z } from "zod";
 import type { DeliveryEmotion } from "../../delivery";
@@ -583,5 +582,5 @@ export { contextCaptureSchema, runContextSchema } from "./context-input";
 export type {
 	ContextCapture,
 	ContextCaptureSummary,
-	RunContext,
+	/** @public */ RunContext,
 } from "./context-input";

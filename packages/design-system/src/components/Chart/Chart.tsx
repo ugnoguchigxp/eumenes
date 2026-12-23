@@ -16,7 +16,7 @@ import {
 	XAxis,
 	YAxis,
 } from "recharts";
-import { cn } from "@/utils/cn";
+import { cn } from "../../utils/cn";
 import {
 	type ChartKind,
 	type ChartSeries,

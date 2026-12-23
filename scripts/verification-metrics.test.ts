@@ -25,7 +25,7 @@ function report(
 		result,
 		totalMs,
 		steps: [
-			{ name: "design-system build", ms: 10, status: "pass" },
+			{ name: "design-system typecheck", ms: 10, status: "pass" },
 			{
 				name: "bun tests",
 				ms: totalMs - 10,
@@ -33,7 +33,6 @@ function report(
 			},
 		],
 		integrityErrors: [],
-		build: { sharedOutput: true },
 	};
 }
 test("metrics separate failures and environments from passing timing samples", () => {
@@ -49,12 +48,10 @@ test("metrics separate failures and environments from passing timing samples", (
 	expect(summary[0]?.medianPassMs).toBe(150);
 	expect(summary[0]?.results.fail).toBe(1);
 	expect(summary[1]?.medianPassMs).toBe(500);
-	expect(summary[0]?.splitComparison.samples[0]?.idealWallMs).toBe(100);
-	expect(summary[0]?.splitComparison.samples[0]?.runnerSumMs).toBeGreaterThan(
-		100,
-	);
+	expect(summary[0]?.splitComparison.samples[0]?.idealWallMs).toBe(90);
+	expect(summary[0]?.splitComparison.samples[0]?.runnerSumMs).toBe(100);
 	expect(summary[0]?.splitComparison.excludes).toContain(
-		"install/postinstall repeated per job",
+		"install repeated per job",
 	);
 });
 test("empty and failed cohorts never imply measured speed improvements", () => {

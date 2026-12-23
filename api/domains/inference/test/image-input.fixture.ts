@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import * as bmp from "bmp-ts";
+import { encodeBmp } from "../../../infrastructure/bmp";
 import type { ChatImage } from "../contracts";
 
 /** Normalized 24-bit BMP and decoded JPEG/PNG stand-ins, without another domain's implementation. */
@@ -24,16 +24,7 @@ export async function inputImages(): Promise<ChatImage[]> {
 		},
 		{
 			mime: "image/bmp",
-			bytes: bmp.encode({
-				data: Buffer.from(
-					Array.from({ length: width * height }, () => [
-						255, 32, 32, 224,
-					]).flat(),
-				),
-				width,
-				height,
-				bitPP: 24,
-			}).data,
+			bytes: encodeBmp(await sharp(data).raw().toBuffer(), width, height),
 			width,
 			height,
 		},

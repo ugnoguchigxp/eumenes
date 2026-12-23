@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 import type React from "react";
-import { Button } from "@/components/Button";
+import { Button } from "../Button";
 
 interface CopyClipButtonProps {
 	text: string;

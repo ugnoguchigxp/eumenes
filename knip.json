@@ -6,12 +6,11 @@
 		".": {
 			"playwright": false,
 			"bun": false,
-			"vite": false,
 			"entry": [
 				"web/src/main.tsx",
 				"web/src/domains/model3d/index.ts",
-				"api/domains/ocr/service/qr-decode.ts",
 				"web/src/domains/background/models/*.ts",
+				"api/application/projects/evaluation/expectations.ts",
 				"scripts/**/*.{ts,tsx,mjs}",
 				"!scripts/**/*.test.{ts,mjs}"
 			],

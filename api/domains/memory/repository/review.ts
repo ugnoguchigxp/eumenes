@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 
-/** Only installed by the isolated review composition. No source text or generated prose. */
+/** Decisions and display dependencies contain identifiers and versions. */
 export const memoryReviewMigration: Migration = {
 	id: "memory/0020-review",
 	after: ["memory/0019-restored-input-budget"],
@@ -37,6 +37,136 @@ export const reviewApplicabilityMigration: Migration = {
 	sql: `UPDATE memory_review_pair SET relation=NULL, route=NULL, model=NULL
  WHERE relation='equivalent';`,
 };
+
+export const reviewProtectionMigration: Migration = {
+	id: "memory/0022-review-protection",
+	after: ["memory/0021-review-applicability"],
+	sql: `
+ CREATE TABLE memory_review_checkpoint (id INTEGER PRIMARY KEY CHECK(id=1), seq INTEGER NOT NULL, head TEXT NOT NULL);
+ CREATE TABLE memory_review_revoked (id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(id,revision));
+ CREATE TABLE memory_review_revoked_source (stamp TEXT PRIMARY KEY);
+ CREATE INDEX memory_review_display_peer ON memory_review_display(peer,version);
+ `,
+};
+
+export type ReviewVersion = { id: string; revision: number };
+export type ReviewDisplay = {
+	representative: string;
+	revision: number;
+	peer: string;
+	version: number;
+	pair_key: string;
+};
+export const versionKey = ({ id, revision }: ReviewVersion) =>
+	`${id}:${revision}`;
+
+export function reviewHeldVersions(db: Database): ReviewVersion[] {
+	return db
+		.query(
+			`SELECT DISTINCT peer AS id,version AS revision FROM memory_review_display d
+ WHERE denied=0 AND (held=1 OR NOT EXISTS (SELECT 1 FROM memory_state_item s WHERE s.item_id=d.representative
+ AND s.revision=d.revision AND s.status='active'))`,
+		)
+		.all() as ReviewVersion[];
+}
+
+export function reviewCheckpoint(db: Database) {
+	return db
+		.query("SELECT seq,head FROM memory_review_checkpoint WHERE id=1")
+		.get() as { seq: number; head: string } | null;
+}
+
+export function writeReviewCheckpoint(db: Database, seq: number, head: string) {
+	db.query(
+		`INSERT INTO memory_review_checkpoint VALUES (1,?,?)
+ ON CONFLICT(id) DO UPDATE SET seq=excluded.seq,head=excluded.head`,
+	).run(seq, head);
+}
+
+export function displayedReviews(db: Database, ids: readonly string[]) {
+	if (!ids.length) return [];
+	return db
+		.query(
+			`SELECT representative,revision,peer,version,pair_key FROM memory_review_display
+ WHERE held=0 AND denied=0 AND representative IN (SELECT value FROM json_each(?))`,
+		)
+		.all(JSON.stringify(ids)) as ReviewDisplay[];
+}
+
+export function changedDisplayedVersions(db: Database) {
+	return db
+		.query(
+			`SELECT DISTINCT representative AS id,revision FROM memory_review_display d
+ WHERE held=0 AND denied=0 AND NOT EXISTS (SELECT 1 FROM memory_state_item s WHERE s.item_id=d.representative
+ AND s.revision=d.revision AND s.status='active')`,
+		)
+		.all() as ReviewVersion[];
+}
+
+export function holdReviewDisplays(
+	db: Database,
+	displays: readonly ReviewDisplay[],
+) {
+	const insert =
+		db.query(`INSERT INTO memory_review_display(representative,revision,peer,version,pair_key,held)
+ VALUES (?,?,?,?,?,1) ON CONFLICT(representative,revision,peer,version) DO UPDATE SET held=1`);
+	for (const d of displays)
+		insert.run(d.representative, d.revision, d.peer, d.version, d.pair_key);
+}
+
+export function revokeReviewVersions(
+	db: Database,
+	versions: readonly ReviewVersion[],
+) {
+	const insert = db.query(
+		"INSERT OR IGNORE INTO memory_review_revoked VALUES (?,?)",
+	);
+	for (const { id, revision } of versions) insert.run(id, revision);
+}
+
+export function revokedReviewVersions(db: Database) {
+	return db
+		.query("SELECT id,revision FROM memory_review_revoked")
+		.all() as ReviewVersion[];
+}
+
+export function reviewSourcesOfMessage(db: Database, messageId: string) {
+	return (
+		db
+			.query(
+				"SELECT DISTINCT stamp FROM memory_review_source WHERE message_id=?",
+			)
+			.all(messageId) as { stamp: string }[]
+	).map(({ stamp }) => stamp);
+}
+
+export function revokeReviewStamps(db: Database, stamps: readonly string[]) {
+	const insert = db.query(
+		"INSERT OR IGNORE INTO memory_review_revoked_source VALUES (?)",
+	);
+	for (const stamp of stamps) insert.run(stamp);
+}
+
+export function revokedReviewStamps(db: Database) {
+	return new Set(
+		(
+			db.query("SELECT stamp FROM memory_review_revoked_source").all() as {
+				stamp: string;
+			}[]
+		).map(({ stamp }) => stamp),
+	);
+}
+
+export function releaseReviewVersion(
+	db: Database,
+	id: string,
+	revision: number,
+) {
+	db.query(
+		"UPDATE memory_review_display SET held=0,denied=1 WHERE peer=? AND version=?",
+	).run(id, revision);
+	db.query("UPDATE memory_review_cursor SET generation=''").run();
+}
 
 type Cursor = {
 	position: number;
@@ -152,6 +282,16 @@ export function reviewRecords(db: Database, scope: string) {
 			db
 				.query("SELECT * FROM memory_review_pair WHERE scope=? ORDER BY key")
 				.all(scope) as Pair[],
+		equivalents(ids: readonly string[]) {
+			if (ids.length < 2) return [];
+			return db
+				.query(
+					`WITH selected(id) AS (SELECT value FROM json_each(?))
+ SELECT * FROM memory_review_pair WHERE scope=? AND relation='equivalent'
+ AND a IN selected AND b IN selected`,
+				)
+				.all(JSON.stringify(ids), scope) as Pair[];
+		},
 		pair: (key: string) =>
 			db
 				.query("SELECT * FROM memory_review_pair WHERE scope=? AND key=?")
@@ -207,30 +347,16 @@ export function reviewRecords(db: Database, scope: string) {
 				"INSERT OR IGNORE INTO memory_review_display(representative,revision,peer,version,pair_key) VALUES(?,?,?,?,?)",
 			).run(id, revision, peer, version, key);
 		},
-		held: () =>
-			db
-				.query(
-					`SELECT DISTINCT peer,version FROM memory_review_display d
- WHERE denied=0 AND (held=1 OR NOT EXISTS (SELECT 1 FROM memory_state_item s WHERE s.item_id=d.representative
- AND s.revision=d.revision AND s.status='active'))`,
-				)
-				.all() as { peer: string; version: number }[],
 		hold(id: string, revision: number) {
 			db.query(
 				"UPDATE memory_review_display SET held=1 WHERE representative=? AND revision=?",
 			).run(id, revision);
 			db.query("UPDATE memory_review_cursor SET generation=''").run();
 		},
-		release(id: string, revision: number) {
-			db.query(
-				"UPDATE memory_review_display SET held=0,denied=1 WHERE peer=? AND version=?",
-			).run(id, revision);
-			db.query("UPDATE memory_review_cursor SET generation=''").run();
-		},
 	};
 }
 /** A journal ahead of the restored database invalidates the entire feed cursor.
- * Display holds survive so an independently stored alias cannot leak on restart. */
+ * Keeps holds so an independently stored peer remains withheld. */
 export function resetMemoryReview(db: Database) {
 	db.exec(
 		"DELETE FROM memory_review_pair; DELETE FROM memory_review_source; DELETE FROM memory_review_cursor;",

@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { Answer, Target } from "eumenes-curiosity/graph";
+import type { Answer } from "eumenes-curiosity/graph";
 import { z } from "zod";
 import { createWorldContextNames, createWorldQuery } from "../../domains/world";
 import {
@@ -17,6 +17,13 @@ import {
 	type Materials,
 	type SourceMethod,
 } from "./curiosity-material";
+import {
+	worldBoundaries,
+	worldOrigins,
+	worldRelation,
+	worldSubject,
+	worldTarget,
+} from "./curiosity-world-relation";
 
 type WorldPort = Pick<WorldAssembly, "service" | "claimsContext">;
 type Query = ReturnType<typeof createWorldQuery>;
@@ -30,8 +37,6 @@ const answerSchema = z.discriminatedUnion("kind", [
 	}),
 	z.object({ kind: z.literal("string"), value: z.string().min(1).max(480) }),
 ]);
-const worldSubject = (scope: string, id: string) =>
-	shortRef("world-entity", [scope, id]);
 
 /** Names are resolved by the same principal-bound lookup used in dialogue. */
 function targetsOf(
@@ -69,6 +74,8 @@ function readEntries(
 	if (
 		result.status !== "ok" ||
 		result.completeness !== "complete" ||
+		result.basisTruncated ||
+		result.retrieval.partial ||
 		result.scopeKey !== PROFILE_SCOPE ||
 		result.result.mode !== "snapshot" ||
 		!result.referenceOnly ||
@@ -109,42 +116,17 @@ function candidate(scope: string, entry: WorldQueryBasis) {
 	);
 	if (!parsed.success) return null;
 	const value: Answer = parsed.data;
-	const predicate =
-		"World Model の記録: " + (entry.relation?.kind ?? entry.predicate);
-	if (predicate.length > 180) return null;
-	const target: Target = {
-		subject: worldSubject(scope, entry.subjectId),
-		predicate,
-		kind: value.kind,
-		...(value.kind === "number" && { unit: value.unit }),
-		...(entry.relation && {
-			object: worldSubject(scope, entry.relation.objectId),
-		}),
-		// Keep claims about different periods or conditions on different propositions.
-		...(entry.validTime && {
-			period: shortRef("world-period", entry.validTime),
-		}),
-		...(condition?.kind !== "explicitly_unconditional" && {
-			condition: shortRef("world-condition", entry.condition),
-		}),
-	};
-	const roots = [
-		...new Set(
-			entry.evidence
-				.filter((item) => item.stance === "supports")
-				.map((item) =>
-					shortRef("world-origin", [
-						item.source.namespace,
-						item.source.kind,
-						item.source.id,
-					]),
-				),
-		),
-	].sort();
+	const target = worldTarget(
+		scope,
+		entry,
+		value.kind,
+		value.kind === "number" ? value.unit : undefined,
+	);
+	if (target.predicate.length > 180) return null;
 	return {
 		target,
 		value,
-		roots,
+		roots: worldOrigins(entry),
 		dependencies: entry.sources.map((source) => source.id),
 		description: JSON.stringify({
 			鮮度: entry.freshness === "unknown" ? "不明" : "有効",
@@ -237,6 +219,7 @@ export function createWorkWorldMaterials(store: SqliteStore, world: WorldPort) {
 		db: Database,
 		materials: Materials,
 		work: readonly MaterialObservation[],
+		at = Date.now(),
 	) => {
 		if (!work.length) return;
 		const access = world.claimsContext();
@@ -250,16 +233,19 @@ export function createWorkWorldMaterials(store: SqliteStore, world: WorldPort) {
 		if (!targets.size) return;
 		const hints = new Map<string, Array<{ name: string; subject: string }>>();
 		for (const [id, { name, work }] of targets) {
+			const entries = readEntries(db, query, scoped, id);
 			materials.methods.push(
-				...worldMethods(
-					query,
-					scoped,
-					readEntries(db, query, scoped, id),
-					id,
-					name,
-					work,
-				),
+				...worldMethods(query, scoped, entries, id, name, work),
 			);
+			for (const entry of entries) {
+				if (entry.subjectId !== id) continue;
+				const relation = worldRelation(entry, name, work);
+				if (!relation) continue;
+				materials.observations.push(relation);
+				for (const bound of worldBoundaries(entry.validTime))
+					if (bound !== undefined && bound > at)
+						materials.nextAt = Math.min(materials.nextAt ?? Infinity, bound);
+			}
 			for (const item of work) {
 				const list = hints.get(item.ref) ?? [];
 				list.push({ name, subject: worldSubject(PROFILE_SCOPE, id) });

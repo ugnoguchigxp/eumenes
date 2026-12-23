@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Host, Work, WorksChoice } from "./contracts";
-import { closeQuestion, newId } from "./lifecycle";
 import { worksAuthorization } from "./works-authorization";
+import { closeQuestion, newId } from "./work-closing";
 
 const response = (index: number) => `作品 ${index + 1}`;
 

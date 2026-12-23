@@ -1,5 +1,4 @@
 import type { AgendaNote, AgendaResearchTicket } from "../../domains/dialogue";
-import { NOTES_KEPT } from "./always-on-scope";
 import {
 	developmentReportText,
 	type DevelopmentReport,
@@ -271,6 +270,9 @@ export function withNoteDocument(
 				: note.markdown.slice(0, limit - omission.length) + omission,
 	};
 }
+
+/** Notes kept per conversation: the newest ones (the older are still in the work ledger). */
+export const NOTES_KEPT = 30;
 
 /** The newest notes stay in the checkpoint. */
 export const keepNotes = (notes: readonly AgendaNote[]) =>

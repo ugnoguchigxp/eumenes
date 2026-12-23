@@ -1,7 +1,7 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { useMemo } from "react";
-import { cn } from "@/utils/cn";
+import { cn } from "../../utils/cn";
 
 export interface FormulaProps {
 	/** A heading such as "ステップ2". */

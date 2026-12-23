@@ -12,10 +12,7 @@ export {
 export type {
 	ConversationCut,
 	ConversationState,
-	ConversationStateBody,
 	ConversationSummary,
-	ConversationSummaryKind,
-	ConversationSummaryState,
 	OutboxEvent,
 	Utterance,
 	UtteranceScreenScope,

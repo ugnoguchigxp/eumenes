@@ -9,7 +9,6 @@ import {
 } from "../../../infrastructure/http";
 import { correctionCreate, maxInputBytes } from "../contracts";
 import type { OcrService } from "../service";
-import { registerOcrQr } from "./qr";
 const uploadQuery = z.object({
 	requestId: z.uuid(),
 	conversationId: z.string().min(1).max(120),
@@ -51,7 +50,6 @@ export function registerOcr(
 ) {
 	const root = "/api/ocr";
 	if (service.analyses) registerOcrAnalyses(app, service.analyses, owner);
-	registerOcrQr(app, service, owner, incorporate);
 	app.get(root, (c) =>
 		c.json(service.list(owner, c.req.query("conversationId") ?? "main")),
 	);

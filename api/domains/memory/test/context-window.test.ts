@@ -6,8 +6,9 @@ import { configureLogging } from "../../../infrastructure/logger";
 import { openStore, type SqliteStore } from "../../../infrastructure/sqlite";
 import { createConversationService } from "../../conversation";
 import { createContinuityFixture as createContinuityService } from "../../../application/world/state-services.fixture";
-import { createMemoryService, type MemoryRecallInput } from "..";
+import { createMemoryService } from "..";
 import { memoryTestMigrations, saveItem } from "./memory.fixture";
+import type { MemoryRecallInput } from "../contracts/recall";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

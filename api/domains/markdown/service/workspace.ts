@@ -8,7 +8,7 @@ import {
 	title as titleSchema,
 	type EditorDocument,
 } from "../contracts";
-import { row, list, session } from "../repository";
+import { row, session } from "../repository";
 
 export function required(db: Database, documentId: string) {
 	const value = row(db, documentId);
@@ -244,4 +244,3 @@ export function sessionAdapter() {
 		},
 	};
 }
-export { list };

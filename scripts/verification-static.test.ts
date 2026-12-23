@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
 	boundaryFindings,
 	contextFindings,
+	deadcodeFindings,
 	formatFindings,
 	lintFindings,
 	partition,
@@ -244,4 +245,39 @@ test("a failure the parsers cannot attribute is kept as a repository finding", (
 	expect(
 		repository(sqlBoundaryFindings("sql boundary: unexpected wording")),
 	).toHaveLength(1);
+});
+
+test("dead code is attributed to its file; a report that cannot be read is left to the exit code", () => {
+	const report = {
+		issues: [
+			{
+				file: "api/domains/ocr/old.ts",
+				files: [{ name: "api/domains/ocr/old.ts" }],
+				exports: [],
+				types: [],
+			},
+			{
+				file: "api/domains/ocr/index.ts",
+				files: [],
+				exports: [{ name: "read", line: 3 }],
+				types: [{ name: "Page", line: 9 }],
+			},
+		],
+	};
+	expect(deadcodeFindings(`${JSON.stringify(report)}\nerror: exited`)).toEqual([
+		{
+			text: "unused file: api/domains/ocr/old.ts",
+			path: "api/domains/ocr/old.ts",
+		},
+		{
+			text: "unused export: api/domains/ocr/index.ts:3 read",
+			path: "api/domains/ocr/index.ts",
+		},
+		{
+			text: "unused export: api/domains/ocr/index.ts:9 Page",
+			path: "api/domains/ocr/index.ts",
+		},
+	]);
+	expect(deadcodeFindings('{"issues":[]}')).toEqual([]);
+	expect(deadcodeFindings("ERROR: Unable to find package.json")).toEqual([]);
 });

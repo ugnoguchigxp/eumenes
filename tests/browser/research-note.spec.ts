@@ -1,31 +1,15 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { buildScreen } from "./screen";
 
 test.use({
 	viewport: { width: 420, height: 720 },
-	launchOptions: { args: ["--mute-audio"] },
 });
 
 let build: string;
 test.beforeAll(() => {
-	build = mkdtempSync(join(tmpdir(), "eumenes-research-note-ui-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/research-note.fixture.tsx",
-			"--target=browser",
-			"--format=esm",
-			"--minify",
-			"--define",
-			'process.env.NODE_ENV="production"',
-			`--outdir=${build}`,
-		],
-		{ stdio: "pipe" },
-	);
+	build = buildScreen("tests/browser/research-note.fixture.tsx");
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
 
@@ -45,10 +29,10 @@ test("a long research note opens read-only, supports editing, and exports the dr
 	);
 	await page.goto("http://research-note.test/");
 	await page.addStyleTag({
-		content: readFileSync(join(build, "research-note.fixture.css"), "utf8"),
+		content: readFileSync(join(build, "fixture.css"), "utf8"),
 	});
 	await page.addScriptTag({
-		path: join(build, "research-note.fixture.js"),
+		path: join(build, "fixture.js"),
 		type: "module",
 	});
 	const body = page.getByLabel("文書本文", { exact: true });

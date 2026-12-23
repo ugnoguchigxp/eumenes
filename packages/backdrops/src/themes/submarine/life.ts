@@ -176,7 +176,6 @@ export function createLife(seed: number) {
 		},
 	};
 }
-export type Life = ReturnType<typeof createLife>;
 
 const smooth = (a: number, b: number, x: number) => {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

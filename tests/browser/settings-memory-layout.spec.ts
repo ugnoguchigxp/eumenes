@@ -1,23 +1,11 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { buildScreen } from "./screen";
 
 let directory: string;
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-memory-layout-"));
-	execFileSync("bun", [
-		"build",
-		"tests/browser/settings-memory-layout.fixture.tsx",
-		"--target=browser",
-		"--format=esm",
-		"--define",
-		'process.env={"NODE_ENV":"production"}',
-		"--outdir",
-		directory,
-	]);
+	directory = buildScreen("tests/browser/settings-memory-layout.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -44,10 +32,10 @@ test("memory metadata stays readable beside long content", async ({ page }) => {
 	);
 	await page.goto("https://memory-layout.test/");
 	await page.addStyleTag({
-		path: join(directory, "settings-memory-layout.fixture.css"),
+		path: join(directory, "fixture.css"),
 	});
 	await page.addScriptTag({
-		path: join(directory, "settings-memory-layout.fixture.js"),
+		path: join(directory, "fixture.js"),
 		type: "module",
 	});
 	const notes = page.getByRole("table", { name: "最近の活動・メモ（短期）" });

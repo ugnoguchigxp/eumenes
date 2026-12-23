@@ -10,9 +10,6 @@ import { visualAnalysisActions } from "./visual-analysis-actions";
 export type OcrResource = Omit<
 	OcrWorkspaceProps,
 	| "onRegion"
-	| "onQrCancel"
-	| "onQrIncorporate"
-	| "onQrEvidence"
 	| "onAnalysisOpen"
 	| "onAnalysisRun"
 	| "onAnalysisCancel"
@@ -59,23 +56,6 @@ function useOcrProps(request: ArtifactRequest): OcrWorkspaceProps {
 				id: resource.selectedId ?? "",
 				region: region ? JSON.stringify(region) : "",
 				scope: `${resource.selectedId}:${resource.items.find((i) => i.id === resource.selectedId)?.revision}:${resource.frameIndex}`,
-			});
-		},
-		onQrCancel: (id, candidateId) => {
-			void action.send("ocr-qr-cancel", { id, candidateId });
-		},
-		onQrIncorporate: (id, candidateId, index) => {
-			void action.send("ocr-qr-incorporate", {
-				id,
-				candidateId,
-				index: String(index),
-			});
-		},
-		onQrEvidence: (id, candidateId, index) => {
-			void action.send("ocr-qr-evidence", {
-				id,
-				candidateId,
-				index: String(index),
 			});
 		},
 		onSelect: (id) => {

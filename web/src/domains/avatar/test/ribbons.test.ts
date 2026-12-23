@@ -8,11 +8,11 @@ import {
 } from "../ribbons/flight";
 import { ribbonFamily } from "../ribbons/look";
 import {
-	RIBBON_COUNT,
 	afterglowSeconds,
 	createRibbonMotion,
 	type RibbonInput,
 } from "../ribbons/motion";
+import { RIBBON_COUNT } from "../ribbons/flight";
 
 const tick = 1 / 24;
 const quiet: RibbonInput = {

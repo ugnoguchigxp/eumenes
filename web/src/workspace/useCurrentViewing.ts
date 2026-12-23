@@ -67,22 +67,6 @@ export function viewingUriOf(
 	return (entry && adapters.get(entry.adapterRef)?.viewing?.()) ?? null;
 }
 
-/** Reads the visible tab's resource URI when called (a message is being sent). */
-export function useViewingUri(
-	active: ActiveTab,
-	adapters: WebAdapterRegistry = toolchainWebAdapters,
-) {
-	const cache = useQueryClient();
-	const tab = useRef(active);
-	useLayoutEffect(() => {
-		tab.current = active;
-	}, [active]);
-	return useCallback(
-		() => viewingUriOf(tab.current, catalogEntries(cache), adapters),
-		[cache, adapters],
-	);
-}
-
 /**
  * What a message refers to when sent now: the specialist's saved work, else a still on the recognition screen,
  * else the resource the visible screen shows.

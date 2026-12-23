@@ -7,7 +7,7 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@/components/Card/Card";
+} from "./Card";
 
 describe("Card Components", () => {
 	describe("Card", () => {

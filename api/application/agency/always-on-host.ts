@@ -35,6 +35,7 @@ import { agendaSettingsKey, agendaRecordKey } from "./always-on-settings";
 import { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
 import { configureNoteSearch } from "./note-provenance";
+import { think } from "./always-on-thoughts";
 
 /**
  * The always-on runtime: the agenda agent (eumenes-agency/agenda) of each conversation, and what Eumenes runs around
@@ -97,7 +98,13 @@ function connectCuriosity(
 			return "foreground" as const;
 		return curiosityConversations(convs.values(), { busy, paused });
 	};
-	const inquiry = deps.curiosity?.connect(attention);
+	const inquiry = deps.curiosity?.connect(attention, (ids, kind, text) => {
+		if (!on()) return;
+		for (const id of ids) {
+			const c = convs.get(id);
+			if (c) think(c, (deps.nowMs ?? Date.now)(), kind, text);
+		}
+	});
 	let waiting = false;
 	const explore = () => {
 		if (!inquiry || !on()) return;

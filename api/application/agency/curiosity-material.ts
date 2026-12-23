@@ -6,6 +6,8 @@ import type {
 	Target,
 	Inquiry,
 	EvidenceResult,
+	Relationship,
+	Claim,
 } from "eumenes-curiosity/graph";
 import { sliceUtf8Range } from "eumenes-memory";
 import {
@@ -55,6 +57,13 @@ export type MaterialObservation = DiscoveryOrigin &
 		expiresAt?: number;
 		citations?: string[];
 		worldTargets?: { name: string; subject: string }[];
+		worldRelation?: {
+			edge: Relationship;
+			condition?: Claim;
+			workRefs: readonly string[];
+			recordTarget: Target;
+			name: string;
+		};
 	};
 export type SourceMethod = {
 	ref: string;

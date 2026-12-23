@@ -258,7 +258,6 @@ export const statusResponseSchema = z.discriminatedUnion("phase", [
 	z.object({ service: z.string(), phase: z.literal("starting") }),
 	readyStatusSchema,
 ]);
-export type StatusResponse = z.infer<typeof statusResponseSchema>;
 
 /** HTTP status of each error code this domain throws; merged by `api/application/error-status.ts`. */
 export const errorStatus = {

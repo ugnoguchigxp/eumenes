@@ -1,4 +1,4 @@
-import { blockPictures, type Blocky } from "./blocks";
+import { blockPictures, cubesPicture, type Blocky } from "./blocks";
 import type { Vision } from "./kinds";
 import { fireColour, fireParts, fireShown } from "./fire";
 import { visionPatterns } from "./patterns";
@@ -212,6 +212,9 @@ export const blockSteps: Record<Blocky, readonly string[]> = {
 	pixel: blockPictures.pixel.first.map((one) => seen + one),
 	voxel: blockPictures.voxel.first.map((one) => seen + one),
 };
+
+/** The whole shader that tells the cubes, once those are made; what keeps them is keepCubes (./blocks.ts). */
+export const cubesStep = seen + cubesPicture;
 
 /** The last picture of each vision; the fire, dots and cubes need others made first. */
 export const visionPictures: Record<Exclude<Vision, "none">, string> = {

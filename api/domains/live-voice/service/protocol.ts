@@ -37,9 +37,6 @@ export function selectHistory<
 	}
 	return { messages: kept, selected };
 }
-export const historyInput = (
-	history: Array<{ role: "user" | "assistant"; text: string }>,
-) => selectHistory(history).messages;
 export function validPcm(audio: string, limit: number) {
 	const bytes = Buffer.from(audio, "base64");
 	return (

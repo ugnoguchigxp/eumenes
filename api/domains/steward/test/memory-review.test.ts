@@ -424,9 +424,12 @@ test("journal replay after restoring an older DB protects the other witness and 
 	await h.drain();
 	expect(h.inference.callsOf(step)).toHaveLength(1);
 	expect(h.store.read(h.review!.list)).toHaveLength(1);
-	expect(h.memory.list().map((m) => m.id)).toContain(b.itemId);
 	expect(h.memory.list().map((m) => m.id)).not.toContain(a.itemId);
 	expect(await preview()).toHaveLength(0);
+	const peer = { id: b.itemId, revision: 1 };
+	expect(h.memory.review.holds()).toContainEqual(peer);
+	await h.memory.review.retain(peer);
+	expect(h.memory.list().map((m) => m.id)).toContain(b.itemId);
 });
 
 test("a single insufficient judgement remains a held pair; a changed assignment retries it once", async () => {

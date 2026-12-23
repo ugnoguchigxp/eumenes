@@ -7,7 +7,7 @@ import {
 	type WebArtifactAdapter,
 } from "../domains/toolchain-artifacts/registry";
 import { queryRoots } from "../queryKeys";
-import { useCurrentViewing, useViewingUri } from "./useCurrentViewing";
+import { useCurrentViewing } from "./useCurrentViewing";
 import { useScreenObservation } from "../domains/toolchain-artifacts/screen-observation";
 
 afterEach(cleanup);
@@ -30,7 +30,8 @@ const toolchainTab = (artifactRevisionId: string) =>
 		artifactRevisionId,
 	}) as const;
 
-function mount(active: Parameters<typeof useViewingUri>[0]) {
+/** The resource a message sent from this tab would name. */
+function mount(active: Parameters<typeof useCurrentViewing>[3]) {
 	const cache = new QueryClient();
 	cache.setQueryData(
 		[queryRoots.toolchainArtifacts, "id", "list"],
@@ -43,32 +44,40 @@ function mount(active: Parameters<typeof useViewingUri>[0]) {
 	);
 	// A saved item's own query under the same root is not the catalog.
 	cache.setQueryData([queryRoots.toolchainArtifacts, "id", "item"], [{}]);
-	return renderHook(() => useViewingUri(active, adapters), {
-		wrapper: ({ children }: PropsWithChildren) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
-		),
-	});
+	const notSpecialist = () => undefined;
+	const view = renderHook(
+		() => useCurrentViewing(client, "main", notSpecialist, active, adapters),
+		{
+			wrapper: ({ children }: PropsWithChildren) => (
+				<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			),
+		},
+	);
+	return () => {
+		const viewing = view.result.current();
+		return viewing && "resource" in viewing ? viewing.resource : null;
+	};
 }
 
 test("the visible registered screen's viewing() names what is shown, read when called", () => {
 	shown.mockReturnValue("eumenes://image/i1");
 	const view = mount(toolchainTab("artifact:test.screen@1"));
-	expect(view.result.current()).toBe("eumenes://image/i1");
+	expect(view()).toBe("eumenes://image/i1");
 	shown.mockReturnValue(null);
-	expect(view.result.current()).toBeNull();
+	expect(view()).toBeNull();
 });
 
 test("a tab whose artifact has no adapter in the catalog, or no tab, names nothing", () => {
 	shown.mockReturnValue("eumenes://image/i1");
-	expect(mount(toolchainTab("artifact:other@1")).result.current()).toBeNull();
-	expect(mount(null).result.current()).toBeNull();
+	expect(mount(toolchainTab("artifact:other@1"))()).toBeNull();
+	expect(mount(null)()).toBeNull();
 	expect(
 		mount({
 			id: "m",
 			kind: "markdown",
 			title: "m",
 			content: "",
-		}).result.current(),
+		})(),
 	).toBeNull();
 });
 
@@ -79,7 +88,7 @@ test("an OpenUI tab that is not a screen of resources names nothing", () => {
 			kind: "openui",
 			title: "x",
 			definition: "{}",
-		}).result.current(),
+		})(),
 	).toBeNull();
 });
 

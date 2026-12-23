@@ -23,7 +23,7 @@
 | 雲 | `clouds/sky.ts` の `createSkyClouds(renderer)` | 見る向き・場所・天候 | 雲の絵 |
 | 山 | `mountains/three.ts` の `createSceneMountains(renderer, stock, made)` | 山の種類と番号の一覧 | 地面の高さの uniforms と、空に描く遠い山並み |
 | 水 | `waters/three.ts` の `createSceneWaters(renderer)` | 水の種類（`waterKinds`） | 波と泡の uniforms |
-| 木 | `trees/stock.ts` の `treeStock()`、`trees/kit.ts` の `createTreeKit(...)` | 木の並び（1本が8個の数値） | 幹・葉・影・遠くの札 |
+| 木 | `trees/stock.ts` の `treeStock()`（木のすぐそばを通るテーマは `closeTreeStock()`）、`trees/kit.ts` の `createTreeKit(...)` | 木の並び（1本が8個の数値） | 幹・葉・影・遠くの札 |
 | 雨・雪・窓の水滴 | `weather/three.ts` の `createWeather(renderer, glass)` | `Atmosphere` と見る側の速さ | 場面を描いたあとの仕上げまで |
 | 岩 | `rocks/scatter.ts` の `scatter(...)`、`rocks/three.ts` の `createSceneRocks(...)` | 種類・置き方・地面の高さ | [岩](#岩) |
 | 建物 | `buildings/town.ts` の `layBlocks(...)`、`buildings/three.ts` の `createSceneBuildings(...)` | 地区・長さ・奥行き | [建物](#建物) |
@@ -90,15 +90,19 @@ rocks.clear(group); // 使い終わったら
 
 ## 木
 
-`treeStock()` が15本の型（形・葉の絵・樹皮の絵）を作り、`createTreeKit(...)` がそれを並べて描きます。
+`treeStock()` が16本の型（形・葉の絵・樹皮の絵）を作り、`createTreeKit(...)` がそれを並べて描きます。
 
 - `plant(trees, x, z, { ahead, about }, drawn)`：木の一覧を作り直します。`x`・`z` は目の位置、`about` は次に作り直すまでに目がどの向きへでも動く距離、`ahead` は x の向きへ進む距離（m）です。**次の作り直しまでに動く分を必ず渡します**。足りないと、枝や葉がまとめて現れます。散歩は2 mごとに `about: 2`、車窓は10 mごとに `ahead: 10` です。
 - `drawn` から後ろの木は、影だけを落とします。
 - 距離ごとに何を描くかは `trees/nearness.ts` の表だけで決まります。シェーダーも同じ表を使うので、距離を変えるときはここだけを直します。
+- 木から8 m より近くを通るテーマは、`treeStock()` の代わりに `closeTreeStock()` を渡し、カメラを置いたあと毎コマ `closeUp(camera)` を呼びます。小枝の絵を持つ種類（いまは桜の2本）の札が、同じ場所に立つ立体の小枝へ1輪ずつ替わります。呼ばないテーマでは、何も変わらず費用も増えません。
+- 立体の小枝の形は3段（`fine`・`plain`・`coarse`）で、どこまで近いとどの段か、同時に何本までかは `nearness.ts` の `close` にあります。上限を超えるほど枝が集まると、入れ替わる距離が縮み、遠い方が札のまま残ります。
+- 立体の小枝を別の種類にも足すときは、`spray` か `flowers` の絵を `layout: "sprig"` にします。札の絵も立体も、同じ小枝の元データ（`sprigs.ts`）から作られます。
+- 型は16本が上限です（樹種の表と遠景の絵の大きさ）。いまちょうど16本です。
 - 近づいても、枝と葉の位置と長さは変わりません。葉の2枚目の面は溶けて現れ、細い枝と短い枝は細い線から太くなります。
 - `bun x playwright test browser/trees.spec.ts`（`packages/backdrops` で実行）が、歩いた1秒の間に木だけで絵が変わる量を測り、上限を超えると失敗します。
 
-設計と実測は[木へ近づいたときの描き方](../spec/avatar-tree-closeup-2026-12-23.md)にあります。
+設計と実測は[木へ近づいたときの描き方](../spec/avatar-tree-closeup-2026-12-23.md)と[散歩の桜並木](../spec/avatar-walk-cherry-avenue-2026-12-23.md)にあります。
 
 ## 建物
 
@@ -452,9 +456,28 @@ const weather = createWeather(renderer, glass, look, townFinish);
 - 物の接する所の影は `Finish.shade`（`post.ts`）です。奥行きだけから、軒の下・隅・物の足元を暗くします。渡さないテーマでは、奥行きも計算も増えません。ビジョンの間は掛かりません。
 - 置く場所が空いているかだけを見るときは `draft.free(...)` です（`claim` と違い、場所を取りません）。
 
+## 回る輪の町
+
+宇宙に浮いて回る輪の内側の町です。散歩の地形「[宇宙ステーション](avatar.md#地形宇宙ステーション)」が使います。区画は `lift`・`view`・`homes`・`shops`・`clinic`・`works`・`engine`・`farm`・`water` の9つです。設計と確認の記録は[設計書](../spec/avatar-walk-space-station-2026-12-23.md)にあります。
+
+```ts
+const road = createRingRoad(seed); // ringtown/kinds.ts。第2引数に区画名を渡すと、その区画だけが続く
+const town = createSceneRingtown(renderer, heaven, await loadProps(), road); // 小物は巨大都市と同じ
+town.light(indoors.street(light), clock, place, forward); // ringtown/hours.ts。屋内の光と天候に直す
+const weather = createWeather(renderer, glass, look, ringFinish);
+```
+
+- 使い方は[巨大都市の通り](#巨大都市の通り)と同じです。町の本体（`megacity/town.ts`）・店・看板・小物の描き方をそのまま使い、`ringtown/` には、この町に立つ物と、曲げ方と、硝子の向こうの宇宙だけがあります。
+- **すべて真っすぐで平らな道に沿って置きます。** 円筒の内側へ曲げるのは頂点の式の最後だけです（`bend.ts` の `ringBent`）。光・影・映り込みは曲げる前の位置で計算します。
+- 巨大都市のシェーダーは、文字列の1か所を差し替えて使います（`bentVertex`・`roomLit`・`glazed` と、床の灯りの映り込み）。差し替える行がちょうど1つでなければ例外になるので、`megacity/` 側の行を変えたときは `test/ringtown.test.ts` とブラウザ試験が落ちます。
+- 輪は閉じています。街区は `番号 % 208` で作り、1周ごとに 4,992 m ずらします。
+- 区画を足すときは、`kinds.ts` の `districts`・`ceilings`・`sections`・`accents`、`floor-glsl.ts` の舗装、`block.ts` の `builders` に足し、`roundOf` の一組に混ぜて、一組の数 `ROUND` を合わせます。区画は12種類までです（`sort` が 8.5 に届くと、巨大都市の駅として照らされます）。隔壁は隣の区画の天井に合わせて `frame.ts` の `bulkhead` が置きます。
+- 落ちる水のずれは `falling.ts` の `aside`（落とす）と `thrown`（上げる）が計算します。
+- 空は描きません。`themes/walk/city-scene.ts` へ `enclosed: indoors` を渡すと、空の描画を省き、天候と人物の光を屋内の値に替えます。
+
 ## ビジョン
 
-描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
+描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）・ドット絵（`pixel`）・立方体（`voxel`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
 
 ```ts
 const look: Look = { vision: "none" }; // 選び直しは、この値を書き換えるだけ
@@ -473,6 +496,8 @@ const post = createBackdropPost(renderer, look); // ないテーマ。描くた�
 - 模様の大きさは、距離が2倍になるごとに切り替わり、画面の上ではほぼ同じ大きさに保たれます。
 - 炎は、空気と熱の2枚の小さな絵を1コマごとに進めて描きます（`parts/vision/fire.ts`）。前のコマから続くので、時計（`clock`）は秒で進めてください。同じ時計でもう一度描くと、点け直した同じ絵になります。
 - 炎は、目の場所と向きが変わっても燃えている物の上に残ります。three.js のテーマでは `fire-three.ts`、飛行では `themes/flight/vision.ts` が、同じ式と手順（`fireSteps`・`fireDraws`）で進めます。
+- ドット絵と立方体は、先に小さな絵へ集めてから描きます（`parts/vision/blocks.ts`、three.js のテーマでは `blocks-three.ts`、飛行では `themes/flight/vision.ts`）。立方体の升目は世界の軸にそろうので、`eye` を渡さないテーマでは立方体が景色と一緒に動きません。草や葉の立方体は、向こう側が見通せるようになるまで前のコマのまま残します。時計（`clock`）が進まない絵では毎回新しく求めるので、同じ場面は同じ絵になります。人物の立方体はこの段ではなく、`web/src/domains/avatar-shader-vision/statue.ts` の模型です。
+- 物を1つだけ描き替えて重ねるときは `createVisionPass(renderer, true)` を使い、描くときに `figure`（立方体の大きさ、輪郭の細かさ、奥行きの中心）を渡します。人物がこの形です。
 - 絵1枚だけのテーマには使えません。AI研究室は、ふだんは描かない部屋の形（`room.glb`）を、ビジョンの間だけ描いています。
 
 ## 宇宙船と施設

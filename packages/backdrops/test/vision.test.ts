@@ -1,11 +1,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { blocksOf } from "../src/parts/vision/blocks";
+import { blocksOf, nextEra, stillKnown } from "../src/parts/vision/blocks";
 import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
+import type { Vision } from "../src/parts/vision/kinds";
 import { eyeParts } from "../src/parts/vision/picture";
 import { parseLabRoom } from "../src/themes/ai-lab/model";
 import { labCamera } from "../src/themes/ai-lab/camera";
+import { deckFrom } from "../src/themes/flight/finishing";
 
 test("the eye's place is split so that both parts stay exact, on either side of nought", () => {
 	for (const eye of [
@@ -153,4 +155,37 @@ test("the lab's room is there as a shape, floor and all, in under 160 KB", async
 	// It stands in the frame of the eye: the floor lies the eye's height below it.
 	expect(lowest).toBeCloseTo(-labCamera.height, 1);
 	expect(shape.boundingSphere!.radius).toBeLessThan(40);
+});
+
+test("cubes are remembered from one picture to the next, but not where it stands still or after a while", () => {
+	expect(stillKnown(12.016, 12)).toBe(true);
+	expect(stillKnown(12, 12)).toBe(false);
+	// Not even where the page was held up for some seconds.
+	expect(stillKnown(15, 12)).toBe(true);
+	expect(stillKnown(18, 12)).toBe(false);
+	expect(stillKnown(2, 12)).toBe(false);
+	expect(stillKnown(12, undefined)).toBe(false);
+	// What was known before is told apart by a number, which is never that of an empty place.
+	expect(nextEra(1)).toBe(2);
+	expect(nextEra(255)).toBe(1);
+});
+
+test("the clouds' side keeps its height in the world for the cubes, and goes with the eye for the others", () => {
+	const heights = (vision: Vision, above: boolean) =>
+		Array.from({ length: 400 }, (_, i) => {
+			const eye = (above ? 760 : 100) - i;
+			const level = deckFrom(eye, above ? 640 : 120, above, vision);
+			expect(Math.sign(level)).toBe(above ? -1 : 1);
+			expect(Math.abs(level)).toBeGreaterThanOrEqual(
+				vision === "voxel" ? 24 : 80,
+			);
+			return Math.round(eye + level);
+		});
+	expect(new Set(heights("code", true)).size).toBeGreaterThan(300);
+	for (const above of [true, false]) {
+		const kept = heights("voxel", above);
+		// While the eye goes 400 metres down it moves by whole steps only.
+		expect(new Set(kept).size).toBeLessThan(18);
+		expect(kept[0]).toBe(above ? 640 : 144);
+	}
 });

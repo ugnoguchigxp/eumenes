@@ -7,9 +7,13 @@ import {
 import { fullVertex } from "../../parts/clouds/volume";
 import {
 	blocksOf,
+	firstTurns,
 	blockSight,
 	isBlocky,
-	leastCube,
+	keepCubes,
+	knownWide,
+	nextEra,
+	stillKnown,
 } from "../../parts/vision/blocks";
 import type { Vision } from "../../parts/vision/kinds";
 import {
@@ -26,6 +30,7 @@ import {
 } from "../../parts/vision/fire";
 import {
 	blockSteps,
+	cubesStep,
 	eyeParts,
 	fuelPicture,
 	visionBloom,
@@ -48,7 +53,6 @@ uniform mat4 uSkyRay;
 uniform float uExposure;
 uniform vec3 uGrade;
 ${blockSight}
-out vec4 colour;
 ${aces}
 ${cloudsOver}
 vec4 wayAt(vec2 uv) {
@@ -74,15 +78,16 @@ vec3 shownAt(vec2 uv) {
 const plain = /* glsl */ `${header}
 #define texture2D texture
 in vec2 vUv;
-out vec4 colour;
 `;
 const paint = /* glsl */ `
+out vec4 colour;
 void main() {
 	colour = vec4(vision(vUv), 1.0);
 }
 `;
 /** For what is not shown: all four channels say something. */
 const keep = /* glsl */ `
+out vec4 colour;
 void main() {
 	colour = vision(vUv);
 }
@@ -140,12 +145,14 @@ const uniforms = [
 	"uPlanes",
 	"uBlock",
 	"uCube",
-	"uSize",
-	"uLeast",
 	"uKeen",
-	"uLean",
 	"uOut",
 	"uInto",
+	"uCubes",
+	"uKnown",
+	"uBefore",
+	"uEra",
+	"uCount",
 ];
 const fragments = {
 	fuel: host + fuelPicture + keep,
@@ -163,6 +170,8 @@ const fragments = {
 	dots: host + blockSteps.pixel[0]! + keep,
 	gather: host + blockSteps.voxel[0]! + keep,
 	planes: host + blockSteps.voxel[1]! + keep,
+	cubes: host + cubesStep,
+	keep: header + keepCubes.fragment,
 };
 type Name = keyof typeof fragments;
 const needed: Record<Shown, readonly Name[]> = {
@@ -170,7 +179,7 @@ const needed: Record<Shown, readonly Name[]> = {
 	code: ["code", "show"],
 	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
 	pixel: ["dots", "pixel", "show"],
-	voxel: ["gather", "planes", "voxel", "show"],
+	voxel: ["gather", "planes", "cubes", "keep", "voxel", "show"],
 };
 
 export type FlightView = {
@@ -203,7 +212,14 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 	function ready(vision: Shown) {
 		for (const name of needed[vision])
 			if (!programs.has(name) && !started.has(name))
-				started.set(name, start(gl, fullVertex, fragments[name]));
+				started.set(
+					name,
+					start(
+						gl,
+						name === "keep" ? header + keepCubes.vertex : fullVertex,
+						fragments[name],
+					),
+				);
 		return needed[vision].every((name) => {
 			const own = started.get(name);
 			return (
@@ -234,8 +250,15 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 	type Fire = { air: Pair; heat: Pair; fuel: Pair };
 	let full: Picture | undefined;
 	let fire: Fire | undefined;
-	/** What dots and cubes are painted from (../../parts/vision/blocks.ts). */
-	let blocks: Pair | undefined;
+	/** What dots and cubes are painted from; the cubes twice, as they are and as they were, and all that are known (../../parts/vision/blocks.ts). */
+	let blocks:
+		| { gathered: Picture; planes: Picture; cubes: Pair; known: Picture }
+		| undefined;
+	/** When the cubes were last seen. */
+	let seenLast: number | undefined;
+	let era = 1;
+	/** Which picture of them this is. */
+	let count = 0;
 	let last: { clock: number; sight: Sight } | undefined;
 	function forget(...gone: (Picture | undefined)[]) {
 		for (const one of gone) {
@@ -254,23 +277,36 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 		clearAway();
 	}
 	function clearAway() {
-		if (blocks) forget(...blocks);
-		blocks = undefined;
+		if (blocks)
+			forget(blocks.gathered, blocks.planes, blocks.known, ...blocks.cubes);
+		blocks = seenLast = undefined;
 	}
 	function blocksOfSize(width: number, height: number) {
-		if (blocks?.[0].width === width && blocks[0].height === height)
+		if (blocks?.gathered.width === width && blocks.gathered.height === height)
 			return blocks;
 		clearAway();
-		return (blocks = [picture(width, height), picture(width, height)]);
+		const cubes = (wide = width, high = height) =>
+			picture(wide, high, gl.RGBA32UI, gl.NEAREST);
+		return (blocks = {
+			gathered: picture(width, height),
+			planes: picture(width, height),
+			cubes: [cubes(), cubes()],
+			known: cubes(knownWide, knownWide),
+		});
 	}
-	function picture(width: number, height: number): Picture {
+	function picture(
+		width: number,
+		height: number,
+		kind: GLenum = gl.RGBA16F,
+		filter: GLenum = gl.LINEAR,
+	): Picture {
 		const texture = gl.createTexture();
 		const frame = gl.createFramebuffer();
 		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, width, height);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, kind, width, height);
 		for (const [name, value] of [
-			[gl.TEXTURE_MIN_FILTER, gl.LINEAR],
-			[gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+			[gl.TEXTURE_MIN_FILTER, filter],
+			[gl.TEXTURE_MAG_FILTER, filter],
 			[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
 			[gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
 		] as const)
@@ -423,20 +459,24 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					view.height,
 					Math.max(1, view.pixels),
 				);
-				const [gathered, planes] = blocksOfSize(...size);
+				const kept = blocksOfSize(...size);
+				const met = stillKnown(view.clock, seenLast);
+				seenLast = view.clock;
+				if (!met) era = nextEra(era);
 				const into = inverse(out);
-				const tell = (
-					name: Name,
-					onto: Picture,
-					...known: (Picture | undefined)[]
-				) => {
+				const { gathered, planes, cubes, known } = kept;
+				const tell = (name: Name, onto: Picture, ...first: Picture[]) => {
 					const at = see(name, onto);
-					bind(at.uGathered!, 2, known[0]?.texture ?? null);
-					bind(at.uPlanes!, 3, known[1]?.texture ?? null);
+					bind(at.uGathered!, 2, first[0]?.texture ?? null);
+					bind(at.uPlanes!, 3, first[1]?.texture ?? null);
+					bind(at.uCubes!, 4, first[2]?.texture ?? null);
+					bind(at.uKnown!, 5, known.texture);
+					bind(at.uBefore!, 6, cubes[1].texture);
+					gl.uniform1i(at.uEra!, era);
+					gl.uniform1i(at.uCount!, count);
 					gl.uniform2fv(at.uBlock!, block);
 					gl.uniform1f(at.uCube!, cube);
 					gl.uniform1f(at.uKeen!, 1);
-					gl.uniform1f(at.uLeast!, leastCube);
 					gl.uniformMatrix3fv(at.uOut!, false, out);
 					gl.uniformMatrix3fv(at.uInto!, false, into);
 				};
@@ -445,8 +485,19 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 				if (vision === "voxel") {
 					tell("planes", planes, gathered);
 					cover();
+					for (let turn = met ? 1 : firstTurns; turn > 0; turn--) {
+						cubes.reverse();
+						count = (count + 1) % 65536;
+						tell("cubes", cubes[0], gathered, planes);
+						cover();
+						// Two points for each block, into the table of all that are known.
+						const at = draw("keep", known);
+						bind(at.uCubes!, 4, cubes[0].texture);
+						gl.uniform1i(at.uCount!, count);
+						gl.drawArrays(gl.POINTS, 0, 2 * size[0] * size[1]);
+					}
 				}
-				tell(vision, picture, gathered, planes);
+				tell(vision, picture, gathered, planes, cubes[0]);
 			} else see(vision, picture);
 			cover();
 			gl.activeTexture(gl.TEXTURE0);

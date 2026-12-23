@@ -1,5 +1,5 @@
 import { createRandom } from "../backdrop-gl";
-import { type CardStyle, writeCard } from "./cards";
+import { type CardStyle, type SprayData, writeCard } from "./cards";
 import type { Habit, Skeleton } from "./grow";
 import {
 	across,
@@ -73,6 +73,8 @@ export type TreeModel = {
 	light: Build;
 	/** What casts the tree's shadow, at any distance. */
 	cast: Build;
+	/** Where each spray's card stands, and what is the same all over it. */
+	cards: readonly SprayData[];
 	half: number;
 	height: number;
 	nodes: number;
@@ -87,19 +89,6 @@ export const SPUR = -2;
 const TWIG_WIDTH = 1.2;
 /** A shadow needs no more than some of the sprays, so much larger; more so for want of the second planes. */
 const CAST = { share: 0.36, size: 1.64, crossed: 1.87 };
-
-type Spray = {
-	at: V;
-	dir: V;
-	face: V;
-	size: number;
-	light: number;
-	due: number;
-	rank: number;
-	seed: number;
-	out: V;
-	limb: number;
-};
 
 /** Van der Corput's sequence: any first few of the sprays are spread over all of them. */
 function spread(i: number) {
@@ -153,7 +142,7 @@ function leafed(
 	random: () => number,
 ) {
 	const { at, parent, next, order, limb, radius, count } = tree;
-	const sprays: Spray[] = [];
+	const sprays: SprayData[] = [];
 	const thin = habit.tip * foliage.within;
 	const foot = habit.crown.base * habit.height;
 	const put = (node: number, dir: V, bend: V) => {
@@ -263,7 +252,7 @@ function leafed(
 			falling.outer * (outside - 0.5) -
 			falling.top * (high - 0.5);
 	});
-	const ranked = (of: (s: Spray) => number) =>
+	const ranked = (of: (s: SprayData) => number) =>
 		[...sprays].sort((x, y) => of(x) - of(y));
 	ranked((s) => s.due).forEach((s, k) => {
 		s.due = (k + 0.5) / sprays.length;
@@ -492,6 +481,8 @@ function branches(
 				const under = parent[from]! >= 0 ? at[parent[from]!]! : at[from]!;
 				const outRing = (t: number, thick: number): Ring => ({
 					...ring(start),
+					// (As light as the trunk where it leaves it.)
+					light: mix(ring(from).light, ring(start).light, Math.max(0, t)),
 					at:
 						t < 0
 							? between(at[from]!, under, -t)
@@ -499,7 +490,12 @@ function branches(
 					radius: pr * thick,
 					along: along[from]! + t * (along[start]! - along[from]!),
 				});
-				rings.push(outRing(-0.55, 0.72), outRing(0, 0.86), outRing(0.35, 0.8));
+				// The thickest of them goes on from the trunk without a ledge.
+				const [below, there, on] =
+					radius[start]! >= maxChildR[from]!
+						? [0.8, 0.98, 0.88]
+						: [0.72, 0.86, 0.8];
+				rings.push(outRing(-0.55, below), outRing(0, there), outRing(0.35, on));
 				collarBlend = 0.45;
 				collarDir = childDir;
 			} else {
@@ -535,7 +531,8 @@ function branches(
 						[0.02, 1, 0],
 					] as const)
 				: ([
-						[-0.3, 1.24, 0.14],
+						// (Deep enough for a tree on a slope.)
+						[-0.8, 1.3, 0.14],
 						[0.0, 1.15, 0.1],
 					] as const);
 			for (const [y, wide, lobes] of flareRings)
@@ -681,7 +678,7 @@ export function buildTree(
 		if (spurred) spurs(out, tree, spurred, shade, createRandom(seed + 91));
 		return out.build();
 	};
-	const leaves = (some: readonly Spray[], style: CardStyle) => {
+	const leaves = (some: readonly SprayData[], style: CardStyle) => {
 		const out = writer();
 		for (const s of some) writeCard(out, s, foliage, style);
 		return out.build();
@@ -719,6 +716,7 @@ export function buildTree(
 				{ planes: 1, size: crossed ? CAST.crossed : CAST.size, flat: true },
 			),
 		},
+		cards: sprays,
 		half,
 		height,
 		nodes: tree.at.length,

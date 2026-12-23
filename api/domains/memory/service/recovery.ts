@@ -53,7 +53,10 @@ class RecoveryStepFailed extends Error {
 }
 
 export function createMemoryRecovery(deps: {
-	onFeedResync?(db: import("bun:sqlite").Database): void;
+	review?: Pick<
+		ReturnType<typeof import("./review-protection").createReviewProtection>,
+		"reconcile" | "reset"
+	>;
 	store: SqliteStore;
 	health: { healthy: boolean; wasUnhealthy: boolean };
 	journalPath: string;
@@ -256,8 +259,18 @@ export function createMemoryRecovery(deps: {
 				// The same holds for tendencies derived from a re-applied forget's items.
 				if (deleteTendenciesByEvidence(db, "state", forgottenIds) > 0)
 					republish = true;
+				let reviewRestored = false;
+				try {
+					reviewRestored = deps.review?.reconcile(db) ?? false;
+				} catch (error) {
+					throw new RecoveryStepFailed("review_journal_inconsistent", error);
+				}
+				if (reviewRestored) republish = true;
+				const feedResync = reviewRestored || result.feedResyncRequired === true;
+				if (feedResync) deps.review?.reset(db);
 				// Units that started before something was (re)applied must not be adopted; a plain restart changes nothing.
 				if (
+					reviewRestored ||
 					result.reapplied > 0 ||
 					completedIntents > 0 ||
 					imported > 0 ||
@@ -270,7 +283,6 @@ export function createMemoryRecovery(deps: {
 				}
 				// The imported lines' messages now come from the forget journal.
 				if (imported > 0) hideJournaledMessages();
-				if (result.feedResyncRequired) deps.onFeedResync?.(db);
 				health.healthy = true;
 				// Coming back from an unhealthy spell: what was said meanwhile is not learned.
 				if (health.wasUnhealthy) {
@@ -281,9 +293,7 @@ export function createMemoryRecovery(deps: {
 				return {
 					healthy: health.healthy,
 					reapplied: result.reapplied,
-					...(result.feedResyncRequired === true
-						? { feedResyncRequired: true as const }
-						: {}),
+					...(feedResync ? { feedResyncRequired: true as const } : {}),
 				};
 			});
 		} catch (error) {

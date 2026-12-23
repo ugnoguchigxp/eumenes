@@ -5,7 +5,8 @@ import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "bun:test";
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
-import { createAudioStore, type CreateAudio } from "../../audio";
+import type { CreateAudio } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 
 function setup(draft?: Parameters<typeof useVoiceDialogue>[7]) {
@@ -101,7 +102,7 @@ function setup(draft?: Parameters<typeof useVoiceDialogue>[7]) {
 		() =>
 			useVoiceDialogue(
 				client,
-				createAudioStore(),
+				audioState().update,
 				createAudio,
 				undefined,
 				undefined,

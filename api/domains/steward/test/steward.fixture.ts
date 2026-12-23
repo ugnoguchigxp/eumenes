@@ -21,6 +21,7 @@ import {
 
 import {
 	createMemoryService,
+	reviewJournalPathOf,
 	migrations as memoryMigrations,
 	type MemoryEmbed,
 	type MemoryService,
@@ -37,7 +38,6 @@ import { migrations as stewardMigrations } from "../repository";
 import {
 	createReviewTrial,
 	reviewTrialMigrations,
-	reviewTrialRecovery,
 } from "../../../application/world/memory-review.fixture";
 import { createStewardService } from "../service";
 import { steps } from "../service/steps";
@@ -277,7 +277,9 @@ export async function setupSteward(
 	const continuity = createContinuityService(clock);
 	const memory = createMemoryService(store, conversation, continuity, {
 		journalPath: join(dir, "journal.jsonl"),
-		...(options.memoryReview ? reviewTrialRecovery : {}),
+		...(options.memoryReview
+			? { reviewJournalPath: reviewJournalPathOf(join(dir, "journal.jsonl")) }
+			: {}),
 		clock,
 		id: () => `id-${++counter}`,
 		...(options.embed ? { embed: () => options.embed } : {}),

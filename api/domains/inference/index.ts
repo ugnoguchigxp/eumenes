@@ -59,7 +59,10 @@ export {
 	type TaskState,
 	type TaskToolResult,
 } from "./contracts/agent-task";
-export { registerInference, registerConnectionModels } from "./controller";
+export {
+	registerInference,
+	/** @public */ registerConnectionModels,
+} from "./controller";
 export {
 	/** @public */ controlMigration,
 	/** @public */ diagnosticsMigration,
@@ -90,10 +93,8 @@ export {
 	planningInference,
 	decisionInference,
 	cancellablePlanningInference,
-	backgroundInference,
 	type DecisionInference,
 	type ReviewInference,
-	type BackgroundInference,
 	type BackgroundControlInference,
 	type ControlVerificationInference,
 	agentInference,
@@ -105,10 +106,8 @@ export {
 	type OcrInference,
 } from "./service/control-inference";
 export {
-	asrInference,
 	streamsAsr,
 	speechTransport,
-	ttsInference,
 	voiceInference,
 	type AsrInference,
 	type TtsInference,

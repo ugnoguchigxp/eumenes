@@ -1,24 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { artifact, job } from "../../api/domains/video/test/sample.fixture";
+import { buildScreen } from "./screen";
 
 let directory: string;
 let bytes: Buffer;
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-video-browser-"));
-	execFileSync("bun", [
-		"build",
-		"tests/browser/video.fixture.tsx",
-		"--target=browser",
-		"--format=esm",
-		'--define=process.env={"NODE_ENV":"development"}',
-		"--outdir",
-		directory,
-	]);
+	directory = buildScreen("tests/browser/video.fixture.tsx", {
+		development: true,
+	});
 	const existing = process.env.EUMENES_TEST_EXISTING_MP4;
 	const path = existing ?? join(directory, "sample.mp4");
 	if (!existing)
@@ -71,13 +63,13 @@ test("embedded video Artifact preserves edited prompts and settings, resumes aft
 	);
 	await page.route(origin + "/fixture.css", (route) =>
 		route.fulfill({
-			path: join(directory, "video.fixture.css"),
+			path: join(directory, "fixture.css"),
 			contentType: "text/css",
 		}),
 	);
 	await page.route(origin + "/fixture.js", (route) =>
 		route.fulfill({
-			path: join(directory, "video.fixture.js"),
+			path: join(directory, "fixture.js"),
 			contentType: "text/javascript",
 		}),
 	);

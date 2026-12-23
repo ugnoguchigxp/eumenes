@@ -9,6 +9,7 @@ export const Kind = {
 	cedar: 1,
 	cherry: 2,
 	pine: 3,
+	roadsideCherry: 4,
 	maple: 5,
 	birch: 6,
 	ginkgo: 7,
@@ -46,6 +47,8 @@ export type Look = {
 	flower?: Rgb;
 	/** How much light comes through the leaves. */
 	through: number;
+	/** From below one sees the day through its flowers and leaves, if no further off than this, in metres. */
+	glows?: number;
 	bark: {
 		kind: BarkKind;
 		dark: Rgb;

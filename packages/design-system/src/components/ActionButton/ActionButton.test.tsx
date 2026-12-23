@@ -7,12 +7,6 @@ import { ActionButton } from "./ActionButton";
 
 // Mock dependencies
 vi.mock("../../../src/hooks/useMobile");
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({
-		t: (key: string) => key,
-	}),
-}));
-
 vi.mock("../../../src/components/Button/Button", () => ({
 	Button: React.forwardRef<
 		HTMLButtonElement,
@@ -71,7 +65,7 @@ vi.mock("../../../src/components/Button/Button", () => ({
 	),
 }));
 
-vi.mock("@/utils/../", () => ({
+vi.mock("../..", () => ({
 	cn: (...classes: (string | undefined)[]) => classes.filter(Boolean).join(" "),
 }));
 

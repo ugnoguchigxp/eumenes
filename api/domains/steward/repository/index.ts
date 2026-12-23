@@ -94,7 +94,7 @@ ALTER TABLE steward_unit_next RENAME TO steward_unit;
 CREATE UNIQUE INDEX steward_unit_open ON steward_unit(conversation_id, slot) WHERE state = 'open';
 CREATE INDEX steward_unit_conversation ON steward_unit(conversation_id, state);
 CREATE INDEX steward_unit_last_closed ON steward_unit(conversation_id, slot, closed_at) WHERE state <> 'open' AND closed_at IS NOT NULL;`;
-/** Opt-in only. Existing installations keep their original schema. */
+/** Adds the memory review slot without changing existing units. */
 export const memoryReviewUnitMigration = {
 	id: "steward/0015-memory-review",
 	after: ["steward/0014-local-batch-limits", "memory/0020-review"],

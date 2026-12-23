@@ -58,7 +58,7 @@ test("existing OCR and recognition artifacts upgrade without replacing published
 		const entries = store.read((db) => caps.artifactsInTransaction(db));
 		expect(
 			entries.find((e) => e.artifactId === "ocr.workspace")?.artifactRevisionId,
-		).toBe("artifact:ocr.workspace@6");
+		).toBe("artifact:ocr.workspace@7");
 		expect(
 			entries.find((e) => e.artifactId === "object-recognition.workspace")
 				?.artifactRevisionId,

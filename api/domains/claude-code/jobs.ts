@@ -4,13 +4,10 @@ import type { QueueService } from "../queue";
 import type { DecisionInference } from "../inference";
 import type { Host, Work } from "./contracts";
 import { capture, decide } from "./decision";
-import {
-	applyDecision,
-	authorityCurrent,
-	escalatePendingQuestion,
-	finish,
-} from "./lifecycle";
+import { applyDecision, escalatePendingQuestion } from "./lifecycle";
 import { read, save } from "./repository";
+import { authorityCurrent } from "./work-authority";
+import { finish } from "./work-closing";
 
 export const DECISION_JOB = "claude-code.decide";
 const payload = z.strictObject({ id: z.uuid() });

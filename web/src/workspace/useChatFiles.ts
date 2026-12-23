@@ -89,4 +89,3 @@ export function useChatFiles(client: EumenesClient, conversationId: string) {
 	}
 	return { items, add, remove, upload, clear, busy, error };
 }
-export type ChatFiles = ReturnType<typeof useChatFiles>;

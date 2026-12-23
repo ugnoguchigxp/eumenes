@@ -1,26 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { buildScreen } from "./screen";
 let directory: string;
 // In-memory client fixture and real registered UI; no HTTP server or external dots.
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-dots-ui-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/dots-messaging.fixture.tsx",
-			"--target=browser",
-			"--format=iife",
-			"--define",
-			"process.env={}",
-			"--outdir",
-			directory,
-		],
-		{ stdio: "pipe" },
-	);
+	directory = buildScreen("tests/browser/dots-messaging.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 async function open(page: Page) {
@@ -41,7 +26,7 @@ async function open(page: Page) {
 						),
 			});
 	});
-	for (const f of readdirSync(directory)) {
+	for (const f of ["fixture.css", "fixture.js"]) {
 		const content = readFileSync(join(directory, f), "utf8");
 		if (f.endsWith(".css")) await page.addStyleTag({ content });
 		if (f.endsWith(".js")) await page.addScriptTag({ content });

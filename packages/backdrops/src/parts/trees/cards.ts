@@ -63,6 +63,16 @@ function pushHex(out: CardWriter, first: number) {
 	);
 }
 
+/** Where a crown's card stands: its middle, its two sides and, square to them, the way it faces. */
+export function crownCard(s: SprayData, long: number) {
+	return {
+		middle: add(s.at, s.dir, long * 0.18),
+		right: unit(cross(s.dir, s.face)),
+		along: s.dir,
+		face: s.face,
+	};
+}
+
 /** How a card is written: with its crossed second plane or without, at what size, and folded or flat. */
 export type CardStyle = { planes: 1 | 2; size: number; flat: boolean };
 
@@ -143,7 +153,7 @@ export function writeCard(
 	}
 
 	if (placement === "crown") {
-		const center = add(s.at, s.dir, long * 0.18);
+		const { middle: center } = crownCard(s, long);
 		const planes: readonly [V, V][] = [
 			[right, s.dir],
 			[s.face, unit(add(s.dir, right, 0.25))],

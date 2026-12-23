@@ -172,6 +172,36 @@ export function sizeBudgetFindings(output: string): Finding[] {
 	});
 }
 
+/** The dead code check as `verify` and `check:guards` run it: knip's report as one line of JSON. */
+export const deadcodeCommand = [
+	"run",
+	"--silent",
+	"deadcode",
+	"--reporter",
+	"json",
+];
+
+type DeadcodeIssue = {
+	file: string;
+	files: unknown[];
+	exports: { name: string; line: number }[];
+	types: { name: string; line: number }[];
+};
+
+/** Files, exports and types nothing in production reads. A report that cannot be read is no finding: `runTool` keeps the failure. */
+export function deadcodeFindings(output: string): Finding[] {
+	const line = output.split("\n").find((text) => text.startsWith('{"issues"'));
+	if (!line) return [];
+	const { issues } = JSON.parse(line) as { issues: DeadcodeIssue[] };
+	return issues.flatMap(({ file, files, exports, types }) => [
+		...(files.length ? [{ text: `unused file: ${file}`, path: file }] : []),
+		...[...exports, ...types].map((unused) => ({
+			text: `unused export: ${file}:${unused.line} ${unused.name}`,
+			path: file,
+		})),
+	]);
+}
+
 /** `sql boundary: <domain> accesses table ...`; any other `sql boundary:` line is a repository finding. */
 export function sqlBoundaryFindings(output: string): Finding[] {
 	return output.split("\n").flatMap((line): Finding[] => {

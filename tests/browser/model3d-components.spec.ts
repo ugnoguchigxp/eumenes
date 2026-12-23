@@ -1,26 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { buildScreen } from "./screen";
 
 // No HTTP server, backend, credentials or live provider is used by this component acceptance.
 let directory: string;
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-model3d-components-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/model3d-components.fixture.tsx",
-			"--target=browser",
-			"--format=iife",
-			"--outdir",
-			directory,
-		],
-		{ stdio: "pipe" },
-	);
+	directory = buildScreen("tests/browser/model3d-components.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 

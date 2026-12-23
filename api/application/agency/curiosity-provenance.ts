@@ -145,6 +145,13 @@ export function visibleDiscoveries(
 	const live = new Set(raw.map((o) => o.ref));
 	for (;;) {
 		const before = hidden.size + excluded.size;
+		for (const observation of raw)
+			if (
+				observation.worldRelation?.workRefs.every(
+					(ref) => !live.has(ref) || excluded.has(ref),
+				)
+			)
+				excluded.add(observation.ref);
 		for (const q of journal.questions)
 			if (
 				(q.interest && stopped.has(q.interest.id)) ||

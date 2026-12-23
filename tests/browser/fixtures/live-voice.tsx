@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConversationComposer } from "../../../web/src/workspace/ConversationComposer";
 import type { WorkspaceState } from "../../../web/src/workspace/useWorkspace";
 import { LiveVoicePanel } from "../../../web/src/domains/live-voice/LiveVoicePanel";
-import { createAudioStore } from "../../../web/src/domains/audio/store";
+import { AudioProvider } from "../../../web/src/domains/audio";
 import type { useLiveVoice } from "../../../web/src/domains/live-voice/useLiveVoice";
 import { settingsFixture } from "../../../web/src/domains/settings/sections/fixture";
 import { ToolchainArtifactHost } from "../../../web/src/domains/toolchain-artifacts/ToolchainArtifactHost";
@@ -58,7 +58,6 @@ const adapters = createWebAdapterRegistry([settingsWebAdapter]);
 const cache = new QueryClient({
 	defaultOptions: { queries: { retry: false } },
 });
-const store = createAudioStore();
 function Fixture() {
 	const [active, setActive] = useState(false);
 	const [open, setOpen] = useState(false);
@@ -124,7 +123,9 @@ function Fixture() {
 			<main style={{ maxWidth: 1100, margin: "auto", padding: 12 }}>
 				<h1>音声会話 UI fixture</h1>
 				<LiveVoicePanel live={live} agentName={settings.general.agentName} />
-				<ConversationComposer state={state} store={store} />
+				<AudioProvider>
+					<ConversationComposer state={state} />
+				</AudioProvider>
 				{open && (
 					<ToolchainArtifactHost
 						client={client}

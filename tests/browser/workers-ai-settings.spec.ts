@@ -15,7 +15,6 @@ test.beforeAll(async () => {
 		apiPort,
 		webPort,
 		token: "fixture-workers-api-browser-token",
-		cacheDir: `/tmp/eumenes-workers-ui-${webPort}`,
 	});
 	await fixture.ready(
 		`http://127.0.0.1:${webPort}/test-fixtures/workers-ai.html`,

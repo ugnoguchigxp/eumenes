@@ -1,7 +1,7 @@
 import { publicUrl } from "./public-url";
 import { z } from "zod";
 import { utcDateTime } from "../../../infrastructure/iso-date-time";
-import { bytes, hash } from "./index";
+import { bytes, hash } from "./digest";
 export type JsonSchema = Record<string, unknown>;
 export const jsonSchema = z.record(z.string(), z.unknown());
 export const requirementId = z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/);

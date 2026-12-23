@@ -2,32 +2,19 @@
 	"name": "@eumenes/design-system",
 	"version": "0.1.0",
 	"type": "module",
-	"main": "dist/index.js",
-	"module": "dist/index.mjs",
-	"types": "dist/index.d.ts",
 	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.mjs",
-			"require": "./dist/index.js"
-		},
+		".": "./src/index.ts",
 		"./styles": {
 			"types": "./src/styles.d.ts",
-			"default": "./dist/design-system.css"
+			"default": "./src/styles/index.css"
 		},
-		"./markdown": {
-			"types": "./dist/markdown.d.ts",
-			"import": "./dist/markdown.mjs",
-			"require": "./dist/markdown.js"
-		}
+		"./markdown": "./src/markdown.ts"
 	},
 	"files": [
-		"dist",
 		"src",
 		"LICENSE"
 	],
 	"scripts": {
-		"build": "bun check -p tsconfig.build.json && vite build",
 		"typecheck": "bun check",
 		"test": "bun test --environment=jsdom --parallel --preload ./setupTests.ts",
 		"test:coverage": "bun run test --coverage"
@@ -54,7 +41,6 @@
 		"@platejs/toggle": "53.0.0",
 		"@radix-ui/react-collapsible": "^1.1.12",
 		"@radix-ui/react-dialog": "^1.1.15",
-		"@radix-ui/react-direction": "^1.1.1",
 		"@radix-ui/react-popover": "^1.1.15",
 		"@radix-ui/react-select": "^2.2.6",
 		"@radix-ui/react-slot": "^1.2.4",
@@ -73,13 +59,10 @@
 		"recharts": "3.10.1",
 		"remark-gfm": "4.0.1",
 		"remark-math": "6.0.0",
-		"sonner": "^2.0.7",
 		"tailwind-merge": "^3.4.0",
 		"tailwindcss": "^4.1.17"
 	},
 	"devDependencies": {
-		"@microsoft/api-extractor": "7.59.4",
-		"@tailwindcss/vite": "4.1.17",
 		"@testing-library/dom": "^10.4.1",
 		"@testing-library/jest-dom": "^6.9.1",
 		"@testing-library/react": "^16.3.0",
@@ -89,17 +72,10 @@
 		"@types/node": "^24.10.2",
 		"@types/react": "^19.2.8",
 		"@types/react-dom": "^19.2.3",
-		"@typescript/typescript6": "6.0.2",
-		"@vitejs/plugin-react": "6.0.2",
-		"i18next": "^25.0.0",
 		"jsdom": "^27.3.0",
 		"react": "^19.2.3",
 		"react-dom": "^19.2.3",
-		"react-i18next": "^16.0.0",
-		"tailwindcss-animate": "^1.0.7",
-		"typescript": "7.0.2",
-		"vite": "8.4.4",
-		"vite-plugin-dts": "5.1.2"
+		"typescript": "7.0.2"
 	},
 	"sideEffects": [
 		"**/*.css"

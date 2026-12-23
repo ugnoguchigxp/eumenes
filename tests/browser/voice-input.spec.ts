@@ -6,7 +6,6 @@ import { createClient } from "../../client";
 import { createFixture } from "./fixture";
 
 test.use({
-	launchOptions: { args: ["--mute-audio"] },
 	screenshot: "only-on-failure",
 });
 const fixture = createFixture();

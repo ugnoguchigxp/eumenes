@@ -7,11 +7,11 @@ import {
 } from "eumenes-agency/agenda";
 import { getLogger } from "../../infrastructure/logger";
 import { toErrorCode } from "../../infrastructure/error-code";
-import { wordsOf } from "./always-on-feed";
 import { overlap, unitsOf } from "./always-on-recall";
 import { agendaClock, agendaReady, type AgendaScope } from "./always-on-scope";
 import { think } from "./always-on-thoughts";
 import type { AgencyHostDeps } from "./host-types";
+import { wordsOf } from "./always-on-words";
 
 const log = getLogger("agency");
 

@@ -185,7 +185,10 @@ test("the walk's section has rows for the country and how one goes, and resets t
 		"山",
 		"サイバーパンク",
 		"スチームパンク",
+		"宇宙ステーション",
 	]);
+	fireEvent.click(screen.getByRole("radio", { name: "宇宙ステーション" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "spacestation" });
 	fireEvent.click(screen.getByRole("radio", { name: "スチームパンク" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "steampunk" });
 	fireEvent.click(screen.getByRole("radio", { name: "サイバーパンク" }));

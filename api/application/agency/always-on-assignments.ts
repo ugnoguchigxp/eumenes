@@ -7,7 +7,6 @@ import {
 	requireAssignmentUser,
 	assignmentVersion,
 } from "./assignment-references";
-import { workRoot } from "./always-on-flow";
 import {
 	ASSIGNMENT_ACTIONS,
 	saveDevelopmentCorrection,
@@ -17,6 +16,7 @@ import {
 import type { AgendaScope } from "./always-on-scope";
 import { GOAL_ASSIGNEE, goalForItem } from "./goal-assignments";
 import type { AgencyHostDeps } from "./host-types";
+import { workRoot } from "./work-observation";
 
 /** The conversation's `delegate`: an operation on work already handed over comes through it too. */
 const DELEGATE = "delegate";

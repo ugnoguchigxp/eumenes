@@ -113,4 +113,3 @@ export function createHalfSky(
 		},
 	};
 }
-export type HalfSky = ReturnType<typeof createHalfSky>;

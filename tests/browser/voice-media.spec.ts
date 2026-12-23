@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createFixture } from "./fixture";
+import { launchArgs } from "./launch-args";
 
 /**
  * Fixture-level browser check of the real capture path: Chromium's fake media
@@ -22,6 +23,7 @@ test.use({
 	permissions: ["microphone"],
 	launchOptions: {
 		args: [
+			...launchArgs,
 			"--use-fake-ui-for-media-stream",
 			"--use-fake-device-for-media-stream",
 			`--use-file-for-fake-audio-capture=${SPEECH_WAV}`,

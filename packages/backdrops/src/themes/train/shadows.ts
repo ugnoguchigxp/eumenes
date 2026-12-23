@@ -41,4 +41,3 @@ export function createTrainShadows(
 		dispose: shadows.dispose,
 	};
 }
-export type TrainShadows = ReturnType<typeof createTrainShadows>;

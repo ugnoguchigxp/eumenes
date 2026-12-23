@@ -192,7 +192,8 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 			const tz = there.z + tSide[1] * aim - eye[2];
 			const ty = there.y + gait.eye - 0.25 - eye[1];
 			const aimYaw = Math.atan2(tz, tx);
-			const aimPitch = Math.atan2(ty, Math.hypot(tx, tz)) - 0.03 + way.lift;
+			const aimPitch =
+				Math.atan2(ty, Math.hypot(tx, tz)) - 0.03 + way.liftAt(walked);
 			const settle =
 				still || Number.isNaN(yaw) ? 1 : 1 - Math.exp(-seconds / 0.9);
 			yaw = Number.isNaN(yaw) ? aimYaw : yaw + wrap(aimYaw - yaw) * settle;
@@ -235,7 +236,6 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 		},
 	};
 }
-export type Walker = ReturnType<typeof createWalker>;
 /** What the figure that walks ahead has to know of the walker's going. */
 export type CompanionGait = Pick<
 	Pose,

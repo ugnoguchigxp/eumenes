@@ -159,19 +159,6 @@ export function insertJob(
 	);
 	return getJob(db, job.id) as JobRecord;
 }
-export function candidates(
-	db: Database,
-	now: number,
-	limit: number,
-): JobRecord[] {
-	return (
-		db
-			.query(
-				`SELECT ${columns} FROM queue_jobs WHERE state IN ('queued','retry_wait') AND available_at_ms <= ? ORDER BY CASE lane WHEN 'interactive' THEN 0 ELSE 1 END, available_at_ms, created_seq LIMIT ?`,
-			)
-			.all(now, limit) as Row[]
-	).map(map);
-}
 const LANE_RANK = "CASE lane WHEN 'interactive' THEN 0 ELSE 1 END";
 export interface CandidateCursor {
 	laneRank: number;
@@ -185,7 +172,7 @@ export function cursorOf(job: JobRecord): CandidateCursor {
 		createdSeq: job.createdSeq,
 	};
 }
-/** Keyset page of `candidates`: same order, strictly after `after`. */
+/** Keyset page of the runnable jobs, interactive first and then the oldest, strictly after `after`. */
 export function candidatesAfter(
 	db: Database,
 	now: number,

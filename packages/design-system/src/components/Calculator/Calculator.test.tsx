@@ -3,13 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "bun:test";
 import { Calculator } from "./Calculator";
 
-// Mock react-i18next
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({
-		t: (key: string) => key,
-	}),
-}));
-
 describe("電卓", () => {
 	const user = userEvent.setup();
 

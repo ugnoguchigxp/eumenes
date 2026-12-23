@@ -4,8 +4,7 @@ import { canSendChat } from "./chat-send";
 import { lazy, Suspense, useState } from "react";
 import { ChatImageInput } from "./ChatImageInput";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { useStore } from "zustand";
-import type { AudioStore } from "../domains/audio";
+import { useAudioLevel, useAudioStatus } from "../domains/audio";
 import { Button, Spinner, Textarea } from "../design-system";
 import { describeError } from "../errorMessages";
 import type { StewardActivity } from "../../../api/domains/steward/contracts";
@@ -77,8 +76,8 @@ function StewardNode({
 	);
 }
 
-function MicLevelMeter({ store }: { store: AudioStore }) {
-	const level = useStore(store, (state) => state.level);
+function MicLevelMeter() {
+	const level = useAudioLevel();
 	return (
 		<meter
 			className="level"
@@ -125,12 +124,10 @@ function ProjectReceiptControls({
 }
 export function ConversationComposer({
 	state,
-	store,
 	videoNotice,
 	videoBusy = false,
 }: {
 	state: WorkspaceState;
-	store: AudioStore;
 	videoNotice?: string;
 	videoBusy?: boolean;
 }) {
@@ -157,7 +154,7 @@ export function ConversationComposer({
 			: addresseeStatus === "error"
 				? "未確認"
 				: ((isSpecialist ? session?.agentLabel : undefined) ?? addressee.label);
-	const inputPhase = useStore(store, (audio) => audio.inputPhase);
+	const { inputPhase } = useAudioStatus();
 	const starting = voice.active && inputPhase === "starting";
 	const route = [
 		{
@@ -352,7 +349,7 @@ export function ConversationComposer({
 								)}
 							</svg>
 						</Button>
-						<MicLevelMeter store={store} />
+						<MicLevelMeter />
 						{!editing && <LiveComposerControls state={state} />}
 					</div>
 					{!editing && (submit.waiting || submit.unknown) ? (

@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { configureLogging } from "../../../infrastructure/logger";
 import type { RememberExplicitInput } from "../contracts/immediate";
-import type { MemoryRecallInput } from "..";
 import { settingsSchema } from "../contracts";
 import { setupMemory, type MemoryHarness } from "./memory.fixture";
+import type { MemoryRecallInput } from "../contracts/recall";
 
 const open: MemoryHarness[] = [];
 afterEach(async () => {

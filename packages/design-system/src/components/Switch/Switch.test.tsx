@@ -40,7 +40,7 @@ vi.mock("@radix-ui/react-switch", async () => {
 });
 
 // Mock the cn utility
-vi.mock("@/utils/cn", () => ({
+vi.mock("../../utils/cn", () => ({
 	cn: (...classes: (string | undefined)[]) => classes.filter(Boolean).join(" "),
 }));
 

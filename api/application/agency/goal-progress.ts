@@ -36,7 +36,6 @@ import { createGoalRecovery, openJob, scheduled } from "./goal-recovery";
 import {
 	createGoalReceipts,
 	goalHasParkedWork,
-	goalTerminal,
 	slotTurnByPriority,
 } from "./goal-receipts";
 import {
@@ -65,8 +64,7 @@ import {
 	type Payload,
 	type CheckOutcome,
 } from "./goal-advance-handler";
-
-export { GOAL_ADVANCE_KIND } from "./goal-advance-handler";
+import { goalTerminal } from "./goal-phase";
 
 const log = getLogger("agency");
 

@@ -1,4 +1,4 @@
-export { deliveryAvatarCue, type AvatarCue } from "./contracts";
+export { type AvatarCue } from "./contracts";
 export {
 	GLB_YAW_MAX,
 	defaultAvatarView,
@@ -12,12 +12,7 @@ export {
 	frameGlbFigure,
 	type GlbFigure,
 } from "./framing";
-export {
-	createRibbons,
-	ribbonStrengths,
-	type RibbonStrength,
-	type Ribbons,
-} from "./ribbons";
+export { createRibbons, type RibbonStrength, type Ribbons } from "./ribbons";
 export { drawingRatio } from "@eumenes/backdrops/parts/pixels";
 export {
 	createSpace,
@@ -36,9 +31,6 @@ export {
 	defaultWalkChoice,
 	walkLands,
 	walkPaces,
-	walkSeasons,
-	walkTimes,
-	walkWeathers,
 	type Walk,
 	type WalkChoice,
 	type WalkLand,
@@ -102,10 +94,7 @@ export const avatarThemes = [
 	"flight",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
-export {
-	visions as avatarVisions,
-	type Vision as AvatarVision,
-} from "@eumenes/backdrops/parts/vision/kinds";
+export { type Vision as AvatarVision } from "@eumenes/backdrops/parts/vision/kinds";
 export const loadGlbMotions = () => import("./glb/motion");
 export type { AvatarGait } from "./glb/gait";
 

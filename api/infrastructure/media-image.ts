@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import * as bmp from "bmp-ts";
+import { encodeBmp } from "./bmp";
 import { readBounded } from "./bounded-read";
 export type MediaImage = {
 	mime: "image/png" | "image/jpeg" | "image/bmp";
@@ -114,14 +114,7 @@ export async function imageForInput(
 		height = raw.info.height;
 		if (width * height * 3 + 54 > maxBytes)
 			throw new Error("ocr_correction_image_too_large");
-		const abgr = Buffer.alloc(width * height * 4);
-		for (let i = 0, j = 0; j < abgr.length; i += raw.info.channels, j += 4) {
-			abgr[j] = 255;
-			abgr[j + 1] = raw.data[i + 2]!;
-			abgr[j + 2] = raw.data[i + 1]!;
-			abgr[j + 3] = raw.data[i]!;
-		}
-		converted = bmp.encode({ data: abgr, width, height, bitPP: 24 }).data;
+		converted = encodeBmp(raw.data, width, height, raw.info.channels);
 	} else {
 		let result = await (
 			mime === "image/png"

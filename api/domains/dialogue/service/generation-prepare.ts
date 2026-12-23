@@ -659,6 +659,12 @@ export function createPrepare(
 				trigger: triggerOf(current, pending, noticeText, hostNote, notAdopted),
 				...(agent ? { agent } : {}),
 				memoryItemIds: prefix.memoryItemIds,
+				...(prefix.reviewedMemory
+					? {
+							reviewedMemoryPeerIds: prefix.reviewedMemory.peerIds,
+							reviewedMemoryRefs: prefix.reviewedMemory.refs,
+						}
+					: {}),
 				cut: placed.reason,
 				inputRevision: prefix.cut?.revision ?? 0,
 				offers,

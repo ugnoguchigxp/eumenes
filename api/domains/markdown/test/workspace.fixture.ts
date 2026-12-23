@@ -4,18 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import {
-	createMarkdown,
-	migrations,
-	type ArchivePort,
-	type EditorDocument,
-} from "..";
+import { createMarkdown, migrations, type ArchivePort } from "..";
 import {
 	ArchiveFailure,
 	type ArchiveSave,
 	type ArchivedDocument,
 } from "../contracts";
 import { archiveDigest } from "../service/archive-content";
+import type { EditorDocument } from "../contracts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

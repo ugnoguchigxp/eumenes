@@ -16,12 +16,6 @@ export {
 } from "./repository/plans";
 export type {
 	EvidenceExclusion,
-	EvidenceInput,
-	PlanEvidence,
 	PlanItem,
-	PlanKind,
-	PlanState,
-	QuestionEntry,
-	QuestionState,
+	/** @public */ PlanKind,
 } from "./contracts/plans";
-export type { PlanQuery } from "./service/plans";

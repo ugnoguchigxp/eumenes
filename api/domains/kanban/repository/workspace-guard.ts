@@ -149,19 +149,6 @@ export function beginWorkspaceReleaseInTransaction(
 			.changes === 1
 	);
 }
-export function markWorkspaceUnknownInTransaction(
-	tx: Database,
-	guard: WorkspaceGuard,
-): boolean {
-	return (
-		tx
-			.query(
-				"UPDATE kanban_workspace_guards SET state='unknown' WHERE workspace_ref=? AND owner_ref=? AND executor_id=? AND epoch=? AND state='held'",
-			)
-			.run(guard.workspaceRef, guard.ownerRef, guard.executorId, guard.epoch)
-			.changes === 1
-	);
-}
 export function finishWorkspaceReleaseInTransaction(
 	tx: Database,
 	guard: WorkspaceGuard,

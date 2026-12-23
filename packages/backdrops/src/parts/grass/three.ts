@@ -370,4 +370,3 @@ export function createGrass({
 		},
 	};
 }
-export type Grass = ReturnType<typeof createGrass>;

@@ -1,9 +1,9 @@
 import { common } from "../climate/glsl";
 import { SPUR, TWIG } from "./mesh";
-import { comes } from "./nearness";
+import { close, comes } from "./nearness";
 import { ATLAS_COLS, ATLAS_ROWS, SIDE } from "./sprays";
 
-const num = (n: number) => n.toFixed(4);
+export const num = (n: number) => n.toFixed(4);
 
 export const SPECIES_TEX_W = 16;
 export const SPECIES_TEX_H = 12;
@@ -17,14 +17,15 @@ export const IMPOSTOR_CELL_H = IMPOSTOR_H / IMPOSTOR_ROWS;
 export const IMPOSTOR_PAD = 4;
 
 /** Shared helpers reading per-model parameters from uSpeciesData (16 x 12 RGBA32F). */
-const speciesGlsl = /* glsl */ `
+export const speciesGlsl = /* glsl */ `
 uniform highp sampler2D uSpeciesData;
 vec4 spRow(float m, int row) {
 	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
 }
 `;
 
-const treeCommonVert = /* glsl */ `
+/** Where a tree's parts stand, after `uClock`. */
+export const treeVert = /* glsl */ `
 attribute vec4 aPart;
 attribute vec4 aStem;
 #ifndef IMPOSTOR
@@ -33,10 +34,11 @@ attribute vec4 aLook;
 #else
 uniform float uModelId;
 #endif
-uniform float uClock;
 ${speciesGlsl}
 float own(float n) {
-	return fract(sin(n * 12.9898) * 43758.5453);
+	// (Worked out again in ./close.ts: nothing here may hang on the last digits.)
+	float p = fract(n * 0.1031);
+	return fract(p * (p + 33.33));
 }
 vec3 swaying(vec3 at, float seed) {
 	float reach = length(at.xz) + 0.22 * max(at.y - 1.5, 0.0);
@@ -61,6 +63,21 @@ vec3 rotY(vec3 v, float turn) {
 	float c = cos(turn);
 	float s = sin(turn);
 	return vec3(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
+}
+`;
+const treeCommonVert = `uniform float uClock;\n${treeVert}`;
+
+/** Where the solid sprigs are (./nearness.ts): how far off a card's branch is, and how far into their reach. */
+export const closeGlsl = /* glsl */ `
+uniform vec3 uCloseFrom;
+uniform float uCloseReach;
+float closeTo(vec3 branch, vec4 tree, vec4 look) {
+	vec3 st;
+	vec3 at = rotY(varyPoint(branch, look.y, st), look.x) * tree.w + tree.xyz;
+	return distance((modelMatrix * vec4(at, 1.0)).xyz, uCloseFrom);
+}
+float withinReach(float far, float seed) {
+	return uCloseReach - ${num(close.spread)} * fract(seed * 53.3) - far;
 }
 `;
 
@@ -112,6 +129,58 @@ vec3 leafColour(float modelId, float turned, float treeVar, float due, float min
 	}
 	float warm = (fract(mine * 11.0) - 0.5) * 0.16 + (treeVar - 0.5) * 0.14;
 	return colour * vec3(1.0 + warm, 1.0 + warm * 0.25, 1.0 - warm * 0.7);
+}
+`;
+
+/**
+ * Who stands under a cherry sees the day through its petals, and less of it through its leaves: what their
+ * shaded side is lit by besides, within `glows` metres of the eye. Beyond that a crown's shaded side stays
+ * dark. (`light`: the picture's own.)
+ */
+const LEAF_GLOW = num(0.5);
+const dayGlow = /* glsl */ `
+vec3 dayThrough(float glows, float dist, float wrap, float light) {
+	float under = (1.0 - smoothstep(0.5 * glows, glows, dist)) * (1.0 - wrap) * mix(0.16, 1.15, light * light);
+	return (uSkyAmbient * 0.35 + uSunColour * uSunStrength * 0.42) * under;
+}
+`;
+
+/** What a card and the solid sprig in its place are both lit by. */
+export const sprayColourFn = /* glsl */ `
+${leafColorFn}
+${dayGlow}
+/** \`pic\` as on a tile: light, when it falls, twig, leaf. \`tree\`: turned (under 0 a flower), its own warmth, shade, model. */
+vec3 sprayColour(vec4 pic, float due, vec3 n, vec3 view, float dist, float lit, vec4 tree) {
+	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
+	float ndl = dot(n, uSunDir);
+	float wrap = max((ndl + 0.46) / 1.46, 0.0);
+	float sun = wrap * uSunStrength * mix(0.16, 1.0, lit);
+	float shade = 0.28 + 0.72 * lit;
+	bool flower = tree.x < 0.0;
+	vec3 baseCol = flower ? spRow(tree.w, 6).rgb : leafColour(tree.w, tree.x, tree.y, due, pic.g);
+	vec3 light = sky * shade + uSunColour * sun;
+	if (flower) {
+		// Calibrated sakura exposure: pale pink-white sunlit tops, warm blush-pink shaded valleys.
+		baseCol *= mix(vec3(0.76, 0.54, 0.62), vec3(1.0, 0.94, 0.96), smoothstep(0.24, 0.82, pic.r));
+		vec3 even = mix(sky, vec3(dot(sky, vec3(0.3, 0.59, 0.11))), 0.5);
+		light = even * (0.58 + 0.34 * lit) + uSunColour * (sun * 0.46 + uSunStrength * 0.04);
+	} else {
+		baseCol *= 0.42 + 0.74 * pic.r;
+	}
+	light += dayThrough(spRow(tree.w, 10).w, dist, wrap, pic.r) * (flower ? 1.0 : ${LEAF_GLOW});
+	baseCol *= tree.z;
+	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
+	float through = spRow(tree.w, 1).w;
+	vec3 backDir = normalize(uSunDir + n * 0.35);
+	float back = max(dot(view, -backDir), 0.0);
+	float sss = through * uSunStrength * (0.14 + 0.72 * back * back * back) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
+	baseCol = baseCol * light + baseCol * uSunColour * vec3(1.12, 1.06, 0.68) * sss;
+	vec3 wood = spRow(tree.w, 9).rgb * 0.7 * (sky * shade + uSunColour * sun * 0.75);
+	float snow = smoothstep(0.3, 0.8, n.y * 0.55 + pic.r * 0.35 + 0.3 * lit - 0.12) * uCover;
+	vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.9);
+	baseCol = mix(baseCol, white, snow * 0.9);
+	wood = mix(wood, white, snow * 0.45);
+	return mix(wood, baseCol, pic.a / max(max(pic.a, pic.b), 0.001));
 }
 `;
 
@@ -253,6 +322,7 @@ void main() {
 /** Alpha-to-coverage foliage surface with V-folded tight cutout cards and Castaño mipmaps. */
 export const foliageVertex = /* glsl */ `
 ${treeCommonVert}
+${closeGlsl}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -292,8 +362,13 @@ void main() {
 	if (aPart.x > 1.5) {
 		float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
 		seen = ${comingIn(comes.crossed)};
-		if (seen <= 0.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 	}
+	// A solid sprig stands in its place (only these models have any).
+	if (uCloseReach > 0.0 && spRow(look.w, 10).z > 0.5) {
+		float into = withinReach(closeTo(from, tree, look), aPart.w);
+		seen *= 1.0 - clamp((into - ${num(close.comes)}) / ${num(close.goes)}, 0.0, 1.0);
+	}
+	if (seen <= 0.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 	// What is the same all over a card is worked out here, not for each of its pixels.
 	vPart = vec4(seen, aPart.y, mix(pow(aPart.z, 0.7), 1.0, 0.55 * vSpray.z), aPart.w);
 }
@@ -304,7 +379,7 @@ ${common}
 ${speciesGlsl}
 ${spraySampling}
 ${dissolving}
-${leafColorFn}
+${sprayColourFn}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -329,40 +404,14 @@ void main() {
 	float dist = length(toEye);
 	vec3 view = toEye / max(dist, 0.001);
 	vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-	alpha *= smoothstep(0.06, 0.18, abs(dot(face, view)));
+	// Seen along its plane a card is but a streak. Close by, its other plane has the whole of the spray.
+	float edge = spRow(vModel, 10).z * (1.0 - smoothstep(14.0, 22.0, dist));
+	alpha *= smoothstep(mix(0.06, 0.2, edge), mix(0.18, 0.5, edge), abs(dot(face, view)));
 	if (vPart.x < 0.999) alpha = dissolved(alpha * vPart.x, vec3(vUv, vPart.w));
 	if (alpha < 0.14) discard;
-	vec3 n = normalize(vNormal);
-	float lit = vPart.z;
-	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-	float ndl = dot(n, uSunDir);
-	float wrap = max((ndl + 0.46) / 1.46, 0.0);
-	float sun = wrap * uSunStrength * mix(0.16, 1.0, lit);
-	float shade = 0.28 + 0.72 * lit;
-	bool flower = vSpray.w < 0.0;
-	vec3 baseCol = flower ? spRow(vModel, 6).rgb : leafColour(vModel, vSpray.w, vSpray.y, due, pic.g);
-	vec3 light = sky * shade + uSunColour * sun;
-	if (flower) {
-		// Calibrated sakura exposure: pale pink-white sunlit tops, warm blush-pink shaded valleys.
-		baseCol *= mix(vec3(0.76, 0.54, 0.62), vec3(1.0, 0.94, 0.96), smoothstep(0.24, 0.82, pic.r));
-		vec3 even = mix(sky, vec3(dot(sky, vec3(0.3, 0.59, 0.11))), 0.5);
-		light = even * (0.58 + 0.34 * lit) + uSunColour * (sun * 0.46 + uSunStrength * 0.04);
-	} else {
-		baseCol *= 0.42 + 0.74 * pic.r;
-	}
-	baseCol *= vShade;
-	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
-	float through = spRow(vModel, 1).w;
-	vec3 backDir = normalize(uSunDir + n * 0.35);
-	float back = max(dot(view, -backDir), 0.0);
-	float sss = through * uSunStrength * (0.14 + 0.72 * back * back * back) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
-	baseCol = baseCol * light + baseCol * uSunColour * vec3(1.12, 1.06, 0.68) * sss;
-	vec3 wood = spRow(vModel, 9).rgb * 0.7 * (sky * shade + uSunColour * sun * 0.75);
-	float snow = smoothstep(0.3, 0.8, n.y * 0.55 + pic.r * 0.35 + 0.3 * lit - 0.12) * uCover;
-	vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.9);
-	baseCol = mix(baseCol, white, snow * 0.9);
-	wood = mix(wood, white, snow * 0.45);
-	vec3 colour = mix(wood, baseCol, leaf / max(max(leaf, twig), 0.001));
+	vec3 colour = sprayColour(
+		vec4(pic.rg, twig, leaf), due, normalize(vNormal), view, dist, vPart.z, vec4(vSpray.w, vSpray.y, vShade, vModel)
+	);
 	gl_FragColor = vec4(fogged(colour, dist, view), alpha);
 }
 `;
@@ -503,6 +552,9 @@ attribute vec4 aKind;
 uniform vec4 uFrames[MODELS];
 uniform float uCardNear;
 uniform vec4 uHole;
+${speciesGlsl}
+// Up to how far off its crown glows, and how much.
+varying vec2 vGlow;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
@@ -542,14 +594,17 @@ void main() {
 	vWarm = (fract(sin(aKind.y * 7.233) * 9127.31) - 0.5) * 0.14;
 	vTurn = turn;
 	vModel = m;
+	vGlow = vec2(spRow(m, 10).w, mix(${LEAF_GLOW}, 1.0, spRow(m, 0).w));
 	gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
 
 export const cardFragment = /* glsl */ `
 ${common}
+${dayGlow}
 uniform sampler2D uSheet;
 uniform sampler2D uSheetNormal;
+varying vec2 vGlow;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying float vShade;
@@ -580,6 +635,7 @@ void main() {
 	float sun = (isLeaf ? max((ndl + 0.4) / 1.4, 0.0) : max(ndl, 0.0)) * uSunStrength * mix(0.28, 1.0, lit);
 	float shade = isLeaf ? (0.38 + 0.62 * lit) : (0.76 + 0.28 * lit);
 	vec3 light = sky * shade + uSunColour * sun;
+	if (isLeaf) light += vGlow.y * dayThrough(vGlow.x, dist, max((ndl + 0.46) / 1.46, 0.0), 0.6);
 	vec3 colour = baseCol * vShade * light;
 	if (isLeaf) {
 		float snow = smoothstep(0.32, 0.78, n.y * 0.6 + 0.3 * lit) * uCover;

@@ -1,7 +1,6 @@
 import { afterEach, expect, expectTypeOf, test } from "bun:test";
 import {
 	agentInference,
-	backgroundInference,
 	cancellablePlanningInference,
 	decisionInference,
 	dialogueInference,
@@ -53,7 +52,6 @@ test("the host supplies complete views without exposing speech or shutdown to pl
 		agent,
 		dialogue,
 		http,
-		backgroundInference(inference),
 		decisionInference(inference),
 		cancellablePlanningInference(inference),
 	]) {

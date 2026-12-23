@@ -111,11 +111,20 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 		const show = async (
 			next: Parameters<typeof window.ribbonScene>[0],
 			name: string,
+			/** Another picture has to come of it: until what it needs is made, the one before it stays. */
+			other = false,
 		) => {
+			const old = await stage.screenshot();
 			await page.evaluate((next) => window.ribbonScene(next), {
 				interactive: false,
 				...next,
 			});
+			if (other)
+				await expect
+					.poll(async () => difference(old, await stage.screenshot()), {
+						timeout: 20_000,
+					})
+					.toBeGreaterThan(0.5);
 			/** Once two pictures in a row are the same: a still scene has settled. */
 			let last = await stage.screenshot();
 			await expect
@@ -152,13 +161,21 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				"pixel",
 				"voxel",
 			] as const) {
-				const picture = await show({ theme, vision }, `${theme}-${vision}`);
+				const picture = await show(
+					{ theme, vision },
+					`${theme}-${vision}`,
+					// Without a theme nothing is there to burn.
+					theme !== "none" || vision !== "flame",
+				);
 				if (theme === "none" && vision === "flame") {
 					// Nothing is there to burn.
 					expect(await difference(plain, picture)).toBeLessThan(0.001);
 					continue;
 				}
-				expect(await difference(plain, picture), vision).toBeGreaterThan(1);
+				// Dots and cubes keep the colours, the others do not.
+				expect(await difference(plain, picture), vision).toBeGreaterThan(
+					vision === "pixel" || vision === "voxel" ? 1 : 5,
+				);
 				for (const other of Object.values(seen))
 					expect(await difference(other!, picture), vision).toBeGreaterThan(1);
 				seen[vision] = picture;
@@ -174,7 +191,10 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				const usual = await colours(plain);
 				for (const vision of ["pixel", "voxel"])
 					for (const [i, mean] of (await colours(seen[vision]!)).entries())
-						expect(Math.abs(mean - usual[i]!), vision).toBeLessThan(12);
+						// Seen a little from above, more of the cubes' light apron lies there.
+						expect(Math.abs(mean - usual[i]!), vision).toBeLessThan(
+							vision === "voxel" ? 20 : 12,
+						);
 			}
 			if (seen.flame) {
 				const flame = await colours(seen.flame, true);

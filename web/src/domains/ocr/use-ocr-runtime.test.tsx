@@ -57,12 +57,6 @@ function setup(options: { records?: unknown[]; failRecords?: boolean } = {}) {
 			nextCursor: null,
 			preference: { preferredId: null, revision: 0 },
 		})),
-		ocrQr: vi.fn(async () => null),
-		ocrQrCreate: vi.fn(async () => ({
-			id: "qr",
-			state: "completed",
-			items: [],
-		})),
 		ocrContent: vi.fn(async () => new Blob(["x"], { type: "image/png" })),
 		configureOcrConnection: vi.fn(async () => connection),
 		ocrIncorporate: vi.fn(async () => ({})),

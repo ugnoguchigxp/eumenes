@@ -1,29 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { build } from "vite";
-import react from "@vitejs/plugin-react";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-test.use({ launchOptions: { args: ["--mute-audio"] } });
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { buildScreen } from "./screen";
 let directory: string;
-test.beforeAll(async () => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-run-speech-"));
-	await build({
-		configFile: false,
-		plugins: [react()],
-		logLevel: "error",
-		define: { "process.env.NODE_ENV": JSON.stringify("production") },
-		build: {
-			outDir: directory,
-			emptyOutDir: true,
-			lib: {
-				entry: resolve("tests/browser/run-speech.fixture.tsx"),
-				name: "RunSpeechFixture",
-				formats: ["iife"],
-				fileName: () => "run-speech.fixture.js",
-			},
-		},
-	});
+test.beforeAll(() => {
+	directory = buildScreen("tests/browser/run-speech.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 test.beforeEach(async ({ page }) => {
@@ -35,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 	);
 	await page.goto("http://127.0.0.1:18709/fixture");
 	await page.addScriptTag({
-		content: readFileSync(join(directory, "run-speech.fixture.js"), "utf8"),
+		content: readFileSync(join(directory, "fixture.js"), "utf8"),
 	});
 	await page.getByRole("button", { name: "開始" }).click();
 	await expect

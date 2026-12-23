@@ -83,7 +83,7 @@ export function createGlowPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 	}
 
 	return {
-		render({ scene, camera }: AvatarShaderRenderArgs, _root: Object3D) {
+		render({ scene, camera }: AvatarShaderRenderArgs) {
 			renderer.getDrawingBufferSize(size);
 			const { figure, glow } = picturesOf(
 				size.x,
@@ -124,26 +124,33 @@ export function createGlowPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 	};
 }
 
-/** As it is, over what is there; where nothing is, nothing is laid. */
+/**
+ * Over what is there. Shadows and lights have no depth, and so no dots: they are laid as they
+ * were drawn, but not right beside what has, whose own soft rim would show.
+ */
 const laid = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D uFigure;
+uniform sampler2D uDrawn;
+uniform sampler2D uDepth;
 void main() {
 	gl_FragColor = texture2D(uFigure, vUv);
+	if (gl_FragColor.a > 0.0) return;
+	vec2 texel = 1.5 / vec2(textureSize(uDepth, 0));
+	float least = 1.0;
+	for (int i = 0; i < 9; i++) least = min(least, texture2D(uDepth, vUv + vec2(i % 3 - 1, i / 3 - 1) * texel).r);
+	if (least >= 0.9999999) gl_FragColor = texture2D(uDrawn, vUv);
 }
 `;
-/** The edge of a cube, in metres: the figure stands about a hundred of them high. */
-const cube = 1 / 72;
 /** From how large a step in depth on there is an outline, in metres. */
 const step = 0.03;
 
-/** Draws the figure apart, and lays it over what is there anew, in dots or in cubes. */
-export function createBlocksPost(
-	renderer: AvatarShaderRenderArgs["renderer"],
-	vision: "pixel" | "voxel",
-) {
+/** Draws the figure apart, and lays it over what is there anew, in dots. */
+export function createDotsPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 	const uniforms = {
 		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
+		uDrawn: { value: null as WebGLRenderTarget["texture"] | null },
+		uDepth: { value: null as WebGLRenderTarget["depthTexture"] },
 	};
 	const boards = createBoards(renderer, uniforms);
 	const pass = createVisionPass(renderer, true);
@@ -188,12 +195,14 @@ export function createBlocksPost(
 				.getWorldPosition(place)
 				.sub(camera.getWorldPosition(eye))
 				.dot(camera.getWorldDirection(ahead));
-			uniforms.uFigure.value = pass.paint(vision, figure, {
+			uniforms.uFigure.value = pass.paint("pixel", figure, {
 				camera: camera as VisionView["camera"],
 				clock: 0,
 				pixels: renderer.getPixelRatio(),
-				figure: { cube, keen: (0.1 * away) / step, middle: away },
+				figure: { keen: (0.1 * away) / step },
 			}).texture;
+			uniforms.uDrawn.value = figure.texture;
+			uniforms.uDepth.value = figure.depthTexture;
 			renderer.setRenderTarget(target);
 			if (autoClear) renderer.clear(true, true, false);
 			boards.draw(laid, target, !autoClear);

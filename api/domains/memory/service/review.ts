@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { PROFILE_SCOPE } from "../contracts";
 import {
+	releaseReviewVersion,
 	reviewRecords,
 	revokeReviewSources,
 	type Pair,
@@ -9,6 +10,8 @@ import {
 import { readInitiativeChanges } from "./initiative";
 import {
 	hash,
+	pairKey,
+	valid,
 	presentation,
 	rankReviewCandidates,
 	reviewSources,
@@ -16,6 +19,7 @@ import {
 	type ReviewDeps,
 	type Records,
 } from "./review-sources";
+import { createReviewProjection, reviewCitation } from "./review-projection";
 
 // Compare each aspect before the overall relation. Keep only the decision in the ledger.
 const comparison = z.enum(["same", "unequal", "unknown"]);
@@ -42,10 +46,6 @@ type Ticket = {
 	refs: string[];
 	conversationIds: string[];
 };
-const explicit = ({ item }: Material) =>
-	item.origin === "user_confirmed" || item.origin === "user_edited";
-const pairKey = (scope: string, a: Material, b: Material) =>
-	hash(scope, a.item.itemId, a.stamp, b.item.itemId, b.stamp);
 function enqueue(
 	records: Records,
 	scope: string,
@@ -65,11 +65,6 @@ function enqueue(
 		extra,
 		now,
 	);
-}
-function valid(scope: string, items: ItemMap, pair: Pair) {
-	const a = items.get(pair.a),
-		b = items.get(pair.b);
-	return !!a && !!b && pairKey(scope, a, b) === pair.key;
 }
 function supplement(
 	records: Records,
@@ -106,13 +101,13 @@ function supplement(
 	}
 }
 
-/** Isolated projections only. State, usage, published windows and ordinary recall stay independent. */
+/** Compares versioned State pairs and supplies the same grouping to each read surface. */
 export function createMemoryReview(deps: ReviewDeps) {
 	const { memory, conversation } = deps;
 	const scope = hash(
 		PROFILE_SCOPE,
 		"review-memory-v1",
-		[...new Set(deps.conversationIds)].sort(),
+		deps.conversationIds ? [...new Set(deps.conversationIds)].sort() : null,
 	);
 	const instance = Symbol();
 	const read = reviewSources(deps);
@@ -148,7 +143,7 @@ export function createMemoryReview(deps: ReviewDeps) {
 		const records = repo(db),
 			cursor = records.cursor();
 		const changes = readInitiativeChanges(db, memory, cursor?.position ?? 0);
-		const { items, boundary } = read(db, records);
+		const { items, boundary } = read(db);
 		const previous = new Map(records.sources().map((row) => [row.id, row]));
 		// Eligibility may change without a State event (marks, time bounds and revocations).
 		// Compare witnesses, never use the feed head or settings revision as a decision key.
@@ -197,7 +192,7 @@ export function createMemoryReview(deps: ReviewDeps) {
 			pair = records.pair(key),
 			route = deps.route();
 		if (!pair || pair.relation || !route || !enabled(db)) return null;
-		const { items } = read(db, records, new Set([pair.a, pair.b]));
+		const { items } = read(db, new Set([pair.a, pair.b]));
 		if (!valid(scope, items, pair)) return null;
 		const a = items.get(pair.a)!,
 			b = items.get(pair.b)!;
@@ -249,12 +244,12 @@ export function createMemoryReview(deps: ReviewDeps) {
 		if (!records.decide(pair.key, output.relation, ticket.route, model))
 			return "stale";
 		if (output.relation === "equivalent" && !pair.extra)
-			supplement(records, scope, read(db, records).items, pair, deps.now());
+			supplement(records, scope, read(db).items, pair, deps.now());
 		return "applied";
 	}
 	function list(db: Database) {
 		const records = repo(db),
-			{ items } = read(db, records);
+			{ items } = read(db);
 		return records
 			.pairs()
 			.filter((p) => p.relation && valid(scope, items, p))
@@ -264,87 +259,8 @@ export function createMemoryReview(deps: ReviewDeps) {
 				relation: p.relation,
 				model: p.model,
 				route: p.route,
-				sources: [items.get(p.a)!, items.get(p.b)!].map(citation),
+				sources: [items.get(p.a)!, items.get(p.b)!].map(reviewCitation),
 			}));
-	}
-	function citation(m: Material) {
-		return {
-			id: m.item.itemId,
-			revision: m.item.revision,
-			source: m.item.evidence[0]!,
-			refs: m.refs,
-		};
-	}
-	/** The caller supplies the surface's eligible order and real budget check.
-	 * Display dependencies are recorded together with selection in the writer. */
-	function preview(
-		db: Database,
-		options: {
-			surface: "profile" | "search" | "agency";
-			ordered: readonly { id: string; revision: number }[];
-			fits: (selected: readonly string[], next: string) => boolean;
-		},
-	) {
-		const records = repo(db),
-			{ items } = read(db, records);
-		const denied = records.denied();
-		const edges = new Set(
-			records
-				.pairs()
-				.filter(
-					(p) =>
-						p.relation === "equivalent" &&
-						!denied.has(p.key) &&
-						valid(scope, items, p),
-				)
-				.map((p) => p.key),
-		);
-		const groups: Material[][] = [];
-		const seen = new Set<string>();
-		for (const { id, revision } of options.ordered) {
-			const m = items.get(id);
-			if (
-				!m ||
-				m.item.revision !== revision ||
-				seen.has(id) ||
-				(options.surface === "profile" && !explicit(m))
-			)
-				continue;
-			seen.add(id);
-			const match = groups.find(
-				(group) =>
-					(!explicit(m) || explicit(group[0]!)) &&
-					group.every((other) =>
-						edges.has(
-							other.item.itemId < id
-								? pairKey(scope, other, m)
-								: pairKey(scope, m, other),
-						),
-					),
-			);
-			if (match) {
-				const rep = match[0]!.item;
-				const key =
-					rep.itemId < id
-						? pairKey(scope, match[0]!, m)
-						: pairKey(scope, m, match[0]!);
-				records.display(rep.itemId, rep.revision, id, revision, key);
-				match.push(m);
-			} else if (
-				options.fits(
-					groups.map((g) => g[0]!.item.itemId),
-					id,
-				)
-			)
-				groups.push([m]);
-		}
-		return groups.map((group) => ({
-			id: group[0]!.item.itemId,
-			text: group[0]!.item.value.text,
-			origin: group[0]!.item.origin,
-			polarity: group[0]!.item.value.polarity,
-			sources: group.map(citation),
-		}));
 	}
 
 	return {
@@ -354,7 +270,11 @@ export function createMemoryReview(deps: ReviewDeps) {
 		current,
 		adopt,
 		list,
-		preview,
+		...createReviewProjection(
+			scope,
+			read,
+			(db) => enabled(db) && deps.canProject?.() !== false,
+		),
 		nextBoundary: (db: Database) => repo(db).cursor()?.boundary ?? null,
 		pending: (db: Database) => (enabled(db) ? repo(db).pending() : []),
 		rotate(db: Database, key: string) {
@@ -362,9 +282,7 @@ export function createMemoryReview(deps: ReviewDeps) {
 				pair = records.pair(key);
 			if (pair && !pair.relation) records.rotate(pair);
 		},
-		retain(db: Database, id: string, revision: number) {
-			repo(db).release(id, revision);
-		},
+		retain: releaseReviewVersion,
 	};
 }
 export type MemoryReview = ReturnType<typeof createMemoryReview>;

@@ -1,25 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { buildScreen } from "./screen";
 let directory: string;
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "interact-ui-browser-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/browser-interact.fixture.tsx",
-			"--target=browser",
-			"--format=iife",
-			'--define=process.env={"NODE_ENV":"production"}',
-			"--outdir",
-			directory,
-		],
-		{ stdio: "pipe" },
-	);
+	directory = buildScreen("tests/browser/browser-interact.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 for (const width of [320, 700])
@@ -53,9 +39,6 @@ for (const width of [320, 700])
 				"utf8",
 			),
 		});
-		await expect(
-			page.getByText("撮影を保存すると、ここに表示します。").first(),
-		).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: "作業を始める" }),
 		).toBeVisible();

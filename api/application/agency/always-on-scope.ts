@@ -59,9 +59,6 @@ import type { Unheard } from "./always-on-heard";
 /** How long a line handed to a Live session is waited on for the words that say it. */
 export const ROUTED_WAIT_MS = 10 * 60_000;
 
-/** Notes kept per conversation: the newest ones (the older are still in the work ledger). */
-export const NOTES_KEPT = 30;
-
 /** Whether the agenda can serve replies and think: a healthy memory and the ledger. */
 export const agendaReady = (deps: AgencyHostDeps) =>
 	deps.memory.status().healthy && !!deps.state && !!deps.memory.referenceInputs;

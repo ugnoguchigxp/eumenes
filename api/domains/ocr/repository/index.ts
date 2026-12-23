@@ -32,6 +32,11 @@ CREATE UNIQUE INDEX ocr_qr_active ON ocr_qr(source_id,frame_key) WHERE json_extr
 CREATE INDEX ocr_analyses_source ON ocr_analyses(source_id,frame_key);
 CREATE UNIQUE INDEX ocr_analyses_active ON ocr_analyses(source_id,frame_key) WHERE json_extract(record_json,'$.state') IN ('queued','starting','running','cancelling');`,
 	},
+	{
+		id: "ocr/0005-retire-qr",
+		after: ["ocr/0004-analyses"],
+		sql: "DROP TABLE ocr_qr;",
+	},
 ];
 export type Row = {
 	id: string;

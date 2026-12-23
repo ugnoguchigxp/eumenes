@@ -5,11 +5,11 @@ import type {
 	MemoryTargetPort,
 	MemoryTargetRequest,
 } from "../../domains/dialogue";
-import { wordsOf } from "./always-on-feed";
 import { overlap, unitsOf } from "./always-on-recall";
 import { agendaReady, type AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import { getLogger } from "../../infrastructure/logger";
+import { wordsOf } from "./always-on-words";
 
 const log = getLogger("agency");
 

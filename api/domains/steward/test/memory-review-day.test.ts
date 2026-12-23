@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { setupSteward } from "./steward.fixture";
 import { createFakeWorld, type FakeWorld } from "./world.fake";
+import { shrinkLocalBatch } from "../repository/local-holds";
 
 const different = {
 	bounds: "same",
@@ -10,6 +11,141 @@ const different = {
 	right: "R1",
 	relation: "different",
 };
+
+test("three quiet hours clear 60 new comparisons while all four stages and the old backlog advance", async () => {
+	const scope = { principal: "p1", scopeKey: "s1" };
+	let world!: FakeWorld;
+	let unchecked = 20;
+	const h = await setupSteward({
+		restMs: 0,
+		conversationOnLarm: false,
+		memoryReview: { conversationIds: ["c1"], route: () => "selected" },
+		localCurationConnection: () => "saved",
+		checkLocalCuration: async () => ({ model: "fixture-model" }),
+		localWorldRoute: () => "world-route",
+		localTopics: () => ({
+			conversationId: "topics",
+			route: "history-route",
+			backfillFrom: "2026-10-14T00:00:00.000Z",
+		}),
+		localReview: () => ({
+			scope,
+			route: "review-route",
+			reviews: {
+				hasUnchecked: () => unchecked > 0,
+				prepare: () =>
+					unchecked > 0
+						? {
+								scope,
+								pairs: new Map(),
+								pairKeys: [`pair-${unchecked}`],
+								data: [],
+								route: "review-route",
+							}
+						: null,
+				adopt: () => {
+					unchecked--;
+					return "applied";
+				},
+			},
+		}),
+		async world({ store, conversation, kick }) {
+			const made = await createFakeWorld(store, conversation, kick);
+			world = made.fake;
+			return made.world;
+		},
+	});
+	try {
+		h.foreground.add("setup");
+		async function insert(
+			start: number,
+			size: number,
+			material: (index: number) => number,
+		) {
+			const items: Parameters<
+				typeof h.memory.applyCurationInTransaction
+			>[1]["items"][number][] = [];
+			for (let n = start; n < start + size; n++) {
+				const text = String.fromCodePoint(0x6600 + material(n)) + "語";
+				items.push({
+					op: "remember" as const,
+					kind: "preference" as const,
+					key: n.toString(36).padStart(2, "0"),
+					text,
+					messageId: await h.say("user", text),
+					quote: null,
+				});
+			}
+			const saved = await h.store.write((db) =>
+				h.memory.applyCurationInTransaction(db, {
+					conversationId: "c1",
+					items,
+				}),
+			);
+			expect(saved.every((result) => result.status === "applied")).toBe(true);
+		}
+		await insert(0, 1000, (i) => (i < 20 ? Math.floor(i / 2) : i));
+		while (h.store.read(h.review!.dirty)) await h.store.write(h.review!.sync);
+		expect(h.store.read(h.review!.pending)).toHaveLength(10);
+		await insert(1000, 120, (i) => 1000 + Math.floor((i - 1000) / 2));
+		await h.store.write((db) =>
+			shrinkLocalBatch(db, "history-route", "curate-topics", "topics", 2),
+		);
+		h.conversation.topics.attach({
+			ready: (db) => h.memory.readyInTransaction(db),
+			enabled: (id) => id === "topics",
+			confirmed: (db, id) =>
+				h.conversation.messageInTransaction(db, id)?.message.role === "user",
+			blocked: (db, ids) => h.memory.blockedMessageIdsInTransaction(db, ids),
+		});
+		const events: string[] = [];
+		for (let i = 0; i < 20; i++) {
+			await h.say("user", `話題 ${i} を確認した`, "topics");
+			events.push(await h.say("user", `資料 ${i} を受領した`, `world-${i}`));
+		}
+		await world.receiveAll(events);
+		const delay = (answer: Record<string, unknown>) => () => {
+			h.time.ms += 60_000;
+			return answer;
+		};
+		h.inference.answer("review-memory", delay(different));
+		h.inference.answer(
+			"curate-world",
+			delay({ claims: [], entities: [], changed: false }),
+		);
+		h.inference.answer(
+			"review-world",
+			delay({ pairs: [{ ref: "p1", classification: "different" }] }),
+		);
+		h.inference.answer("curate-topics", delay({ entries: [] }));
+		const start = h.time.ms;
+		h.foreground.clear();
+		await h.kick();
+		await h.drain(2400);
+		const steps = [
+			"review-memory",
+			"curate-world",
+			"curate-topics",
+			"review-world",
+		] as const;
+		expect(
+			Object.fromEntries(
+				steps.map((step) => [step, h.inference.callsOf(step).length]),
+			),
+		).toEqual({
+			"review-memory": 70,
+			"curate-world": 20,
+			"curate-topics": 20,
+			"review-world": 20,
+		});
+		expect(h.time.ms - start).toBeLessThanOrEqual(3 * 3600_000);
+		expect(h.store.read(h.review!.pending)).toEqual([]);
+		expect(h.store.read(h.review!.list)).toHaveLength(70);
+		expect(h.units().filter(({ state }) => state === "failed")).toEqual([]);
+	} finally {
+		await h.close();
+	}
+}, 120000);
 
 test("one isolated day with 1,000 existing records, short breaks, all four stages and a new correction", async () => {
 	let world!: FakeWorld;

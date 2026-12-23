@@ -12,7 +12,7 @@ import {
 	inputMime,
 } from "../../../../api/domains/object-recognition/contracts";
 import { recognitionSource } from "./source";
-import { useRecognitionChatInbox } from "./chat-inbox";
+import { usePushRecognitionImage } from "./chat-inbox";
 import { useRecognitionHandoffs } from "./use-recognition-handoffs";
 import { queryRoots } from "../../queryKeys";
 import { useCaptureSave } from "./use-capture-save";
@@ -53,7 +53,7 @@ export function useRecognitionRuntime(
 		() => libraryResource(library.data, library.isPending, !!library.error),
 		[library.data, library.isPending, library.error],
 	);
-	const pushChatImage = useRecognitionChatInbox((s) => s.push);
+	const pushChatImage = usePushRecognitionImage();
 	const [selection, setSelection] = useState<string>();
 	const [selectedFrame, setFrame] = useState<{ id: string; index: number }>();
 	const [busy, setBusy] = useState(false);

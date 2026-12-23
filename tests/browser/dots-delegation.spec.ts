@@ -58,7 +58,6 @@ test.beforeAll(async () => {
 		apiPort,
 		webPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-dots-delegation-vite-${webPort}`,
 	});
 	await fixture.waitUntil(
 		async () => {

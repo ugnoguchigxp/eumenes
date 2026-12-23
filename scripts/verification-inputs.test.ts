@@ -22,7 +22,7 @@ test("generated reports and builds do not invalidate verification; prompts, asse
 		for (const path of [
 			"spec/verification/run/results.json",
 			"spec/verification/run/summary.md",
-			"packages/design-system/dist/index.js",
+			"dist-web/index.html",
 			"verification-reports/latest.json",
 			"data/settings.json",
 			"node_modules/package/index.ts",

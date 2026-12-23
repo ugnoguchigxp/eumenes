@@ -54,7 +54,6 @@ export function summarizeReports(reports: VerificationReport[]) {
 			.map((report) => {
 				const time = (name: string) =>
 					report.steps.find((step) => step.name === name)?.ms ?? 0;
-				const build = time("design-system build");
 				const staticNames = [
 					"inventory",
 					"boundaries",
@@ -67,11 +66,11 @@ export function summarizeReports(reports: VerificationReport[]) {
 					"typecheck",
 				];
 				const jobs = {
-					static: staticNames.reduce((sum, name) => sum + time(name), build),
-					backend: build + time("bun tests"),
-					webAndClient: build + time("web tests") + time("client tests"),
-					designSystem: build + time("design-system tests"),
-					webBuild: build + time("web build"),
+					static: staticNames.reduce((sum, name) => sum + time(name), 0),
+					backend: time("bun tests"),
+					webAndClient: time("web tests") + time("client tests"),
+					designSystem: time("design-system tests"),
+					webBuild: time("web build"),
 				};
 				return {
 					runId: report.runId,
@@ -101,7 +100,7 @@ export function summarizeReports(reports: VerificationReport[]) {
 				kind: "theoretical-lower-bound",
 				excludes: [
 					"checkout",
-					"install/postinstall repeated per job",
+					"install repeated per job",
 					"scheduling",
 					"artifact transfer",
 					"aggregation",

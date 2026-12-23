@@ -1,12 +1,38 @@
 import type { Database } from "bun:sqlite";
-import { chmodSync, existsSync, readdirSync, unlinkSync } from "node:fs";
+import {
+	chmodSync,
+	closeSync,
+	createReadStream,
+	createWriteStream,
+	existsSync,
+	fsyncSync,
+	linkSync,
+	openSync,
+	readdirSync,
+	readSync,
+	renameSync,
+	rmSync,
+	unlinkSync,
+	writeSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import {
+	createZstdDecompress,
+	zstdCompressSync,
+	zstdDecompressSync,
+} from "node:zlib";
 import { getLogger } from "../logger";
 
 const log = getLogger("sqlite");
 
-/** Snapshots kept next to the database; older ones are pruned after a new one is taken. */
-export const PRE_MIGRATION_BACKUPS_KEPT = 3;
+/** Snapshots of each kind kept next to the database; older ones are pruned after a new one is taken. */
+export const BACKUPS_KEPT = 3;
+
+/** Compressed in pieces, so a large database never has to fit in memory. */
+const PIECE_BYTES = 16 * 1024 * 1024;
+const COMPRESSED = ".zst";
+const PART = ".part";
 
 /** The existing database fails SQLite's own consistency check; migrating it would only hide damage. */
 export class DatabaseIntegrityError extends Error {
@@ -24,12 +50,19 @@ function backupPrefix(canonical: string, label: BackupLabel) {
 function pruneBackups(canonical: string, label: BackupLabel, keep: number) {
 	const prefix = backupPrefix(canonical, label);
 	const dir = dirname(canonical);
-	const stale = readdirSync(dir)
-		.filter((name) => name.startsWith(prefix) && name.endsWith(".bak"))
+	const own = readdirSync(dir).filter((name) => name.startsWith(prefix));
+	const stale = own
+		.filter(
+			(name) => name.endsWith(".bak") || name.endsWith(`.bak${COMPRESSED}`),
+		)
 		.sort()
 		.reverse()
 		.slice(keep);
-	for (const name of stale) {
+	// A run that was stopped while it compressed left this; its uncompressed original is still there.
+	const halves = own.filter((name) =>
+		name.endsWith(`.bak${COMPRESSED}${PART}`),
+	);
+	for (const name of [...stale, ...halves]) {
 		try {
 			unlinkSync(join(dir, name));
 		} catch {
@@ -39,8 +72,62 @@ function pruneBackups(canonical: string, label: BackupLabel, keep: number) {
 }
 
 /**
+ * Replaces a backup by its compressed form and returns the new path. Each piece is read back
+ * before the next, and the original goes only when the whole is on the disk; if anything fails,
+ * the original stays as it is.
+ */
+export function compressBackup(path: string): string {
+	const target = `${path}${COMPRESSED}`;
+	const part = `${target}${PART}`;
+	let input: number | undefined;
+	let output: number | undefined;
+	try {
+		input = openSync(path, "r");
+		output = openSync(part, "wx", 0o600);
+		const piece = Buffer.allocUnsafe(PIECE_BYTES);
+		for (;;) {
+			const read = readSync(input, piece, 0, PIECE_BYTES, null);
+			if (!read) break;
+			const raw = piece.subarray(0, read);
+			const packed = zstdCompressSync(raw);
+			if (!zstdDecompressSync(packed).equals(raw))
+				throw new Error("backup_compression_mismatch");
+			for (let at = 0; at < packed.length;) at += writeSync(output, packed, at);
+		}
+		fsyncSync(output);
+		closeSync(output);
+		output = undefined;
+		renameSync(part, target);
+	} catch {
+		if (output !== undefined) closeSync(output);
+		rmSync(part, { force: true });
+		log.warn("sqlite.backup_compression_failed", { reason: "kept_as_is" });
+		return path;
+	} finally {
+		if (input !== undefined) closeSync(input);
+	}
+	unlinkSync(path);
+	return target;
+}
+
+/** Writes the database a backup holds, compressed or not, to a path where there is no file yet. */
+export async function unpackBackup(path: string, target: string) {
+	const part = `${target}${PART}`;
+	try {
+		const output = createWriteStream(part, { mode: 0o600 });
+		if (path.endsWith(COMPRESSED))
+			await pipeline(createReadStream(path), createZstdDecompress(), output);
+		else await pipeline(createReadStream(path), output);
+		// The name comes last and never takes a file's place, so what stands under it is whole.
+		linkSync(part, target);
+	} finally {
+		rmSync(part, { force: true });
+	}
+}
+
+/**
  * Runs `PRAGMA integrity_check` and then writes a consistent copy (`VACUUM INTO`) of the
- * database next to it. Returns the backup path. Throws `DatabaseIntegrityError` when the
+ * database next to it, compressed. Returns the backup path. Throws `DatabaseIntegrityError` when the
  * check does not report `ok`.
  */
 function backupDatabase(
@@ -64,7 +151,11 @@ function backupDatabase(
 		dirname(canonical),
 		`${backupPrefix(canonical, label)}${stamp}.bak`,
 	);
-	for (let n = 1; existsSync(target); n++)
+	for (
+		let n = 1;
+		existsSync(target) || existsSync(`${target}${COMPRESSED}`);
+		n++
+	)
 		target = join(
 			dirname(canonical),
 			`${backupPrefix(canonical, label)}${stamp}-${n}.bak`,
@@ -77,7 +168,7 @@ function backupDatabase(
 		process.umask(mask);
 	}
 	chmodSync(target, 0o600);
-	return target;
+	return compressBackup(target);
 }
 
 /** Backup taken before pending migrations change the schema; only the newest few are kept. */
@@ -92,20 +183,16 @@ export function backupBeforeMigration(
 		"pre-migration",
 		options.now ?? (() => new Date()),
 	);
-	pruneBackups(
-		canonical,
-		"pre-migration",
-		options.keep ?? PRE_MIGRATION_BACKUPS_KEPT,
-	);
+	pruneBackups(canonical, "pre-migration", options.keep ?? BACKUPS_KEPT);
 	log.info("sqlite.pre_migration_backup", { reason: "pending_migrations" });
 	return target;
 }
 
-/** Backup the user asked for (`bun run db:backup`); never pruned automatically. */
+/** Backup the user asked for (`bun run db:backup`); only the newest few are kept. */
 export function backupOnRequest(
 	db: Database,
 	canonical: string,
-	options: { now?: () => Date } = {},
+	options: { keep?: number; now?: () => Date } = {},
 ): string {
 	const target = backupDatabase(
 		db,
@@ -113,6 +200,7 @@ export function backupOnRequest(
 		"manual",
 		options.now ?? (() => new Date()),
 	);
+	pruneBackups(canonical, "manual", options.keep ?? BACKUPS_KEPT);
 	log.info("sqlite.manual_backup", { reason: "requested" });
 	return target;
 }

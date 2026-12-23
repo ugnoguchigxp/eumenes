@@ -1,30 +1,17 @@
 import { test, expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import sharp from "sharp";
+import { buildScreen } from "./screen";
 test.use({
 	channel: "chromium",
-	launchOptions: { args: ["--mute-audio"] },
 	viewport: { width: 860, height: 1120 },
 });
-let assets: Record<string, string>;
+let build: string;
 test.beforeAll(() => {
-	assets = JSON.parse(
-		execFileSync(
-			"bun",
-			[
-				"-e",
-				`
-		const build=await Bun.build({entrypoints:["tests/browser/fixtures/artifact-capture.tsx"],target:"browser",format:"esm",define:{"process.env":JSON.stringify({NODE_ENV:"production"})}});
-		if(!build.success)throw new AggregateError(build.logs);
-		const assets={};
-		for(const output of build.outputs) assets[output.path.split(".").pop()]=await output.text();
-		console.log(JSON.stringify(assets));
-	`,
-			],
-			{ maxBuffer: 48 * 1024 * 1024, encoding: "utf8" },
-		),
-	);
+	build = buildScreen("tests/browser/fixtures/artifact-capture.tsx");
 });
+test.afterAll(() => rmSync(build, { recursive: true, force: true }));
 async function open(page: Page, hash = "") {
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
@@ -57,13 +44,8 @@ async function open(page: Page, hash = "") {
 				contentType: "text/html",
 				body: '<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script></html>',
 			});
-		if (path === "/fixture.js" || path === "/fixture.css") {
-			const css = path.endsWith("css");
-			return route.fulfill({
-				contentType: css ? "text/css" : "text/javascript",
-				body: assets[css ? "css" : "js"]!,
-			});
-		}
+		if (path === "/fixture.js" || path === "/fixture.css")
+			return route.fulfill({ path: join(build, path) });
 		errors.push(path);
 		return route.abort();
 	});

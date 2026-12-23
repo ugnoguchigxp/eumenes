@@ -86,7 +86,6 @@ try {
 		webPort,
 		apiPort: server.port!,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-image-ui-live-${webPort}`,
 	});
 	await fixture.ready(origin);
 	browser = await chromium.launch({ headless: true });

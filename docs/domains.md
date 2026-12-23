@@ -126,7 +126,7 @@ backend の HTTP 組立ては `api/application/`、SQLite の排他・接続・m
 
 ### domain 内の標準構成
 
-backend の domain は `contracts/`(公開型・schema)、`controller/`(HTTP 登録)、`service/`(業務判断)、`repository/`(SQL と migration)、`test/`(所有する試験)に分け、外部へは `index.ts` と `contracts` だけを公開します。各ディレクトリの入口は `index.ts`、1 ファイルが 800 行に近づいたら主題ごとにファイルを分けます。例外は、配布物が置く `google-accounts/distribution-client.json`(`service/desktop-client.ts` が読む)と、Vite 設定が直接読む `google-accounts/proxy-errors.ts` です。
+backend の domain は `contracts/`(公開型・schema)、`controller/`(HTTP 登録)、`service/`(業務判断)、`repository/`(SQL と migration)、`test/`(所有する試験)に分け、外部へは `index.ts` と `contracts` だけを公開します。各ディレクトリの入口は `index.ts`、1 ファイルが 800 行に近づいたら主題ごとにファイルを分けます。例外は、配布物が置く `google-accounts/distribution-client.json`(`service/desktop-client.ts` が読む)です。
 
 ### HTTP の入出力
 
@@ -160,4 +160,4 @@ Toolchainは `capabilities` が不変revision・候補検索・必須依存を�
 | `dialogue` | 入力受付、LLM、回答採用、取消、復旧 | conversation、larm、queue、scheduler |
 | `voice-dialogue` | 発話から再生までの状態と割込み | audio、dialogue、larm |
 
-domain の公開入口は上の自動生成表、所有する試験は「試験と関連文書」にあります。SQLite の writer は backend の単一プロセスが所有し、起動前の OS lock、直列 write queue、WAL、読み取り専用 lane を使います。Web・CLI は API のみからアクセスします。TanStack Query は backend の履歴・run 状態を表示する cache、Zustand はブラウザ音声の一時状態です。音声ファイルは既定で保存しません。
+domain の公開入口は上の自動生成表、所有する試験は「試験と関連文書」にあります。SQLite の writer は backend の単一プロセスが所有し、起動前の OS lock、直列 write queue、WAL、読み取り専用 lane を使います。Web・CLI は API のみからアクセスします。TanStack Query は backend の履歴・run 状態を表示する cache、React Context（`web/src/domains/audio/store`）はブラウザ音声の一時状態です。音声ファイルは既定で保存しません。

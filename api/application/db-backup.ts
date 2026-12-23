@@ -7,7 +7,10 @@ import {
 	type Migration,
 	type SqliteStore,
 } from "../infrastructure/sqlite";
-import { backupOnRequest } from "../infrastructure/sqlite/pre-migration-backup";
+import {
+	backupOnRequest,
+	unpackBackup,
+} from "../infrastructure/sqlite/pre-migration-backup";
 import { migrations } from "./migrations";
 import {
 	checkDatabasePath,
@@ -75,7 +78,20 @@ export async function backupDatabaseOnRequest(filename: string) {
 	}
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "--unpack") {
+	const [backup, target] = process.argv.slice(3);
+	try {
+		if (!backup || !target) throw Error("two_paths_required");
+		await unpackBackup(backup, target);
+		console.log(JSON.stringify({ target: realpathSync(target) }));
+	} catch (error) {
+		console.error(
+			`db_unpack_failed: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+			"(usage: bun run db:unpack <backup> <path that does not exist yet>)",
+		);
+		process.exitCode = 1;
+	}
+} else if (import.meta.main) {
 	try {
 		console.log(
 			JSON.stringify(await backupDatabaseOnRequest(loadProcessConfig().dbPath)),

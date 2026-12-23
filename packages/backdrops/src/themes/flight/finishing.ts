@@ -12,6 +12,24 @@ import { opened } from "./sun";
 import { VIEW } from "./view";
 import { createFlightVision } from "./vision";
 
+/**
+ * How far above the eye the clouds' near side is painted in a vision, metres: never so near that all
+ * of it is one flat sheet before the eye. Cubes keep their places in the world, so for them it may
+ * come nearer, and where it would not do it moves by steps, and not with the eye.
+ */
+export function deckFrom(
+	eye: number,
+	side: number,
+	above: boolean,
+	vision: Vision,
+) {
+	const least = vision === "voxel" ? 24 : 80;
+	const way = above ? -1 : 1;
+	if ((side - eye) * way >= least) return side - eye;
+	if (vision !== "voxel") return least * way;
+	return Math.ceil((eye * way + least) / least) * least * way - eye;
+}
+
 /** The last passes: the glow, then all of it put together and brought to the screen's range, or painted anew in a vision. */
 export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 	const bright = finish(gl, start(gl, fullVertex, brightFragment), [
@@ -58,15 +76,15 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 	) {
 		const layer = cloudLayers[land];
 		const above = layer ? pose.y > (layer.base + layer.top) / 2 : false;
-		const level = layer ? (above ? layer.top : layer.base) - pose.y : 0;
 		visions.paint(
 			vision,
 			{
 				scene,
 				clouds: clouds.texture,
 				clouded: layer !== undefined,
-				// Never so near that all of it is one flat sheet before the eye.
-				deck: above ? Math.min(-80, level) : Math.max(80, level),
+				deck: layer
+					? deckFrom(pose.y, above ? layer.top : layer.base, above, vision)
+					: 0,
 				skyRay: view.skyRay,
 				eye: [
 					pose.tile[0] * TILE + pose.x,

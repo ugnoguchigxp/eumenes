@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ArtifactDefinitionV1 } from "../../api/domains/capabilities/contracts";
 import { settingsFixture } from "../../web/src/domains/settings/sections/fixture";
+import { buildScreen } from "./screen";
 
 let directory: string;
 const bundle = (name: string) =>
@@ -17,26 +16,8 @@ const bundle = (name: string) =>
 			"utf8",
 		),
 	) as { artifacts: ArtifactDefinitionV1[] };
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-local-curation-"));
-	const config = join(directory, "vite.config.mjs");
-	const entry = join(process.cwd(), "tests/browser/local-curation.fixture.tsx");
-	writeFileSync(
-		join(directory, "index.html"),
-		`<!doctype html><html lang="ja">
-		<div id="root"></div><script type="module" src="${entry}"></script></html>`,
-	);
-	writeFileSync(
-		config,
-		`export default ${JSON.stringify({
-			root: directory,
-			cacheDir: join(directory, "cache"),
-			esbuild: { jsx: "automatic" },
-			build: { outDir: join(directory, "output"), minify: false },
-		})}`,
-	);
-	execFileSync("bun", ["x", "vite", "build", "--config", config]);
+	directory = buildScreen("tests/browser/local-curation.fixture.tsx");
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -47,13 +28,15 @@ test.beforeEach(async ({ page }) => {
 	await page.route(/^http:\/\/127\.0\.0\.1:43172\/(\?settings)?$/, (route) =>
 		route.fulfill({
 			contentType: "text/html",
-			path: join(directory, "output", "index.html"),
+			body: '<!doctype html><html lang="ja"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script></html>',
 		}),
 	);
-	await page.route(/^http:\/\/127\.0\.0\.1:43172\/assets\/[\w.-]+$/, (route) =>
-		route.fulfill({
-			path: join(directory, "output", new URL(route.request().url()).pathname),
-		}),
+	await page.route(
+		/^http:\/\/127\.0\.0\.1:43172\/fixture\.(js|css)$/,
+		(route) =>
+			route.fulfill({
+				path: join(directory, new URL(route.request().url()).pathname),
+			}),
 	);
 	await page.route(
 		"http://127.0.0.1:43172/api/conversations/main/history/topics",

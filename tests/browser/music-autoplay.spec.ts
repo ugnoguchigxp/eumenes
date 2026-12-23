@@ -1,25 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { buildScreen } from "./screen";
 
 let directory: string;
 test.beforeAll(() => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-music-autoplay-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/music-autoplay.fixture.tsx",
-			"--target=browser",
-			"--format=esm",
-			'--define=process.env={"NODE_ENV":"development"}',
-			"--outdir",
-			directory,
-		],
-		{ stdio: "pipe" },
-	);
+	directory = buildScreen("tests/browser/music-autoplay.fixture.tsx", {
+		development: true,
+	});
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -44,10 +32,7 @@ for (const viewport of [
 			);
 			await page.goto("http://127.0.0.1/__music_fixture__");
 			await page.addStyleTag({
-				content: readFileSync(
-					join(directory, "music-autoplay.fixture.css"),
-					"utf8",
-				),
+				content: readFileSync(join(directory, "fixture.css"), "utf8"),
 			});
 			await page.evaluate(() => {
 				document.addEventListener(
@@ -72,10 +57,7 @@ for (const viewport of [
 			});
 			await page.addScriptTag({
 				type: "module",
-				content: readFileSync(
-					join(directory, "music-autoplay.fixture.js"),
-					"utf8",
-				),
+				content: readFileSync(join(directory, "fixture.js"), "utf8"),
 			});
 			const player = page.getByRole("region", { name: "音楽プレイヤー" });
 			await expect(

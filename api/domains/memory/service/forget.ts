@@ -58,6 +58,7 @@ export type ForgetDeps = {
 	ready: () => boolean;
 	/** Removes the usage receipts that name any of the items. */
 	purgeUsageFor: (db: Database, itemIds: Iterable<string>) => void;
+	beforeForget?(db: Database, itemIds: readonly string[]): void;
 	/** The derived-data purges other domains registered (the steward's decisions and inbox). */
 	purgeHooks: ReadonlyArray<(db: Database, purge: ForgetPurge) => void>;
 	planHooks?: ReadonlyArray<
@@ -204,19 +205,22 @@ function deleteContinuityDerived(
 	);
 }
 
+/** The non-forgotten versions of the fact, from oldest to newest. */
+function factItems(db: Database, access: AccessContext, itemId: string) {
+	const fact = readStateFact(db, {
+		contractVersion: VERSION,
+		access,
+		scopeKey: PROFILE_SCOPE,
+		itemId,
+	});
+	return fact.status === "ok" ? fact.itemIds : null;
+}
+
 export function createForget(deps: ForgetDeps) {
 	const { access, atMs, windows, conversation, continuity } = deps;
 
-	/** Every non-forgotten version of the fact the item belongs to (oldest first); null when the item is unknown. */
-	function factOf(db: Database, itemId: string): readonly string[] | null {
-		const fact = readStateFact(db, {
-			contractVersion: VERSION,
-			access: access(db, "memory.forget"),
-			scopeKey: PROFILE_SCOPE,
-			itemId,
-		});
-		return fact.status === "ok" ? fact.itemIds : null;
-	}
+	const factOf = (db: Database, itemId: string) =>
+		factItems(db, access(db, "memory.forget"), itemId);
 
 	/**
 	 * Adds the items and everything that must go with them to `into`: every version of each fact, and (transitively)
@@ -259,6 +263,7 @@ export function createForget(deps: ForgetDeps) {
 		itemIds: readonly string[],
 		intent: ForgetIntent | null,
 		onJournaled: () => void,
+		protect = false,
 	): { forgetId: string; forgetIds: string[]; completed: boolean } {
 		const max = LIMITS_LIFECYCLE.maxJournalTargets;
 		const targets = forgetTargets(
@@ -303,6 +308,7 @@ export function createForget(deps: ForgetDeps) {
 				clock: { atMs: atMs() },
 			});
 			if (planned.status !== "planned") return refuse("invalid_memory_item");
+			if (protect && index === 0) deps.beforeForget?.(db, itemIds);
 			onJournaled();
 			if (index === 0 && intent !== null)
 				for (const id of intent.messageIds) deps.journalBlocked.add(id);
@@ -474,7 +480,13 @@ export function createForget(deps: ForgetDeps) {
 				itemIds: [...itemIds],
 				...(derived !== undefined ? { derived } : {}),
 			};
-			const forgotten = forgetItems(db, [...itemIds], intent, onJournaled);
+			const forgotten = forgetItems(
+				db,
+				intent.itemIds,
+				intent,
+				onJournaled,
+				true,
+			);
 			bumpForgetSeq(db);
 			windows.recordImmediateInTransaction(db, "state_forget", null);
 			purgeDerivedInTransaction(db, {

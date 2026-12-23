@@ -7,15 +7,10 @@ import type { QueueService } from "../queue";
 import { claudeInputDigest, codingCanonicalJSON } from "../coding";
 import { isStandardExecutionSource } from "../tool-runtime";
 import type { Host, Work, WorksDependencyRequest } from "./contracts";
-import {
-	authorityCurrent,
-	closeQuestion,
-	finish,
-	newId,
-	workWorkspace,
-} from "./lifecycle";
 import { read, save, terminal } from "./repository";
 import { worksAuthorization } from "./works-authorization";
+import { authorityCurrent } from "./work-authority";
+import { closeQuestion, finish, newId, workWorkspace } from "./work-closing";
 
 const jobKind = "claude-code.works-dependency";
 type WorkInApproval = Work & {

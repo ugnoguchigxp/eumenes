@@ -5,7 +5,11 @@ import {
 	discoveryControls,
 } from "./curiosity-provenance";
 import type { Database } from "bun:sqlite";
-import type { DiscoveryContext, DiscoveryPlan } from "eumenes-agency/agenda";
+import {
+	sameDiscoveryTarget,
+	type DiscoveryContext,
+	type DiscoveryPlan,
+} from "eumenes-agency/agenda";
 import {
 	settleInterests,
 	type InterestOp,
@@ -145,7 +149,7 @@ function knowledgeGraph(
 	const proposals = allowed.map((q) => q.proposal);
 	// The relationship attests only that the open question requires this
 	// observation. It supplies no answer, prediction, or fabricated premise.
-	const edges = allowed
+	const edges: World["edges"] = allowed
 		.filter((q) => (q.proposal.alternatives?.length ?? 0) < 2)
 		.map((q) => ({
 			id: shortRef("requires", [q.id, q.proposal.caseRef]),
@@ -156,13 +160,20 @@ function knowledgeGraph(
 			source: q.proposal.basis[0]!,
 			requires: [{ target: q.proposal.target }],
 		}));
+	const relations = observations.flatMap((o) =>
+		o.worldRelation ? [o.worldRelation] : [],
+	);
+	edges.push(...relations.map((relation) => relation.edge));
+	const conditions = relations.flatMap((relation) =>
+		relation.condition ? [relation.condition] : [],
+	);
 	const scope = discoveryScope();
 	const world: World = {
 		scope,
 		asOf: at,
 		coverage: "complete",
 		sources: [...refs.values()],
-		claims: [...observations.map(present), ...claims],
+		claims: [...observations.map(present), ...claims, ...conditions],
 		methods: methods.filter((m) => checks.has(m.ref)).map(methodOf),
 		edges,
 		proposals,
@@ -172,6 +183,8 @@ function knowledgeGraph(
 			[...refs.values()],
 			proposals,
 			claims,
+			edges,
+			conditions,
 			methods.map((m) => [m.ref, m.cost, m.durationMs]),
 			journal.attempts,
 		]),
@@ -180,7 +193,11 @@ function knowledgeGraph(
 		world,
 		// Even an open node may contain the old answer in its history.
 		// A projection without every proof must rebuild from live evidence.
-		...(previous && claims.length === journal.claims.length && { previous }),
+		...(previous &&
+			claims.length === journal.claims.length &&
+			previous.sources.every(
+				(r) => !r.id.startsWith("world-relation:") || current(r),
+			) && { previous }),
 		attempts: journal.attempts,
 	}).graph;
 }
@@ -269,12 +286,19 @@ export function readKnowledge(
 		previous,
 	);
 	const seen = new Set(journal.seen);
-	const recent = observations.filter((o) => !seen.has(o.ref)).slice(0, 5);
-	const visible = [
-		...recent,
-		...observations.filter((o) => seen.has(o.ref)),
-	].slice(0, 10);
+	const material = observations.filter((o) => !o.worldRelation);
+	const recent = [
+		...material.filter((o) => !seen.has(o.ref)),
+		...observations.filter((o) => o.worldRelation && !seen.has(o.ref)),
+	].slice(0, 5);
+	const visible = [...recent, ...material.filter((o) => seen.has(o.ref))].slice(
+		0,
+		10,
+	);
 	const focus = new Set(visible.map((o) => o.ref));
+	const focusedRelations = visible.flatMap((o) =>
+		o.worldRelation ? [o.worldRelation] : [],
+	);
 	const wanted = unitsOf(recent.map((o) => o.text).join(" "));
 	const order = (i: InterestRecord) =>
 		overlap(wanted, i.interest.topic + " " + i.interest.reason);
@@ -309,6 +333,12 @@ export function readKnowledge(
 			.filter(
 				(m) =>
 					focus.has(m.target.subject) ||
+					focusedRelations.some((r) =>
+						sameDiscoveryTarget(
+							targetData(r.recordTarget),
+							targetData(m.target),
+						),
+					) ||
 					m.workRefs?.some((ref) => focus.has(ref)) ||
 					m.origins.some((r) => visible.some((o) => o.causes.includes(r))),
 			)
@@ -318,7 +348,7 @@ export function readKnowledge(
 				target: targetData(m.target),
 				description: m.description,
 			})),
-		knowledge: nodes.map((n) => describe(graph, questions, n)),
+		knowledge: nodes.map((n) => describeQuestion(graph, questions, n)),
 		interests: interests.slice(0, 8).map(({ interest: i, exceptions }) => ({
 			id: i.id,
 			revision: i.revision,
@@ -347,7 +377,7 @@ export function readKnowledge(
 	};
 }
 
-function describe(
+export function describeQuestion(
 	graph: Graph,
 	questions: DiscoveredQuestion[],
 	n: Graph["nodes"][number],
@@ -380,50 +410,6 @@ function describe(
 		},
 	};
 }
-/** No cross-scope cache. Full text brings a prior question into the bounded
- * view but supplies neither evidence nor an identity mapping. */
-export async function discoveryInput(
-	state: Knowledge,
-	signal: AbortSignal,
-): Promise<DiscoveryContext> {
-	const { context, graph } = state;
-	if (!context.knowledge.length) return context;
-	const text = context.observations
-		.filter((o) => o.fresh)
-		.map((o) => o.text)
-		.join(" ")
-		.slice(0, 2400)
-		.trim();
-	if (!text) return context;
-	const { createSearchIndex } = await import("eumenes-curiosity/search");
-	signal.throwIfAborted();
-	const live = new Set(state.observations.map((o) => o.ref));
-	const questions = state.questions.filter(
-		(q) =>
-			q.proposal.basis.every((b) => live.has(b.id)) &&
-			graph.nodes.some((n) => n.id === q.id),
-	);
-	const labels = new Map(
-		questions.map((q) => [q.id, q.reason + " " + q.needed]),
-	);
-	const index = createSearchIndex(graph, (n) => labels.get(n.id));
-	const hits = await index.search({ mode: "fulltext", text, limit: 16 });
-	signal.throwIfAborted();
-	const ranked = hits.hits
-		.filter((n) => labels.has(n.id))
-		.map((n) =>
-			describe(
-				graph,
-				questions,
-				graph.nodes.find((item) => item.id === n.id)!,
-			),
-		);
-	const entries = new Map(
-		[...ranked, ...context.knowledge].map((n) => [n.ref, n]),
-	);
-	return { ...context, knowledge: [...entries.values()].slice(0, 8) };
-}
-
 function prediction(value: boolean | string | number, t: Target): Answer {
 	if (typeof value === "number")
 		return { kind: "number", value, unit: t.unit! };
@@ -446,6 +432,18 @@ function questionOf(
 		source(state.observations.find((o) => o.ref === id)!),
 	);
 	const anchorRow = state.observations.find((o) => o.ref === basis[0]!.id)!;
+	// A World lookup or graph relationship stays bound to the assertion and
+	// condition of the read, even when the work report itself is unchanged.
+	for (const row of state.observations) {
+		const relation = row.worldRelation;
+		if (
+			relation &&
+			sameDiscoveryTarget(q.target, targetData(relation.recordTarget)) &&
+			!basis.some((r) => r.id === row.ref) &&
+			relation.workRefs.some((ref) => plan.evidenceRefs.includes(ref))
+		)
+			basis.push(source(row));
+	}
 	const prior = q.related
 		? state.graph.nodes.find((n) => handle(n.id) === q.related)
 		: undefined;
@@ -643,11 +641,12 @@ export function rememberDiscovery(
 		.filter((o) => o.fresh)
 		.map((o) => o.ref);
 	journal.seen = [...new Set([...journal.seen, ...fresh])];
+	const used = new Set([
+		...journal.seen,
+		...(question?.proposal.basis ?? []).map((r) => r.id),
+	]);
 	for (const o of state.observations) {
-		if (
-			!journal.seen.includes(o.ref) ||
-			journal.origins.some((r) => r.ref === o.ref)
-		)
+		if (!used.has(o.ref) || journal.origins.some((r) => r.ref === o.ref))
 			continue;
 		journal.origins.push(origin(o));
 	}

@@ -16,14 +16,13 @@ const root = process.cwd();
 const fixture = createFixture();
 let dir: string;
 let apiPort: number, webPort: number, larmPort: number;
-// Node has no Sec-Fetch-Site, so the Vite dev proxy rightly refuses to authorize it:
+// Node has no Sec-Fetch-Site, so the Web server rightly refuses to authorize it:
 // fixture-side API calls go straight to the backend with the explicit token.
 const apiFetch = (input: string, init: RequestInit = {}) =>
 	fetch(input.replace(`:${webPort}/`, `:${apiPort}/`), {
 		...init,
 		headers: { Authorization: `Bearer ${TOKEN}`, ...init.headers },
 	});
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 test.beforeAll(async () => {
 	dir = mkdtempSync(join(tmpdir(), "eumenes-browser-"));
 	({ apiPort, webPort, larmPort } = await fixture.startVoiceStack({

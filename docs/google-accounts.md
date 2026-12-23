@@ -27,7 +27,7 @@ Eumenesは本人のPCで起動する個人用アプリとして、Googleの「�
 
 既存のWeb待受とcallbackを再利用する。認証後の戻り先は `EUMENES_ORIGIN` ＋ `/oauth/google/callback`（標準では `http://127.0.0.1:5173/oauth/google/callback`）。`http` のループバックホスト（`127.0.0.1`、`localhost`、`[::1]`）に限定し、指定されたローカルのポートを使う。認証開始時とコード交換時に同じURIを使う。別サーバーへの設置や別PCのブラウザからの接続をこの方式で扱わない。
 
-Webフロントは `/oauth/google/callback` と `/oauth/google/result` を同じローカルバックエンドへプロキシする。Viteの開発・プレビュー構成には登録済み。他の配信構成では同等の経路を用意し、この2経路へAPIのBearer認証を注入しない。URLの認証コードをアクセスログに記録しない。Viteのプロキシ障害ログは、既定のエラーハンドラーに渡る前に認証URLのクエリと例外本文を除去する。
+Webフロントは `/oauth/google/callback` と `/oauth/google/result` を同じローカルバックエンドへプロキシする。画面のサーバー（`scripts/web-handler.ts`）には登録済み。他の配信構成では同等の経路を用意し、この2経路へAPIのBearer認証を注入しない。URLの認証コードをアクセスログに記録しない。中継の失敗は、クエリを除いたパスとエラーコードだけを記録する。
 
 参考: [Googleのインストール型アプリ認証](https://developers.google.com/identity/protocols/oauth2/native-app)、[OAuthポリシー](https://developers.google.com/identity/protocols/oauth2/policies)。
 

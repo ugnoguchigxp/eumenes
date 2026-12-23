@@ -59,7 +59,7 @@ function stage() {
 	const eye = new MeshBasicMaterial({ name: "Iris • hand-coloured sapphire" });
 	const mouth = new MeshBasicMaterial({ name: "Lip edge • muted rosewood" });
 	const console_ = new MeshPhysicalMaterial({ name: "console" });
-	const lamp = new MeshBasicMaterial({ name: "lamp" });
+	const lamp = new MeshBasicMaterial({ name: "lamp", transparent: true });
 	const mesh = (material: Material) => new Mesh(new BoxGeometry(), material);
 	const model = new Group().add(mesh(cloth), mesh(eye), mesh(mouth));
 	const prop = new Group().add(mesh(console_), mesh(lamp));
@@ -76,7 +76,7 @@ test("there is a shader for the visions the figure takes part in: it does not bu
 	expect(visionAvatarShaders.every(({ whole }) => whole)).toBe(true);
 });
 
-test("a vision dresses lit and unlit materials of the figure and its props, and gives all of them back", () => {
+test("a vision dresses lit and unlit materials of the figure and its props, and gives all of them back", async () => {
 	const { cloth, eye, mouth, console_, lamp, model, prop } = stage();
 	const all = [cloth, eye, mouth, console_, lamp];
 	const before = all.map((m) => [
@@ -87,14 +87,26 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 	const shade = createAvatarShading(model, plugins, undefined, [prop]);
 	for (const { id } of visionAvatarShaders) {
 		shade(id);
-		for (const material of all) {
+		// The voxel figure is a statue of its own: till it is built nothing is dressed, and then only what is still seen.
+		const statue = id === visionShaderId("voxel");
+		if (statue) {
+			expect(all.map((m) => m.onBeforeCompile)).toEqual(
+				before.map(([, compile]) => compile as never),
+			);
+			await shade.prepare(id);
+		}
+		for (const material of statue ? [lamp] : all) {
 			const { fragmentShader, vertexShader } = compile(material);
 			expect(vertexShader, material.name).toContain("vBindNormal = normal");
-			expect(fragmentShader, material.name).toContain("vec3 place = vBindPos");
+			expect(fragmentShader, material.name).toContain("diffuseColor.rgb");
 			expect(fragmentShader).not.toContain("#include <tonemapping_fragment>");
 			expect("VISION_UNLIT" in material.defines!, material.name).toBe(
 				material instanceof MeshBasicMaterial,
 			);
+		}
+		if (statue) {
+			expect(cloth.onBeforeCompile).toBe(before[0]![1] as never);
+			continue;
 		}
 		expect(eye.defines).toHaveProperty("AVATAR_PART_EYE");
 		expect(mouth.defines).toHaveProperty("VISION_STROKE");
@@ -139,7 +151,11 @@ test("the lines are far fewer triangles over the figure's own corners, and move 
 	const plate = new Mesh(new BoxGeometry(1, 1, 1), new MeshPhysicalMaterial());
 	const root = new Group().add(head, eye, plate);
 	root.updateMatrixWorld();
-	const wires = createWires([root]);
+	const pose = new Map();
+	root.traverse((node) => pose.set(node, { matrix: node.matrixWorld }));
+	// What came later, as other visions' own do, has none.
+	root.add(new Mesh(new BoxGeometry(), new MeshPhysicalMaterial()));
+	const wires = createWires([root], pose);
 	await wires.prepare();
 	const [face, box, ...more] = linesOf(root);
 	// None over the eyes: they are read by their light and shade.

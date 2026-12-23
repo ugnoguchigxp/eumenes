@@ -71,6 +71,8 @@ export function createLabStage(scene: Scene) {
 				pose.y - labCamera.y,
 			);
 			camera.quaternion.copy(view.quaternion);
+			camera.near = view.near;
+			camera.far = view.far;
 			camera.projectionMatrix.copy(view.projectionMatrix);
 			camera.projectionMatrixInverse.copy(view.projectionMatrixInverse);
 			return camera;

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { ttsInference } from "..";
 import { cleanup, setup, wav, freshSignal } from "./inference.fixture";
 import { waitFor } from "../../../infrastructure/wait-for";
+import { ttsInference } from "../service/voice-inference";
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });

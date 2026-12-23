@@ -3,14 +3,15 @@ const hands = 4;
 
 /**
  * Has every order carried out by workers, off the page's thread, first come first, handing each
- * over as it comes. `open` starts one worker, whose side of it is `serve`. Returns a way to call
- * it off.
+ * over as it comes. `open` starts one worker, whose side of it is `serve`. The `memory` of an order
+ * goes over with it, and is gone from here. Returns a way to call it off.
  */
 export function makeAll<Order, Made>(
 	open: () => Worker,
 	orders: readonly Order[],
 	made: (index: number, made: Made) => void,
 	failed: () => void,
+	memory: (order: Order) => ArrayBufferLike[] = () => [],
 ) {
 	const workers: Worker[] = [];
 	const stop = () => {
@@ -20,8 +21,10 @@ export function makeAll<Order, Made>(
 	let next = 0;
 	let left = orders.length;
 	const give = (worker: Worker) => {
-		if (next < orders.length)
-			worker.postMessage({ index: next, order: orders[next++] });
+		if (next >= orders.length) return;
+		const index = next++;
+		const order = orders[index]!;
+		worker.postMessage({ index, order }, memory(order) as ArrayBuffer[]);
 	};
 	const count = Math.min(
 		hands,

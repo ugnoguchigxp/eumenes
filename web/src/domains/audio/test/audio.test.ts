@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "bun:test";
-import { createAudioController, createAudioStore } from "..";
+import { createAudioController } from "..";
 import { post, stubWorkletNode, workletModule } from "./worklet-fake";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -150,16 +150,6 @@ test("playback volume includes mute and releases gain on completion and cancella
 	expect(gains[1]!.disconnect).toHaveBeenCalledOnce();
 	expect(ended).toHaveBeenCalledOnce();
 	await audio.stop();
-});
-test("audio store instances do not leak state", () => {
-	const first = createAudioStore(),
-		second = createAudioStore();
-	let secondUpdates = 0;
-	const unsubscribe = second.subscribe(() => secondUpdates++);
-	first.setState({ phase: "listening", level: 0.2 });
-	expect(second.getState().phase).toBe("idle");
-	expect(secondUpdates).toBe(0);
-	unsubscribe();
 });
 test("three capture cycles release tracks and ignore late callbacks", async () => {
 	let stopped = 0;
@@ -851,7 +841,7 @@ test("output preparation resumes an existing context that is waiting for a gestu
 	expect(close).toHaveBeenCalledOnce();
 });
 
-import { createIncrementalEncoder } from "../controller";
+import { createIncrementalEncoder } from "../controller/encoder";
 
 function toneFrames(lengths: number[]): Float32Array[] {
 	let n = 0;

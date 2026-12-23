@@ -552,7 +552,6 @@ export const lastAcceptedSchema = z.object({
 	asr: lastAcceptedEntrySchema.nullable(),
 	tts: lastAcceptedEntrySchema.nullable(),
 });
-export type LastAccepted = z.infer<typeof lastAcceptedSchema>;
 export const larmDetailsSchema = z.object({
 	profile: z.string(),
 	connectionId: z.string().optional(),

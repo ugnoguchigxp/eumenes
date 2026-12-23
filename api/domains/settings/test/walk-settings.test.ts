@@ -43,6 +43,13 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 				general: { ...original.general, ...general },
 			}).success,
 		).toBe(false);
+	for (const walkLand of ["cyberpunk", "steampunk", "spacestation"] as const)
+		expect(
+			settingsSchema.parse({
+				...original,
+				general: { ...original.general, walkLand },
+			}).general.walkLand,
+		).toBe(walkLand);
 	const settings = h.settings.get();
 	settings.general.avatarTheme = "train";
 	settings.general.walkTime = "sunset";

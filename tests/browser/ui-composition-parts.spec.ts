@@ -40,7 +40,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-ui-parts-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });
@@ -59,7 +58,7 @@ async function compose(page: Page, request: string, heading: string) {
 	await conversation.getByRole("textbox", { name: "メッセージ" }).fill(request);
 	await conversation.getByRole("button", { name: "送信", exact: true }).click();
 	const studio = page.locator(".aui-ui-studio");
-	// Each run starts Vite with an empty cache; the first studio load transforms recharts and KaTeX.
+	// The studio brings recharts and KaTeX with it.
 	await expect(studio).toBeVisible({ timeout: 60000 });
 	const preview = studio.locator(".aui-ui-preview-canvas");
 	await expect(preview.getByText(heading).first()).toBeVisible();

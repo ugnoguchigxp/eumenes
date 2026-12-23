@@ -40,6 +40,14 @@ export function generationStale(
 		const verdict = validateMemoryWindow(deps.memory, db, run.id, input.memory);
 		if (!verdict.ok) return verdict.reason;
 	}
+	if (
+		input.reviewedMemoryRefs &&
+		deps.memory?.referenceInputs.staleInTransaction(
+			db,
+			input.reviewedMemoryRefs,
+		).length
+	)
+		return "memory_stale";
 	if (!argumentMemoryCurrent(db, deps.memory, input.argumentMemory))
 		return "memory_stale";
 	return null;

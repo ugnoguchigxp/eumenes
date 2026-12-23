@@ -171,9 +171,6 @@ export type Question = {
 		failReported: boolean;
 	} | null;
 };
-export type ScopeFor<T extends SupervisionMode> = SupervisionScope & {
-	mode: T;
-};
 
 export const executionEnded = (status: ExecutionView["status"]) =>
 	status === "completed" ||

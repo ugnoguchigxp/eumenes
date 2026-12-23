@@ -11,6 +11,7 @@ import {
 	InstancedBufferGeometry,
 	Mesh,
 	NearestFilter,
+	type PerspectiveCamera,
 	RGBAFormat,
 	type Scene,
 	ShaderMaterial,
@@ -18,6 +19,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { barkLayerOf, barkTexture } from "./bark";
+import { closeUniforms, createCloseSprigs } from "./close";
 import { createImpostorBaker } from "./impostor";
 import type { Surface } from "./mesh";
 import { barks, drawnAt } from "./nearness";
@@ -93,7 +95,11 @@ function letGo(geometry: InstancedBufferGeometry, surface: BufferGeometry) {
 	geometry.dispose();
 }
 
-function buildSpeciesData(layers: TreeStock["layers"]) {
+function buildSpeciesData(
+	layers: TreeStock["layers"],
+	/** Which models have solid sprigs. */
+	solid: readonly boolean[],
+) {
 	const data = new Float32Array(SPECIES_TEX_W * SPECIES_TEX_H * 4);
 	const setRow = (
 		m: number,
@@ -123,7 +129,8 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 		setRow(m, 7, bark.dark[0], bark.dark[1], bark.dark[2], bark.foot);
 		setRow(m, 8, bark.pale[0], bark.pale[1], bark.pale[2], bark.above);
 		setRow(m, 9, bark.upper[0], bark.upper[1], bark.upper[2], bark.rings);
-		setRow(m, 10, bark.plates, bark.bands, 0, 0);
+		const glows = look.glows ?? 1;
+		setRow(m, 10, bark.plates, bark.bands, solid[m] ? 1 : 0, glows);
 	});
 	const tex = new DataTexture(
 		data,
@@ -194,11 +201,17 @@ export function createTreeKit(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	uniforms: Uniforms,
-	{ models, sprays, bark, layers }: TreeStock,
+	{ models, sprays, bark, layers, sprigs }: TreeStock,
 ) {
+	Object.assign(uniforms, closeUniforms());
+	const closeBy =
+		sprigs && createCloseSprigs(scene, uniforms, { models, layers }, sprigs);
 	const sprayTex = sprayTexture(sprays);
 	const barkTex = barkTexture(bark);
-	const speciesBuf = buildSpeciesData(layers);
+	const speciesBuf = buildSpeciesData(
+		layers,
+		models.map((_, m) => closeBy?.has(m) ?? false),
+	);
 	uniforms.uSprays = { value: sprayTex };
 	uniforms.uBarkTex = { value: barkTex };
 	uniforms.uSpeciesData = { value: speciesBuf.tex };
@@ -347,12 +360,19 @@ export function createTreeKit(
 			}
 		}
 		applyFoliageVisibility();
+		closeBy?.plant(
+			Array.prototype.slice.call(trees, 0, drawn),
+			x,
+			z,
+			ahead + about,
+		);
 	}
 
 	function season(timeOfYear: number) {
 		const parts: number[] = [];
-		species.forEach(({ year }, m) => {
-			const { bare, turned, fresh, bloom } = foliageAt(year, timeOfYear);
+		const now = species.map(({ year }) => foliageAt(year, timeOfYear));
+		closeBy?.season(now);
+		now.forEach(({ bare, turned, fresh, bloom }, m) => {
 			speciesBuf.setRow(m, 0, bare, turned, fresh, bloom);
 			hasFoliage[m] = bare < 0.99 || bloom > 0.001;
 			parts.push(
@@ -378,8 +398,15 @@ export function createTreeKit(
 		draws: draws as readonly { mesh: Mesh; caster: Mesh }[],
 		plant,
 		season,
+		/**
+		 * Draws the sprigs near `camera` solid, in every picture anew, once the trees are listed; as if seen
+		 * from `eye` if that is given. Only with a stock that has them.
+		 */
+		closeUp: (camera: PerspectiveCamera, eye = camera.position) =>
+			closeBy?.look(camera, eye),
 		paint,
 		dispose() {
+			closeBy?.dispose();
 			for (const { mesh, geometry, surface } of slots) {
 				scene.remove(mesh);
 				// With the surface's own attributes this time: nothing else has them let go on the card.

@@ -8,6 +8,7 @@ import { createDuneTextures } from "./textures";
  * `landNoiseGlsl` and `bendGlsl` (../noise.ts), `duneLandGlsl` and `sandSkinGlsl`, and count their
  * places as the scene's own plus `uDunesAt`. The pictures are sent up beside three.js, which keeps
  * its own account of what is bound: it starts afresh after each.
+ * @public A part of the catalogue (docs/avatar-parts.md) that no scene here uses yet.
  */
 export function createSceneDunes(renderer: WebGLRenderer) {
 	const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -78,4 +79,3 @@ export function createSceneDunes(renderer: WebGLRenderer) {
 		},
 	};
 }
-export type SceneDunes = ReturnType<typeof createSceneDunes>;

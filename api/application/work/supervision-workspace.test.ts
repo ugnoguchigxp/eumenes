@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SupervisionScope } from "../../domains/development-supervision";
 import {
-	markWorkspaceUnknownInTransaction,
+	beginWorkspaceReleaseInTransaction,
+	finishWorkspaceReleaseInTransaction,
 	migrations as workspaceMigrations,
 	reserveWorkspaceInTransaction,
 } from "../../domains/kanban";
@@ -176,7 +177,8 @@ test("a holder-specific release and an unconfirmed sibling are reported independ
 	expect(
 		workspace.inspectInTransaction(db, { ...scope, mode: "read" }),
 	).toMatchObject({ reason: "読取り枠待ち" });
-	expect(markWorkspaceUnknownInTransaction(db, guard)).toBe(true);
+	expect(beginWorkspaceReleaseInTransaction(db, guard)).toBe(true);
+	expect(finishWorkspaceReleaseInTransaction(db, guard, false)).toBe(false);
 	expect(workspace.inspectInTransaction(db, scope)).toMatchObject({
 		released: true,
 		reason: "他タスクの停止未確認",

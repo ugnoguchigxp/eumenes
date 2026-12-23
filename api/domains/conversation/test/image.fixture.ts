@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import * as bmp from "bmp-ts";
+import { encodeBmp } from "../../../infrastructure/bmp";
 export async function syntheticImages() {
 	const data = {
 		create: {
@@ -17,18 +17,7 @@ export async function syntheticImages() {
 			type: "image/png",
 		}),
 		new File(
-			[
-				new Uint8Array(
-					bmp.encode({
-						data: Buffer.from(
-							Array.from({ length: 24 * 18 }, () => [255, 32, 32, 224]).flat(),
-						),
-						width: 24,
-						height: 18,
-						bitPP: 24,
-					}).data,
-				),
-			],
+			[new Uint8Array(encodeBmp(await sharp(data).raw().toBuffer(), 24, 18))],
 			"red.bmp",
 			{ type: "image/bmp" },
 		),

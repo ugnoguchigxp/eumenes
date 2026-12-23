@@ -6,10 +6,8 @@ export {
 export { registerDocling } from "./controller";
 export * from "./contracts";
 export {
-	createDoclingDocuments,
 	DocumentFileError,
-	documentDigests,
-	type DoclingDocuments,
+	/** @public */ documentDigests,
 } from "./service/documents";
 export * from "./contracts/documents";
 

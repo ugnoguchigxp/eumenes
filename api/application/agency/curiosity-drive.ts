@@ -1,6 +1,6 @@
 import { experienceFor } from "./curiosity-experience";
 import type { Database } from "bun:sqlite";
-import { decideDiscovery, type DiscoveryPlan } from "eumenes-agency/agenda";
+import type { DiscoveryPlan } from "eumenes-agency/agenda";
 import type { LlmPort } from "eumenes-agency";
 import {
 	readInitiativeControl,
@@ -18,6 +18,7 @@ import {
 import { PRINCIPAL } from "../../domains/memory/contracts";
 import type { Settings } from "../../domains/settings";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+import type { Embed } from "../../domains/larm";
 import { initiativeLimits } from "./goal-budget";
 import type { PendingAgencyCalls } from "./llm-port";
 import type { BackgroundAdoption } from "./background-adoption";
@@ -30,12 +31,11 @@ import {
 	type PublicResearchOwner,
 } from "./curiosity-checks";
 import {
-	discoveryInput,
 	readKnowledge,
-	rememberDiscovery,
 	type GraphEngine,
 	type Knowledge,
 } from "./curiosity-knowledge";
+import { runDiscoveryDecision } from "./curiosity-decision";
 import { fingerprint, shortRef, type Materials } from "./curiosity-material";
 
 export type DrivePorts = {
@@ -54,6 +54,7 @@ export type DrivePorts = {
 	publicOwner?: PublicResearchOwner;
 	observe?(proposal: DiscoveryPlan): void;
 	experienceAllowed?(db: Database): boolean;
+	embedding?: { embed: Embed; route(db: Database): string | null };
 };
 function options(agency: Settings["agency"]) {
 	const s = agency.initiative,
@@ -247,7 +248,7 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 	}
 	return {
 		...discoveryReaders(p, config, snapshot, () => !!engine),
-		connect(attention) {
+		connect(attention, thought) {
 			let stopped = false,
 				dirty = false,
 				listener: (() => void) | undefined;
@@ -411,32 +412,20 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 					const discoveryLlm =
 						adoption && p.llmFor ? p.llmFor(adoption) : p.llm;
 					const decided = await idle
-						.duringTurn(timed, async (turn) => {
-							const input = await discoveryInput(state, turn);
-							if (!store.readSnapshot((db) => current(db, state, turn))) return;
-							const plan = await decideDiscovery(discoveryLlm, input, turn);
-							if (!plan || turn.aborted || now() >= slot.deadline) return;
-							if (!flags.record) {
-								if (store.readSnapshot((db) => current(db, state, turn)))
-									p.observe?.(plan);
-								return;
-							}
-							const saved = await store.write((db) => {
-								const live = current(db, state, turn);
-								if (!live || now() >= slot.deadline) return;
-								if (adoption && !adoption.acceptInTransaction(db)) return;
-								return rememberDiscovery(
-									db,
-									module,
-									live.state,
-									plan,
-									now(),
-									flags.experience,
-								);
-							});
-							if (saved) adoption?.markCommitted();
-							return saved;
-						})
+						.duringTurn(timed, (turn) =>
+							runDiscoveryDecision({
+								ports: p,
+								state,
+								engine: module,
+								flags,
+								llm: discoveryLlm,
+								adoption,
+								current: (db) => current(db, state, turn)?.state,
+								deadline: slot.deadline,
+								turn,
+								thought,
+							}),
+						)
 						.catch(async (error: unknown) => {
 							if (
 								!stopped &&

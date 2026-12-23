@@ -36,8 +36,16 @@ import { goalMigrations } from "eumenes-agency/agenda/runtime";
 import { thoughtPlanMigrations } from "eumenes-thought-plan";
 import { migrations as inferenceMigrations } from "../domains/inference";
 import { migrations as liveVoiceMigrations } from "../domains/live-voice";
-import { migrations as memoryMigrations } from "../domains/memory";
-import { migrations as stewardMigrations } from "../domains/steward";
+import {
+	migrations as memoryMigrations,
+	memoryReviewMigration,
+	reviewApplicabilityMigration,
+	reviewProtectionMigration,
+} from "../domains/memory";
+import {
+	migrations as stewardMigrations,
+	memoryReviewUnitMigration,
+} from "../domains/steward";
 import { migrations as shellMigrations } from "../domains/shell";
 import { migrations as terminalsMigrations } from "../domains/terminals";
 import { migrations as kanbanMigrations } from "../domains/kanban";
@@ -210,7 +218,11 @@ const catalog: readonly Migration[] = [
 	...ttsDictionaryMigrations,
 	...continuityMigrations,
 	...memoryMigrations,
+	memoryReviewMigration,
+	reviewApplicabilityMigration,
+	reviewProtectionMigration,
 	...stewardMigrations,
+	memoryReviewUnitMigration,
 	...packageMigrations("memory-package", memoryPackageSql),
 	...serviceTestsMigrations,
 	...musicMigrations,

@@ -70,9 +70,6 @@ export type ChatMessage = {
 	}>;
 	tool_call_id?: string;
 };
-export type ChatContentPart =
-	| { type: "text"; text: string }
-	| { type: "image_url"; image_url: { url: string } };
 export const tokenCountSchema = z
 	.object({
 		contractVersion: z.literal("larm-chat-input-token-count.v1"),

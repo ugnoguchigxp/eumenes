@@ -1,16 +1,12 @@
-import { workWorkspace } from "./lifecycle";
 import type { Database } from "bun:sqlite";
 import type { SqliteStore } from "../../infrastructure/sqlite";
 import { codingCanonicalJSON } from "../coding";
 import { type Host, type Runner, type Work } from "./contracts";
-import {
-	acceptObservation,
-	authorityCurrent,
-	newId,
-	supervisedAuthority,
-} from "./lifecycle";
+import { acceptObservation } from "./lifecycle";
 import { supportsDisplayProgress, type ProgressCache } from "./progress";
 import { read, save, terminal } from "./repository";
+import { workWorkspace, newId } from "./work-closing";
+import { authorityCurrent, supervisedAuthority } from "./work-authority";
 
 export async function drive(
 	{

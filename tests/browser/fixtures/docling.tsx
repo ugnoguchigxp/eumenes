@@ -4,6 +4,7 @@ import { ToolchainArtifactHost } from "../../../web/src/domains/toolchain-artifa
 import { createWebAdapterRegistry } from "../../../web/src/domains/toolchain-artifacts/registry";
 import { doclingWebAdapter } from "../../../web/src/domains/docling/toolchain-adapter";
 import { createClient } from "../../../client";
+import "@eumenes/design-system/styles";
 
 createRoot(document.getElementById("root")!).render(
 	<QueryClientProvider

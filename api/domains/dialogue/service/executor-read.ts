@@ -33,6 +33,7 @@ import { lineText } from "./input-text";
 import { memoryItemLine } from "./result-text";
 import { messageDigests, readDiagnostic } from "./diagnostic-evidence";
 import { withheldIn } from "./memory-refs";
+import { reviewCitationRefs } from "../../memory";
 
 /*
  * The conversation's read tools (spec conversation-read-tools-design 2026-10-31): the host reads its own records for
@@ -168,6 +169,18 @@ export function readToolDefinitions(names: readonly ReadToolName[]) {
 	}));
 }
 
+function keptLines(head: string, lines: readonly string[]) {
+	const kept: string[] = [];
+	let size = head.length;
+	for (const whole of lines) {
+		const line = clip(whole, LIMITS.lineChars);
+		if (size + 1 + line.length > LIMITS.resultChars) break;
+		kept.push(line);
+		size += 1 + line.length;
+	}
+	return kept;
+}
+
 /** The heading, the lines within the bound (the first ones kept, each bounded), and what was left out. */
 function resultText(tool: ReadTool, found: Found): string {
 	const subject = { subject: tool.subject };
@@ -183,14 +196,7 @@ function resultText(tool: ReadTool, found: Found): string {
 			...partial,
 		].join("\n");
 	const head = systemContext("dialogue.contexts.local.read-found", subject);
-	const kept: string[] = [];
-	let size = head.length;
-	for (const whole of found.lines) {
-		const line = clip(whole, LIMITS.lineChars);
-		if (size + 1 + line.length > LIMITS.resultChars) break;
-		kept.push(line);
-		size += 1 + line.length;
-	}
+	const kept = keptLines(head, found.lines);
 	const left = found.lines.length - kept.length + found.more;
 	const count = { count: String(left) };
 	return [
@@ -222,48 +228,88 @@ function resultText(tool: ReadTool, found: Found): string {
  * user may correct or forget). The references are handed out only while the run is still the current one: a call of a
  * run taken back writes nothing.
  */
-async function memoryFound(
+function memoryFound(
 	x: ExecutorContext,
+	tx: Database,
 	query?: string,
-): Promise<Found | null> {
+): Found | null {
 	const { deps, input } = x;
 	const memory = deps.memory;
-	const recalled = memory?.recall({
+	const recalled = memory?.recallInTransaction(tx, {
 		text: query ?? "",
 		limit: LIMITS.memory,
-		shown: new Set(input.memoryItemIds),
+		shown: new Set([
+			...input.memoryItemIds,
+			...(input.reviewedMemoryPeerIds ?? []),
+		]),
 		omitShown: true,
 		minScore: 0,
 	});
 	if (!memory || !recalled) return null;
-	const itemIds = recalled.items.map((item) => item.id);
-	const items = await deps.store.write((tx) => {
-		x.current(tx);
-		const referable = recalled.items.flatMap((item) =>
-			!item.id.startsWith("tendency:") && item.suppressed !== true
-				? [{ itemId: item.id, revision: item.revision }]
-				: [],
-		);
-		const refs = new Map(
-			input.memory && referable.length
-				? memory.shortRefs
-						.assignInTransaction(tx, {
-							conversationId: input.conversationId,
-							windowKey: input.memory.refsKey,
-							items: referable,
-						})
-						.map((ref) => [ref.itemId, ref.ref])
-				: [],
-		);
-		return recalled.items.map((item) => ({
-			...item,
-			...(refs.has(item.id) ? { ref: refs.get(item.id) } : {}),
-		}));
+	const referable = recalled.items.flatMap((item) =>
+		!item.id.startsWith("tendency:") && item.suppressed !== true
+			? [{ itemId: item.id, revision: item.revision }]
+			: [],
+	);
+	const refs = new Map(
+		input.memory && referable.length
+			? memory.shortRefs
+					.assignInTransaction(tx, {
+						conversationId: input.conversationId,
+						windowKey: input.memory.refsKey,
+						items: referable,
+					})
+					.map((ref) => [ref.itemId, ref.ref])
+			: [],
+	);
+	const lines = recalled.items.map((item) =>
+		memoryItemLine({ ...item, ref: refs.get(item.id) }),
+	);
+	return memoryResult(memory, tx, lines, recalled);
+}
+
+type Memory = NonNullable<DialogueDeps["memory"]>;
+
+function memoryResult(
+	memory: Memory,
+	tx: Database,
+	lines: string[],
+	recalled: NonNullable<ReturnType<Memory["recallInTransaction"]>>,
+): Found {
+	const head = systemContext("dialogue.contexts.local.read-found", {
+		subject: toolOf("read_memory").subject,
+	});
+	const shown = recalled.items
+		.slice(0, keptLines(head, lines).length)
+		.filter((item) => item.kind !== "tendency");
+	const itemIds = shown.map(({ id }) => id);
+	const shownIds = new Set(itemIds);
+	const displays =
+		recalled.review?.displays.filter((d) => shownIds.has(d.representative)) ??
+		[];
+	if (displays.length) memory.review.recordInTransaction(tx, displays);
+	const cited = shown.flatMap(
+		({ id }) => recalled.review?.sources.get(id) ?? [],
+	);
+	const captured = memory.referenceInputs.captureInTransaction(tx, {
+		itemIds,
+		itemRevisions: Object.fromEntries(
+			shown.map(({ id, revision }) => [id, revision]),
+		),
 	});
 	return {
-		lines: items.map(memoryItemLine),
+		lines,
 		more: recalled.matched - recalled.items.length,
-		...(itemIds.length ? { sources: { itemIds } } : {}),
+		...(itemIds.length
+			? {
+					sources: {
+						itemIds,
+						sources: [
+							...new Set([...captured.sources, ...reviewCitationRefs(cited)]),
+						],
+					},
+				}
+			: {}),
 	};
 }
 
@@ -510,10 +556,7 @@ async function found(
 	const args = call.args;
 	switch (call.name) {
 		case "read_memory":
-			return memoryFound(
-				x,
-				(args as z.infer<(typeof readToolInputs)["read_memory"]>).query,
-			);
+			return null;
 		case "read_history":
 			return deps.store.read((db) =>
 				historyFound(
@@ -609,17 +652,24 @@ export async function read(
 	} catch {
 		records = null;
 	}
-	const text = records
-		? resultText(tool, records)
-		: systemContext("dialogue.contexts.local.read-unavailable", {
-				subject: tool.subject,
-			});
 	const scope =
 		deps.diagnostics && call.name === "read_runs"
 			? "\n確認範囲は会話の実行履歴です。予約の有無と実行結果は、read_runs の target.kind=schedule で予約台帳を読んだ結果を根拠にします。"
 			: "";
 	return deps.store.write((tx) => {
 		current(tx);
+		if (call.name === "read_memory") {
+			try {
+				records = memoryFound(x, tx, (call.args as { query?: string }).query);
+			} catch {
+				records = null;
+			}
+		}
+		const text = records
+			? resultText(tool, records)
+			: systemContext("dialogue.contexts.local.read-unavailable", {
+					subject: tool.subject,
+				});
 		// The tool and the count are recorded; the arguments (the user's words) and what was read are not.
 		acted(
 			tx,
@@ -678,22 +728,23 @@ export function specialistRead(
 	try {
 		if (name === "read_memory") {
 			const query = (parsed.data as { query?: string }).query;
-			const recalled = deps.memory?.recall({
+			const memory = deps.memory;
+			const recalled = memory?.recallInTransaction(db, {
 				text: query ?? "",
 				limit: LIMITS.memory,
 				shown: new Set(),
 				omitShown: false,
 				minScore: 0,
 			});
-			records = recalled
-				? {
-						lines: recalled.items.map(memoryItemLine),
-						more: recalled.matched - recalled.items.length,
-						...(recalled.items.length
-							? { sources: { itemIds: recalled.items.map((item) => item.id) } }
-							: {}),
-					}
-				: null;
+			records =
+				memory && recalled
+					? memoryResult(
+							memory,
+							db,
+							recalled.items.map(memoryItemLine),
+							recalled,
+						)
+					: null;
 		} else
 			records = historyFound(
 				deps,

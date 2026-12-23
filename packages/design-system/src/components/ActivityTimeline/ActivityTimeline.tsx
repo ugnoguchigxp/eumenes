@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../Button";
-import { cn } from "@/utils/cn";
+import { cn } from "../../utils/cn";
 import "./ActivityTimeline.css";
 
 export type ActivityEntry = {

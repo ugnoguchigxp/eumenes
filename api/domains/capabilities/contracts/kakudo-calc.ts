@@ -11,11 +11,6 @@ const repairInt = z.number().int().min(-1e15).max(1e15);
 const repairCost = z.number().int().min(0).max(1e15);
 const isoDate = z.iso.date().refine((value) => !value.startsWith("0000-"));
 
-const floatRange = z.strictObject({
-	low: z.number(),
-	base: z.number(),
-	high: z.number(),
-});
 const nonNegFloatRange = z.strictObject({
 	low: z.number().min(0),
 	base: z.number().min(0),
@@ -467,4 +462,3 @@ export type KakudoWorkloadEstimateInput = z.infer<
 export type KakudoSystemEstimateInput = z.infer<
 	typeof kakudoSystemEstimateInput
 >;
-export { floatRange };

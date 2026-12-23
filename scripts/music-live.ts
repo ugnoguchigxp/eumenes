@@ -151,7 +151,6 @@ try {
 		webPort,
 		apiPort: server.port!,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-music-vite-${webPort}`,
 	});
 	await fixture.waitUntil(async () => (await fetch(origin)).ok, {
 		message: "music_web_not_ready",

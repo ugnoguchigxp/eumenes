@@ -107,7 +107,7 @@ export async function checkoutFiles(
 export const checkoutTestFiles = (files: readonly string[]) =>
 	files.filter((file) => testPattern.test(file) && runnerFor(file));
 
-const generatedDependencies = [".vite", ".vite-temp", ".cache"];
+const generatedDependencies = [".cache"];
 
 function linkDependencies(source: string, target: string) {
 	mkdirSync(target, { recursive: true });
@@ -267,7 +267,6 @@ export async function runCheckoutTests(
 			await snapshot(root, copy, files, signal);
 			const writablePaths = [
 				"verification-reports",
-				"packages/design-system/dist",
 				...["node_modules", "packages/design-system/node_modules"].flatMap(
 					(dir) => generatedDependencies.map((name) => join(dir, name)),
 				),

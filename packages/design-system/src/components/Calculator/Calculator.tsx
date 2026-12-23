@@ -2,9 +2,9 @@
    The keypad group takes focus and key presses so numbers can be typed; its buttons stay the interactive parts. */
 import { Calculator as CalculatorIcon } from "lucide-react";
 import { type KeyboardEvent, useCallback, useState } from "react";
-import { Button } from "@/components/Button";
-import { Modal } from "@/components/Modal";
-import { cn } from "@/utils/cn";
+import { Button } from "../Button";
+import { Modal } from "../Modal";
+import { cn } from "../../utils/cn";
 import { evaluateExpression } from "./calculator-expression";
 
 export interface CalculatorProps {

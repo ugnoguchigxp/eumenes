@@ -1,23 +1,21 @@
 import { sha256Hex } from "../../infrastructure/digest";
 import {
-	createMemoryReview,
 	memoryReviewMigration,
 	reviewApplicabilityMigration,
-	resetMemoryReview,
+	reviewProtectionMigration,
 } from "../../domains/memory";
 import { memoryReviewUnitMigration } from "../../domains/steward";
+import { createMemoryReviewAssembly } from "./memory-review";
 
-/** Explicit additions to the isolated store and Memory options only.
- * Supply the saved curation connection key and a stage epoch (null while disabled).
- * Install before journal recovery. The normal server uses none of these additions. */
+/** Migrations added to the Steward fixture's reduced catalog. */
 export const reviewTrialMigrations = [
 	memoryReviewMigration,
 	reviewApplicabilityMigration,
+	reviewProtectionMigration,
 	memoryReviewUnitMigration,
 ];
-export const reviewTrialRecovery = { onFeedResync: resetMemoryReview };
 export function createReviewTrial(
-	deps: Parameters<typeof createMemoryReview>[0],
+	deps: Parameters<typeof createMemoryReviewAssembly>[0],
 	connection: () => string | null,
 ) {
 	const ids = [...new Set(deps.conversationIds)].sort();
@@ -27,12 +25,5 @@ export function createReviewTrial(
 			? sha256Hex(JSON.stringify([connection(), epoch, ids]))
 			: null;
 	};
-	const review = createMemoryReview({ ...deps, conversationIds: ids, route });
-	return {
-		review,
-		localMemoryReview() {
-			const key = route();
-			return key ? { review, route: key } : null;
-		},
-	};
+	return createMemoryReviewAssembly({ ...deps, conversationIds: ids, route });
 }

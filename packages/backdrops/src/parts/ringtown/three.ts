@@ -1,0 +1,192 @@
+import {
+	BoxGeometry,
+	CanvasTexture,
+	Color,
+	CylinderGeometry,
+	LinearMipmapLinearFilter,
+	Mesh,
+	ShaderMaterial,
+	Vector2,
+	Vector3,
+	type IUniform,
+	type Object3D,
+	type WebGLRenderer,
+} from "three";
+import type { Atmosphere } from "../climate/atmosphere";
+import { besideTheWay } from "../megacity/company";
+import { boxVertex, casterFragment } from "../megacity/box-glsl";
+import { drawPropArt } from "../megacity/prop-art";
+import type { PropShapes } from "../megacity/load";
+import { createSceneProps } from "../megacity/props";
+import { drawRooms } from "../megacity/rooms";
+import { shopFragment } from "../megacity/shop-glsl";
+import { signFragment } from "../megacity/sign-glsl";
+import { drawPictures } from "../megacity/sign-pictures";
+import { drawSigns } from "../megacity/signs";
+import { createSceneTown, type Layer, type TownLight } from "../megacity/town";
+import type { Finish } from "../post";
+import type { SceneSky } from "../sky/three";
+import { bentVertex, glazed, roomLit } from "./bend";
+import { buildRing } from "./block";
+import { ringFloorFragment, ringFloorVertex } from "./floor-glsl";
+import { lampsAt } from "./hours";
+import {
+	AREA,
+	AREAS,
+	RADIUS,
+	RING,
+	SPIN,
+	accents,
+	type District,
+	type RingRoad,
+} from "./kinds";
+import { ringFragment, ringVertex } from "./wall-glsl";
+
+/** For `createWeather` (../weather/three.ts): clear air, a calm glow, and dark where things meet. */
+export const ringFinish: Finish = {
+	knee: 0.62,
+	peak: 1,
+	halvings: 3,
+	glow: 0.85,
+	veil: 0.03,
+	shade: { strength: 0.6, wide: 0.8, reach: 60 },
+};
+function pictured(canvas: HTMLCanvasElement) {
+	const texture = new CanvasTexture(canvas);
+	texture.minFilter = LinearMipmapLinearFilter;
+	texture.anisotropy = 4;
+	return texture;
+}
+
+/**
+ * A town in a turning ring in space (../megacity/town.ts), its floor rising before one and behind.
+ * It is to be lit as `indoors.street` (./hours.ts) says.
+ * `shapes` (../megacity/load.ts) are disposed of with it.
+ */
+export function createSceneRingtown(
+	renderer: WebGLRenderer,
+	heaven: SceneSky,
+	shapes: PropShapes,
+	road: RingRoad,
+) {
+	const ring = { value: new Vector3(0, 0, RADIUS) };
+	const around = { value: new Vector2() };
+	const [room, house] = [{ value: new Color() }, { value: new Color() }];
+	const areas = { value: Array.from({ length: AREAS }, () => new Color()) };
+	const paint = (next: RingRoad) =>
+		areas.value.forEach((colour, i) =>
+			colour.setRGB(...accents[next.at((i + 0.5) * AREA).district]),
+		);
+	paint(road);
+	const town = createSceneTown<District>(renderer, heaven, road, (uniforms) => {
+		// (No sun ever comes over its roofs.)
+		(uniforms.uRoofs!.value as Vector2).set(1000, 1);
+		const art = {
+			uSigns: pictured(drawSigns()),
+			uPictures: pictured(drawPictures()),
+			uRooms: pictured(drawRooms()),
+			uArt: pictured(drawPropArt()),
+		};
+		const own: Record<string, IUniform> = {
+			uRing: ring,
+			uAround: around,
+			uRoom: room,
+			uHouse: house,
+			uAreas: areas,
+		};
+		for (const [name, value] of Object.entries(art)) own[name] = { value };
+		Object.assign(uniforms, own);
+		const material = (
+			vertexShader: string,
+			fragmentShader: string,
+			defines: Record<string, number> = {},
+		) =>
+			new ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines });
+		// (In pieces along the way, or the middle of a long one would hang 9 cm over the floor.)
+		const box = new BoxGeometry(1, 1, 1, 8, 1, 1).translate(0, 0.5, 0);
+		const round = (corners: number, rings: number) =>
+			new CylinderGeometry(0.5, 0.5, 1, corners, rings).translate(0, 0.5, 0);
+		const caster = new ShaderMaterial({
+			vertexShader: boxVertex,
+			fragmentShader: casterFragment,
+		});
+		const bent = bentVertex(boxVertex);
+		const layers: Layer[] = [
+			{
+				list: "boxes",
+				unit: box,
+				look: material(ringVertex, ringFragment),
+				caster,
+			},
+			{
+				list: "rounds",
+				unit: round(10, 4),
+				fine: { unit: round(24, 8), within: 30 },
+				look: material(ringVertex, ringFragment, { ROUND: 1 }),
+				caster,
+			},
+			{
+				list: "signs",
+				unit: box,
+				look: material(bent, roomLit(signFragment)),
+				caster,
+			},
+			{
+				list: "shops",
+				unit: box,
+				look: material(bent, glazed(roomLit(shopFragment))),
+				caster,
+			},
+		];
+		const beside = besideTheWay(createSceneProps(shapes, uniforms), uniforms);
+		bend(beside.objects);
+		return {
+			build: buildRing,
+			layers,
+			floor: material(ringFloorVertex, ringFloorFragment),
+			company: [{ ...beside, casters: [] }],
+			light: () => lit,
+			dispose() {
+				for (const texture of Object.values(art)) texture.dispose();
+			},
+		};
+	});
+	return {
+		...town,
+		along(next: RingRoad) {
+			paint(next);
+			town.along(next);
+		},
+		keep(here: number, place: readonly [number, number], whole: boolean) {
+			around.value.y = ((here % RING) / RING) * 2 * Math.PI;
+			town.keep(here, place, whole);
+		},
+		light(light: Atmosphere, clock: number, place: Vector3, forward: Vector3) {
+			ring.value.x = place.x;
+			around.value.x = (clock * SPIN) % (2 * Math.PI);
+			room.value.setRGB(...lampsAt(light, "room"));
+			house.value.setRGB(...lampsAt(light, "house"));
+			town.light(light, clock, place, forward);
+		},
+	};
+}
+/** Its lamps are always on: how bright those of the ceilings are is `uRoom` and `uHouse`. */
+const lit: TownLight = {
+	lamps: 1,
+	reach: 700,
+	haze: (i) => [0.3, 0.31, 0.33][i]!,
+	fill: (i) => [0.7, 0.72, 0.76][i]!,
+	sun: () => 0,
+	steam: (i) => [0.5, 0.52, 0.54][i]!,
+};
+/** The city's own things beside the way, drawn in the ring and under its lamps. */
+function bend(objects: readonly Object3D[]) {
+	const done = new Set<unknown>();
+	for (const object of objects) {
+		const { material } = object as Mesh;
+		if (!(material instanceof ShaderMaterial) || done.has(material)) continue;
+		done.add(material);
+		material.vertexShader = bentVertex(material.vertexShader);
+		material.fragmentShader = roomLit(material.fragmentShader);
+	}
+}

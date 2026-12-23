@@ -8,7 +8,6 @@ export type {
 	GoalStatus,
 	StewardGoal,
 } from "./contracts";
-export { MAX_PROPOSED_GOALS } from "./contracts";
 export {
 	goalMemoryPosition,
 	commitGoalMemoryPosition,
@@ -23,7 +22,5 @@ export {
 	pauseThoughtInTransaction,
 	pendingActions,
 	type ActionLimits,
-	type ActionIdentity,
 	type ActionRequest,
-	type ActionReservation,
 } from "./repository/action-budget";

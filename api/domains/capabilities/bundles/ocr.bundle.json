@@ -424,27 +424,6 @@
 				"required": ["id", "region", "scope"],
 				"additionalProperties": false
 			}
-		},
-		{
-			"kind": "schema",
-			"revision": 1,
-			"id": "ocr-qr-item",
-			"schema": {
-				"type": "object",
-				"properties": {
-					"id": {
-						"type": "string"
-					},
-					"candidateId": {
-						"type": "string"
-					},
-					"index": {
-						"type": "string"
-					}
-				},
-				"required": ["id", "candidateId", "index"],
-				"additionalProperties": false
-			}
 		}
 	]
 }

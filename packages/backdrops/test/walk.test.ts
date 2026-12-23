@@ -17,6 +17,9 @@ import {
 	KERB,
 	surfaceAt,
 } from "../src/themes/walk/road";
+import { cherriesAt, roadsideTrees } from "../src/themes/walk/avenue";
+import { Kind, species } from "../src/parts/trees/species";
+import { growTree } from "../src/parts/trees/stock";
 import { FOLD } from "../src/parts/paths/lay";
 import { Part } from "../src/parts/paths/section";
 import { buildStretch, Grows } from "../src/themes/walk/roadside";
@@ -147,6 +150,124 @@ test("tiles of every ring and stretches of road build with what they show", () =
 	expect(stretch.road.index.length).toBeGreaterThan(0);
 	expect(stretch.road.position.every(Number.isFinite)).toBe(true);
 	expect(stretch.fixtures.position.every(Number.isFinite)).toBe(true);
+});
+
+/** The cherries along all of each road, once. */
+const cherries = roads.map((road) => roadsideTrees(road, -1e5, -1e5, 1e5, 1e5));
+
+test("cherries line stretches of the road on both sides, the first in sight of where the walk begins", () => {
+	for (const [k, road] of roads.entries()) {
+		const trees = cherries[k]!;
+		const points = pointsOf(road);
+		const share =
+			points.filter((p) => cherriesAt(road, p.s)).length / points.length;
+		expect(share).toBeGreaterThan(0.12);
+		expect(share).toBeLessThan(0.33);
+		const sides = [0, 0];
+		for (const { x, z } of trees) {
+			// The nearest of the road, wherever that comes back to.
+			let near = points[0]!;
+			let off = Number.POSITIVE_INFINITY;
+			for (const n of road.inBox(x - 12, z - 12, x + 12, z + 12)) {
+				const p = road.point(n)!;
+				const far = Math.hypot(p.x - x, p.z - z);
+				if (far < off) [near, off] = [p, far];
+			}
+			const right =
+				(z - near.z) * Math.cos(near.heading) -
+				(x - near.x) * Math.sin(near.heading);
+			const side = Math.sign(right);
+			sides[side > 0 ? 0 : 1]!++;
+			expect(off).toBeGreaterThan(edgeOf(side) + 0.6);
+			expect(off).toBeLessThan(edgeOf(side) + 2);
+			expect(near.bridge || near.hairpin).toBeFalsy();
+			expect(Math.abs(groundAt(road, x, z) - near.y)).toBeLessThan(1.2);
+		}
+		expect(Math.min(...sides)).toBeGreaterThan(trees.length * 0.4);
+	}
+	const { world } = roads[0]!;
+	expect(cherriesAt(roads[0]!, 10)).toBe(false);
+	expect(world.placeAt(roads[0]!.at(100).x).region.kind).not.toBe("climb");
+	expect(cherriesAt(roads[0]!, 100)).toBe(true);
+});
+
+test("a tile bears the cherries of its own ground, whichever its ring, and no other tree among them", () => {
+	const road = roads[0]!;
+	const p = road.at(150);
+	const all = cherries[0]!;
+	for (const ring of rings) {
+		if (!ring.trees) continue;
+		const [i, k] = [Math.floor(p.x / ring.size), Math.floor(p.z / ring.size)];
+		const [x0, z0] = [i * ring.size, k * ring.size];
+		const { trees } = buildTile(road.world, road, ring, i, k);
+		const rows = Array.from({ length: trees.length / TREE_STRIDE }, (_, n) =>
+			trees.slice(n * TREE_STRIDE, (n + 1) * TREE_STRIDE),
+		);
+		const inside = all.filter(
+			({ x, z }) =>
+				x >= x0 && x < x0 + ring.size && z >= z0 && z < z0 + ring.size,
+		);
+		expect(inside.length).toBeGreaterThan(3);
+		const cherries = rows.filter(([kind]) => kind === Kind.roadsideCherry);
+		expect(cherries.length).toBe(inside.length);
+		inside.forEach(({ x, z, tall }, n) => {
+			expect(cherries[n]![1]).toBeCloseTo(x - x0, 2);
+			expect(cherries[n]![3]).toBeCloseTo(z - z0, 2);
+			expect(cherries[n]![4]).toBeCloseTo(tall, 4);
+		});
+		for (const [kind, x, , z] of rows)
+			if (kind !== Kind.roadsideCherry)
+				expect(
+					all.some((t) => Math.hypot(t.x - x0 - x!, t.z - z0 - z!) < 6.9),
+				).toBe(false);
+	}
+});
+
+test("one walks under the cherries' boughs, never into them", () => {
+	const kind = species.find((s) => s.kind === Kind.roadsideCherry)!;
+	const model = growTree(kind);
+	/** What hangs lowest in each quarter metre square, away from the trunk. */
+	const cells = new Map<string, readonly [number, number, number]>();
+	for (const { position } of [model.full.foliage, model.full.bark])
+		for (let n = 0; n < position.length; n += 3) {
+			const [x, y, z] = position.subarray(n, n + 3) as unknown as [
+				number,
+				number,
+				number,
+			];
+			if (y > 4 || Math.hypot(x, z) < 0.8) continue;
+			const cell = `${Math.round(x * 2)} ${Math.round(z * 2)}`;
+			if (y < (cells.get(cell)?.[1] ?? 9)) cells.set(cell, [x, y, z]);
+		}
+	const low = [...cells.values()];
+	expect(low.length).toBeGreaterThan(50);
+	for (const [k, road] of roads.entries()) {
+		let lowest = Number.POSITIVE_INFINITY;
+		const trees = cherries[k]!;
+		for (const t of trees) {
+			const size = t.tall / model.height;
+			const foot = groundAt(road, t.x, t.z) - 0.15;
+			const [c, s] = [Math.cos(t.turn), Math.sin(t.turn)];
+			const beside = road
+				.inBox(t.x - 7, t.z - 7, t.x + 7, t.z + 7)
+				.map((n) => road.point(n)!);
+			for (const [x, y, z] of low) {
+				const wx = t.x + (x * c - z * s) * size;
+				const wz = t.z + (x * s + z * c) * size;
+				for (const p of beside) {
+					const [ax, az] = [Math.cos(p.heading), Math.sin(p.heading)];
+					const along = (wx - p.x) * ax + (wz - p.z) * az;
+					const right = (wz - p.z) * ax - (wx - p.x) * az;
+					// The walker's and the bicycle's ways, and half a metre to either side.
+					if (Math.abs(along) < 1 && right > 2.1 && right < 5.3)
+						lowest = Math.min(lowest, foot + y * size - p.y);
+				}
+			}
+		}
+		// (Of a card's corners little is ever painted.)
+		expect(lowest).toBeGreaterThan(EYE + 0.3);
+		expect(lowest).toBeLessThan(4);
+	}
 });
 
 test("on foot and jogging one keeps to the pavement; on the bike to the asphalt, faster, leaning into bends", () => {

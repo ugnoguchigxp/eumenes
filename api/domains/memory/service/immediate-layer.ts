@@ -40,6 +40,9 @@ export function createImmediateLayer(
 		) => ReadonlySet<string>;
 		/** Completes the journals (the recovery); a journal line written ahead of a failed transaction is finished by it. */
 		recover: () => Promise<unknown>;
+		beforeForget?(db: Database, itemIds: readonly string[]): void;
+		afterStateChange?(db: Database): void;
+		visibleSources?(db: Database, ids: readonly string[]): boolean;
 	},
 ) {
 	const withheld = createWithheld(deps);
@@ -53,6 +56,7 @@ export function createImmediateLayer(
 		evidence: createEvidence(deps),
 	};
 	const explicit = createExplicitOps(shared);
+	const { withdraw } = createWithdraw(shared);
 	const suppression = createSuppression(shared);
 	const exclusion = createExclusion(shared);
 	return {
@@ -73,7 +77,12 @@ export function createImmediateLayer(
 			) {
 				if (!deps.health.healthy) return false;
 				const hidden = withheld.sources(db, input);
-				if (hidden.messageIds.size || hidden.memoryItemIds.size) return false;
+				if (
+					hidden.messageIds.size ||
+					hidden.memoryItemIds.size ||
+					deps.visibleSources?.(db, input.memoryItemIds) === false
+				)
+					return false;
 				if (!input.memoryItemIds.length) return true;
 				const facts = new Set(
 					suppression
@@ -93,9 +102,23 @@ export function createImmediateLayer(
 			/** "Remember this" and what the user stated of themselves: saved `user_confirmed` when the quote stands in their message. */
 			rememberExplicitInTransaction: explicit.remember,
 			/** A correction of the version the user named: the old version is replaced (`correction`), the new one saved. */
-			correctExplicitInTransaction: explicit.correct,
+			correctExplicitInTransaction(
+				db: Database,
+				input: Parameters<typeof explicit.correct>[1],
+			) {
+				const result = explicit.correct(db, input);
+				if (result.status === "applied") deps.afterStateChange?.(db);
+				return result;
+			},
 			/** Takes back an applied "remember" or correction of the conversation (a forget is never taken back). */
-			withdrawExplicitInTransaction: createWithdraw(shared).withdraw,
+			withdrawExplicitInTransaction(
+				db: Database,
+				input: Parameters<typeof withdraw>[1],
+			) {
+				const result = withdraw(db, input);
+				if (result.status === "applied") deps.afterStateChange?.(db);
+				return result;
+			},
 			/**
 			 * The immediate stage of a forget: every version of the facts named (and their candidates) is excluded, with a
 			 * line in the forget journal, until the closure delete (`forgetInTransaction`) removes them. A journal line

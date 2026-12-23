@@ -83,6 +83,7 @@ const landLabels: Record<WalkLand, string> = {
 	mountain: "山",
 	cyberpunk: "サイバーパンク",
 	steampunk: "スチームパンク",
+	spacestation: "宇宙ステーション",
 };
 const landRow: SceneryRow = {
 	key: "land",

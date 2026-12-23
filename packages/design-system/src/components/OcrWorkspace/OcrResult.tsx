@@ -1,7 +1,6 @@
 import { Copy, MessageSquarePlus, Sparkles } from "lucide-react";
 import { Button } from "../Button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../Tabs";
-import { OcrQr } from "./OcrQr";
 import { ocrLinesInRegion } from "./region";
 import { correctionText, OcrCorrection } from "./OcrCorrection";
 import type { OcrRecord, OcrWorkspaceProps } from "./types";
@@ -195,7 +194,6 @@ export function OcrResult(props: OcrWorkspaceProps & { item: OcrRecord }) {
 					: "原文を会話に追加"}
 			</Button>
 			<OcrCorrection {...props} itemId={item.id} />
-			<OcrQr {...props} itemId={item.id} />
 		</div>
 	);
 }

@@ -8,13 +8,14 @@ import {
 	keyaki,
 	maple,
 	oak,
+	roadsideCherry,
 } from "./broadleaves";
 import { cedar, hinoki, hinokiForest, larch, pine, redPine } from "./conifers";
 import { Kind, type Species } from "./kinds";
 
 export { Kind } from "./kinds";
 
-/** Every base model grown (15 Japanese tree models across 8 kinds, within 16 uSpeciesData slots). */
+/** Every base model grown (16 Japanese tree models across 9 kinds: as many as uSpeciesData and the far pictures have room for). */
 export const species: readonly Species[] = [
 	oak,
 	keyaki,
@@ -31,6 +32,7 @@ export const species: readonly Species[] = [
 	birchClump,
 	ginkgo,
 	larch,
+	roadsideCherry,
 ];
 
 const placesOf = new Map<Kind, number[]>();

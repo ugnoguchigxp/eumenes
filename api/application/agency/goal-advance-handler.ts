@@ -20,7 +20,7 @@ import {
 	type Designed,
 	type GoalDesignPreparation,
 } from "./goal-design-documents";
-import { goalTerminal, goalPollMs } from "./goal-receipts";
+import { goalPollMs } from "./goal-receipts";
 import { goalAccess, type prepareGoalSnapshot } from "./goal-progress-context";
 import {
 	cycleOf,
@@ -43,6 +43,7 @@ import {
 	type GoalProof,
 } from "./goal-adoption";
 import type { GoalProgressPorts } from "./goal-progress";
+import { goalTerminal } from "./goal-phase";
 
 const log = getLogger("agency");
 

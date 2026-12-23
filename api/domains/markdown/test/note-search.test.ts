@@ -1,17 +1,13 @@
 import { expect, test } from "bun:test";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import {
-	createMarkdown,
-	migrations,
-	normalizeNoteQuery,
-	type NoteProvenance,
-} from "..";
+import { createMarkdown, migrations, normalizeNoteQuery } from "..";
 import { fixture } from "./workspace.fixture";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
+import type { NoteProvenance } from "../repository/note-search";
 
 const access = {
 	principal: "owner",

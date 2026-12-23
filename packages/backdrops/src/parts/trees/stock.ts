@@ -4,13 +4,16 @@ import { cedar, hinoki, pine } from "./conifers";
 import { grow } from "./grow";
 import type { Species } from "./kinds";
 import { buildTree, type TreeModel } from "./mesh";
+import type { SprigForms } from "./close";
 import { species } from "./species";
 import {
 	paintSprays,
 	type MipLevel,
 	type SprayKind,
 	type SprayPicture,
+	sprigOn,
 } from "./sprays";
+import { type FormName, sprigForm } from "./sprig-forms";
 
 /** Everything the trees are drawn from, made once per page and reused across scenes. */
 export type TreeStock = {
@@ -19,6 +22,8 @@ export type TreeStock = {
 	bark: Uint8Array<ArrayBuffer>;
 	/** For each model: [leafTileStart, leafTileCount, flowerTileStart, flowerTileCount]. */
 	layers: readonly (readonly [number, number, number, number])[];
+	/** For scenes in which one comes close to trees: the solid sprigs, by the tile painted from each. */
+	sprigs?: ReadonlyMap<number, SprigForms>;
 };
 
 export const growTree = (s: Species) =>
@@ -81,4 +86,43 @@ export function treeStock() {
 		throw error;
 	});
 	return stock;
+}
+
+async function makeSprigs({ layers }: TreeStock) {
+	const forms = new Map<number, SprigForms>();
+	for (const [m, { foliage, spray, flowers }] of species.entries()) {
+		const [leaf, leaves, flower, many] = layers[m]!;
+		for (const [picture, first, count] of [
+			[spray, leaf, leaves],
+			[flowers, flower, many],
+		] as const) {
+			if (picture?.layout !== "sprig") continue;
+			const blade = "leaf" in picture ? picture.wide : 0;
+			for (let tile = first; tile < first + count; tile++) {
+				if (forms.has(tile)) continue;
+				const sprig = sprigOn(tile, picture, foliage.long);
+				const form = (name: FormName) =>
+					sprigForm(sprig, foliage.long, blade, name);
+				forms.set(tile, {
+					fine: form("fine"),
+					plain: form("plain"),
+					coarse: form("coarse"),
+				});
+				await pause();
+			}
+		}
+	}
+	return forms;
+}
+
+let closeStock: Promise<TreeStock> | undefined;
+/** The same, with the sprigs that are drawn close by. */
+export function closeTreeStock() {
+	closeStock ??= treeStock()
+		.then(async (trees) => ({ ...trees, sprigs: await makeSprigs(trees) }))
+		.catch((error: unknown) => {
+			closeStock = undefined;
+			throw error;
+		});
+	return closeStock;
 }

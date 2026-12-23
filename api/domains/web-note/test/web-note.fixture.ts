@@ -7,13 +7,9 @@ import { offlineBundleHost } from "../../../application/toolchain/toolchain-adap
 import { createCapabilities, hash } from "../../capabilities";
 import { createQueue } from "../../queue";
 import type { ExecutionReference } from "../../tool-runtime";
-import {
-	createWebNote,
-	type SourcePort,
-	type WebNoteAttempt,
-	type WebNoteTurn,
-	type PublicResearchProvider,
-} from "..";
+import { createWebNote, type WebNoteAttempt, type WebNoteTurn } from "..";
+import type { SourcePort } from "../contracts";
+import type { PublicResearchProvider } from "../contracts/discovery";
 
 export const NOTE_TEXT = [
 	"題: 七里ヶ浜の日の出",

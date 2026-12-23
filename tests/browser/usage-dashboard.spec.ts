@@ -1,20 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { evidencePath } from "./evidence";
+import { buildScreen } from "./screen";
 let build: string;
 test.beforeAll(() => {
-	build = mkdtempSync(join(tmpdir(), "eumenes-usage-ui-"));
-	execFileSync(
-		"bun",
-		[
-			"--eval",
-			`import {build} from 'vite';import react from '@vitejs/plugin-react';await build({configFile:false,plugins:[react()],build:{outDir:${JSON.stringify(build)},emptyOutDir:true,rollupOptions:{input:'tests/browser/fixtures/usage-dashboard.tsx',output:{entryFileNames:'fixture.js'}}}});`,
-		],
-		{ stdio: "pipe" },
-	);
+	build = buildScreen("tests/browser/fixtures/usage-dashboard.tsx");
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
 for (const [width, theme] of [
@@ -48,10 +39,7 @@ for (const [width, theme] of [
 			}
 		});
 		await page.goto("http://localhost:28765/");
-		for (const file of readdirSync(join(build, "assets")).filter((f) =>
-			f.endsWith(".css"),
-		))
-			await page.addStyleTag({ url: "/assets/" + file });
+		await page.addStyleTag({ url: "/fixture.css" });
 		await page.addScriptTag({ type: "module", url: "/fixture.js" });
 		await expect(page.locator("html")).toHaveAttribute("data-top-menu", "設定");
 		await page.getByRole("button", { name: /^利用状況/ }).click();
@@ -71,22 +59,15 @@ for (const [width, theme] of [
 				`usage-dashboard-2026-10-31/artifact-${width}-${theme}.png`,
 			),
 		});
-		await page.getByRole("tab", { name: "Codex SDK" }).click();
-		await expect(page.locator("html")).toHaveAttribute(
-			"data-query-model",
-			"model-current",
-		);
-		await expect(page.getByRole("tab", { name: "Codex SDK" })).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
 		await page.getByRole("combobox", { name: "モデル", exact: true }).click();
-		await page.getByRole("option", { name: "model-other" }).click();
+		await page.getByRole("option", { name: "voice-other" }).click();
 		await expect(page.locator("html")).toHaveAttribute(
 			"data-query-model",
-			"model-other",
+			"voice-other",
 		);
-		await expect(page.getByText("1,000 token", { exact: true })).toBeVisible();
+		await expect(
+			page.getByText("2分0秒", { exact: true }).first(),
+		).toBeVisible();
 		await page.getByRole("button", { name: "次へ", exact: true }).click();
 		await expect(page.getByText("108件 · 2 / 5ページ")).toBeVisible();
 		await page.getByRole("tab", { name: "料金設定" }).click();

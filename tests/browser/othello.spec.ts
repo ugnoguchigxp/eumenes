@@ -1,28 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { evidencePath } from "./evidence";
+import { buildScreen } from "./screen";
 
 const shots = evidencePath("othello-2026-12-06");
 let build: string;
 test.beforeAll(() => {
-	build = mkdtempSync(join(tmpdir(), "eumenes-othello-ui-"));
-	execFileSync(
-		"bun",
-		[
-			"--eval",
-			`import {build} from 'vite';import react from '@vitejs/plugin-react';await build({configFile:false,plugins:[react()],build:{outDir:${JSON.stringify(build)},emptyOutDir:true,rollupOptions:{input:'tests/browser/fixtures/othello.tsx',output:{entryFileNames:'fixture.js'}}}});`,
-		],
-		{ stdio: "pipe" },
-	);
+	build = buildScreen("tests/browser/fixtures/othello.tsx");
 	mkdirSync(shots, { recursive: true });
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
@@ -51,10 +36,7 @@ async function open(
 		}
 	});
 	await page.goto("http://localhost:28766/" + hash);
-	for (const file of readdirSync(join(build, "assets")).filter((f) =>
-		f.endsWith(".css"),
-	))
-		await page.addStyleTag({ url: "/assets/" + file });
+	await page.addStyleTag({ url: "/fixture.css" });
 	await page.addScriptTag({ type: "module", url: "/fixture.js" });
 	await expect(page.getByRole("group", { name: "盤面" })).toBeVisible();
 	return errors;

@@ -14,7 +14,7 @@ import { describeError } from "../../../errorMessages";
 import {
 	createAudioController,
 	type AudioController,
-	type AudioStore,
+	type UpdateAudio,
 	type CreateAudio,
 	voiceDetectorErrorCode,
 } from "../../audio";
@@ -186,7 +186,7 @@ function useStableVoiceActions(deps: {
 /** `noticeQuiet` holds a reply chunk while a notice sounds on the screen (spec tts-single-lane §4.4). */
 export function useVoiceDialogue(
 	client: VoiceConnectionClient,
-	store: AudioStore,
+	updateAudio: UpdateAudio,
 	createAudio: CreateAudio = createAudioController,
 	settings?: Settings["voice"],
 	noticeQuiet?: () => Promise<void>,
@@ -312,7 +312,7 @@ export function useVoiceDialogue(
 			) {
 				if (inputSession.reason() === "edited") inputSession.reset();
 				inputEnabled.current = true;
-				store.setState({ inputPhase: "starting" });
+				updateAudio({ inputPhase: "starting" });
 				setActive(true);
 				setInputVersion((v) => v + 1);
 				setError(null);
@@ -323,7 +323,7 @@ export function useVoiceDialogue(
 					if (!isCurrent(machine.get(), sessionToken)) return;
 					inputEnabled.current = false;
 					setActive(false);
-					store.setState({ inputPhase: "idle" });
+					updateAudio({ inputPhase: "idle" });
 					setError({ cause: error });
 				}
 			}
@@ -339,7 +339,7 @@ export function useVoiceDialogue(
 		setTurnId(null);
 		const startToken = ++tokens.current;
 		machine.dispatch({ type: "start_requested", token: startToken });
-		store.setState({ inputPhase: "starting" });
+		updateAudio({ inputPhase: "starting" });
 		const cancelled = () => machine.get().startToken !== startToken;
 		setActive(true);
 		const next = { id: crypto.randomUUID(), generation: 1 };
@@ -390,7 +390,7 @@ export function useVoiceDialogue(
 			const audio = createAudio(
 				(state) => {
 					if (live() && state.error !== voiceDetectorErrorCode)
-						store.setState(state);
+						updateAudio(state);
 				},
 				() => {
 					if (!inputLive() || machine.get().session?.failed) return;
@@ -439,7 +439,7 @@ export function useVoiceDialogue(
 			}
 		} catch (error) {
 			const report = !cancelled();
-			if (report) store.setState({ inputPhase: "idle" });
+			if (report) updateAudio({ inputPhase: "idle" });
 			if (live()) await stop();
 			if (report) setError({ cause: error });
 		} finally {
@@ -470,7 +470,7 @@ export function useVoiceDialogue(
 		controller.current = null;
 		setTurnId(null);
 		releaseResponse();
-		store.setState({ phase: "idle", inputPhase: "idle", level: 0 });
+		updateAudio({ phase: "idle", inputPhase: "idle", level: 0 });
 		await audio?.stop();
 		if (active && notifyServer)
 			await client.voiceStop(active.id, active.generation).catch((e) => {

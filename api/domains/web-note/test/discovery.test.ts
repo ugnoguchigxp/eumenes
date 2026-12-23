@@ -1,7 +1,10 @@
 import { test, expect } from "bun:test";
 import { waitFor } from "../../../infrastructure/wait-for";
-import type { DiscoveryHandles, PublicResearchProvider } from "..";
 import { fixture, NOTE_TEXT } from "./web-note.fixture";
+import type {
+	DiscoveryHandles,
+	PublicResearchProvider,
+} from "../contracts/discovery";
 const startTime = Date.UTC(2026, 10, 11);
 const handles: DiscoveryHandles = {
 	publicRef: "public:sun",

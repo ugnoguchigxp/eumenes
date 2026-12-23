@@ -19,13 +19,13 @@ import { createSceneSky } from "../src/parts/sky/three";
 import { createTreeKit } from "../src/parts/trees/kit";
 import { species } from "../src/parts/trees/species";
 import { ATLAS_COLS, ATLAS_W, SIDE } from "../src/parts/trees/sprays";
-import { treeStock } from "../src/parts/trees/stock";
+import { closeTreeStock } from "../src/parts/trees/stock";
 
 type Spot = [number, number, number];
 type State = {
 	eye: Spot;
 	to: Spot;
-	/** The finenesses are chosen as from here; from `eye` itself if left out. */
+	/** The finenesses, and which sprigs are solid, are chosen as from here; from `eye` itself if left out. */
 	chosenFrom?: Spot;
 	/** Where the trees were last listed; there too if left out. */
 	listedFrom?: Spot;
@@ -63,6 +63,8 @@ function draw(state: State) {
 	const until =
 		state.ahead === undefined ? { about: REFILL } : { ahead: state.ahead };
 	kit.plant(trees, listed[0], listed[2], until);
+	camera.updateMatrixWorld();
+	kit.closeUp(camera, chosenFrom.value);
 	renderer.setRenderTarget(target);
 	renderer.render(scene, camera);
 	const pixels = new Uint8Array(W * H * 4);
@@ -90,7 +92,7 @@ function picture(pixels: Uint8Array, width: number, height: number) {
 const page = {
 	async start(size: [number, number]) {
 		[W, H] = size;
-		const stock = await treeStock();
+		const stock = await closeTreeStock();
 		sprays = stock.sprays[0]!.data;
 		layers = stock.layers;
 		renderer = new WebGLRenderer({ antialias: false });
@@ -209,6 +211,16 @@ const page = {
 				Math.abs(cells[i + 2]!),
 			);
 		return { pixels: pixels / (W * H), mass: mass / (cells.length / 3) };
+	},
+	/** The share of the picture that the trees take. */
+	covered(state: State) {
+		const trees = draw(state);
+		const none = draw({ ...state, trees: [] });
+		let covered = 0;
+		for (let i = 0; i < trees.length; i += 4)
+			if ([0, 1, 2].some((c) => Math.abs(trees[i + c]! - none[i + c]!) > 8))
+				covered++;
+		return covered / (W * H);
 	},
 	/** Has the trees go, for good: how many buffers they had on the card, and how many are left of them. */
 	leave(state: State) {

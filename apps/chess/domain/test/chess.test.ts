@@ -23,12 +23,13 @@ import {
 	makeMove,
 	positionKey,
 	sanOf,
-	squareIndex,
 	squareName,
 	uciOf,
 	type Position,
 } from "../service/rules";
 
+const squareIndex = (name: string) =>
+	(8 - Number(name[1])) * 8 + "abcdefgh".indexOf(name[0]!);
 const directories: string[] = [];
 afterEach(() => {
 	for (const dir of directories.splice(0))

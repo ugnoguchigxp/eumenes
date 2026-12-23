@@ -39,7 +39,10 @@ vi.mock("../src/themes/walk/renderer", () => ({
 	createWalkRenderer: () => scene.renderer,
 }));
 vi.mock("../src/themes/walk/scene", () => ({ createWalkScene: scene.make(3) }));
-vi.mock("../src/parts/trees/stock", () => ({ treeStock: async () => ({}) }));
+vi.mock("../src/parts/trees/stock", () => ({
+	treeStock: async () => ({}),
+	closeTreeStock: async () => ({}),
+}));
 vi.mock("../src/themes/train/scene", () => ({
 	createTrainScene: scene.make(4),
 }));

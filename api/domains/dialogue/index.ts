@@ -1,12 +1,9 @@
 export {
 	initiativeGeneration,
-	initiativeOwner,
-	ownerKey,
 	readInitiativeControl,
 	setInitiativeControl,
 	unavailableControl,
 } from "./repository/initiative";
-export type { InitiativeOwner } from "./repository/initiative";
 export {
 	developmentRecord,
 	developmentRecords,
@@ -25,7 +22,7 @@ export {
 } from "./repository/reports";
 export type { GeneratedImagePort } from "./service/generated-images";
 export { registerDialogue } from "./controller";
-export { createScreenPresence } from "./service/screen-presence";
+export { /** @public */ createScreenPresence } from "./service/screen-presence";
 export { /** @public */ migration } from "./repository";
 export type { DialogueService } from "./service";
 export type { DiagnosticScope, DiagnosticsPort } from "./contracts/diagnostics";
@@ -40,7 +37,6 @@ export {
 	legacyNoteAction,
 	noteCallInput,
 	ephemeralNoteCall,
-	noteInput,
 	noteToolDefinition,
 } from "./service/note-tool";
 export { ASSIGNMENT_ACTIONS } from "./service/routed-talk-work";
@@ -57,10 +53,10 @@ export type {
 } from "./contracts";
 export { migrations } from "./repository";
 export { curiosityStorage } from "./repository/curiosity";
-export { INPUT_HEADINGS } from "./service/input-text";
+export { /** @public */ INPUT_HEADINGS } from "./service/input-text";
 export { replaceResourceUris } from "./service/resource-text";
 export { READ_MEMORY_LIMIT } from "./service/executor-read";
-export { localHarness, routeConversation } from "./service/harness";
+export { routeConversation } from "./service/harness";
 
 export type { SpecialistPort, SpecialistSet } from "./contracts";
 export type { ToolchainRoutingPort } from "./contracts/toolchains";
@@ -90,8 +86,7 @@ export {
 	type AgendaResearchTicket,
 	type AgendaAssignment,
 	type AgendaAwayMaterial,
-	type AssignmentSource,
-	type AssignmentDetails,
+	/** @public */ type AssignmentDetails,
 } from "./contracts/agency-always-on";
 
 export * from "./repository/discovery";

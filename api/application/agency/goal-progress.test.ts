@@ -10,7 +10,6 @@ import {
 } from "eumenes-agency/agenda/runtime";
 import { z } from "zod";
 import { receiptUnknown } from "./goal-receipts";
-import { GOAL_ADVANCE_KIND } from "./goal-progress";
 import {
 	access,
 	choice,
@@ -23,6 +22,7 @@ import {
 } from "./goal-progress.fixture";
 import { createGoalVerification } from "./goal-verification";
 import { createGoalWorkspaceRegistry } from "./goal-workspaces";
+import { GOAL_ADVANCE_KIND } from "./goal-advance-handler";
 
 test("an unattended goal recovers a full queue and the same document revision advances it once", async () => {
 	const f = fixture((snapshot) =>

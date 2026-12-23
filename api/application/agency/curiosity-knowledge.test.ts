@@ -178,7 +178,7 @@ integration(
 		const engine = await import("eumenes-curiosity/graph");
 		const { forgetDiscoveryInTransaction } =
 			await import("../../domains/dialogue");
-		const { discoveryInput } = await import("./curiosity-knowledge");
+		const { discoveryInput } = await import("./curiosity-graph-context");
 		const f = openDialogueStore("graph-unlearn-");
 		let store = f.store;
 		const data = {
@@ -221,7 +221,10 @@ integration(
 			expect(current.graph.unresolved).toEqual([second.id!]);
 			expect(current.graph.nodes.some((n) => n.id === first.id)).toBe(false);
 			expect(JSON.stringify(current)).not.toContain("secret material");
-			const input = await discoveryInput(current, new AbortController().signal);
+			const { input } = await discoveryInput(
+				current,
+				new AbortController().signal,
+			);
 			expect(input.knowledge[0]?.ref).toBe(handle(second.id!));
 			expect(
 				input.observations.filter((o) => o.fresh).map((o) => o.ref),

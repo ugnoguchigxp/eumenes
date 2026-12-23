@@ -1,31 +1,16 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import bundle from "../../api/domains/capabilities/bundles/docling-desk.bundle.json" with { type: "json" };
 import { evidencePath } from "./evidence";
+import { buildScreen } from "./screen";
 
 let build: string;
 const publicOrigin = "http://localhost:28765";
 const status = { revision: 1, configured: true, publicOrigin };
 const evidence = evidencePath("docling-on-demand-2026-10-27");
 test.beforeAll(() => {
-	build = mkdtempSync(join(tmpdir(), "eumenes-docling-startup-"));
-	execFileSync(
-		"bun",
-		[
-			"build",
-			"tests/browser/fixtures/docling.tsx",
-			"--target=browser",
-			"--format=esm",
-			"--minify",
-			"--define",
-			'process.env.NODE_ENV="production"',
-			`--outdir=${build}`,
-		],
-		{ stdio: "pipe" },
-	);
+	build = buildScreen("tests/browser/fixtures/docling.tsx");
 	mkdirSync(evidence, { recursive: true });
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
@@ -99,18 +84,13 @@ for (const scenario of [
 			});
 		await page.setViewportSize({ width: 900, height: 680 });
 		await page.goto("http://127.0.0.1:4444/");
-		await page.addStyleTag({
-			content: readFileSync(
-				"packages/design-system/dist/design-system.css",
-				"utf8",
-			),
-		});
+		await page.addStyleTag({ path: join(build, "fixture.css") });
 		await page.addStyleTag({
 			content:
 				"body{background:var(--background);color:var(--foreground);font-family:system-ui}main{max-width:600px;padding:32px}h1{font-size:20px}.aui-stack,.aui-layout{display:grid;gap:24px}",
 		});
 		await page.addScriptTag({
-			path: join(build, "docling.js"),
+			path: join(build, "fixture.js"),
 			type: "module",
 		});
 		await expect(

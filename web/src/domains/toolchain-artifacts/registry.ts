@@ -181,6 +181,7 @@ export type WebAdapterRegistry = {
 /**
  * An adapterRef with no domain Web adapter is shown by the generic one: lists, forms and writes
  * come from the registration, so domain Web code is only needed for special UI.
+ * @public
  */
 export function createWebAdapterRegistry(
 	adapters: readonly WebArtifactAdapter[],

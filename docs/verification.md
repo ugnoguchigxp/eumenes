@@ -14,16 +14,14 @@ README の「検証」の詳細です。
 
 複数domainは `bun run verify -- --domain ocr --domain google-accounts` のように繰り返し指定します。所有パスの試験に加え、`api/application/**/*.test.ts` のうち、選んだ domain の公開入口（`api/domains/<name>` またはその `index`）を直接 import しているファイルを実行します。判定は境界検査と同じ import の解析で、間接の import はたどりません。fixtureを経由する試験は、`scripts/domains.ts` の各domainの任意の `integrationTests` にapplication試験のパスを明示できます。直接importと明示登録の和を実行し、重複は除きます。登録先が存在しない、またはapplicationの試験でない場合は `integration_test_missing` で失敗し、対象を黙って減らしません。Pipelineは実行結合と配布照合の2本をこの方式で選びます。`api/infrastructure` の試験と、公開入口をimportせず明示登録もしていない結合試験は `--all` かファイル指定です。静的検査で範囲外を警告のままにする扱いは変えません。所有パスと試験ファイルは重複排除されます。試験だけなら `bun run test:domain -- --domain ocr --domain google-accounts` を使えます。従来の `bun run test:domain -- ocr` と `bun run test:domain -- <domain> <subdomain>` も維持しています。依存閉包の表示は利用側domainの自動選択ではありません。影響のある利用側は引き続き明示してください。
 
-検証順序は境界・サイズ等の確認、format、lint、DesignSystem通常型検査、DesignSystem build、rootの型検査（`bun check --no-pretty --all`、全体）、試験です。全件では最後にWeb buildを行い、続けて `scripts/bundle-budget.ts` で初期JS（entryと起動時に読むchunk）のgzipサイズを `scripts/bundle-budget.json` の記録値と比べます。2%を超えて増えると失敗し、5%を超えて減った場合は `--write` で記録を更新します。DesignSystemは再ビルドしません。DS通常型検査は試験・storiesを含み、build用型検査はこれらを除外するため両方必要です。DSソースはDS専用設定で検査し、root設定へ混在させません。キャッシュstampを検証合格の根拠にせず、毎回buildします。`test:domain` 単独は試験の実行のみで、この準備・整合確認を含みません。
-
-同じcheckoutではDesignSystemの `dist` が共有されます。`verify` の実行中は同じ出力を使う開発サーバー・ブラウザ試験・別のbuildを重ねないでください。検証同士はlockで排他しますが、他の利用者までlockするものではありません。build直後と全consumer終了時の出力パス・内容のhashを比較し、変更・欠落・読み取り失敗があれば結果を無効にします。前後で元に戻る一時的な変更や、他プロセスへの影響は検出・防止できません。
+検証順序は境界・サイズ等の確認、format、lint、不要コード（`deadcode`）、DesignSystemの型検査、rootの型検査（`bun check --no-pretty --all`、全体）、試験です。全件では最後にWeb buildを行い、続けて `scripts/bundle-budget.ts` で初期JS（entryと、そこから静的にimportするもの全部）のgzipサイズを `scripts/bundle-budget.json` の記録値と比べます。2%を超えて増えると失敗し、5%を超えて減った場合は `--write` で記録を更新します。DesignSystemの型検査は、部品の試験と、rootより厳しい設定を受け持ちます。画面が使う部品のソースはrootの型検査でも調べます。`test:domain` 単独は試験の実行のみで、この整合確認を含みません。
 
 ### 並行作業中の固定コピー
 
 2026-11-06、作業用の検証コピーで入力・workspace依存・生成物を分離し、関連7domainの検証と前後hash一致を確認しました。`verify`自身による自動コピーは未実装です。コピーを用意する場合は次を揃えます。
 
 1. 基準commitと未コミットの対象ソースを固定します。製品のDB、鍵、`.env`、ログ、既存の検証生成物は複製しません。新branchや稼働中サーバーの操作は不要です。基準commitを解決できる独立した検証用metadataを持たせ、元checkoutのindexや生成物を更新しないようにします。
-2. ルートだけでなく、各workspaceの依存も解決します。第三者依存への読み取り用リンクを使う場合も、`@eumenes/*` 等のworkspace依存はコピー側のpackageを指すようにします。DesignSystem等の出力先はコピー内の実ディレクトリにし、元の `dist` へリンクしません。
+2. ルートだけでなく、各workspaceの依存も解決します。第三者依存への読み取り用リンクを使う場合も、`@eumenes/*` 等のworkspace依存はコピー側のpackageを指すようにします。画面の出力先はコピー内の実ディレクトリにし、元の `dist-web` へリンクしません。
 3. コピー内で部分・結合・対象domainの順に確認します。Bunの試験ファイルは `./path/to/file.test.ts` と明示します。`./`を省いた検索指定では、Bun自身が無関係なartifacts内の旧コピーまで実行する場合があります。棚卸しの走査は、`packages/` 以外で `package.json` と `api` と `web` を持つディレクトリを製品ツリーに含めません。その外に置いた新しい試験ファイルは対象のままです。
 4. reportの基準commit、入力hash/終了hash、integrityErrors、対象・利用側domainを保存します。原本へ結果を対応付けるときは対象ソースもhashで照合します。検証後に別作業の変更が増えた場合、その変更まで検証済みとはしません。
 
@@ -37,17 +35,30 @@ README の「検証」の詳細です。
 
 DesignSystem のカバレッジは `bun run --cwd packages/design-system test:coverage` で測ります（`bun test --coverage`）。ファイルごとの関数・行の割合と、通っていない行番号を表示します。`All files` はファイルごとの割合の平均です。分岐の割合は Bun では出ません。目標は、`All files` の関数・行ともに90%です。目安であり、下回っても失敗にはしません（2026-12-23 の実測は関数 89.24%、行 93.83%）。Bun の `coverageThreshold` は全体ではなくファイルごとに判定し、1つでも下回ると失敗するため、設定していません。
 
-`bun run verify:metrics` は実行レポートから成功時間、失敗・割り込み・無効化の件数を集計し、直近60コミットの所有パスの参考値も出力します。全件合格の記録があれば、同じ必須検証をstatic・backend・Web/client・DS・Web buildに分けた場合の理想的な下限時間とrunner時間合計を計算します。各jobでDS buildを繰り返す費用は含みますが、install/postinstall・待ち時間・artifact転送・集約の費用は含まないため、CIの実測値とは区別します。CIの準備時間は `preparation.json` に保存します。履歴の所有率は現在の対応表による参考値であり、速度改善率でも変更影響の選択率でもありません。初回は `--affected` を導入せず、手動で起動したCIは全件を実行します。pushとPRでは起動しません（`.github/workflows/verify.yml` は `workflow_dispatch` のみ。2026-11-17、基準 `204280c675cc67809ddf1cd1ab623e4243d06a5e`）。
+`bun run verify:metrics` は実行レポートから成功時間、失敗・割り込み・無効化の件数を集計し、直近60コミットの所有パスの参考値も出力します。全件合格の記録があれば、同じ必須検証をstatic・backend・Web/client・DS・Web buildに分けた場合の理想的な下限時間とrunner時間合計を計算します。install・待ち時間・artifact転送・集約の費用は含まないため、CIの実測値とは区別します。CIの準備時間は `preparation.json` に保存します。履歴の所有率は現在の対応表による参考値であり、速度改善率でも変更影響の選択率でもありません。初回は `--affected` を導入せず、手動で起動したCIは全件を実行します。pushとPRでは起動しません（`.github/workflows/verify.yml` は `workflow_dispatch` のみ。2026-11-17、基準 `204280c675cc67809ddf1cd1ab623e4243d06a5e`）。
 
 ブラウザE2Eは、対象domainの試験ファイルを明示して個別に実行します。たとえばExcalidrawは `bunx playwright test tests/browser/excalidraw.spec.ts` です。複数domainに関係する変更は、影響のあるdomainのファイルを選びます。試験ファイルを指定しない全件実行は通常の検証手順に含めません。`CI=1` で実行する場合は `--fail-on-flaky-tests` も指定し、再試行でのみ成功した試験を合格にしません。
 
+試験のブラウザーは消音し、Macでは背景の3DをGPUで描きます（`tests/browser/launch-args.ts`）。試験で起動時の引数を足すときは `launchArgs` に加えます。`args` を書くと共通の指定が丸ごと置き換わり、背景がCPUで描かれてクリックが間に合わなくなります。画面のビルドは1回の実行につき1度だけ行い、指定した試験ファイル全部で共有します。
+
 `verify:live` は明示した LARM への ASR・LLM・TTS 個別疎通であり、ブラウザと実機器を使う循環受入ではありません。
 
-Bun 1.5.0 内蔵の `bun lint`、`bun fmt`、`bun check` を使います。[bunfig.toml](../bunfig.toml) で整形と lint を設定し、[lint.jsonc](../lint.jsonc) で検査ルール、除外パス、ARIA ウィジェットの例外を指定します。`bun lint` は警告が1件でもあれば失敗します。`verify` と `check:guards` は `bun run lint --format unix` の出力から違反を domain に割り当てます。
+Bun 1.5.0 内蔵の `bun lint`、`bun fmt`、`bun check` を使います。[bunfig.toml](../bunfig.toml) で整形と lint を設定し、[lint.jsonc](../lint.jsonc) で検査ルール、除外パス、ARIA ウィジェットの例外を指定します。`bun lint` は警告が1件でもあれば失敗します。`verify` と `check:guards` は `bun run lint --format unix` の出力から違反を domain に割り当てます。`import/no-cycle` は、値を互いに import し合うファイルを失敗にします（型だけの import は対象外）。循環は、共有する関数を依存のないファイルへ移して解きます。
 
-型検査は root と DesignSystem の各 tsconfig を使います。`bun run typecheck` はオプションの依存が未導入でも、同梱の型宣言を使って `bun check` を実行します。DesignSystem の build 前検査は `bun check -p tsconfig.build.json` です。root と DesignSystem の `typescript` は 7.0.2、Vite は 8.4.4 に揃えています。DesignSystem の `.d.ts` 生成には `vite-plugin-dts` 5.1.2 を使います。
+不要コードは [knip](../knip.json) で検査します（`bun run deadcode`）。`verify` と `check:guards` では、選んだ domain の未使用のファイル・export・型が失敗になり、範囲外は警告です。所要は約3秒です。`--cache` は、ファイル名を変えたときに使用中の export を未使用と誤って報告するため付けません。指摘は次のように扱います。
 
-TypeScript 7.0 は従来の JavaScript Compiler API を提供しません。境界・SQL・サイズ検査と試験棚卸しの4本は、公式の `@typescript/typescript6` 互換パッケージを使います。型宣言生成も同じ互換APIを使い、API Extractor が読む標準ライブラリの場所を `getDefaultLibFilePath` から解決します。API Extractor 内部には TypeScript 5.9.3 が残ります。`@types/bun` などの型定義も引き続き必要です。`bunfig.toml` の公開後7日間の待機ルールでは Vite だけを例外にしています。
+| 指摘された export | 対応 |
+| --- | --- |
+| どこからも使われていない | 削除する。画面や機能の登録が外れていないかを先に確かめる |
+| 同じ domain の試験だけが使う | 公開口から外し、試験は内部のファイルから import する |
+| 他の domain や application の試験だけが使う、または接続前の機能 | `/** @public */` を付けて残す |
+| 設定ファイルなど、knip がたどれない入口から使われている | `knip.json` の `entry` に足す |
+
+`import("./x").Type` と書いた型の参照は knip が数えないため、`import type` を使います。
+
+型検査は root と DesignSystem の各 tsconfig を使います。`bun run typecheck` はオプションの依存が未導入でも、同梱の型宣言を使って `bun check` を実行します。root と DesignSystem の `typescript` は 7.0.2 に揃えています。
+
+TypeScript 7.0 は従来の JavaScript Compiler API を提供しません。境界・SQL・サイズ検査と試験棚卸しの4本は、公式の `@typescript/typescript6` 互換パッケージを使います。`@types/bun` などの型定義も引き続き必要です。`bunfig.toml` は、公開から7日たっていない版を入れません。
 
 仕様と制約は [Bun 1.5 リリースノート](https://bun.com/blog/bun-v1.5)、[lint の公式ドキュメント](https://bun.com/docs/lint)、[型チェックの公式ドキュメント](https://bun.com/docs/runtime/check) を参照してください。Bun の型チェックは TypeScript 7 に対応するため、TypeScript 5 と診断が異なる場合があります。CSS の副作用 import は各 workspace の `styles` export に型宣言を付け、DesignSystem の path alias は `baseUrl` を使わず相対パスで指定しています。
 

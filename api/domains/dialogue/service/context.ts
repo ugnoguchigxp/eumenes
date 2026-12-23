@@ -162,6 +162,8 @@ export interface GenerateInput {
 	agent?: AnswerTicket;
 	/** The memory items `## Memory` shows: a memory read leaves them out. */
 	memoryItemIds: string[];
+	reviewedMemoryPeerIds?: readonly string[];
+	reviewedMemoryRefs?: readonly string[];
 	/** Read-only argument evidence captured at retrieval time, for this generation. */
 	argumentMemory?: { itemIds: string[]; sources: string[] };
 	/** Why the recent conversation was cut before this generation (section 6.1.1); null when it was not. */

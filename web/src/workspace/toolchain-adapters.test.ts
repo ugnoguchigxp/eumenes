@@ -15,6 +15,7 @@ test("a domain screen stays unloaded until that screen is opened", async () => {
 	expect(toolchainAdapterPhase("adapter:shell@1")).toBe("pending");
 	expect(toolchainWebAdapters.get("adapter:shell@1")).toBeUndefined();
 	expect(toolchainAdapterPhase("adapter:not-registered@1")).toBe("generic");
+	expect(toolchainAdapterPhase("adapter:ui-compositions@1")).toBe("pending");
 	expect(await prepareToolchainAdapter("adapter:not-registered@1")).toBe(
 		"generic",
 	);

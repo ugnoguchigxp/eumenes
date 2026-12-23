@@ -6,8 +6,14 @@ export {
 export {
 	memoryReviewMigration,
 	reviewApplicabilityMigration,
-	resetMemoryReview,
+	reviewProtectionMigration,
 } from "./repository/review";
+export { reviewJournalPathOf } from "./service/review-protection";
+export { reviewCitationRefs } from "./service/review-projection";
+export type {
+	ReviewSelection,
+	ReviewSelectionInput,
+} from "./service/review-projection";
 export { registerMemory } from "./controller";
 export {
 	/** @public */ migration,
@@ -21,10 +27,7 @@ export {
 	/** @public */ inputBudgetMigration,
 } from "./repository";
 export type { MemoryService } from "./service";
-export type {
-	ObservedResult,
-	ObservedSources,
-} from "./service/observed-result";
+export type { ObservedSources } from "./service/observed-result";
 export type { ReferenceInput } from "./service/reference-input";
 export { NOMINAL_FIXED_TOKENS, createMemoryService } from "./service";
 export type {
@@ -52,12 +55,7 @@ export type {
 	/** @public */ WithdrawExplicitInput,
 	/** @public */ WithdrawExplicitOutcome,
 } from "./contracts/immediate";
-export type {
-	MemoryInputBudget,
-	MemoryRecalled,
-	MemoryRecallInput,
-	MemoryRecallResult,
-} from "./contracts/recall";
+export type { MemoryInputBudget } from "./contracts/recall";
 export { touchesSuppressedTerm } from "./service/suppression";
 export {
 	type ProfileItem,

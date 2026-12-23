@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { ttsInference } from "..";
 import { googleCloudTts } from "../../settings/contracts";
 import { createConnectionModels } from "../service/connection-models";
 import { probeWav } from "../service/wav";
 import { cleanup, freshSignal, setup } from "./inference.fixture";
+import { ttsInference } from "../service/voice-inference";
 
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();

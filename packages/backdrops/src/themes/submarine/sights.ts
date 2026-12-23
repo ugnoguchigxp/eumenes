@@ -19,7 +19,7 @@ import { frameOf, type Build, type Context, type Point } from "./sight-kit";
  * Nothing is copied from a real place or ship: no names, flags, hull numbers or legible letters.
  */
 
-export type { Build, Haunt, Lamp, Mover, Source } from "./sight-kit";
+export type { Build, Lamp, Source } from "./sight-kit";
 
 export function buildSight(sight: Sight): Build {
 	const out = new Parts();

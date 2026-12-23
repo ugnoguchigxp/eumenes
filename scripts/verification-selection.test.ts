@@ -85,7 +85,7 @@ test("a parked checkout and the work evidence are left out and a new product tes
 	const inventory = testInventory(root);
 	const listed = inventory.projects.flatMap((project) => project.files ?? []);
 	expect(listed.some((path) => path.startsWith("artifacts/"))).toBe(false);
-	expect(listed).toContain("api/domains/dialogue/test/pursuit-result.test.ts");
+	expect(listed).toContain("api/application/pursuit/upgrade.test.ts");
 	expect(listed).toContain("scripts/verification-selection.test.ts");
 });
 

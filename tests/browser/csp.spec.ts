@@ -30,7 +30,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: join(dir, "vite-cache"),
 	});
 	await fixture.waitUntil(
 		async () => (await fetch(`http://127.0.0.1:${webPort}`)).ok,

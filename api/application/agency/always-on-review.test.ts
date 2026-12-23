@@ -8,10 +8,10 @@ import {
 	replyWith,
 	type CallKind,
 } from "./always-on.fixture";
-import { wordsOf } from "./always-on-feed";
 import { backfillStart, readAfter } from "./always-on-records";
 import { marksFor, recordsFor, slotGoals } from "./always-on-recall";
 import type { AgencyHostDeps } from "./host-types";
+import { wordsOf } from "./always-on-words";
 
 type Fixture = Awaited<ReturnType<typeof agendaFixture>>;
 const found = (over: Record<string, unknown[]>) => ({

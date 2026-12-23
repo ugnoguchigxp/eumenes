@@ -24,9 +24,4 @@ export type {
 	/** @public */ EnqueueRequest,
 	TerminalRequestFinished,
 } from "./contracts";
-export type {
-	TerminalEvent,
-	TerminalEventKind,
-	TerminalEventSource,
-	TerminalStateSnapshot,
-} from "./contracts";
+export type { TerminalEvent } from "./contracts";

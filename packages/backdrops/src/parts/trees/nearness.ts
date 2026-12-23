@@ -15,6 +15,29 @@ export const comes = {
 	twigs: [30, 23],
 	spurs: [12, 9],
 } as const;
+/**
+ * Solid sprigs, their flowers and leaves standing in space, take the places of the cards that are painted
+ * from them (./sprigs.ts), by how far off each card's own branch is. Flower after flower the sprig comes in
+ * over the card, which then dissolves behind it; its finer forms take over in the same way.
+ */
+export const close = {
+	/** Within this of the eye, less up to `spread` for some, a sprig begins to come in. */
+	reach: 8,
+	spread: 1.5,
+	/** A sprig is whole this much further in, and its card gone after that much again. */
+	comes: 0.5,
+	goes: 0.25,
+	/**
+	 * Its forms, the finest first: each is seen up to `to`, the last of its flowers `swap` less, and drawn at
+	 * most so many times. Where more are near they are seen less far, and the furthest off stay cards.
+	 */
+	forms: {
+		fine: { to: 3, most: 10 },
+		plain: { to: 5, most: 36 },
+		coarse: { to: 1e6, most: 110 },
+	},
+	swap: 0.5,
+} as const;
 /** The three barks: beyond `from` and within `to` one is seen, and a metre further in it is whole. */
 export const barks = {
 	close: { from: -1e6, to: comes.spurs[0] },

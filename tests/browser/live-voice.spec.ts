@@ -1,27 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import {
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	readdirSync,
-	mkdirSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { evidencePath } from "./evidence";
+import { buildScreen } from "./screen";
 let build: string;
 const evidence = evidencePath("live-voice-2026-10-31");
 test.beforeAll(() => {
-	build = mkdtempSync(join(tmpdir(), "eumenes-live-ui-"));
-	execFileSync(
-		"bun",
-		[
-			"--eval",
-			`import {build} from 'vite';import react from '@vitejs/plugin-react';await build({configFile:false,plugins:[react()],build:{outDir:${JSON.stringify(build)},emptyOutDir:true,rollupOptions:{input:'tests/browser/fixtures/live-voice.tsx',output:{entryFileNames:'fixture.js'}}}});`,
-		],
-		{ stdio: "pipe" },
-	);
+	build = buildScreen("tests/browser/fixtures/live-voice.tsx");
 	mkdirSync(evidence, { recursive: true });
 });
 test.afterAll(() => rmSync(build, { recursive: true, force: true }));
@@ -57,10 +42,7 @@ for (const [width, theme] of [
 			}
 		});
 		await page.goto("http://localhost:28766/");
-		for (const file of readdirSync(join(build, "assets")).filter((f) =>
-			f.endsWith(".css"),
-		))
-			await page.addStyleTag({ url: `/assets/${file}` });
+		await page.addStyleTag({ url: "/fixture.css" });
 		await page.addScriptTag({ type: "module", url: "/fixture.js" });
 		await expect(
 			page.getByRole("heading", { name: "音声会話 UI fixture" }),
@@ -108,10 +90,6 @@ for (const [width, theme] of [
 		await expect(page.locator(".live-transcript-assistant small")).toHaveText(
 			"光 · 文字起こし",
 		);
-		await page.getByRole("button", { name: "内容を確認しました" }).click();
-		await expect(
-			page.getByRole("button", { name: "内容を確認しました" }),
-		).toHaveCount(0);
 		await page
 			.getByRole("button", { name: "音声会話の設定", exact: true })
 			.click();

@@ -1,10 +1,14 @@
 {
-	"plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
+	"plugins": ["import", "typescript", "unicorn", "oxc", "react", "jsx-a11y"],
 	"categories": {
 		"correctness": "error",
 	},
 	"rules": {
 		"unicorn/prefer-array-flat-map": "error",
+		// Files that import each other's values can read them before they exist. Type-only imports are gone at run time.
+		"import/no-cycle": ["error", { "ignoreTypes": true }],
+		// The type check covers it, and it does not know the `?worker` and `?url` imports of scripts/web-build-files.ts.
+		"import/default": "off",
 	},
 	"ignorePatterns": [
 		"node_modules/**",

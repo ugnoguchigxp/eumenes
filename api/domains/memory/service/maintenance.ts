@@ -40,6 +40,7 @@ export function createMemoryMaintenance(
 	store: SqliteStore,
 	deps: CurationDeps,
 	states: (db: Database) => readonly StateItem[],
+	afterStateChange?: (db: Database) => void,
 ) {
 	const evidence = createEvidence(deps);
 	function inventory(db: Database) {
@@ -161,6 +162,7 @@ export function createMemoryMaintenance(
 					}
 				}
 				if (items.some((i) => i.changed)) {
+					afterStateChange?.(db);
 					// Reuse the revocation fence: pre-maintenance steward answers must not restore old use.
 					bumpForgetSeq(db);
 					deps.windows.recordImmediateInTransaction(db, "state_stop", null);

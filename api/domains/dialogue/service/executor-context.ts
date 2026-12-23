@@ -210,6 +210,14 @@ export function createExecutorContext(
 		if (rejected) throw new Error(rejected);
 		if (!argumentMemoryCurrent(tx, deps.memory, input.argumentMemory))
 			throw new StaleAnswerInput();
+		if (
+			input.reviewedMemoryRefs &&
+			deps.memory?.referenceInputs.staleInTransaction(
+				tx,
+				input.reviewedMemoryRefs,
+			).length
+		)
+			throw new StaleAnswerInput();
 		return run;
 	}
 

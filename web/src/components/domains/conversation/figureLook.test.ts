@@ -139,6 +139,27 @@ test("a vision that could not be made leaves the look before it, and is tried ag
 	expect(draw).toHaveBeenCalledOnce();
 });
 
+test("a ship is made ready in the vision that is shown as well, while another is asked for", async () => {
+	const { look, made } = fixture();
+	look.setVision("voxel", vi.fn());
+	await made();
+	look.setVision("code", vi.fn());
+	const prepare = vi.fn(async (_shading: string) => {});
+	const draw = vi.fn();
+	const ship = look.rehearse(draw, prepare);
+	await settled();
+	expect(prepare.mock.calls.flat().sort()).toEqual([
+		visionShaderId("code"),
+		visionShaderId("voxel"),
+	]);
+	expect(draw.mock.calls.map(([, , shading]) => shading)).toEqual([
+		visionShaderId("code"),
+		visionShaderId("voxel"),
+	]);
+	await made();
+	await ship;
+});
+
 test("a ship that comes while a vision is being made is made ready in it too, and is left as it is shown", async () => {
 	const { look, shown, made } = fixture();
 	expect(shown(true)).toBe("hologram");

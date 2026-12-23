@@ -5,7 +5,6 @@ import {
 	mkdtempSync,
 	realpathSync,
 	rmSync,
-	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
@@ -52,7 +51,7 @@ function launch(
 			env: {
 				PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
 				EUMENES_TEST_DEV_CONTROL_ROOT: dir,
-				EUMENES_VITE_CACHE_DIR: join(dir, "vite"),
+				EUMENES_WEB_CACHE_DIR: join(dir, "screen"),
 				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
 				EUMENES_DB: join(dir, "db.sqlite3"),
 				EUMENES_CLAUDE_WORK_RUNNER_AUTOSTART: "0",
@@ -163,7 +162,10 @@ test.each(["127.0.0.1", "localhost"])(
 	15000,
 );
 
-for (const args of [["--host"], ["--host", "0.0.0.0"]]) {
+for (const [args, reason] of [
+	[["--host"], "--host"],
+	[["--host", "0.0.0.0"], "loopback_host_required"],
+] as const) {
 	test(`dev refuses ${args.join(" ")} before exposing the authenticated proxy`, async () => {
 		const apiPort = await port(),
 			webPort = await port();
@@ -174,7 +176,7 @@ for (const args of [["--host"], ["--host", "0.0.0.0"]]) {
 		]);
 		try {
 			expect(await dev.exited).toBe(1);
-			expect(dev.output()).toContain("loopback_host_required");
+			expect(dev.output()).toContain(reason);
 			expect(await get(`http://127.0.0.1:${apiPort}/api/status`)).toBeNull();
 			expect(await get(`http://127.0.0.1:${webPort}/`)).toBeNull();
 		} finally {
@@ -204,7 +206,7 @@ test("occupied API port is reported without starting Web or stopping its owner",
 	}
 }, 10000);
 
-test("Vite port failure stops the API instead of silently moving Web to another port", async () => {
+test("a taken Web port stops the API instead of silently moving Web to another port", async () => {
 	const owner = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -289,47 +291,31 @@ test("Web apply waits for the matching reply and ignores a timed-out request's r
 	const failed = web.refresh(({ id }) => {
 		nextId = id;
 	}, second.signal);
-	web.receive({ id: staleId, ok: true });
-	web.receive({ id: nextId, ok: false });
-	await expect(failed).rejects.toThrow("Vite could not refresh");
+	web.receive({ id: staleId });
+	web.receive({ id: nextId, error: "main.tsx:1: no such name" });
+	await expect(failed).rejects.toThrow("main.tsx:1: no such name");
 });
 
-function prepareApplyWeb(dir: string) {
+/** A page of one script, in place of the app, and a reader of what that script holds as it is served. */
+function prepareApplyWeb(dir: string, base: string) {
 	const web = join(dir, "web");
 	mkdirSync(web);
-	symlinkSync(join(root, "node_modules"), join(web, "node_modules"));
-	writeFileSync(
-		join(web, "index.html"),
-		'<script type="module" src="/version.ts"></script>\n',
-	);
+	const page = join(web, "index.html");
+	writeFileSync(page, '<script type="module" src="./version.ts"></script>\n');
 	const module = join(web, "version.ts");
-	writeFileSync(module, 'export const version = "before-apply";\n');
-	const config = join(dir, "vite.config.mts");
-	writeFileSync(
-		config,
-		`
-import base from ${JSON.stringify(join(root, "vite.config.ts"))};
-export default (env) => {
-  const config = base(env);
-  return {
-    ...config,
-    root: ${JSON.stringify(web)},
-    optimizeDeps: { noDiscovery: true, include: [] },
-    server: { ...config.server, fs: { ...config.server.fs, allow: [${JSON.stringify(web)}] } },
-    plugins: [
-      ...config.plugins.filter(plugin => plugin.name !== "eumenes-excalidraw-assets"),
-      { name: "fixture-web-pid", configureServer(server) {
-        server.middlewares.use((_request, response, next) => {
-          response.setHeader("x-fixture-web-pid", String(process.pid));
-          next();
-        });
-      } },
-    ],
-  };
-};
-`,
-	);
-	return { config, module };
+	const write = (value: string) =>
+		writeFileSync(module, `document.title = ${value};\n`);
+	write('"before-apply"');
+	return {
+		page,
+		write,
+		async shown() {
+			const html = await (await get(`${base}/`))!.text();
+			const script = /src="(\/[^"]+\.js)"/.exec(html)?.[1];
+			expect(script, html).toBeDefined();
+			return (await get(base + script))!.text();
+		},
+	};
 }
 
 function apiStartPids(output: string) {
@@ -356,12 +342,13 @@ test("dev:apply replaces the API and keeps the same Claude Code terminal and Web
 		`#!/bin/sh\nprintf "terminal-pid=%s\\n" "$$"\n${program}`,
 		{ mode: 0o700 },
 	);
-	const { config, module } = prepareApplyWeb(dir);
+	const base = `http://127.0.0.1:${webPort}`;
+	const screen = prepareApplyWeb(dir, base);
 	const dev = launch(
 		apiPort,
 		webPort,
 		"127.0.0.1",
-		["--port", String(webPort), "--config", config],
+		["--port", String(webPort), "--entry", screen.page],
 		dir,
 	);
 	try {
@@ -370,12 +357,7 @@ test("dev:apply replaces the API and keeps the same Claude Code terminal and Web
 			interval: 50,
 		}).catch(() => {});
 		expect(dev.output()).toContain("[dev] API and Web are ready.");
-		const base = `http://127.0.0.1:${webPort}`;
-		const before = await get(`${base}/version.ts`);
-		expect(before?.status, dev.output()).toBe(200);
-		const webPid = before?.headers.get("x-fixture-web-pid");
-		expect(webPid).toMatch(/^\d+$/);
-		expect(await before!.text()).toContain("before-apply");
+		expect(await screen.shown(), dev.output()).toContain("before-apply");
 		const initialApi = apiStartPids(dev.output());
 		expect(initialApi).toHaveLength(1);
 		const client = createClient(
@@ -406,18 +388,16 @@ test("dev:apply replaces the API and keeps the same Claude Code terminal and Web
 		const pid = /terminal-pid=(\d+)/.exec(oldTerminal)?.[1];
 		expect(pid).toMatch(/^\d+$/);
 
-		writeFileSync(module, 'export const version = "after-apply";\n');
-		expect(await (await get(`${base}/version.ts`))!.text()).toContain(
-			"before-apply",
-		);
+		screen.write('"after-apply"');
+		expect(await screen.shown()).toContain("before-apply");
 		expect(apiStartPids(dev.output())).toEqual(initialApi);
 		const applied = await devApply(dir);
 		expect(applied.code, `${applied.stderr}\n${dev.output()}`).toBe(0);
 		expect(applied.stdout).toContain("Both are ready.");
 
-		const after = await get(`${base}/version.ts`);
-		expect(after?.headers.get("x-fixture-web-pid")).toBe(webPid);
-		expect(await after!.text()).toContain("after-apply");
+		expect(await screen.shown()).toContain("after-apply");
+		// One Web server throughout: it says where it listens once, when it starts.
+		expect(dev.output().match(/\[web\] http/g)).toHaveLength(1);
 		expect(await (await get(`${base}/api/status`))!.json()).toMatchObject({
 			phase: "ready",
 		});
@@ -434,6 +414,14 @@ test("dev:apply replaces the API and keeps the same Claude Code terminal and Web
 		);
 		expect(resumed).toContain(`terminal-pid=${pid}`);
 		if (!live) expect(resumed).toContain(`received-by=${pid}:same-terminal`);
+
+		// Code that does not build is said to the one who applies it, and the screen before it stays.
+		screen.write("");
+		const broken = await devApply(dir);
+		expect(broken.code).toBe(1);
+		expect(broken.stderr).toContain("The screen could not be built");
+		expect(broken.stderr).toContain("version.ts:1");
+		expect(await screen.shown()).toContain("after-apply");
 	} finally {
 		await dev.close();
 	}

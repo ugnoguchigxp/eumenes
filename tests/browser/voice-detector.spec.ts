@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import react from "@vitejs/plugin-react";
-import { build } from "vite";
+import { buildScreen } from "./screen";
+import { launchArgs } from "./launch-args";
 
 declare global {
 	interface Window {
@@ -15,7 +14,7 @@ test.use({
 	permissions: ["microphone"],
 	launchOptions: {
 		args: [
-			"--mute-audio",
+			...launchArgs,
 			"--use-fake-device-for-media-stream",
 			"--use-fake-ui-for-media-stream",
 		],
@@ -29,20 +28,8 @@ const headers = {
 };
 let directory: string;
 
-test.beforeAll(async () => {
-	directory = mkdtempSync(join(tmpdir(), "eumenes-voice-detector-"));
-	await build({
-		configFile: false,
-		plugins: [react()],
-		logLevel: "error",
-		build: {
-			outDir: directory,
-			rollupOptions: {
-				input: resolve("tests/browser/voice-detector.fixture.tsx"),
-				output: { entryFileNames: "fixture.js" },
-			},
-		},
-	});
+test.beforeAll(() => {
+	directory = buildScreen("tests/browser/voice-detector.fixture.tsx");
 });
 
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));

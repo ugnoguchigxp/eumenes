@@ -44,6 +44,24 @@ test("JPG PNG BMP fully decode; normalized pixels, alpha and EXIF match previews
 		[...(await sharp(flat.bytes).raw().toBuffer())].every((x) => x === 255),
 	).toBe(true);
 });
+test("the reserved byte of a 32-bit BMP is no transparency, whatever it holds", async () => {
+	for (const dib of [40, 56, 108, 124]) {
+		const start = 14 + dib;
+		const bmp = Buffer.alloc(start + 8);
+		bmp.write("BM", 0, "latin1");
+		bmp.writeUInt32LE(bmp.length, 2);
+		bmp.writeUInt32LE(start, 10);
+		bmp.writeUInt32LE(dib, 14);
+		bmp.writeInt32LE(2, 18);
+		bmp.writeInt32LE(1, 22);
+		bmp.writeUInt16LE(1, 26);
+		bmp.writeUInt16LE(32, 28);
+		bmp.set([0, 0, 255, 7, 255, 0, 0, 128], start);
+		const { preview } = await normalizeImage(bmp, "image/bmp");
+		const pixels = await sharp(preview).removeAlpha().raw().toBuffer();
+		expect([...pixels]).toEqual([255, 0, 0, 0, 0, 255]);
+	}
+});
 test("rejects broken and mismatched images and predecode dimensions", async () => {
 	const png = (await syntheticImages())[1]!;
 	const bytes = new Uint8Array(await png.arrayBuffer());

@@ -9,8 +9,6 @@ export const hash = (value: unknown) =>
 export function fail(code: string): never {
 	throw Object.assign(new Error(code), { code });
 }
-export const json = (text: string | null): unknown =>
-	text === null ? null : JSON.parse(text);
 export const terminal = (view: ChildView) =>
 	view.status !== "running" && view.status !== "waiting_user";
 

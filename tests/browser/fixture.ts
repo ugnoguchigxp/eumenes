@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
 import { createClient } from "../../client";
+import { builtApp } from "./screen";
 
 /** Sends `signal` to the whole process group of `child`; false when it is already gone. */
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
@@ -16,10 +17,10 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Bun child processes (API, LARM fixture, Vite) owned by one spec file.
+ * Bun child processes (API, LARM fixture, Web server) owned by one spec file.
  *
  * Children run as process-group leaders, so stopping them also stops what they
- * spawned (`bun run dev:web` forks Vite). Ports returned by `port()`/`ports()`
+ * spawned. Ports returned by `port()`/`ports()`
  * stay bound until the child that will listen on them is launched, which keeps
  * the window for another process to take the port as short as possible.
  */
@@ -27,7 +28,7 @@ export function createFixture() {
 	const children = new Set<ChildProcess>();
 	const held = new Map<number, Server>();
 
-	// A crashed worker must not leave Vite behind.
+	// A crashed worker must not leave them behind.
 	process.once("exit", () => {
 		for (const child of children) signalGroup(child, "SIGKILL");
 	});
@@ -91,21 +92,25 @@ export function createFixture() {
 		return child;
 	}
 
-	/** Starts the Vite dev server on `webPort`, proxying `/api` to `apiPort`. */
-	function launchWeb(options: {
+	/** Serves the built app on `webPort`, handing `/api` on to `apiPort`. */
+	async function launchWeb(options: {
 		webPort: number;
 		apiPort: number;
 		token: string;
-		cacheDir: string;
 		env?: Record<string, string>;
 	}): Promise<ChildProcess> {
 		return launch(
-			["run", "dev:web", "--port", String(options.webPort)],
+			[
+				"scripts/web-server.ts",
+				"--port",
+				String(options.webPort),
+				"--built",
+				await builtApp(),
+			],
 			{
 				EUMENES_PROXY_URL: `http://127.0.0.1:${options.apiPort}`,
 				EUMENES_API_TOKEN: options.token,
 				EUMENES_ORIGIN: `http://127.0.0.1:${options.webPort}`,
-				EUMENES_VITE_CACHE_DIR: options.cacheDir,
 				LARM_API_TOKEN: "",
 				...options.env,
 			},
@@ -118,7 +123,8 @@ export function createFixture() {
 		check: () => Promise<boolean>,
 		options: { attempts?: number; intervalMs?: number; message: string },
 	): Promise<void> {
-		const attempts = options.attempts ?? 100;
+		// Long enough for a backend to start while other work keeps the machine busy.
+		const attempts = options.attempts ?? 400;
 		const intervalMs = options.intervalMs ?? 100;
 		for (let i = 0; i < attempts; i++) {
 			try {
@@ -130,7 +136,7 @@ export function createFixture() {
 	}
 
 	/** Waits until `url` answers with a non-5xx status. */
-	function ready(url: string, attempts = 100): Promise<void> {
+	function ready(url: string, attempts?: number): Promise<void> {
 		return waitUntil(async () => (await fetch(url)).status < 500, {
 			attempts,
 			message: `server unavailable: ${url}`,
@@ -151,7 +157,7 @@ export function createFixture() {
 			waited += 50
 		)
 			await sleep(50);
-		// The leader may be gone while a forked Vite is still alive: kill the group anyway.
+		// The leader may be gone while what it spawned is still alive: kill the group anyway.
 		signalGroup(child, "SIGKILL");
 	}
 
@@ -166,7 +172,7 @@ export function createFixture() {
 	}
 
 	/**
-	 * Starts the fixture LARM, the real API and Vite used by the voice specs, and
+	 * Starts the fixture LARM, the real API and the Web server used by the voice specs, and
 	 * waits until the API reports LARM ready. Resolves with the three ports.
 	 */
 	async function startVoiceStack(options: { dir: string; token: string }) {
@@ -228,7 +234,6 @@ export function createFixture() {
 			webPort,
 			apiPort,
 			token: options.token,
-			cacheDir: join(options.dir, "vite-cache"),
 			env: { LARM_API_TOKEN: "fixture-control", LARM_CONTROL_TOKEN: "" },
 		});
 		await ready(`http://127.0.0.1:${webPort}/`);

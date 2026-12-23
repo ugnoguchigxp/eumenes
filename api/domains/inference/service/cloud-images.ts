@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import * as bmp from "bmp-ts";
+import { bmpToPng } from "../../../infrastructure/bmp";
 import type { Messages, ConnectionModels } from "../contracts";
 import type { Connection, Resource } from "../../settings";
 import type { ConnectionModelsService } from "./connection-models";
@@ -85,17 +85,14 @@ export async function cloudImages(
 		for (const image of message.images ?? []) {
 			signal.throwIfAborted();
 			if (image.mime === "image/bmp") {
-				const decoded = bmp.decode(Buffer.from(image.bytes), { toRGBA: true });
-				if (decoded.width !== image.width || decoded.height !== image.height)
-					throw new Error("image_invalid");
-				// The stored BMP is normalized 24-bit; its reserved alpha byte is opaque.
-				for (let i = 3; i < decoded.data.length; i += 4) decoded.data[i] = 255;
-				const bytes = await sharp(decoded.data, {
-					raw: { width: image.width, height: image.height, channels: 4 },
-				})
+				const { data: bytes, info } = await sharp(
+					await bmpToPng(image.bytes, CLOUD_IMAGE_LIMITS.maxPixels),
+				)
 					.removeAlpha()
 					.png()
-					.toBuffer();
+					.toBuffer({ resolveWithObject: true });
+				if (info.width !== image.width || info.height !== image.height)
+					throw new Error("image_invalid");
 				if (bytes.length > CLOUD_IMAGE_LIMITS.maxBytes)
 					throw new Error("image_too_large");
 				images.push({ ...image, mime: "image/png" as const, bytes });

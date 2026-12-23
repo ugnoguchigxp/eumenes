@@ -20,13 +20,7 @@ import {
 	type Work,
 	type WorksTarget,
 } from "./contracts";
-import {
-	authorityCurrent,
-	closeQuestion,
-	newId,
-	view,
-	workWorkspace,
-} from "./lifecycle";
+import { view } from "./lifecycle";
 import type { ProgressCache } from "./progress";
 import { read, save, terminal } from "./repository";
 import { createSupervisedTaskPort } from "./supervised-task";
@@ -34,6 +28,8 @@ import { createGoalTaskPort } from "./goal-task";
 import { answerWorksDependency } from "./works-dependency";
 import { worksAuthorization } from "./works-authorization";
 import { answerWorksChoice, questionForWorks } from "./works-choice";
+import { authorityCurrent } from "./work-authority";
+import { closeQuestion, newId, workWorkspace } from "./work-closing";
 
 const worksArguments = z.strictObject({
 	projectName: z

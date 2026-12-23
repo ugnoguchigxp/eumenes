@@ -5,14 +5,15 @@ import { PROCESS_SHUTDOWN_DEADLINE_MS } from "../api/infrastructure/shutdown";
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
 import { openDevControl } from "./dev-control";
 import { createWebApply } from "./dev-web-apply";
+import { webArguments } from "./web-address";
 import {
 	createTerminalHost,
 	TERMINAL_HOST_SOCKET,
 } from "../api/domains/terminals";
 
 const root = resolve(import.meta.dir, "..");
-// Vite needs no provider credentials (LARM token etc.); pass only this allowlist.
-const viteEnvKeys = [
+// The Web server needs no provider credentials (LARM token etc.); pass only this allowlist.
+const webEnvKeys = [
 	"PATH",
 	"HOME",
 	"TMPDIR",
@@ -23,11 +24,14 @@ const viteEnvKeys = [
 	"EUMENES_PROXY_URL",
 	"EUMENES_DB",
 	"EUMENES_KEY_DIR",
-	"EUMENES_VITE_CACHE_DIR",
+	"EUMENES_WEB_CACHE_DIR",
+	"EUMENES_WORKS_DIR",
+	"EUMENES_PROTOTYPE_HOME",
+	"EUMENES_PROTOTYPE_PREVIEW_PORT",
 ] as const;
-function viteEnv(source: Record<string, string | undefined>, apiToken: string) {
+function webEnv(source: Record<string, string | undefined>, apiToken: string) {
 	const picked: Record<string, string> = {};
-	for (const key of viteEnvKeys) {
+	for (const key of webEnvKeys) {
 		const value = source[key];
 		if (value !== undefined) picked[key] = value;
 	}
@@ -36,6 +40,7 @@ function viteEnv(source: Record<string, string | undefined>, apiToken: string) {
 type Child = ReturnType<typeof Bun.spawn>;
 const API_KILL_GRACE_MS = PROCESS_SHUTDOWN_DEADLINE_MS + 1_000;
 const WEB_KILL_GRACE_MS = 12_000;
+const WEB_BUILD_LIMIT_MS = 60_000;
 type Managed = { child: Child; graceMs: number; stopping?: boolean };
 
 /** Same rule as config.ts: empty or whitespace-only means unset. */
@@ -43,24 +48,7 @@ export function devAddresses(
 	webArgs: readonly string[],
 	env: Record<string, string | undefined>,
 ) {
-	let webPort = 5173;
-	let webHost = "127.0.0.1";
-	for (let i = 0; i < webArgs.length; i++) {
-		if (webArgs[i] === "--port") webPort = Number(webArgs[++i]);
-		else if (webArgs[i]!.startsWith("--port="))
-			webPort = Number(webArgs[i]!.slice("--port=".length));
-		else if (webArgs[i] === "--host") {
-			const selectedHost = webArgs[++i];
-			if (!selectedHost || selectedHost.startsWith("-"))
-				throw new Error("loopback_host_required");
-			webHost = selectedHost;
-		} else if (webArgs[i]!.startsWith("--host="))
-			webHost = webArgs[i]!.slice("--host=".length);
-	}
-	if (!["127.0.0.1", "localhost"].includes(webHost))
-		throw new Error("loopback_host_required");
-	if (!Number.isInteger(webPort) || webPort < 1 || webPort > 65535)
-		throw new Error("Vite port must be between 1 and 65535");
+	const { host: webHost, port: webPort } = webArguments([...webArgs]);
 	const host = env.EUMENES_HOST?.trim() || "127.0.0.1";
 	const port = Number(env.EUMENES_PORT?.trim() || 8787);
 	if (!["127.0.0.1", "localhost"].includes(host))
@@ -230,7 +218,7 @@ async function main() {
 				stage = "refreshing Web (API was replaced)";
 				const webSignal = AbortSignal.any([
 					signal,
-					AbortSignal.timeout(10_000),
+					AbortSignal.timeout(WEB_BUILD_LIMIT_MS),
 				]);
 				await webApply.refresh((message) => web.child.send(message), webSignal);
 				const response = await fetch(webUrl, {
@@ -239,7 +227,7 @@ async function main() {
 					signal: webSignal,
 				});
 				if (response.status >= 400)
-					throw new Error(`Vite returned HTTP ${response.status}.`);
+					throw new Error(`The Web server returned HTTP ${response.status}.`);
 				signal.throwIfAborted();
 				if (!running(replacement.child))
 					throw new Error("The new API exited before apply completed.");
@@ -295,20 +283,11 @@ async function main() {
 		await waitForApi(initialApi, url, token, signal);
 		watch(initialApi, "API");
 		signal.throwIfAborted();
-		const node = Bun.which("node");
-		if (!node) throw new Error("Node.js is required to start Vite");
 		const webChild = Bun.spawn(
-			[
-				node,
-				"node_modules/vite/bin/vite.js",
-				"--host",
-				"127.0.0.1",
-				"--strictPort",
-				...webArgs,
-			],
+			[process.execPath, "--no-env-file", "scripts/web-server.ts", ...webArgs],
 			{
 				cwd: root,
-				env: viteEnv({ ...env, EUMENES_PROXY_URL: url }, token),
+				env: webEnv({ ...env, EUMENES_PROXY_URL: url }, token),
 				stdin: "inherit",
 				stdout: "inherit",
 				stderr: "inherit",
@@ -317,7 +296,7 @@ async function main() {
 			},
 		);
 		web = { child: webChild, graceMs: WEB_KILL_GRACE_MS };
-		watch(web, "Vite");
+		watch(web, "Web server");
 		void Promise.all([initialApi.ready, webApply.listening]).then(() => {
 			if (signal.aborted) return;
 			started = true;

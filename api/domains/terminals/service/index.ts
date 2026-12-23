@@ -35,8 +35,6 @@ import { createWorkspaceSessions, releaseDirectWorkspace } from "./workspace";
 import type { Runtime, Session, TerminalSize, TerminalsOptions } from "./types";
 import { createWatchPanes } from "./watch-panes";
 
-export type { TerminalWatchPort } from "./watch-panes";
-
 const log = getLogger("terminals");
 
 function defaultCommand(): readonly string[] | null {

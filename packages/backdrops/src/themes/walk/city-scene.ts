@@ -39,6 +39,13 @@ export type TownView<D extends string> = {
 	finish: Readonly<Finish>;
 	/** Degrees from the top of the picture to its bottom, by its width to its height. */
 	fov(aspect: number): number;
+	/**
+	 * It is all under a roof of its own: no sky is drawn over it. What the hour and the weather out
+	 * of doors come to for its streets, and for one who walks there.
+	 */
+	enclosed?: Readonly<
+		Record<"street" | "figure", (light: Atmosphere) => Atmosphere>
+	>;
 };
 /** The scene's origin is moved to the walker after this many metres, so the numbers stay small. */
 const REBASE = 1500;
@@ -47,7 +54,7 @@ const REBASE = 1500;
 export function createCityScene<D extends string>(
 	renderer: WebGLRenderer,
 	first: Street<D>,
-	{ create, finish, fov }: TownView<D>,
+	{ create, finish, fov, enclosed }: TownView<D>,
 	look?: Readonly<Look>,
 ) {
 	let road = first;
@@ -81,7 +88,7 @@ export function createCityScene<D extends string>(
 			side: DoubleSide,
 		}),
 	);
-	scene.add(...sky.meshes);
+	if (!enclosed) scene.add(...sky.meshes);
 	const city = create(renderer, heaven, road);
 	scene.add(city.group);
 	const weather = createWeather(renderer, false, look, finish);
@@ -96,10 +103,11 @@ export function createCityScene<D extends string>(
 	function draw(
 		pose: Pose,
 		clock: number,
-		light: Atmosphere,
+		outside: Atmosphere,
 		still: boolean,
 		dt = 0,
 	) {
+		const light = enclosed?.street(outside) ?? outside;
 		const { eye, walked } = pose;
 		if (Math.hypot(eye[0] - base[0], eye[2] - base[1]) > REBASE) {
 			base[0] = Math.round(eye[0] / 100) * 100;
@@ -120,7 +128,8 @@ export function createCityScene<D extends string>(
 		skyUniforms.uHaze.value = light.haze;
 		city.keep(walked, [eye[0], eye[2]], still);
 		// (The sky's own numbers first: the city is lit by its map.)
-		sky.render({ light, ray, eye, seed: road.seed, clock, still });
+		if (!enclosed)
+			sky.render({ light, ray, eye, seed: road.seed, clock, still });
 		city.light(light, clock, camera.position, forward);
 		weather.render(
 			scene,
@@ -166,6 +175,8 @@ export function createCityScene<D extends string>(
 		},
 		/** One picture from `pose`, in `light`, at `clock` seconds; with `still` all of the city is made at once. */
 		draw,
+		/** The light and the weather on one who walks there, as they are in there. */
+		on: (light: Atmosphere) => enclosed?.figure(light) ?? light,
 		/** What the walls on the `side` throw on one who walks there. */
 		lightAt: (s: number, side: Side) => city.lightAt(s, side),
 		/** Lets the old streets go and draws `next` from the next picture on. */

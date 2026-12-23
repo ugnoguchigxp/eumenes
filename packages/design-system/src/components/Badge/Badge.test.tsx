@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "bun:test";
-import { Badge } from "@/components/Badge/Badge";
+import { Badge } from "./Badge";
 
 describe("Badge", () => {
 	it("renders correctly with children", () => {

@@ -89,12 +89,6 @@ export function fitLines(
 	return [...kept, omitted(lines.length - kept.length)];
 }
 
-/** `MM-DD` of an ISO time in Asia/Tokyo. */
-export function jstDayOf(at: string | number): string {
-	const ms = typeof at === "number" ? at : Date.parse(at);
-	return new Date(ms + 9 * 3_600_000).toISOString().slice(5, 10);
-}
-
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 /** `10-26（日）19:12` in Asia/Tokyo. */

@@ -1,10 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { sha256Hex } from "../../infrastructure/digest";
 import { assignmentVersion } from "./assignment-references";
-import { workRoot } from "./always-on-flow";
 import type { AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
 import { currentInput } from "./input";
+
+/** The root of a ticket's work in the ledger. */
+export const workRoot = (c: AgendaScope, ticketId: string) =>
+	`agency:${c.scope}:${ticketId}`;
 
 export function assignmentViews(
 	deps: AgencyHostDeps,

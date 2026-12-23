@@ -18,8 +18,6 @@ import type { ConversationService } from "../../conversation";
 import {
 	PRINCIPAL,
 	PROFILE_SCOPE,
-	type ForgetInput,
-	type ForgetOutcome,
 	type ForgetPurge,
 	type MemoryEmbed,
 	type MemoryItemDto,
@@ -63,6 +61,7 @@ import {
 } from "./observed-result";
 import { executionReferences } from "./execution-references";
 import { createForget } from "./forget";
+import { createForgetPort } from "./forget-port";
 import { createLedger } from "./ledger";
 import { createMemoryRecovery } from "./recovery";
 import { dropVectorsOnRetract } from "./retract-vectors";
@@ -72,6 +71,7 @@ import { listAllState } from "./state-snapshot";
 import { recallTurns, type RecallInput } from "./turn-recall";
 import { validityOf } from "./validity";
 import { createMemoryViews } from "./views";
+import { createReviewLayer } from "./review-layer";
 
 const PACKAGE_VERSION = pkg.version;
 
@@ -181,7 +181,7 @@ function preparedWindowOf(
 type MemoryServiceOptions = {
 	/** The forget journal (memory's intent rides in each entry's `hostIntent`). The block journal of earlier versions next to it (`blockJournalPathOf`) is imported once and set aside. */
 	journalPath: string;
-	onFeedResync?(db: Database): void;
+	reviewJournalPath?: string;
 	clock?: () => string;
 	id?: () => string;
 	/** Embedding for the turn vectors; looked up at each use, so the application may create it after memory. */
@@ -226,6 +226,15 @@ export function createMemoryService(
 		observedSources,
 		scoped,
 	);
+	const review = createReviewLayer({
+		store,
+		conversation,
+		journalPath: options.reviewJournalPath,
+		healthy: () => health.healthy,
+		states: (db) => stateItems(db, false, "memory.read", "omit"),
+	});
+	const { protection, visibleState } = review;
+	const healthy = (db: Database) => health.healthy && review.check(db);
 	const windows = createContextWindowStore({
 		clock,
 		id: newId,
@@ -250,8 +259,11 @@ export function createMemoryService(
 		store,
 		windows,
 		health,
-		items: (db) => stateItems(db, false, "memory.read", "omit"),
+		items: (db) =>
+			visibleState(db, stateItems(db, false, "memory.read", "omit")),
 		sourceRevoked: ledger.isSourceRevokedInTransaction,
+		selectReview: review.reads.selectInTransaction,
+		visible: review.reads.visibleInTransaction,
 	});
 	const referenceInputs = createReferenceInputs({
 		access,
@@ -259,13 +271,14 @@ export function createMemoryService(
 		enabled: (db) => readSettings(db).enabled,
 		blocked: ledger.isSourceRevokedInTransaction,
 		forgetSeq: ledger.forgetSeqInTransaction,
-		// What the journal blocked while the database could not know it counts as well.
-		generation: (db) => `${inputGeneration(db)}:${journalBlocked.size}`,
+		// Protection changes affect the reading of State even when the State itself is unchanged.
+		generation: (db) =>
+			`${inputGeneration(db)}:${journalBlocked.size}:${protection?.generation(db) ?? ""}`,
 		nextValidityEnd,
 		conversation,
 		// Only the cited items are built: an item's evidence and provenance cost reads of their own.
 		items: (db, ids) =>
-			stateItems(db, true)
+			visibleState(db, stateItems(db, true))
 				.filter((item) => ids.has(item.itemId))
 				.map((item) => toDto(db, item)),
 		argumentFactsAllowed: recall.argumentFactsAllowed,
@@ -287,7 +300,7 @@ export function createMemoryService(
 		ready: () => health.healthy,
 		scoped,
 	};
-	const curation = createCuration(curationDeps);
+	const curation = createCuration(curationDeps, protection?.afterStateChange);
 	const seedImport = createSeedImport(curationDeps);
 	const executionRefs = executionReferences({
 		access,
@@ -312,12 +325,14 @@ export function createMemoryService(
 		purgeUsageFor,
 		purgeHooks,
 		planHooks: forgetPlans,
+		beforeForget: protection?.beforeForget,
 	});
 	const views = createMemoryViews({
 		store,
 		continuity,
 		windows,
 		healthy: () => health.healthy,
+		visible: review.reads.visibleInTransaction,
 	});
 	const vectors = createAgentVectors({
 		conversation,
@@ -327,7 +342,7 @@ export function createMemoryService(
 	});
 
 	const { recover: recoverWithRetry } = createMemoryRecovery({
-		onFeedResync: options.onFeedResync,
+		review: protection,
 		store,
 		health,
 		journalPath: options.journalPath,
@@ -338,6 +353,7 @@ export function createMemoryService(
 		ledger,
 		backfill,
 	});
+	review.attachRecovery(recoverWithRetry);
 
 	const immediate = createImmediateLayer({
 		...curationDeps,
@@ -347,16 +363,25 @@ export function createMemoryService(
 		health,
 		blockedMessages: ledger.blockedMessageIdsInTransaction,
 		recover: recoverWithRetry,
+		beforeForget: protection?.beforeForget,
+		afterStateChange: protection?.afterStateChange,
+		visibleSources: review.visibleSources,
 	});
+	if (protection)
+		immediate.operations.registerFactSuppression(protection.suppress);
 	// The requests and short references that name a forgotten item go with it.
 	purgeHooks.push(immediate.purgeInTransaction);
 
 	const settings = createMemorySettings({ health, windows, ledger });
 
 	return {
-		maintenance: createMemoryMaintenance(store, curationDeps, (db) =>
-			stateItems(db, true, "memory.maintenance"),
+		maintenance: createMemoryMaintenance(
+			store,
+			curationDeps,
+			(db) => visibleState(db, stateItems(db, true, "memory.maintenance")),
+			protection?.afterStateChange,
 		),
+		review: review.reads,
 		previewSeeds(input: { seeds: readonly MemorySeed[] }) {
 			return store.read((db) => seedImport.preview(db, input));
 		},
@@ -379,7 +404,7 @@ export function createMemoryService(
 		/** Memory is switched on and its journals are consistent (the steward only works then). */
 		referenceInputs,
 		readyInTransaction: (db: Database): boolean =>
-			health.healthy && readSettings(db).enabled,
+			healthy(db) && readSettings(db).enabled,
 		setEnabled(enabled: boolean): Promise<MemoryStatus> {
 			return store.write((db) => settings.setEnabledInTransaction(db, enabled));
 		},
@@ -391,14 +416,14 @@ export function createMemoryService(
 		recover: recoverWithRetry,
 		list(includeInactive = false): MemoryItemDto[] {
 			// Fail closed: with an inconsistent journal a forgotten value may still be in this database.
-			if (!health.healthy) return [];
 			return store.read((db) => {
+				if (!healthy(db)) return [];
 				const result = listAllState(db, {
 					...scoped(db, "memory.list"),
 					includeInactive,
 				});
 				return result.status === "ok"
-					? result.items.map((item) => toDto(db, item))
+					? visibleState(db, result.items).map((item) => toDto(db, item))
 					: [];
 			});
 		},
@@ -409,7 +434,10 @@ export function createMemoryService(
 			includeInactive = false,
 		): readonly StateItem[] =>
 			// The steward's material for choosing what to curate: a suppressed item is not brought up.
-			stateItems(db, includeInactive, "memory.steward", "omit"),
+			visibleState(
+				db,
+				stateItems(db, includeInactive, "memory.steward", "omit"),
+			),
 		/** Owner-side connection for the shared CLI/MCP; startup binds an explicit local transport. */
 		sharedHost: createSharedHostPort({
 			store,
@@ -441,50 +469,7 @@ export function createMemoryService(
 			windows.recordImmediateInTransaction(db, "state_forget", null);
 			windows.purgeInTransaction(db);
 		},
-		/**
-		 * Section 6: block journal -> forget_seq -> State forget -> derived data, in the writer transaction. Works even
-		 * when memory is off. When the transaction fails after the journal was written, memory closes, reconciles
-		 * (which completes the forget from the journal) and the call rejects with `memory_forget_incomplete`.
-		 */
-		forget(input: ForgetInput): Promise<ForgetOutcome> {
-			let journaled = false;
-			return store
-				.write((db) =>
-					forgetter.forgetInTransaction(db, input, () => {
-						journaled = true;
-					}),
-				)
-				.catch(async (error: unknown) => {
-					// Only when an entry may have reached a journal ahead of the rolled-back database: reconcile
-					// before anything else runs. Rejections before the journal (validation, queue full) change nothing.
-					if (journaled) {
-						health.healthy = false;
-						await recoverWithRetry();
-						// The journal carries the forget to completion; the caller must not assume it finished.
-						throw new Error("memory_forget_incomplete");
-					}
-					throw error;
-				});
-		},
-		/**
-		 * The same forget inside a writer transaction the caller owns. The journals are reconciled once that
-		 * transaction is over (it may roll back after the entry was written); a failure closes memory first.
-		 */
-		forgetInTransaction(db: Database, input: ForgetInput): ForgetOutcome {
-			let journaled = false;
-			try {
-				const forgotten = forgetter.forgetInTransaction(db, input, () => {
-					journaled = true;
-				});
-				void recoverWithRetry();
-				return forgotten;
-			} catch (error) {
-				if (!journaled) throw error;
-				health.healthy = false;
-				void recoverWithRetry();
-				throw new Error("memory_forget_incomplete");
-			}
-		},
+		...createForgetPort(store, forgetter, health, recoverWithRetry),
 		...immediate.operations,
 		/**
 		 * Registers a purge that runs inside the forget transaction and during journal recovery when reapplied.

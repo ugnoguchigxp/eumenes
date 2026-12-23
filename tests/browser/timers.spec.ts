@@ -5,8 +5,6 @@ import { openFromLauncher } from "./artifact-launcher";
 import { evidencePath } from "./evidence";
 import { createFixture } from "./fixture";
 
-test.use({ launchOptions: { args: ["--mute-audio"] } });
-
 const TOKEN = "fixture-token-for-toolchain-browser";
 /** The single launcher entry and tab title of the registered (data-driven) timer screen. */
 const TITLE = "タイマー";
@@ -71,7 +69,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: TOKEN,
-		cacheDir: `/tmp/eumenes-timers-vite-${webPort}`,
 	});
 	await fixture.waitUntil(
 		async () => {

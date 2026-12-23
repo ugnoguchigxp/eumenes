@@ -2,7 +2,8 @@ import type { AgendaTicket, StepOutcome } from "eumenes-agency/agenda";
 import type { AgencyRejection } from "../../domains/dialogue/contracts/agency-status";
 import { getLogger } from "../../infrastructure/logger";
 import type { AgendaScope } from "./always-on-scope";
-import { findingWorkRefs, spokenMessageId, workRoot } from "./always-on-flow";
+import { findingWorkRefs, spokenMessageId } from "./always-on-flow";
+import { workRoot } from "./work-observation";
 
 const log = getLogger("agency");
 

@@ -7,11 +7,12 @@ import type {
 import { goalAccess } from "./goal-progress-context";
 import { cycleOf, freshGoalCycle, withCycle } from "./goal-deliberation";
 import type { GoalProgressPorts } from "./goal-progress";
-import { goalHasParkedWork, goalTerminal, goalSlotBusy } from "./goal-receipts";
+import { goalHasParkedWork, goalSlotBusy } from "./goal-receipts";
 import {
 	isLegacyThoughtQuestion,
 	thoughtLimitReached,
 } from "./goal-thought-budget";
+import { goalTerminal } from "./goal-phase";
 
 export const openJob = (state: string | undefined) =>
 	state === "queued" || state === "running" || state === "retry_wait";

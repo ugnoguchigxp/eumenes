@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type SqliteStore } from "../../infrastructure/sqlite";
+import { unpackBackup } from "../../infrastructure/sqlite/pre-migration-backup";
 import { migrations } from "../migrations";
 import { createProjects, workspaceLocks } from "../../domains/projects";
 import {
@@ -171,7 +172,9 @@ test("upgrade backs up the source; interrupted cutover resumes with identical ro
 	await pair.close();
 	await main.close();
 	const { projectBackupPath } = await backupDatabaseOnRequest(path);
-	const restored = own(openStore(projectBackupPath!, dedicatedMigrations));
+	const unpacked = `${path}.unpacked`;
+	await unpackBackup(projectBackupPath!, unpacked);
+	const restored = own(openStore(unpacked, dedicatedMigrations));
 	expect(
 		createProjects({ store: restored }).detail("owner", before.project.id),
 	).toEqual(before);

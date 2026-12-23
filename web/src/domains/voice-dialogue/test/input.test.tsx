@@ -5,7 +5,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "bun:test";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
-import { createAudioStore, type CreateAudio } from "../../audio";
+import type { CreateAudio } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 
 for (const pause of [false, true])
@@ -76,7 +77,7 @@ for (const pause of [false, true])
 			};
 		};
 		const hook = renderHook(
-			() => useVoiceDialogue(client, createAudioStore(), createAudio),
+			() => useVoiceDialogue(client, audioState().update, createAudio),
 			{ wrapper },
 		);
 		const refresh = async () => {

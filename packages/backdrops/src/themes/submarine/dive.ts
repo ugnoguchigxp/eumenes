@@ -37,7 +37,6 @@ export {
 	type Dive,
 	type Leg,
 	type Sight,
-	type Stage,
 	type Start,
 } from "./dive-plan";
 

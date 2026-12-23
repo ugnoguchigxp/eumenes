@@ -8,11 +8,11 @@ import {
 	type CallKind,
 } from "./always-on.fixture";
 import { agendaReplyRules } from "./always-on-system";
-import { NOTES_KEPT } from "./always-on-scope";
 import type { AgendaHostSnapshot } from "../../domains/dialogue";
 import { createRebuildingAgencyHost } from "./rebuilding-host";
 import { settle, waitFor } from "../../infrastructure/wait-for";
 import { imageFixture } from "../media/image.fixture";
+import { NOTES_KEPT } from "./always-on-memory";
 
 const planResearch = (ref: string) => ({
 	add: [

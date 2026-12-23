@@ -49,9 +49,6 @@ export const wood: Rgb = [0.4, 0.31, 0.22];
 export const iron: Rgb = [0.24, 0.23, 0.22];
 export const steel: Rgb = [0.42, 0.37, 0.33];
 export const rust: Rgb = [0.46, 0.3, 0.22];
-export const metal: Rgb = [0.36, 0.4, 0.44];
-export const warm: Rgb = [1, 0.82, 0.58];
-export const cool: Rgb = [0.62, 0.86, 0.9];
 export const teal: Rgb = [0.5, 0.86, 0.78];
 export const lava: Rgb = [1, 0.5, 0.24];
 /** Sand and silt that fills or lies against a thing: nothing takes hold on it. */

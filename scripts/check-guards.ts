@@ -6,6 +6,8 @@ import { parseSelection, staticSelectionPaths } from "./verification-selection";
 import {
 	boundaryFindings,
 	contextFindings,
+	deadcodeCommand,
+	deadcodeFindings,
 	formatFindings,
 	lintFindings,
 	partition,
@@ -71,6 +73,10 @@ export function runGuards(root: string, scope: StaticScope): GuardStepResult[] {
 			name: "lint",
 			run: () =>
 				runTool(root, ["run", "lint", "--format", "unix"], lintFindings),
+		},
+		{
+			name: "deadcode",
+			run: () => runTool(root, deadcodeCommand, deadcodeFindings),
 		},
 		{
 			name: "system-context",

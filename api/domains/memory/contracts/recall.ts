@@ -1,4 +1,5 @@
 /** The memory's ranked recall and the input budget (spec/.archived/memory-recall-implementation-2026-11-23.md §2.1). */
+import type { ReviewSelection } from "../service/review-projection";
 
 export type MemoryRecallInput = {
 	/** The user's utterance, or read_memory's query. Empty means every record. */
@@ -36,6 +37,7 @@ export type MemoryRecallResult = {
 	/** How many matched, before the limit. */
 	matched: number;
 	items: MemoryRecalled[];
+	review?: ReviewSelection;
 };
 
 export type MemoryInputBudget = {

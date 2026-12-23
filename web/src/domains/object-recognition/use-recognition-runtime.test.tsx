@@ -4,6 +4,11 @@ import { expect, test, vi } from "bun:test";
 import type { ReactNode } from "react";
 import type { EumenesClient } from "../../../../client";
 import type { RecognitionRecord } from "../../../../api/domains/object-recognition/contracts";
+import {
+	RecognitionChatInbox,
+	useRecognitionChatInbox,
+	type RecognitionChatImage,
+} from "./chat-inbox";
 import { useRecognitionRuntime } from "./use-recognition-runtime";
 import { recognitionSource } from "./source";
 test("selects a LARM image through the authenticated content and existing upload path", async () => {
@@ -43,7 +48,9 @@ test("selects a LARM image through the authenticated content and existing upload
 	});
 	const hook = renderHook(() => useRecognitionRuntime(client), {
 		wrapper: ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			<QueryClientProvider client={cache}>
+				<RecognitionChatInbox>{children}</RecognitionChatInbox>
+			</QueryClientProvider>
 		),
 	});
 	try {
@@ -122,7 +129,9 @@ test("credential selection works before uploading any media and sends only a ref
 	});
 	const hook = renderHook(() => useRecognitionRuntime(client), {
 		wrapper: ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			<QueryClientProvider client={cache}>
+				<RecognitionChatInbox>{children}</RecognitionChatInbox>
+			</QueryClientProvider>
 		),
 	});
 	try {
@@ -202,7 +211,9 @@ test("changing the viewed input while upload is pending prevents its late receip
 	});
 	const hook = renderHook(() => useRecognitionRuntime(client), {
 		wrapper: ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			<QueryClientProvider client={cache}>
+				<RecognitionChatInbox>{children}</RecognitionChatInbox>
+			</QueryClientProvider>
 		),
 	});
 	try {
@@ -311,7 +322,9 @@ test("a capture request is shown, answered by the taken still and sent once afte
 	});
 	const hook = renderHook(() => useRecognitionRuntime(client), {
 		wrapper: ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			<QueryClientProvider client={cache}>
+				<RecognitionChatInbox>{children}</RecognitionChatInbox>
+			</QueryClientProvider>
 		),
 	});
 	try {
@@ -359,7 +372,6 @@ test("a capture request is shown, answered by the taken still and sent once afte
 	}
 });
 test("会話に追加 puts the saved attachment with its detections into the chat input queue", async () => {
-	const { useRecognitionChatInbox } = await import("./chat-inbox");
 	const record: RecognitionRecord = {
 		id: crypto.randomUUID(),
 		conversationId: "main",
@@ -402,10 +414,15 @@ test("会話に追加 puts the saved attachment with its detections into the cha
 	});
 	const setTargetRef = vi.fn();
 	const hook = renderHook(
-		() => useRecognitionRuntime(client, "main", setTargetRef),
+		() => ({
+			...useRecognitionRuntime(client, "main", setTargetRef),
+			inbox: useRecognitionChatInbox(),
+		}),
 		{
 			wrapper: ({ children }: { children: ReactNode }) => (
-				<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+				<QueryClientProvider client={cache}>
+					<RecognitionChatInbox>{children}</RecognitionChatInbox>
+				</QueryClientProvider>
 			),
 		},
 	);
@@ -440,7 +457,13 @@ test("会話に追加 puts the saved attachment with its detections into the cha
 			);
 		});
 		expect(client.recognitionAttach).toHaveBeenCalledWith(record.id, event.id);
-		const queued = useRecognitionChatInbox.getState().take();
+		expect(hook.result.current.inbox.items).toHaveLength(1);
+		let queued: RecognitionChatImage[] = [];
+		act(() => {
+			queued = hook.result.current.inbox.take();
+		});
+		expect(hook.result.current.inbox.items).toHaveLength(0);
+		expect(hook.result.current.inbox.take()).toEqual([]);
 		expect(queued.map((q) => q.attachment)).toEqual<unknown>([attachment]);
 		expect(queued[0]!.file.type).toBe("image/png");
 	} finally {
@@ -487,7 +510,9 @@ test("a stale capture-save action cannot operate on a different selected item", 
 	});
 	const hook = renderHook(() => useRecognitionRuntime(client), {
 		wrapper: ({ children }: { children: ReactNode }) => (
-			<QueryClientProvider client={cache}>{children}</QueryClientProvider>
+			<QueryClientProvider client={cache}>
+				<RecognitionChatInbox>{children}</RecognitionChatInbox>
+			</QueryClientProvider>
 		),
 	});
 	const send = (

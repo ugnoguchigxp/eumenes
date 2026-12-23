@@ -7,14 +7,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "bun:test";
 import type { SpecialistSession } from "../../../api/domains/dialogue/contracts";
-import { createAudioStore } from "../domains/audio";
+import { audioWrapper } from "../domains/audio/test/audio-state.fixture";
 import { ConversationComposer } from "./ConversationComposer";
 import type { WorkspaceState } from "./useWorkspace";
 
 afterEach(cleanup);
 
 test("a newly attached image can be previewed and removed from the composer", async () => {
-	const store = createAudioStore();
+	const audio = audioWrapper();
 	const remove = vi.fn();
 	const state = {
 		voice: { active: false },
@@ -27,7 +27,9 @@ test("a newly attached image can be previewed and removed from the composer", as
 		edit: { editing: null, target: null },
 		stewardActivity: {},
 	} as unknown as WorkspaceState;
-	const view = render(<ConversationComposer state={state} store={store} />);
+	const view = render(<ConversationComposer state={state} />, {
+		wrapper: audio.wrapper,
+	});
 	expect(screen.queryByLabelText("送信する添付画像")).toBeNull();
 	const withImage = {
 		...state,
@@ -43,16 +45,16 @@ test("a newly attached image can be previewed and removed from the composer", as
 			] as WorkspaceState["attachments"]["items"],
 		},
 	};
-	view.rerender(<ConversationComposer state={withImage} store={store} />);
+	view.rerender(<ConversationComposer state={withImage} />);
 	expect(await screen.findByRole("img", { name: "写真.png" })).toBeTruthy();
 	fireEvent.click(screen.getByRole("button", { name: "写真.pngの添付を外す" }));
 	expect(remove).toHaveBeenCalledExactlyOnceWith("photo");
-	view.rerender(<ConversationComposer state={state} store={store} />);
+	view.rerender(<ConversationComposer state={state} />);
 	expect(screen.queryByLabelText("送信する添付画像")).toBeNull();
 });
 
 test("preparing is visible and cancellable until microphone frames arrive", () => {
-	const store = createAudioStore();
+	const audio = audioWrapper();
 	const pause = vi.fn();
 	const state = {
 		voice: { active: true, pause },
@@ -70,8 +72,10 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 		edit: { editing: null, target: null },
 		stewardActivity: {},
 	} as unknown as WorkspaceState;
-	store.setState({ inputPhase: "starting" });
-	const view = render(<ConversationComposer state={state} store={store} />);
+	const view = render(<ConversationComposer state={state} />, {
+		wrapper: audio.wrapper,
+	});
+	act(() => audio.update({ inputPhase: "starting" }));
 	expect(
 		screen.getByText("音声入力を準備中です。少しお待ちください。"),
 	).toBeTruthy();
@@ -79,7 +83,7 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 	expect(screen.getByText("マイク").classList.contains("active")).toBe(false);
 	fireEvent.click(screen.getByRole("button", { name: "マイクを停止" }));
 	expect(pause).toHaveBeenCalledOnce();
-	act(() => store.setState({ inputPhase: "ready" }));
+	act(() => audio.update({ inputPhase: "ready" }));
 	expect(
 		screen.queryByText("音声入力を準備中です。少しお待ちください。"),
 	).toBeNull();
@@ -93,7 +97,6 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 		view.rerender(
 			<ConversationComposer
 				state={{ ...state, voice: { ...state.voice, inputStatus } }}
-				store={store}
 			/>,
 		);
 		expect(screen.getByText(label)).toBeTruthy();
@@ -105,7 +108,6 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 				...state,
 				voice: { ...state.voice, inputStatus: "ready", inputHold: "delayed" },
 			}}
-			store={store}
 		/>,
 	);
 	expect(
@@ -120,7 +122,6 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 					...state,
 					voice: { ...state.voice, inputStatus, inputHold: "delayed" },
 				}}
-				store={store}
 			/>,
 		);
 		expect(screen.queryByText(/文字起こしを下書きに残しました/)).toBeNull();
@@ -130,7 +131,6 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 	view.rerender(
 		<ConversationComposer
 			state={{ ...state, voice: { ...state.voice, active: false } }}
-			store={store}
 		/>,
 	);
 	expect(screen.queryByText("話しかけてください")).toBeNull();
@@ -138,7 +138,7 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 });
 
 test("the edit state names itself, sends as an update, stops with Esc and shows why the host refused", () => {
-	const store = createAudioStore();
+	const audio = audioWrapper();
 	const stop = vi.fn();
 	const start = vi.fn();
 	const send = vi.fn((event: Event) => event.preventDefault());
@@ -168,7 +168,9 @@ test("the edit state names itself, sends as an update, stops with Esc and shows 
 			stop,
 		},
 	} as unknown as WorkspaceState;
-	const view = render(<ConversationComposer state={idle} store={store} />);
+	const view = render(<ConversationComposer state={idle} />, {
+		wrapper: audio.wrapper,
+	});
 	// An empty composer's up arrow edits the latest utterance.
 	fireEvent.keyDown(screen.getByLabelText("メッセージ"), { key: "ArrowUp" });
 	expect(start).toHaveBeenCalledOnce();
@@ -184,7 +186,7 @@ test("the edit state names itself, sends as an update, stops with Esc and shows 
 			stop,
 		},
 	} as unknown as WorkspaceState;
-	view.rerender(<ConversationComposer state={editing} store={store} />);
+	view.rerender(<ConversationComposer state={editing} />);
 	expect(screen.getByText(/直前の発言を編集中/).textContent).toContain(
 		"添付はそのまま送ります",
 	);
@@ -200,7 +202,7 @@ test("the edit state names itself, sends as an update, stops with Esc and shows 
 });
 
 test("the memory keeper is lit while a step runs and offers the error report from a small icon while one fails", async () => {
-	const store = createAudioStore();
+	const audio = audioWrapper();
 	const report = vi.fn(async () => ({
 		text: "# Eumenes エラーレポート（メモリー整理）",
 	}));
@@ -224,7 +226,9 @@ test("the memory keeper is lit while a step runs and offers the error report fro
 		...base,
 		stewardActivity: { data: { running: false, slots: [], errors: [] } },
 	} as unknown as WorkspaceState;
-	const view = render(<ConversationComposer state={idle} store={store} />);
+	const view = render(<ConversationComposer state={idle} />, {
+		wrapper: audio.wrapper,
+	});
 	const node = () => screen.getByText("メモリー整理");
 	expect(node().classList.contains("active")).toBe(false);
 	expect(node().classList.contains("failed")).toBe(false);
@@ -248,7 +252,7 @@ test("the memory keeper is lit while a step runs and offers the error report fro
 			},
 		},
 	} as unknown as WorkspaceState;
-	view.rerender(<ConversationComposer state={failing} store={store} />);
+	view.rerender(<ConversationComposer state={failing} />);
 	expect(node().classList.contains("active")).toBe(true);
 	expect(node().classList.contains("failed")).toBe(true);
 	// Which part failed, in Japanese: the machine code stays in the error report.
@@ -265,7 +269,7 @@ test("the memory keeper is lit while a step runs and offers the error report fro
 	expect(screen.getByText("メモリー整理に失敗しています")).toBeTruthy();
 	expect(report).toHaveBeenCalledWith(expect.any(AbortSignal));
 	// The failure clears while its report is read: the dialog stays, the icon goes.
-	view.rerender(<ConversationComposer state={idle} store={store} />);
+	view.rerender(<ConversationComposer state={idle} />);
 	expect(screen.getByLabelText("エラーレポート本文")).toBeTruthy();
 	expect(node().classList.contains("failed")).toBe(false);
 	fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
@@ -278,7 +282,7 @@ test("the memory keeper is lit while a step runs and offers the error report fro
 });
 
 test("the badge beside the memory keeper follows the conversation addressee during delegation", () => {
-	const store = createAudioStore();
+	const audio = audioWrapper();
 	const base = {
 		voice: { active: false },
 		phase: "idle",
@@ -314,10 +318,11 @@ test("the badge beside the memory keeper follows the conversation addressee duri
 	) => (
 		<ConversationComposer
 			state={{ ...base, specialist, activeRun } as WorkspaceState}
-			store={store}
 		/>
 	);
-	const view = render(composer({ ...normal, addresseeStatus: "pending" }));
+	const view = render(composer({ ...normal, addresseeStatus: "pending" }), {
+		wrapper: audio.wrapper,
+	});
 	expect(screen.getByText("担当 確認中")).toBeTruthy();
 	view.rerender(composer({ ...normal, addresseeStatus: "error" }));
 	expect(screen.getByText("担当 未確認")).toBeTruthy();
@@ -366,8 +371,10 @@ test("Live starts beside send, offers settings, and turns both legacy routes OFF
 		openLiveSettings: settings,
 		live: { active: false, busy: false, start, stop },
 	} as unknown as WorkspaceState;
-	const store = createAudioStore();
-	const view = render(<ConversationComposer state={base} store={store} />);
+	const audio = audioWrapper();
+	const view = render(<ConversationComposer state={base} />, {
+		wrapper: audio.wrapper,
+	});
 	fireEvent.click(screen.getByRole("button", { name: "音声会話を開始" }));
 	expect(start).toHaveBeenCalledOnce();
 	fireEvent.click(screen.getByRole("button", { name: "音声会話の設定" }));
@@ -380,7 +387,6 @@ test("Live starts beside send, offers settings, and turns both legacy routes OFF
 					live: { ...base.live, active: true, session: { status: "active" } },
 				} as WorkspaceState
 			}
-			store={store}
 		/>,
 	);
 	expect(screen.getByText("ASR: OFF")).toBeTruthy();

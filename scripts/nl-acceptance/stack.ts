@@ -116,7 +116,7 @@ export async function useBaseline(options: {
 	};
 }
 
-/** An isolated DB and server per run, with Vite proxying `/api` as the existing browser specs do. */
+/** An isolated DB and server per run, with the Web server handing `/api` on as the existing browser specs do. */
 export async function startIsolated(options: {
 	group: Exclude<Group, "baseline">;
 	fixture: FixtureDef;
@@ -201,7 +201,6 @@ export async function startIsolated(options: {
 			webPort,
 			apiPort,
 			token,
-			cacheDir: join(options.dir, "vite-cache"),
 		});
 		await fx.waitUntil(async () => (await fetch(webUrl)).ok, {
 			message: "web_not_ready",

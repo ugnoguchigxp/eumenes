@@ -1,8 +1,6 @@
 import { afterEach, expect, expectTypeOf, test } from "bun:test";
 import { waitFor } from "../../../infrastructure/wait-for";
 import {
-	asrInference,
-	ttsInference,
 	voiceInference,
 	type AsrInference,
 	type InferenceService,
@@ -11,6 +9,7 @@ import {
 	type VoiceInferenceSource,
 } from "..";
 import { cleanup, freshSignal, setup, wav } from "./inference.fixture";
+import { asrInference, ttsInference } from "../service/voice-inference";
 
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();

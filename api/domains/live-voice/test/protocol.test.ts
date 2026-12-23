@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { historyInput, validPcm } from "../service/protocol";
+import { selectHistory, validPcm } from "../service/protocol";
 test("seed history stays within a conservative byte/token budget without splitting unicode", () => {
-	const input = historyInput(
+	const { messages: input } = selectHistory(
 		Array.from({ length: 150 }, () => ({
 			role: "user" as const,
 			text: "𠮷野家で話す。".repeat(400),

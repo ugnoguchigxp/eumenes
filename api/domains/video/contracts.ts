@@ -10,7 +10,6 @@ export {
 	videoId,
 	videoInput,
 	videoList,
-	videoMetadata,
 	type VideoInput,
 } from "../larm/contracts";
 

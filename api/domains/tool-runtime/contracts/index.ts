@@ -200,7 +200,6 @@ export type Invocation = {
 export * from "./adapters";
 export * from "./task-execution";
 
-export type { ChildCaller, ChildOperationPort } from "./child-operation";
 /** HTTP status of each code the tool invocation operations throw. */
 export const errorStatus = {
 	tool_ref_invalid: 409,

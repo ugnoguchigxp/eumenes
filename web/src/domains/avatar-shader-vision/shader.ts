@@ -72,6 +72,21 @@ const coloured = /* glsl */ `
 	gl_FragColor = vec4(pow(clamp(colour, 0.0, 1.0), vec3(1.0 / 2.2)), diffuseColor.a);
 `;
 
+/**
+ * The thing's own colours, for the picture the cubes of a face are coloured from (./statue.ts); and, as
+ * alpha, how much they count: eyes, lashes and mouth are thinner than a cube, and it is them one reads.
+ */
+const plain = /* glsl */ `
+	vec3 base = diffuseColor.rgb;
+	${FACE_BLUSH_GLSL}
+	#if defined(AVATAR_PART_EYE) || defined(AVATAR_PART_SKIN_ACCENT)
+		float counts = 1.0;
+	#else
+		float counts = 0.12;
+	#endif
+	gl_FragColor = vec4(pow(clamp(base, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0) * counts;
+`;
+
 /** Of each vision: its own uniforms, and what replaces the material's light. */
 export const visionShaders = {
 	wireframe: { surface: visionSurface, body: wireframe },
@@ -80,5 +95,5 @@ export const visionShaders = {
 		body: code,
 	},
 	pixel: { surface: visionSurface, body: coloured },
-	voxel: { surface: visionSurface, body: coloured },
+	voxel: { surface: visionSurface, body: plain },
 };

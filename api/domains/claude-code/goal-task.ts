@@ -6,8 +6,9 @@ import {
 	type GoalExecutionIdentity,
 } from "../tool-runtime";
 import type { Host, Work } from "./contracts";
-import { closeQuestion, commonView, newId } from "./lifecycle";
+import { commonView } from "./lifecycle";
 import { read, save, terminal } from "./repository";
+import { closeQuestion, newId } from "./work-closing";
 
 type Identity = GoalExecutionIdentity & { runId: string };
 

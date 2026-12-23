@@ -141,6 +141,43 @@ test("the walk goes through the old town, on into the city and back, and keeps n
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });
 
+test("the walk goes round the space station, whatever the weather on Earth, and keeps nothing of it", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	await page.evaluate(() =>
+		window.walkCity.begin(
+			{ land: "spacestation", time: "day", weather: "rain" },
+			4,
+			20,
+			[1280, 720],
+		),
+	);
+	const day = await look("station-day");
+	expect(day.walked).toBeGreaterThan(20);
+	expect(day.gait!.speed).toBeGreaterThan(0.5);
+	expect(day.light[3]).toBeGreaterThan(0.3);
+	await page.evaluate(() =>
+		window.walkCity.choose({ time: "night", weather: "snow" }),
+	);
+	await page.evaluate(() => window.walkCity.go(200));
+	const night = await look("station-night");
+	expect(night.light[3]).toBeLessThan(day.light[3]!);
+	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	await look("town-after-station");
+	await page.evaluate(() => window.walkCity.choose({ land: "spacestation" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const again = await look("station-again");
+	expect(again.walked).toBeLessThan(30);
+	expect(again.held.textures).toBe(day.held.textures);
+	expect(Math.abs(again.held.geometries! - day.held.geometries!)).toBeLessThan(
+		60,
+	);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});
+
 test("a land chosen while another one is still being made is the one that comes", async ({
 	page,
 }) => {

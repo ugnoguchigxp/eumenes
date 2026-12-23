@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { agendaFixture } from "./always-on.fixture";
 import { referencedInput } from "./input";
-import { noteFromResult } from "./always-on-memory";
+import { NOTES_KEPT, noteFromResult } from "./always-on-memory";
 import {
 	agendaRecord,
 	citableNotes,
 	createAgendaScope,
 	holdNote,
-	NOTES_KEPT,
 } from "./always-on-scope";
 import {
 	agendaSources,

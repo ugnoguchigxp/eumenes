@@ -181,7 +181,6 @@ try {
 		webPort,
 		apiPort: server.port!,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-playback-${webPort}`,
 	});
 	await f.waitUntil(async () => (await fetch(origin)).ok, {
 		message: "web_not_ready",

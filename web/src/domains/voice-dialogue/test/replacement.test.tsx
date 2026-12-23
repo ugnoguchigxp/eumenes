@@ -4,7 +4,8 @@ import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "bun:test";
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
-import { createAudioStore, type CreateAudio } from "../../audio";
+import type { CreateAudio } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 import { inputClientFixture } from "./input-client.fixture";
 
@@ -79,7 +80,7 @@ for (const recognized of [false, true, "failed"])
 			};
 		};
 		const hook = renderHook(
-			() => useVoiceDialogue(client, createAudioStore(), createAudio),
+			() => useVoiceDialogue(client, audioState().update, createAudio),
 			{ wrapper },
 		);
 		try {

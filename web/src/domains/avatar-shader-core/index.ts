@@ -19,7 +19,7 @@ export {
 } from "./glsl";
 export {
 	createAvatarShading,
-	type AvatarShaderLighting,
+	type AvatarPose,
 	type AvatarShaderPlugin,
 	type AvatarShaderRenderArgs,
 	type AvatarShadingController,

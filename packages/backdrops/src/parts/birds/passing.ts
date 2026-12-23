@@ -587,4 +587,3 @@ export function createPassing(passage: Passage, seed: number) {
 		},
 	};
 }
-export type Passing = ReturnType<typeof createPassing>;

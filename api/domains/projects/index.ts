@@ -40,12 +40,9 @@ export {
 export { workspaceLocks, type ProjectLock } from "./repository/workspace";
 export { registerProjects } from "./controller";
 export { createProjectOutput } from "./output";
-export type { ActiveTask } from "./contracts";
 export type {
-	ApprovalInput,
 	DirectoryBaseline,
 	ProjectPlan,
-	ProjectMessage,
 	ProjectRequest,
 	ProjectVersion,
 } from "./contracts";
@@ -552,10 +549,11 @@ export {
 export type {
 	Evaluation,
 	EvaluationSource,
-	EvaluationUpdate,
 	PreparationDocument,
 	ProjectFinding,
 } from "./preparation";
-export { planningChoice, defaultPlanning } from "./preparation-contracts";
-export type { PlanningChoice, PreparationRole } from "./preparation-contracts";
+export type {
+	/** @public */ PlanningChoice,
+	/** @public */ PreparationRole,
+} from "./preparation-contracts";
 export { describePreparation } from "./preparation-status";

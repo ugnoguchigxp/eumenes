@@ -1,33 +1,33 @@
 import { expect, test } from "bun:test";
 import {
 	compare,
+	entryScript,
 	formatTopChunks,
-	initialScripts,
+	importedScripts,
 	RATCHET_NOTICE,
 	TOLERANCE,
 } from "./bundle-budget";
 
-const html = `<!doctype html><html><head>
-<script type="module" crossorigin src="/assets/index-AAA.js"></script>
-<link rel="modulepreload" crossorigin href="/assets/react-BBB.js">
-<link rel="modulepreload" crossorigin href="/assets/query-CCC.js">
-<link rel="stylesheet" crossorigin href="/assets/index-DDD.css">
-</head><body></body></html>`;
-
-test("the initial scripts are the module entry and its modulepreload chunks", () => {
-	expect(initialScripts(html)).toEqual({
-		entry: "assets/index-AAA.js",
-		preloaded: ["assets/react-BBB.js", "assets/query-CCC.js"],
-	});
-});
-
-test("an index.html without exactly one module entry is rejected", () => {
-	expect(() => initialScripts("<html></html>")).toThrow();
+test("the page loads one module script", () => {
+	expect(
+		entryScript(
+			'<link rel="stylesheet" href="/assets/index-D.css"><script type="module" crossorigin src="/assets/index-A.js"></script>',
+		),
+	).toBe("assets/index-A.js");
+	expect(() => entryScript("<html></html>")).toThrow();
 	expect(() =>
-		initialScripts(
+		entryScript(
 			'<script type="module" src="/a.js"></script><script type="module" src="/b.js"></script>',
 		),
 	).toThrow();
+});
+
+test("a script counts with what it imports, not with what it may ask for later", () => {
+	expect(
+		importedScripts(
+			'import{a}from"/assets/react-B.js";import"/assets/query-C.js";import{b}from"/assets/react-B.js";const later=()=>import("/assets/editor-D.js");',
+		),
+	).toEqual(["assets/react-B.js", "assets/query-C.js"]);
 });
 
 test("growth within the tolerance passes and growth beyond it fails", () => {

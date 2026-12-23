@@ -24,7 +24,6 @@ test.beforeEach(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-image-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });

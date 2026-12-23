@@ -7,7 +7,12 @@ import type {
 } from "../contracts/recall";
 import { readSettings } from "../repository";
 import type { ContextWindowStore } from "./context-window";
+import type { ProfileItem } from "./profile";
 import { createRecall } from "./recall";
+import type {
+	ReviewSelection,
+	ReviewSelectionInput,
+} from "./review-projection";
 import {
 	argumentFactSourcePrefix,
 	type createReferenceInputs,
@@ -25,14 +30,28 @@ export function createMemoryRecallPort({
 	health,
 	items,
 	sourceRevoked,
+	selectReview,
+	visible,
 }: {
 	store: SqliteStore;
 	windows: ContextWindowStore;
 	health: Readonly<{ healthy: boolean }>;
 	items(db: Database): readonly StateItem[];
 	sourceRevoked(db: Database, id: string): boolean;
+	selectReview(
+		db: Database,
+		input: ReviewSelectionInput,
+	): ReviewSelection | null;
+	visible(db: Database, items: readonly ProfileItem[]): readonly ProfileItem[];
 }) {
-	const recall = createRecall({ windows });
+	const recall = createRecall({ windows, visible });
+	const recallInTransaction = (
+		db: Database,
+		input: MemoryRecallInput,
+	): MemoryRecallResult | null =>
+		health.healthy && readSettings(db).enabled
+			? recall.recallInTransaction(db, input, undefined, selectReview)
+			: null;
 	const argumentFactsAllowed = (db: Database, ids: readonly string[]) => {
 		if (!health.healthy || !readSettings(db).enabled) return new Set<string>();
 		const selected = new Set(ids);
@@ -59,12 +78,9 @@ export function createMemoryRecallPort({
 			return {
 				/** The read tool `read_memory`'s ranked read, in a read of its own; null when memory is off or unhealthy. */
 				recall(input: MemoryRecallInput): MemoryRecallResult | null {
-					return store.read((db) =>
-						health.healthy && readSettings(db).enabled
-							? recall.recallInTransaction(db, input)
-							: null,
-					);
+					return store.readSnapshot((db) => recallInTransaction(db, input));
 				},
+				recallInTransaction,
 				/** Personal facts for filling a read-only operation. Their references are fixed in the same snapshot. */
 				argumentFactsInTransaction(
 					db: Database,

@@ -317,9 +317,18 @@
 
 ### 7.4 重い検査を行う場面
 
-**アーキテクチャ。** [verify](../scripts/verify.ts#L173) と [check:guards](../scripts/check-guards.ts) は既に [checkBoundariesAndUnused](../scripts/boundaries.ts#L405)、[SQL 境界](../scripts/sql-boundaries.ts)を使う。公開入口の迂回、許可されていない依存、下位から上位への参照、未使用の依存宣言には既存規則がある。宣言グラフは `checkTiers`・`closure` で検査する。追加価値は実ファイル単位の循環経路、依存の可視化、宣言と実装のずれをたどりやすくすること。契約の意味や互換性には別途、契約試験が要る。
+**アーキテクチャ。** [verify](../scripts/verify.ts#L173) と [check:guards](../scripts/check-guards.ts) は既に [checkBoundariesAndUnused](../scripts/boundaries.ts#L405)、[SQL 境界](../scripts/sql-boundaries.ts)を使う。公開入口の迂回、許可されていない依存、下位から上位への参照、未使用の依存宣言には既存規則がある。宣言グラフは `checkTiers`・`closure` で検査する。残っていた不足は、実ファイル単位の循環と、使われなくなったコードの検出。契約の意味や互換性には別途、契約試験が要る。
 
-追加点検は `package.json` の独立コマンド `check:architecture` とし、大規模な設計変更・プロジェクト評価時に実行する方針。既存の `actualEdges` と第一候補の [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) の検出差を同じ例で比較する。画面から複数 domain の公開 API を使う正常例、内部ファイルへの越境、逆依存、同じ domain 内を含む循環を区別し、型のみの参照・テスト・別名解決の誤検知を記録する。[eslint-plugin-boundaries](https://www.jsboundaries.dev/docs/rules/) は lint 統合候補だが、現行は `bun lint` なので互換性を先に確認する。追加分は当初警告とグラフのみ。現行ゲートは変更せず、重複・見逃し・誤検知の確認後に重大違反のみ必須化を別途判断する。
+この不足は 2026-12-23 に既存の道具で埋めた（利用者の決定）。独立コマンド `check:architecture` は作らない。
+
+| 対象 | 決定 | 理由 |
+| --- | --- | --- |
+| ファイル単位の循環 | `bun lint` の `import/no-cycle` を必須にした。既存の26件は解消済み | 1秒前後で終わり、道具が増えない |
+| 未使用のファイル・export・型 | 導入済みの knip（`bun run deadcode`）を `verify` と `check:guards` の必須の検査にした | 任意の点検にしていた間に、0件から200件余りまで増えた |
+| [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) | 導入しない | 階層・公開口・層ごとの許可は既存の境界検査と重なる。TypeScript 7 への対応は 7.1 からで、使用中の 7.0.2 では動かない |
+| [eslint-plugin-boundaries](https://www.jsboundaries.dev/docs/rules/) | 導入しない | 依存規則の正本は `scripts/domains.ts`。同じ規則を二か所に書くとずれる |
+
+扱い方は[検証手順](../docs/verification.md)に書いた。
 
 **リリース候補。** 隣接 `../vulnWorkbench` の `README.jp.md`（`9aa42cbf`）でコミット・差分・作業ツリー指定、実行記録、検査範囲、未検査の区別を確認した。対象候補のコミットと差分指紋、検査設定・ツール版、実行 ID、結果・検査漏れ、指摘ごとの処置と根拠を紐付ける。修正後は変更した候補を再検査する。誤検知、対象外、未解決の実際の脆弱性を区別し、未検査や未解決を合格にしない。自宅 Linux への集約、環境構築・接続設計は別件。今回はスキャンを実行していない。
 

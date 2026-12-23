@@ -1,7 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { effectiveBackground } from "../../../api/domains/settings/contracts";
 import type { EumenesClient } from "../../../client";
-import type { AudioStore } from "../domains/audio";
 import { ConversationBackground } from "../components/ConversationBackground";
 import { Subtitle } from "../components/domains/subtitle/Subtitle";
 import { useAvatarBackdrop, useAvatarTheme } from "../domains/settings";
@@ -25,7 +24,6 @@ const ScratchViewer = lazy(() =>
 
 export function ConversationPanel({
 	client,
-	store,
 	state,
 	resources,
 	chatHidden = false,
@@ -34,7 +32,6 @@ export function ConversationPanel({
 	onInspectContext,
 }: {
 	client: EumenesClient;
-	store: AudioStore;
 	state: WorkspaceState;
 	resources: ReturnType<typeof usePanelResources>;
 	/** Background mode: the chat stays mounted but hidden, and the background takes input. */
@@ -171,7 +168,6 @@ export function ConversationPanel({
 			)}
 			<ConversationComposer
 				state={state}
-				store={store}
 				videoNotice={videoNotice}
 				videoBusy={videoBusy}
 			/>

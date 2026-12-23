@@ -1,8 +1,8 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { ArrowLeft, X } from "lucide-react";
 import * as React from "react";
-import { Button } from "@/components/Button";
-import { cn } from "@/utils/cn";
+import { Button } from "../Button";
+import { cn } from "../../utils/cn";
 
 const Tabs = TabsPrimitive.Root;
 type TabsVariant = "line" | "workspace";

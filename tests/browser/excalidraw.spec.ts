@@ -19,7 +19,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-excalidraw-vite-${webPort}`,
 	});
 	await fixture.ready(origin);
 });

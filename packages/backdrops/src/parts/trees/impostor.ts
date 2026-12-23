@@ -29,8 +29,6 @@ import {
 
 const VIEW_ANGLES = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2] as const;
 
-export type ImpostorBaker = ReturnType<typeof createImpostorBaker>;
-
 /**
  * Bakes 4 cardinal views (0, 90, 180, 270 deg) of every base model into a padded 2048x1024
  * 2-attachment MRT sheet (Albedo + LocalNormal/Lit/Kind). Only rebakes when season phase changes.

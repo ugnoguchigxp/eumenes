@@ -1,7 +1,7 @@
 import React from "react";
-import { Button, type ButtonProps } from "@/components/Button";
-import { useIsMobile } from "@/hooks/useMobile";
-import { cn } from "@/utils/cn";
+import { Button, type ButtonProps } from "../Button";
+import { useIsMobile } from "../../hooks/useMobile";
+import { cn } from "../../utils/cn";
 
 export interface ActionButtonProps extends Omit<ButtonProps, "variant"> {
 	/** デスクトップ時のvariant (デフォルト: 'default') */

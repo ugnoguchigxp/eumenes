@@ -2,7 +2,7 @@
 
 元リポジトリ `../gxp-designSystem` の `main`、`abcf226c2d10b9f14a62e03d3f9655522ea70f02` からソースとビルド設定を取り込みました。Eumenes の workspace package `@eumenes/design-system` として独立して管理します。元のライセンスは `LICENSE` にあります。
 
-Eumenes のルートで `bun install` を実行後、`bun run build:design-system` で配布物を再生成できます。`packages/design-system` 内では `bun run test` で部品の単体試験を実行できます。
+使う側がソースを直接読むので、この package だけのビルドはありません。色と余白の土台は `@eumenes/design-system/styles` にあり、Tailwind の変換が要ります（Eumenes では `scripts/web-build.ts` の `bun-plugin-tailwind`）。`packages/design-system` 内では `bun run test` で部品の単体試験を実行できます。
 
 ## タブとテーマ
 

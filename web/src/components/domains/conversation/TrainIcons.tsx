@@ -160,7 +160,7 @@ const paces: Record<string, ReactNode> = {
 	),
 };
 
-/** The country: chance (a die), the sea's waves, hills, trees, a plain to the horizon, peaks. */
+/** The country: chance (a die), the sea's waves, hills, trees, a plain to the horizon, peaks; then the towns: towers, a chimney and a cogwheel, a ring with its spokes. */
 const lands: Record<string, ReactNode> = {
 	auto: (
 		<>
@@ -195,6 +195,14 @@ const lands: Record<string, ReactNode> = {
 			<circle cx="15.5" cy="13" r="3.6" />
 			<circle cx="15.5" cy="13" r="0.9" />
 			<path d="M15.5 9.4V7.4M15.5 18.6v-2M19.1 13h2M9.9 13h2M18 10.5l1.5-1.5M11.5 17l1.5-1.5M18 15.5l1.5 1.5M11.5 9l1.5 1.5" />
+		</>
+	),
+	spacestation: (
+		<>
+			<circle cx="12" cy="12" r="8.8" />
+			<circle cx="12" cy="12" r="6.2" />
+			<circle cx="12" cy="12" r="1.9" />
+			<path d="M12 5.8v4.3M12 13.9v4.3M5.8 12h4.3M13.9 12h4.3" />
 		</>
 	),
 };

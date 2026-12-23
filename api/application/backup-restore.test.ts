@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { openStore } from "../infrastructure/sqlite";
+import { unpackBackup } from "../infrastructure/sqlite/pre-migration-backup";
 import { createSettings } from "../domains/settings";
 import { migrations } from "./migrations";
 import { loadConfig } from "../infrastructure/config";
@@ -85,7 +86,9 @@ test("opening and backing up the shipped modeling retirements preserve the exact
 		const before = old.read(ledger);
 		await old.close();
 		const { backupPath } = await backupDatabaseOnRequest(path);
-		for (const file of [path, backupPath, path]) {
+		const unpacked = join(dir, "unpacked.sqlite3");
+		await unpackBackup(backupPath, unpacked);
+		for (const file of [path, unpacked, path]) {
 			const store = openStore(file, migrations);
 			try {
 				expect(store.read(ledger)).toEqual(before);
@@ -179,13 +182,16 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 			join(sourceDir, "db.sqlite3"),
 		);
 		expect(projectBackupPath).toBeDefined();
-		copyFileSync(projectBackupPath!, join(restoreDir, "projects.sqlite3"));
+		await unpackBackup(
+			projectBackupPath!,
+			join(restoreDir, "projects.sqlite3"),
+		);
 		mkdirSync(join(restoreDir, "keys"));
 		copyFileSync(
 			join(sourceDir, "keys/settings.key"),
 			join(restoreDir, "keys/settings.key"),
 		);
-		copyFileSync(backupPath, join(restoreDir, "db.sqlite3"));
+		await unpackBackup(backupPath, join(restoreDir, "db.sqlite3"));
 		// The backup predates this forget. Its durable journal must also accompany a restore.
 		source = await buildServices(config(sourceDir));
 		await source.memory.recover();
@@ -202,7 +208,8 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 			expect(existsSync(stale)).toBe(false);
 			expect(existsSync(`${stale}.pre-restore`)).toBe(true);
 		}
-		copyFileSync(backupPath, join(restoreDir, "db.sqlite3"));
+		rmSync(join(restoreDir, "db.sqlite3"));
+		await unpackBackup(backupPath, join(restoreDir, "db.sqlite3"));
 		await close(source);
 		source = undefined;
 		const journal = "memory-forget-journal.jsonl";
@@ -253,7 +260,7 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 			const folder = join(dir, mode);
 			mkdirSync(folder);
 			const path = join(folder, "db.sqlite3");
-			copyFileSync(backupPath, path);
+			await unpackBackup(backupPath, path);
 			if (mode === "wrong-key") {
 				mkdirSync(join(folder, "keys"));
 				writeFileSync(join(folder, "keys/settings.key"), randomBytes(32), {
@@ -270,7 +277,7 @@ test("offline backup restores history, encrypted fixture credentials and queued 
 			}
 		}
 		const futurePath = join(dir, "future.sqlite3");
-		copyFileSync(backupPath, futurePath);
+		await unpackBackup(backupPath, futurePath);
 		const future = openStore(futurePath, [
 			...migrations,
 			{
@@ -459,7 +466,7 @@ test("schema 8 upgrades to 9 and rolls back with the latest forget journal", asy
 			"migration_unknown_applied:memory-package/0009",
 		);
 		const rollback = join(dir, "rollback.sqlite3");
-		copyFileSync(backupPath, rollback);
+		await unpackBackup(backupPath, rollback);
 		store = openStore(rollback, previousMigrations);
 		const oldItems = (owner: ReturnType<typeof openStore>) =>
 			owner.read((db) => {

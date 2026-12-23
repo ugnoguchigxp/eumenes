@@ -3,6 +3,9 @@ import { backgroundInput } from "./background-input";
 import type { DialogueDeps } from "./context";
 import type { ConversationPrefix } from "./conversation-input";
 import { imageObservationInput } from "./generated-images";
+import { getLogger } from "../../../infrastructure/logger";
+
+const log = getLogger("dialogue");
 
 export function recordPromptSources(
 	deps: DialogueDeps,
@@ -50,4 +53,9 @@ export function recordPromptSources(
 		},
 		{ replace: notAdopted },
 	);
+	if (prefix.reviewedMemory?.peerIds.length)
+		log.info("dialogue.memory_review_input", {
+			runId,
+			count: prefix.reviewedMemory.peerIds.length,
+		});
 }

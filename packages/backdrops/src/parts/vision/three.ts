@@ -106,12 +106,12 @@ export function depthOf(width: number, height: number) {
 
 /**
  * Paints a finished picture and its depth anew, in one of the visions (./kinds.ts). `alone`: the
- * picture is of a thing by itself, to be laid over others in dots or in cubes.
+ * picture is of a thing by itself, to be laid over others in dots.
  */
 export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 	const host = alone ? apart : whole;
 	const fire = createFire(renderer);
-	const blocks = createBlocks();
+	const blocks = createBlocks(renderer);
 	const uniforms = {
 		...fire.uniforms,
 		...blocks.uniforms,
@@ -203,7 +203,8 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 				boards,
 				source,
 				u.uPixels.value,
-				sight.out,
+				sight,
+				clock,
 				figure && { ...figure, level },
 			);
 		else if (!isBlocky(pending)) blocks.rest();
@@ -249,6 +250,7 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 			disposed = true;
 			drop();
 			fire.dispose();
+			blocks.dispose();
 			boards.dispose();
 		},
 	};

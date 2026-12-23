@@ -8,11 +8,9 @@ export {
 	observeWorkspaceOwner,
 	recoverWorkspaceReleaseInTransaction,
 	type WorkspaceGuard,
-	type WorkspaceGuardMode,
 	reserveWorkspaceInTransaction,
 	beginWorkspaceReleaseInTransaction,
 	finishWorkspaceReleaseInTransaction,
-	markWorkspaceUnknownInTransaction,
 } from "./repository/workspace-guard";
 export {
 	CODE_TASK_RESOURCE_KIND,

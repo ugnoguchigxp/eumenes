@@ -27,6 +27,7 @@ export function backgroundInput(
 		complete &&= input.complete;
 	};
 	for (const ref of prefix.summarySourceRefs ?? []) sources.add(ref);
+	for (const ref of prefix.reviewedMemory?.refs ?? []) sources.add(ref);
 	const window = deps.memory?.storedWindowInTransaction(db, id);
 	const itemRevisions = Object.fromEntries(
 		(window?.profile.items ?? [])

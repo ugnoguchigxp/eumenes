@@ -565,12 +565,21 @@ const server = Bun.serve({
 			const body = (await request.json()) as {
 				stream?: boolean;
 				messages?: Array<{ role: string; content: string }>;
+				response_format?: {
+					json_schema?: { schema?: { properties?: Record<string, unknown> } };
+				};
 			};
-			const text = "承知しました。先ほどの話を覚えています。";
+			// Every message is first asked about: is it for a project? Here none is.
+			const routing =
+				"destination" in
+				(body.response_format?.json_schema?.schema?.properties ?? {});
+			const text = routing
+				? '{"destination":{"kind":"ordinary"}}'
+				: "承知しました。先ほどの話を覚えています。";
 			if (!body.stream)
 				return Response.json({ choices: [{ message: { content: text } }] });
-			let hold = holdNext;
-			holdNext = false;
+			let hold = holdNext && !routing;
+			if (!routing) holdNext = false;
 			const encoder = new TextEncoder();
 			return new Response(
 				new ReadableStream<Uint8Array>({

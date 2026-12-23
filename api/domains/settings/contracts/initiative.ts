@@ -35,4 +35,3 @@ export const initiativeSchema = z
 			(!i.experience ||
 				["record", "local", "external", "share"].includes(i.curiosity)),
 	);
-export type InitiativeSettings = z.infer<typeof initiativeSchema>;

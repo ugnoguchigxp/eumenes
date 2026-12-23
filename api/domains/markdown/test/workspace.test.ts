@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
-import { sha256Hex } from "../../../infrastructure/digest";
 import { openStore } from "../../../infrastructure/sqlite";
 import { createQueue, migrations as queueMigrations } from "../../queue";
-import { createMarkdown, migrations, encodeArchive, decodeArchive } from "..";
+import { createMarkdown, migrations } from "..";
 import { emptyDocument } from "../contracts";
 import { waitFor } from "../../../infrastructure/wait-for";
 
@@ -13,35 +12,6 @@ import {
 	flush,
 	cleanups,
 } from "./workspace.fixture";
-test("archive v2 preserves frontmatter and rejects changes; legacy v1 remains readable", () => {
-	const documentId = crypto.randomUUID(),
-		name = "保存形式の確認",
-		doc = document("装飾付きの日本語"),
-		markdown = "---\ntitle: メタ情報\n---\n\n本文\n",
-		raw = encodeArchive(documentId, name, doc, markdown),
-		expected = { documentId, title: name, document: doc, markdown };
-	expect(raw.startsWith("\n---\n")).toBe(true);
-	expect(decodeArchive(raw)).toEqual(expected);
-	expect(() => decodeArchive(raw.replace("本文", "変更"))).toThrow(
-		"markdown_source_invalid",
-	);
-	expect(() =>
-		decodeArchive(raw.replace(documentId, crypto.randomUUID())),
-	).toThrow("markdown_source_invalid");
-	const payload = Buffer.from(
-		JSON.stringify({
-			documentId,
-			title: name,
-			document: doc,
-			markdownDigest: sha256Hex(markdown),
-		}),
-	).toString("base64");
-	expect(
-		decodeArchive(
-			`<!-- eumenes-plate-document:v1\n${payload}\n-->\n${markdown}`,
-		),
-	).toEqual(expected);
-});
 test("Plate decorations and exact imported original survive native recovery and reopen", async () => {
 	const h = fixture(),
 		created = await h.create();
@@ -215,11 +185,6 @@ test("staged input keeps the ledger small, is single-use and rejects malformed e
 			},
 		}),
 	).rejects.toThrow();
-	expect(() =>
-		decodeArchive("<!-- eumenes-plate-document:v1\nbnVsbA==\n-->\n"),
-	).toThrow();
-	const raw = encodeArchive(first.documentId, "長い文書", doc, "本文");
-	expect(() => decodeArchive(raw + "改変")).toThrow("markdown_source_invalid");
 });
 
 test("startup recovery settles a persisted running save with no prepared in-memory input", async () => {

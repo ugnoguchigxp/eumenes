@@ -22,7 +22,6 @@ export const videoOptions = z.object({
 	sizes: videoSize.array().min(1).max(64),
 	durations: videoDuration.array().min(1).max(32),
 });
-export type VideoOptions = z.infer<typeof videoOptions>;
 
 export const videoInput = z
 	.strictObject({

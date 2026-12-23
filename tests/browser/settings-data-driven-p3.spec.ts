@@ -26,7 +26,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: TOKEN,
-		cacheDir: `/tmp/eumenes-settings-p3-vite-${webPort}`,
 	});
 	await fixture.waitUntil(
 		async () => {

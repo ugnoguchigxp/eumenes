@@ -32,7 +32,6 @@ export const projectFolderLink = z.object({
 	isDefault: z.boolean(),
 });
 export type IntakeInput = z.infer<typeof intakeInput>;
-export type Route = "pending" | "general" | "project";
 export type ProjectMessage = {
 	id: string;
 	projectId: string;

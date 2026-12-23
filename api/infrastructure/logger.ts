@@ -9,7 +9,6 @@ import {
 	statSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import pino, { type DestinationStream, type LevelWithSilent } from "pino";
 import type { BuildRevision } from "./build-revision";
 import { jstIso } from "./jst-time";
 
@@ -28,7 +27,7 @@ export const dialogueSteps = [
 export type DialogueStep = (typeof dialogueSteps)[number];
 
 // Only operational metadata crosses this boundary. Never pass request bodies,
-// settings, provider responses, credentials, or raw Error objects to Pino.
+// settings, provider responses, credentials, or raw Error objects to the log.
 export interface LogFields {
 	httpRequestId?: string;
 	requestId?: string;
@@ -352,7 +351,12 @@ const FLUSH_INTERVAL_MS = 100;
 /** Error and fatal records bypass the buffer so a crash right after them still leaves a trace. */
 const URGENT_LEVEL = /"level":"(?:error|fatal)"/;
 
-export interface RotatingLogFile extends DestinationStream {
+/** Where finished JSONL lines go. */
+export interface LogDestination {
+	write(line: string): void;
+}
+
+export interface RotatingLogFile extends LogDestination {
 	/** Writes everything buffered, synchronously. */
 	flush(): void;
 	/** Flushes and detaches the sink from the process-exit flush. */
@@ -486,27 +490,50 @@ export function rotatingLogFile(
 	return sink;
 }
 
+const logLevels = [
+	"trace",
+	"debug",
+	"info",
+	"warn",
+	"error",
+	"fatal",
+	"silent",
+] as const;
+type LogLevel = (typeof logLevels)[number];
+
+/** Writes one JSON line per record at or above `level`. */
 export function createLogWriter(
-	destination: DestinationStream,
-	level: LevelWithSilent = "info",
+	destination: LogDestination,
+	level: LogLevel = "info",
 	build?: BuildRevision,
 ) {
-	return pino(
-		{
-			level,
-			base: {
-				service: "eumenes",
-				pid: process.pid,
-				bootId,
-				schemaVersion: 1,
-				...build,
-			},
-			// JST with offset: records written before this format are UTC (`Z`); readers compare by instant.
-			timestamp: () => `,"time":"${jstIso(Date.now())}"`,
-			formatters: { level: (label) => ({ level: label }) },
-		},
-		destination,
-	);
+	const isLevelEnabled = (label: LogLevel) =>
+		logLevels.indexOf(label) >= logLevels.indexOf(level);
+	const record =
+		(label: Exclude<LogLevel, "silent">) =>
+		(fields: Record<string, unknown>) => {
+			if (!isLevelEnabled(label)) return;
+			destination.write(
+				`${JSON.stringify({
+					level: label,
+					// JST with offset: records written before this format are UTC (`Z`); readers compare by instant.
+					time: jstIso(Date.now()),
+					service: "eumenes",
+					pid: process.pid,
+					bootId,
+					schemaVersion: 1,
+					...build,
+					...fields,
+				})}\n`,
+			);
+		};
+	return {
+		isLevelEnabled,
+		debug: record("debug"),
+		info: record("info"),
+		warn: record("warn"),
+		error: record("error"),
+	};
 }
 let writer = createLogWriter(
 	process.stderr,
@@ -527,14 +554,11 @@ const warnThrottle = new Map<string, { lastAt: number; suppressed: number }>();
 export function configureLogging(options: {
 	file?: string;
 	level?: string;
-	destination?: DestinationStream;
+	destination?: LogDestination;
 	build?: BuildRevision;
 }) {
 	warnThrottle.clear();
-	const levels = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
-	const level = levels.includes(options.level ?? "")
-		? (options.level as LevelWithSilent)
-		: "info";
+	const level = logLevels.find((label) => label === options.level) ?? "info";
 	fileSink?.close();
 	const file = options.file ? rotatingLogFile(options.file) : undefined;
 	fileSink = file;

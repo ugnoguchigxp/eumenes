@@ -12,6 +12,11 @@ import {
 	plan as steampunk,
 	type District as TownDistrict,
 } from "../../parts/steamtown/kinds";
+import {
+	createRingRoad,
+	type District as RingDistrict,
+} from "../../parts/ringtown/kinds";
+import { ringWay } from "./ring-way";
 import { createStreet, createTownStreet } from "./street";
 import { createWalker, type CompanionGait } from "./walker";
 import { cityWay, countryWay } from "./way";
@@ -35,6 +40,10 @@ function courseOf(seed: number, land: WalkLand) {
 		const road = createTownStreet(steampunk, seed);
 		return { kind: land, road, way: cityWay(road) } as const;
 	}
+	if (land === "spacestation") {
+		const road = createRingRoad(seed);
+		return { kind: land, road, way: ringWay(road) } as const;
+	}
 	const road = createRoad(createWorld(seed, land), seed);
 	return { kind: "country", road, way: countryWay(road) } as const;
 }
@@ -43,7 +52,8 @@ type Course = ReturnType<typeof courseOf>;
 type Shown =
 	| { kind: "country"; scene: WalkScene }
 	| { kind: "cyberpunk"; scene: CityScene<CityDistrict> }
-	| { kind: "steampunk"; scene: CityScene<TownDistrict> };
+	| { kind: "steampunk"; scene: CityScene<TownDistrict> }
+	| { kind: "spacestation"; scene: CityScene<RingDistrict> };
 /** Has the scene go on with another road, if it draws that kind. */
 function goesOn(shown: Shown, course: Course) {
 	if (shown.kind === "country" && course.kind === "country")
@@ -51,6 +61,8 @@ function goesOn(shown: Shown, course: Course) {
 	else if (shown.kind === "cyberpunk" && course.kind === "cyberpunk")
 		shown.scene.restart(course.road);
 	else if (shown.kind === "steampunk" && course.kind === "steampunk")
+		shown.scene.restart(course.road);
+	else if (shown.kind === "spacestation" && course.kind === "spacestation")
 		shown.scene.restart(course.road);
 	else return false;
 	return true;
@@ -67,17 +79,20 @@ async function loadScene(
 	) => Shown | undefined
 > {
 	if (kind === "cyberpunk") {
-		const [{ cityFov, createCityScene }, { loadProps }, city] =
-			await Promise.all([
-				import("./city-scene"),
-				import("../../parts/megacity/load"),
-				import("../../parts/megacity/three"),
-			]);
+		const [
+			{ cityFov, createCityScene },
+			{ loadProps },
+			{ cityFinish, createSceneMegacity },
+		] = await Promise.all([
+			import("./city-scene"),
+			import("../../parts/megacity/load"),
+			import("../../parts/megacity/three"),
+		]);
 		const shapes = await loadProps();
 		const view: TownView<CityDistrict> = {
 			create: (renderer, heaven, road) =>
-				city.createSceneMegacity(renderer, heaven, shapes, road),
-			finish: city.cityFinish,
+				createSceneMegacity(renderer, heaven, shapes, road),
+			finish: cityFinish,
 			fov: cityFov,
 		};
 		return (renderer, { kind, road }, look) =>
@@ -86,7 +101,11 @@ async function loadScene(
 				: undefined;
 	}
 	if (kind === "steampunk") {
-		const [{ createCityScene }, { loadTownProps }, town] = await Promise.all([
+		const [
+			{ createCityScene },
+			{ loadTownProps },
+			{ createSceneSteamtown, townFinish },
+		] = await Promise.all([
 			import("./city-scene"),
 			import("../../parts/steamtown/load"),
 			import("../../parts/steamtown/three"),
@@ -94,8 +113,8 @@ async function loadScene(
 		const shapes = await loadTownProps();
 		const view: TownView<TownDistrict> = {
 			create: (renderer, heaven, road) =>
-				town.createSceneSteamtown(renderer, heaven, shapes, road),
-			finish: town.townFinish,
+				createSceneSteamtown(renderer, heaven, shapes, road),
+			finish: townFinish,
 			// As much as in open country: the houses are low, and their roofs are to be seen.
 			fov: () => 55,
 		};
@@ -104,11 +123,37 @@ async function loadScene(
 				? { kind, scene: createCityScene(renderer, road, view, look) }
 				: undefined;
 	}
-	const [{ createWalkScene }, { treeStock }] = await Promise.all([
+	if (kind === "spacestation") {
+		const [
+			{ createCityScene },
+			{ loadProps },
+			{ createSceneRingtown, ringFinish },
+			{ indoors },
+		] = await Promise.all([
+			import("./city-scene"),
+			import("../../parts/megacity/load"),
+			import("../../parts/ringtown/three"),
+			import("../../parts/ringtown/hours"),
+		]);
+		const shapes = await loadProps();
+		const view: TownView<RingDistrict> = {
+			create: (renderer, heaven, road) =>
+				createSceneRingtown(renderer, heaven, shapes, road),
+			finish: ringFinish,
+			// As much as shows both the floor ahead and what is overhead.
+			fov: () => 54,
+			enclosed: indoors,
+		};
+		return (renderer, { kind, road }, look) =>
+			kind === "spacestation"
+				? { kind, scene: createCityScene(renderer, road, view, look) }
+				: undefined;
+	}
+	const [{ createWalkScene }, { closeTreeStock }] = await Promise.all([
 		import("./scene"),
 		import("../../parts/trees/stock"),
 	]);
-	const trees = await treeStock();
+	const trees = await closeTreeStock();
 	return (renderer, { kind, road }, look) =>
 		kind === "country"
 			? { kind, scene: createWalkScene(renderer, road, trees, look) }
@@ -369,7 +414,7 @@ export function createWalk(
 			const town = shown.kind === "country" ? undefined : shown.scene;
 			light.set(
 				figureLight(
-					sky,
+					town?.on(sky) ?? sky,
 					town &&
 						([-1, 1] as const).map((side) => town.lightAt(walker.walked, side)),
 				),

@@ -1,10 +1,16 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
 import { parseJsonBody } from "../../../infrastructure/http";
 import type { MemoryService } from "..";
 import { settingsSchema } from "../contracts";
 import { memorySeedInputSchema } from "../contracts/seeds";
 import { memoryMaintenanceInput } from "../service/maintenance";
+
+const reviewHold = z.strictObject({
+	id: z.string().min(1).max(240),
+	revision: z.number().int().positive(),
+});
 export function registerMemory(app: Hono, service: MemoryService) {
 	app.use(
 		"/api/memory/maintenance/*",
@@ -55,5 +61,36 @@ export function registerMemory(app: Hono, service: MemoryService) {
 	});
 	app.get("/api/memory/items", (c) =>
 		c.json({ items: service.list(c.req.query("all") === "1") }),
+	);
+	app.get("/api/memory/review/holds", (c) => {
+		try {
+			return c.json({ items: service.review.holds() });
+		} catch (error) {
+			if (error instanceof Error && error.message === "memory_unavailable")
+				return c.json({ error: error.message }, 409);
+			throw error;
+		}
+	});
+	app.post(
+		"/api/memory/review/retain",
+		bodyLimit({ maxSize: 1024 }),
+		async (c) => {
+			const parsed = await parseJsonBody(c, reviewHold, {
+				code: "invalid_memory_review_hold",
+			});
+			if (!parsed.ok) return parsed.response;
+			try {
+				return c.json(await service.review.retain(parsed.data));
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					["memory_unavailable", "memory_review_hold_changed"].includes(
+						error.message,
+					)
+				)
+					return c.json({ error: error.message }, 409);
+				throw error;
+			}
+		},
 	);
 }

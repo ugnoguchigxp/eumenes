@@ -11,15 +11,8 @@ export type {
 	GoalWebNoteOwner,
 	GoalWebNoteReceipt,
 	InspectSource,
-	SourcePort,
-	WebNoteAttempt,
-	WebNoteTurn,
+	/** @public */ WebNoteAttempt,
+	/** @public */ WebNoteTurn,
 } from "./contracts";
-export { parseNote, today } from "./service/note";
 export { runProjectWebResearch } from "./service/project-research";
-export type {
-	DiscoveryHandles,
-	PublicGrant,
-	PublicResearchProvider,
-} from "./contracts/discovery";
 export { noteSources } from "./service/note";

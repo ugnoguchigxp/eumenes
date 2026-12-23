@@ -2,7 +2,7 @@ import { createRibbonLayer } from "./layer";
 import { createRibbonMotion, type RibbonInput } from "./motion";
 import type { RibbonStrength } from "./look";
 
-export { ribbonStrengths, type RibbonStrength } from "./look";
+export { type RibbonStrength } from "./look";
 export type { RibbonInput } from "./motion";
 
 /**

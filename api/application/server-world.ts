@@ -12,6 +12,7 @@ import {
 import { isAdoptedAnswerInTransaction } from "../domains/dialogue";
 import { createGoalsAssembly, GOALS_ACCESS } from "./world/goals-assembly";
 import { createStewardAssembly } from "./world/steward-assembly";
+import { createMemoryReviewAssembly } from "./world/memory-review";
 import type { MemoryService } from "../domains/memory";
 import { createWorldView, type StewardService } from "../domains/steward";
 import type { Settings } from "../domains/settings";
@@ -82,9 +83,10 @@ export function assembleCuration(
 	config: Config,
 	deps: Omit<
 		Parameters<typeof createStewardAssembly>[0],
-		"worldResourceId" | "restMs"
+		"worldResourceId" | "restMs" | "localMemoryReview"
 	> &
 		Omit<Parameters<typeof assembleServerWorld>[1], "steward"> & {
+			memory: MemoryService;
 			/** The saved settings the steward reads at each use: World's resource and the user's interval. */
 			settings: { get(): Settings; onChange?(fn: () => void): () => void };
 			inference: Pick<InferenceService, "checkCurationProfile">;
@@ -116,6 +118,18 @@ export function assembleCuration(
 		return { world, larm, larmKey, curationLarmProfile, historyTopicCuration };
 	};
 	const { conversation, memory } = deps;
+	const localCurationConnection = () => {
+		const { larm, curationLarmProfile, larmKey } = curationSettings();
+		return larm.baseUrl && curationLarmProfile ? larmKey : null;
+	};
+	const { localMemoryReview } = createMemoryReviewAssembly({
+		memory,
+		conversation,
+		continuity: deps.continuity,
+		now: Date.now,
+		route: () => curationSettings().larmKey,
+		canProject: () => localCurationConnection() !== null,
+	});
 	const reviewSubjects = () => {
 		const settings = curationSettings().world;
 		return settings.enabled ? (settings.reviewSubjects ?? []) : [];
@@ -149,6 +163,7 @@ export function assembleCuration(
 	);
 	const stewardAssembly = createStewardAssembly({
 		...deps,
+		localMemoryReview,
 		logFile: () => config.logFile,
 		worldResourceId: () => deps.settings.get().world.curationResourceId,
 		localWorldRoute: (conversationId) => {
@@ -184,10 +199,7 @@ export function assembleCuration(
 					}
 				: null;
 		},
-		localCurationConnection: () => {
-			const { larm, curationLarmProfile, larmKey } = curationSettings();
-			return larm.baseUrl && curationLarmProfile ? larmKey : null;
-		},
+		localCurationConnection,
 		checkLocalCuration: (signal) => deps.inference.checkCurationProfile(signal),
 		// The conversation rests once the user's own interval between the agent's utterances is past.
 		restMs: () =>

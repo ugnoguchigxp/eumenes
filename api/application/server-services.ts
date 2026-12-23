@@ -10,7 +10,11 @@ import {
 	planWindow,
 	planningInference,
 } from "../domains/inference";
-import { NOMINAL_FIXED_TOKENS, createMemoryService } from "../domains/memory";
+import {
+	NOMINAL_FIXED_TOKENS,
+	createMemoryService,
+	reviewJournalPathOf,
+} from "../domains/memory";
 import { createScheduler } from "../domains/scheduler";
 import { createTimers } from "../domains/timers";
 import type { ToolchainExecutionPort } from "../domains/tool-runtime";
@@ -304,6 +308,7 @@ function buildMemoryAndCuration(
 	const memoryJournalPath = resolve(config.memoryJournalPath);
 	const memory = createMemoryService(store, conversation, continuity, {
 		journalPath: memoryJournalPath,
+		reviewJournalPath: reviewJournalPathOf(memoryJournalPath),
 		embed: () => embedder,
 		// Identify legacy screen results so they stay out of ordinary memory.
 		observedSources: new Map(appObservedSources),

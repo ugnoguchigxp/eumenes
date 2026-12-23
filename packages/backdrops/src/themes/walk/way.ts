@@ -4,6 +4,7 @@ import {
 	type Road as TownRoad,
 } from "../../parts/megacity/kinds";
 import { noise2 } from "../../parts/value-noise";
+import { cherriesAt } from "./avenue";
 import { surfaceAt, type Road, type RoadPoint } from "./road";
 
 /** What the walker (./walker.ts) has to know of the road gone along; `s` is metres along it. */
@@ -23,8 +24,8 @@ export type Way = {
 	/** How far ahead the eyes rest, who would look `usual` metres on, and how far right of the middle. */
 	aheadAt(s: number, usual: number): number;
 	aimAt(s: number): number;
-	/** Radians that the eyes are lifted above what they rest on. */
-	lift: number;
+	/** Radians that the eyes are lifted there above what they rest on. */
+	liftAt(s: number): number;
 	/** Radians that one turns at most to look at a view. */
 	turn: number;
 	/** 0 to 1: how open the view is from `eye` towards `angle` (from +x towards +z). */
@@ -37,6 +38,10 @@ export type Way = {
 	moodAt(s: number): number;
 };
 
+/** How far one looks up under the cherries, and from how many metres before them on. */
+const LOOK_UP = 0.14;
+const BEFORE = 24;
+
 /** The road through open country: along its pavement or on its asphalt. */
 export function countryWay(road: Road): Way {
 	const { world } = road;
@@ -47,7 +52,12 @@ export function countryWay(road: Road): Way {
 		surfaceAt: (s, u) => surfaceAt(road.at(s), u),
 		aheadAt: (_, usual) => usual,
 		aimAt: () => 0.8,
-		lift: 0,
+		liftAt(s) {
+			let under = 0;
+			for (let off = 0; off < BEFORE; off += 4)
+				if (cherriesAt(road, s + off)) under += 4 / BEFORE;
+			return LOOK_UP * under;
+		},
 		turn: 0.55,
 		/** The ground falling away, or water. */
 		opennessAt(_, eye, angle) {
@@ -97,7 +107,7 @@ export function cityWay(road: TownRoad<string>): Way {
 			return bend ? Math.min(usual, Math.max(NEAR, bend.from - s)) : usual;
 		},
 		aimAt: keepAt,
-		lift: 0.16,
+		liftAt: () => 0.16,
 		// (The companion goes along in the middle of the view: turned further, over a railing 3 m off.)
 		turn: 0.35,
 		/** Over the water, the roadway or a square, where the houses stand far off. */

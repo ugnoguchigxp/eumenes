@@ -81,16 +81,20 @@ export function createFigureLook({
 		) {
 			// Without the vision the ship still comes, in the look shown now.
 			const next = asked;
-			const made =
-				next !== "none" &&
-				(await prepare(visionShaderId(next)).then(
-					() => true,
-					() => false,
-				));
+			const [made] = await Promise.all(
+				[next, shown].map(
+					async (vision) =>
+						vision !== "none" &&
+						prepare(visionShaderId(vision)).then(
+							() => true,
+							() => false,
+						),
+				),
+			);
 			await compileAhead(gl, () => {
 				const look = shadingOf(seen);
 				// The vision itself may have been made ready before there was a ship to draw in it.
-				if (made && next !== shown)
+				if (made && next !== "none" && next !== shown)
 					draw(gl, light(), visionShaderId(next), bridgeFor(seen));
 				draw(gl, light(), look, bridgeFor(seen));
 				rehearseFigure(shown === "none" ? "hologram" : look);
@@ -120,13 +124,15 @@ export function createFigureLook({
 			}
 			const id = visionShaderId(next);
 			void Promise.all([setShading.prepare(id), flight?.prepare(id)])
-				.then(() => {
+				.then(async () => {
 					if (signal.aborted || asked !== next) return;
-					return compileAhead(gl, () => {
-						if (flight?.active)
-							flight.draw(gl, light(), id, bridgeFor(seen), 0);
-						rehearseFigure(id);
-					});
+					// One after the other: both at once would hold up the page.
+					if (flight?.active)
+						await compileAhead(gl, () =>
+							flight.draw(gl, light(), id, bridgeFor(seen), 0),
+						);
+					if (signal.aborted || asked !== next) return;
+					await compileAhead(gl, () => rehearseFigure(id));
 				})
 				.then(() => {
 					if (signal.aborted || asked !== next) return;

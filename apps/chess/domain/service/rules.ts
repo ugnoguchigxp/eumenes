@@ -18,8 +18,6 @@ export type Move = { from: number; to: number; promotion?: Promotion };
 const files = "abcdefgh";
 export const squareName = (index: number) =>
 	`${files[index % 8]}${8 - Math.floor(index / 8)}`;
-export const squareIndex = (name: string) =>
-	(8 - Number(name[1])) * 8 + files.indexOf(name[0]!);
 export const other = (color: Color): Color =>
 	color === "white" ? "black" : "white";
 export const colorOf = (piece: Piece): Color =>

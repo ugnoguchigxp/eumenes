@@ -8,7 +8,11 @@ import type { buildCore } from "../server-core";
 import { createDiscoveryDrive } from "./curiosity-drive";
 import { createBackgroundAdoption } from "./background-adoption";
 import { createAgencyLlmPort } from "./llm-port";
-import { type MaterialPorts, memoryMaterials } from "./curiosity-material";
+import {
+	fingerprint,
+	type MaterialPorts,
+	memoryMaterials,
+} from "./curiosity-material";
 import { scheduled } from "./goal-recovery";
 import { goalHasParkedWork } from "./goal-receipts";
 import type { createIdleWatch } from "./registered-goals";
@@ -22,6 +26,7 @@ const workReflectionInstructions = [
 	"採用済みの作業結果があれば、結果と以前の理解を比べ、予想外だったことやまだ説明できないことから、自分で確かめたい問いを選びます。",
 	"worldTargets は作業結果に登場した World Model の対象です。手段があれば記録の値や関係を照合します。手段がまだなければ、同じ対象に結びつけて、答えを区別できる問いと必要な証拠を残します。World Model の記録内容を問う場合は対象の subject と「World Model の記録: 元の述語」の形式を使います。",
 	"照合で新しい答えが得られたら、以前と比べて何が分かり、どの理解や関心を見直すかを reason に書きます。記録の鮮度や適用範囲を越えて判断しません。",
+	"relations は関係と前提の参照資料です。links の条件や必要な観測をたどり、どの答えがまだ確認されていないかを判断します。照合できる対象は methods で確認し、条件が充足したときと不成立・未確認のときを区別します。",
 ].join("\n");
 
 type ServerPorts = MaterialPorts &
@@ -109,6 +114,15 @@ export function createServerCuriosity(p: ServerPorts) {
 			),
 		now: Date.now,
 		settings: (db) => settings.inTransaction(db).agency,
+		embedding: {
+			embed: inference.embed,
+			route(db) {
+				const { larm } = settings.inTransaction(db);
+				return larm.baseUrl
+					? fingerprint([larm.baseUrl, larm.audience, larm.profile])
+					: null;
+			},
+		},
 		experienceAllowed(db) {
 			const { agency, routes } = settings.inTransaction(db);
 			return (
@@ -134,7 +148,7 @@ export function createServerCuriosity(p: ServerPorts) {
 			if (data && p.host) {
 				const work = workObservations(db, p.host);
 				data.observations.push(...work);
-				worldMaterials?.(db, data, work);
+				worldMaterials?.(db, data, work, at);
 			}
 			if (
 				!data ||

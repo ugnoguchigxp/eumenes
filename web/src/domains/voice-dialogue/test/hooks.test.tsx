@@ -8,9 +8,9 @@ import { ApiError } from "../../../../../client";
 import {
 	createAudioController,
 	type CreateAudio,
-	createAudioStore,
 	type AudioController,
 } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 
 test("a replaced audio queue drops old chunks and keeps the turn available for the new generation", async () => {
@@ -58,10 +58,13 @@ test("a replaced audio queue drops old chunks and keeps the turn available for t
 		segment = onSegment;
 		return { start: async () => {}, stop: async () => {}, stopPlayback, play };
 	};
-	const store = createAudioStore();
-	const hook = renderHook(() => useVoiceDialogue(client, store, createAudio), {
-		wrapper,
-	});
+	const audio = audioState();
+	const hook = renderHook(
+		() => useVoiceDialogue(client, audio.update, createAudio),
+		{
+			wrapper,
+		},
+	);
 	try {
 		await act(async () => hook.result.current.start());
 		act(() => segment(new Uint8Array(44)));
@@ -146,7 +149,7 @@ test("microphone pause preserves pending generation and playback, and resumes th
 		};
 	};
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	try {
@@ -243,10 +246,13 @@ test("an unrecognized energy candidate preserves playback of an accepted answer"
 		voicePlayed: async () => ({}),
 		voiceCancel: async () => ({}),
 	} as unknown as VoiceDialogueClient);
-	const store = createAudioStore();
-	const hook = renderHook(() => useVoiceDialogue(client, store, createAudio), {
-		wrapper,
-	});
+	const audio = audioState();
+	const hook = renderHook(
+		() => useVoiceDialogue(client, audio.update, createAudio),
+		{
+			wrapper,
+		},
+	);
 	await act(async () => hook.result.current.start());
 	act(() => segment(new Uint8Array(44)));
 	await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith(utteranceId));
@@ -285,7 +291,7 @@ test("stopping during session creation prevents a late microphone start", async 
 		play: async () => {},
 	})) as unknown as CreateAudio;
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	let startPromise: Promise<void> | undefined;
@@ -337,7 +343,7 @@ test("failure to read an accepted voice turn is shown instead of leaving silent 
 		},
 	} as unknown as VoiceDialogueClient);
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	try {
@@ -440,9 +446,9 @@ for (const status of ["responding", "ready"] as const)
 				audioComplete: status === "ready",
 			}),
 		} as unknown as VoiceDialogueClient);
-		const store = createAudioStore();
+		const audio = audioState();
 		const hook = renderHook(
-			() => useVoiceDialogue(client, store, createAudio),
+			() => useVoiceDialogue(client, audio.update, createAudio),
 			{
 				wrapper,
 			},
@@ -559,7 +565,7 @@ test("an unfinalized speech candidate neither cancels nor hides an accepted reco
 		voiceStop: async () => ({}),
 	} as unknown as VoiceDialogueClient);
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	try {
@@ -643,12 +649,12 @@ test("muting stops playback at once and releases the running turn", async () => 
 			audioComplete: true,
 		}),
 	} as unknown as VoiceDialogueClient);
-	const store = createAudioStore();
+	const audio = audioState();
 	const voice = (autoSpeak: boolean) =>
 		({ autoSpeak, outputVolume: 1, bargeIn: true }) as never;
 	const hook = renderHook(
 		({ autoSpeak }) =>
-			useVoiceDialogue(client, store, createAudio, voice(autoSpeak)),
+			useVoiceDialogue(client, audio.update, createAudio, voice(autoSpeak)),
 		{ wrapper, initialProps: { autoSpeak: true } },
 	);
 	await act(async () => hook.result.current.start());
@@ -696,7 +702,7 @@ test("callbacks and upload failures from a stopped microphone cannot affect a ne
 		voiceSend,
 	} as unknown as VoiceDialogueClient);
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	try {
@@ -776,7 +782,7 @@ test("a rejected next upload does not cancel the previous accepted answer", asyn
 		}),
 	} as unknown as VoiceDialogueClient);
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	try {
@@ -831,7 +837,7 @@ test("stopping during the upload retry delay prevents a stale retry", async () =
 		voiceSend,
 	} as unknown as VoiceDialogueClient);
 	const hook = renderHook(
-		() => useVoiceDialogue(client, createAudioStore(), createAudio),
+		() => useVoiceDialogue(client, audioState().update, createAudio),
 		{ wrapper },
 	);
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -903,10 +909,13 @@ test("a delayed stop cannot clear a new turn or reset the new microphone state",
 			audioComplete: false,
 		}),
 	} as unknown as VoiceDialogueClient);
-	const store = createAudioStore();
-	const hook = renderHook(() => useVoiceDialogue(client, store, createAudio), {
-		wrapper,
-	});
+	const audio = audioState();
+	const hook = renderHook(
+		() => useVoiceDialogue(client, audio.update, createAudio),
+		{
+			wrapper,
+		},
+	);
 	try {
 		await act(async () => hook.result.current.start());
 		let stopped: Promise<void> | undefined;
@@ -924,7 +933,7 @@ test("a delayed stop cannot clear a new turn or reset the new microphone state",
 		});
 		expect(hook.result.current.turn?.text).toBe("新しい質問");
 		expect(hook.result.current.active).toBe(true);
-		expect(store.getState().phase).toBe("listening");
+		expect(audio.current().phase).toBe("listening");
 	} finally {
 		hook.unmount();
 		query.clear();

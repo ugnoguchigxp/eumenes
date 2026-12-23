@@ -13,8 +13,6 @@ import {
 	type SpeechTone,
 } from "./look";
 
-export { RIBBON_COUNT } from "./flight";
-
 /** What the ribbons follow in one frame. Every value is already judged elsewhere. */
 export type RibbonInput = {
 	/** The accepted feeling of what the agent is saying or showing. */

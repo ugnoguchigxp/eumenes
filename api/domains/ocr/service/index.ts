@@ -23,7 +23,6 @@ import {
 	row,
 } from "../repository";
 import { ANALYZE_BUDGET_MS, registerOcrHandlers } from "./handlers";
-import { createOcrQr } from "./qr";
 import { createOcrCorrections } from "./corrections";
 export function createOcr(deps: {
 	store: SqliteStore;
@@ -33,11 +32,9 @@ export function createOcr(deps: {
 	analyses?: MediaAnalysisFactory<AnalysisRecord, AnalysisCreate>;
 	inference?: OcrInference;
 	capabilities?: () => CapabilityBindingPort | null;
-	qrDecoder?: typeof import("./qr-input").decodeQr;
 }) {
 	const { store, queue } = deps;
 	const analyses = deps.analyses?.(analysisStorage()) ?? null;
-	const qr = createOcrQr(store, queue, deps.qrDecoder);
 	const corrections =
 		deps.inference && deps.capabilities
 			? createOcrCorrections({
@@ -81,11 +78,10 @@ export function createOcr(deps: {
 			maxAttempts: stage === "poll" ? 3 : 1,
 		}).job.id;
 	}
-	registerOcrHandlers({ ...deps, enqueue, onCompleted: qr.autoInTransaction });
+	registerOcrHandlers({ ...deps, enqueue });
 	return {
 		analyses,
 		corrections,
-		qr,
 		async upload(
 			owner: string,
 			conversationId: string,
@@ -239,7 +235,6 @@ export function createOcr(deps: {
 					throw new Error("ocr_not_ready");
 				const jobs = [
 					...(corrections?.removeInTransaction(db, id) ?? []),
-					...qr.removeInTransaction(db, id),
 					...(analyses?.removeInTransaction(db, id) ?? []),
 				];
 				db.query("DELETE FROM ocr_commands WHERE target_id=? AND owner=?").run(

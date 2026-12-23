@@ -4,13 +4,12 @@ export {
 	type Capabilities,
 	type CapabilityBindingPort,
 } from "./service";
-export { compileJsonSchemaSubset } from "./service/json-schema-subset";
 export {
 	dot,
 	packVector,
 	unpackVector,
+	/** @public */ toolchainPassages,
 	vectorSpaceKey,
-	toolchainPassages,
 } from "./service/toolchains";
 export * from "./contracts";
 export { registerCapabilities } from "./controller";

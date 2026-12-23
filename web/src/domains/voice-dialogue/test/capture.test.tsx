@@ -5,7 +5,8 @@ import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "bun:test";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { ApiError } from "../../../../../client/transport";
-import { createAudioStore, type CreateAudio } from "../../audio";
+import type { CreateAudio } from "../../audio";
+import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 
 function harness(send: (...args: unknown[]) => Promise<unknown>) {
@@ -60,12 +61,15 @@ function harness(send: (...args: unknown[]) => Promise<unknown>) {
 		}),
 		voiceCancel: async () => ({}),
 	} as unknown as VoiceDialogueClient);
-	const store = createAudioStore();
-	const hook = renderHook(() => useVoiceDialogue(client, store, createAudio), {
-		wrapper,
-	});
+	const audio = audioState();
+	const hook = renderHook(
+		() => useVoiceDialogue(client, audio.update, createAudio),
+		{
+			wrapper,
+		},
+	);
 	return {
-		store,
+		audio,
 		hook,
 		start,
 		stop,
@@ -101,16 +105,16 @@ test("preparation covers the session request and can be cancelled before it retu
 		act(() => {
 			starting = h.hook.result.current.start();
 		});
-		expect(h.store.getState().inputPhase).toBe("starting");
+		expect(h.audio.current().inputPhase).toBe("starting");
 		expect(h.hook.result.current.active).toBe(true);
 		await act(async () => h.hook.result.current.pause());
-		expect(h.store.getState().inputPhase).toBe("idle");
+		expect(h.audio.current().inputPhase).toBe("idle");
 		await act(async () => {
 			release();
 			await starting;
 		});
 		expect(h.start).not.toHaveBeenCalled();
-		expect(h.store.getState().inputPhase).toBe("idle");
+		expect(h.audio.current().inputPhase).toBe("idle");
 	} finally {
 		h.done();
 	}
@@ -121,7 +125,7 @@ test("session request failure clears preparation and allows retry", async () => 
 	h.voiceStart.mockRejectedValueOnce(new Error("unavailable"));
 	try {
 		await act(async () => h.hook.result.current.start());
-		expect(h.store.getState().inputPhase).toBe("idle");
+		expect(h.audio.current().inputPhase).toBe("idle");
 		expect(h.hook.result.current.active).toBe(false);
 		expect(h.hook.result.current.error).toBeTruthy();
 		await act(async () => h.hook.result.current.start());
@@ -149,14 +153,14 @@ test("a late resume failure cannot clear a new session's readiness", async () =>
 		});
 		await act(async () => h.hook.result.current.stop());
 		await act(async () => h.hook.result.current.start());
-		h.store.setState({ inputPhase: "ready" });
+		h.audio.update({ inputPhase: "ready" });
 		await act(async () => {
 			reject(new Error("old microphone failed"));
 			await resuming;
 		});
 		expect(h.hook.result.current.active).toBe(true);
 		expect(h.hook.result.current.error).toBeNull();
-		expect(h.store.getState().inputPhase).toBe("ready");
+		expect(h.audio.current().inputPhase).toBe("ready");
 	} finally {
 		h.done();
 	}
@@ -272,7 +276,7 @@ test("a rejected session closes local capture and the next start uses a fresh se
 		});
 		await waitFor(() => expect(h.hook.result.current.active).toBe(false));
 		expect(h.stop).toHaveBeenCalledTimes(1);
-		expect(h.store.getState().phase).toBe("idle");
+		expect(h.audio.current().phase).toBe("idle");
 		expect(h.hook.result.current.inputStatus).toBe("idle");
 		expect(h.hook.result.current.failure?.cause).toBe(inactive);
 		expect(h.hook.result.current.error).toContain("「音声を開始」");

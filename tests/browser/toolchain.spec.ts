@@ -22,7 +22,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: "fixture-token-for-toolchain-browser",
-		cacheDir: `/tmp/eumenes-toolchain-vite-${webPort}`,
 	});
 	await fixture.ready(`http://127.0.0.1:${webPort}`);
 });

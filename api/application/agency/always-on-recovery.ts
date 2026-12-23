@@ -4,11 +4,11 @@ import {
 	reportsForMessage,
 } from "../../domains/dialogue";
 import { SAID_KEPT } from "eumenes-agency/agenda";
-import { workRoot } from "./always-on-flow";
 import { classifyInterruptedWork } from "./restart-classification";
-import { wordsOf } from "./always-on-feed";
 import { noteRef, type AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
+import { workRoot } from "./work-observation";
+import { wordsOf } from "./always-on-words";
 
 /**
  * Reconcile the saved research tickets with the work ledger after a restart: a ticket whose work is gone (the start

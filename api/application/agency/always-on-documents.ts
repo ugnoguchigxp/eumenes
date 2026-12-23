@@ -9,23 +9,8 @@ import { toErrorCode } from "../../infrastructure/error-code";
 import { getLogger } from "../../infrastructure/logger";
 import type { AgencyHostDeps } from "./host-types";
 
-export { researchRevision } from "./research-admission";
 const log = getLogger("agency");
 const NOTE_RESTORE_BATCH = 16;
-
-/**
- * Keeps a note as a Markdown document from the moment the scope holds it (a research came back, or a restart brought
- * the note back): the documents pile up in the document library, so a note the agent's own list lets go later is
- * still there to read. The same note is the same document, so asking again saves nothing twice. A note that cannot
- * be saved stays the agent's note all the same.
- */
-export function keepNote(
-	deps: AgencyHostDeps,
-	c: AgendaScope,
-	note: AgendaNote,
-): Promise<void> {
-	return restoreNoteDocuments(deps, [{ scope: c, note }]);
-}
 
 /**
  * Restores note documents across one or more recovered scopes: filters already-usable documents inside a single read

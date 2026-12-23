@@ -8,7 +8,7 @@ import {
 	type Object3D,
 } from "three";
 import { pause } from "@eumenes/backdrops/parts/compile-ahead";
-import { classifyAvatarMaterial } from "../avatar-shader-core";
+import { classifyAvatarMaterial, type AvatarPose } from "../avatar-shader-core";
 
 /** How large the triangles left for the lines are, in square metres: all of them would fill the figure. */
 const size = 4e-4;
@@ -64,7 +64,7 @@ async function thin(geometry: BufferGeometry, size: number, scale: number) {
 }
 
 /** The lines of a figure and what belongs to it, drawn as its own thinned triangles. */
-export function createWires(roots: readonly Object3D[]) {
+export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
 	const material = new MeshBasicMaterial({
 		// As vLineColour has it near by (@eumenes/backdrops/parts/vision/patterns).
 		color: 0x9ccfde,
@@ -81,7 +81,8 @@ export function createWires(roots: readonly Object3D[]) {
 		const meshes: Mesh[] = [];
 		for (const root of roots)
 			root.traverse((node) => {
-				if (node instanceof Mesh) meshes.push(node);
+				// Not what another shading has added to it.
+				if (node instanceof Mesh && pose.has(node)) meshes.push(node);
 			});
 		let since = performance.now();
 		for (const mesh of meshes) {

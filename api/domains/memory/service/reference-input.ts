@@ -149,10 +149,13 @@ export function createReferenceInputs(deps: {
 			}
 		}
 		const itemIds = new Set(input.itemIds ?? []);
-		const items =
-			itemIds.size && deps.enabled(db) ? deps.items(db, itemIds) : [];
+		const items = new Map(
+			(itemIds.size && deps.enabled(db) ? deps.items(db, itemIds) : []).map(
+				(item) => [item.id, item],
+			),
+		);
 		for (const id of itemIds) {
-			const item = items.find((i) => i.id === id);
+			const item = items.get(id);
 			if (
 				!item ||
 				(input.itemRevisions?.[id] !== undefined &&

@@ -45,7 +45,6 @@ import {
 	spokenMessageId,
 	SPEECH_BUSY,
 	startResearch,
-	workRoot,
 } from "./always-on-flow";
 import type { AgendaHearing } from "./always-on-heard";
 import {
@@ -64,7 +63,11 @@ import {
 	type AgendaResearchTicket,
 } from "../../domains/dialogue";
 import type { AgencyHostDeps } from "./host-types";
-import { workObservation, type WorkObservation } from "./work-observation";
+import {
+	workRoot,
+	workObservation,
+	type WorkObservation,
+} from "./work-observation";
 
 const log = getLogger("agency");
 

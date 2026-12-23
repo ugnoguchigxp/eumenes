@@ -3,11 +3,11 @@ import { hash } from "../../capabilities";
 import type { GoalExecutionSource } from "../../tool-runtime";
 import type { GoalWebNoteReceipt } from "..";
 import { waitFor } from "../../../infrastructure/wait-for";
-import { parseNote, today } from "..";
 import { noteSources } from "../service/note";
 import { turnInstructions } from "../service/depth";
 import policy from "../service/policy.json";
 import { fixture, NOTE_TEXT } from "./web-note.fixture";
+import { parseNote, today } from "../service/note";
 
 const NOON_2026_11_11 = Date.UTC(2026, 10, 11, 3, 0, 0);
 

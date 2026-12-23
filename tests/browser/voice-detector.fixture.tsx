@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
-import { useStore } from "zustand";
 import { voiceDialogueClient } from "../../client/voice-dialogue";
-import { createAudioStore } from "../../web/src/domains/audio";
+import {
+	AudioProvider,
+	useAudioStatus,
+	useUpdateAudio,
+} from "../../web/src/domains/audio";
 import { useVoiceDialogue } from "../../web/src/domains/voice-dialogue";
 import { ConversationFailures } from "../../web/src/workspace/ConversationFailures";
 import type { WorkspaceState } from "../../web/src/workspace/useWorkspace";
 
-const store = createAudioStore();
 const client = voiceDialogueClient({
 	identity: "voice-detector-fixture",
 	call: async (path, init) => {
@@ -23,9 +25,8 @@ const client = voiceDialogueClient({
 });
 
 function App() {
-	const voice = useVoiceDialogue(client, store);
-	const inputPhase = useStore(store, (state) => state.inputPhase);
-	const audioError = useStore(store, (state) => state.error);
+	const voice = useVoiceDialogue(client, useUpdateAudio());
+	const { inputPhase, error: audioError } = useAudioStatus();
 	const state = {
 		conversation: {},
 		runs: {},
@@ -50,6 +51,8 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
 	<QueryClientProvider client={new QueryClient()}>
-		<App />
+		<AudioProvider>
+			<App />
+		</AudioProvider>
 	</QueryClientProvider>,
 );

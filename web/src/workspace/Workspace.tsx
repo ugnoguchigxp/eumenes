@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { EumenesClient } from "../../../client";
-import type { AudioStore } from "../domains/audio";
 import { ArtifactLauncher } from "../components/domains/artifact/ArtifactLauncher";
 import { ResizableWorkspace } from "../components/domains/artifact/ResizableWorkspace";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -34,14 +33,8 @@ const ConversationContextPanel = lazy(() =>
 	})),
 );
 
-export function Workspace({
-	client,
-	store,
-}: {
-	client: EumenesClient;
-	store: AudioStore;
-}) {
-	const state = useWorkspace({ client, store });
+export function Workspace({ client }: { client: EumenesClient }) {
+	const state = useWorkspace({ client });
 	const resources = usePanelResources(client, state);
 	const admission = useVideoAdmission(client).data?.state;
 	const videoBusy = admission === "active" || admission === "unconfirmed";
@@ -244,7 +237,6 @@ export function Workspace({
 			>
 				<ConversationPanel
 					client={client}
-					store={store}
 					state={state}
 					resources={resources}
 					chatHidden={chatHidden}

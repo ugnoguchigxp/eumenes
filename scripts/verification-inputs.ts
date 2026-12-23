@@ -10,7 +10,6 @@ const generated = new Set([
 	"test-results",
 	"playwright-report",
 	"spec/verification",
-	"packages/design-system/dist",
 ]);
 const sourceExtension =
 	/\.(?:[cm]?[jt]sx?|css|jsonc?|md|mdx|html|ya?ml|toml|py|sh|svg|png|jpe?g|webp|gif|woff2?|ttf|glb|wav|tgz)$/;

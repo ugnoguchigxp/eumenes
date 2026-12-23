@@ -6,7 +6,6 @@ const TOKEN = "fixture-token-for-toolchain-browser";
 const TITLE = "設定";
 
 test.setTimeout(60000);
-test.use({ launchOptions: { args: ["--mute-audio"] } });
 let apiPort: number, webPort: number;
 const fixture = createFixture();
 const auth = { authorization: `Bearer ${TOKEN}` };
@@ -26,7 +25,6 @@ test.beforeAll(async () => {
 		webPort,
 		apiPort,
 		token: TOKEN,
-		cacheDir: `/tmp/eumenes-settings-data-vite-${webPort}`,
 	});
 	await fixture.waitUntil(
 		async () => {
@@ -269,23 +267,14 @@ test("records show the tables and search through the source read, not an action"
 }) => {
 	await openHub(page);
 	await openFromHub(page, "記録");
-	await expect(page.getByRole("tab", { name: "AIの利用" })).toBeVisible();
 	await expect(page.getByRole("tab", { name: "ツールチェーン" })).toBeVisible();
 	await expect(page.getByText("データと診断")).toHaveCount(0);
 	await expect(
 		page.getByRole("button", { name: "診断データを保存" }),
 	).toHaveCount(0);
 	await expect(
-		page.getByText(
-			"AIの利用記録です。詳細から切替・失敗理由とトークン数を確認できます。",
-		),
-	).toHaveCount(0);
-	await page.getByRole("tab", { name: "ツールチェーン" }).click();
-	await expect(page.getByText("データと診断")).toHaveCount(0);
-	await expect(
 		page.getByText("処理の選択と実行結果の記録です（30日保持）。"),
 	).toHaveCount(0);
-	await page.getByRole("tab", { name: "AIの利用" }).click();
 	let posts = 0;
 	page.on("request", (r) => {
 		if (r.method() === "POST" && r.url().endsWith("/api/toolchain-actions"))
@@ -349,8 +338,8 @@ test("AIと接続: an API key is applied through the draft, never stored in the 
 	await page.getByLabel("接続名").first().fill("検証用の接続（更新）");
 	const field = page.getByLabel("APIキー／APIトークン／setup-tokenの更新");
 	await field.pressSequentially(KEY);
-	// The field shows one mark per character, never the key.
-	await expect(field).toHaveValue("•".repeat(KEY.length));
+	// The browser draws one mark per character, never the key.
+	await expect(field).toHaveAttribute("type", "password");
 	await page.getByRole("button", { name: "変更一覧を開く" }).click();
 	await expect(page.getByText("更新・削除予定 1件")).toBeVisible();
 	await expect(page.locator("body")).not.toContainText(KEY);

@@ -27,7 +27,10 @@ function reasonOf(error: unknown): CurationRejection | null {
 	}
 }
 
-export function createCuration(deps: CurationDeps) {
+export function createCuration(
+	deps: CurationDeps,
+	afterStateChange?: (db: Database) => void,
+) {
 	const evidence = createEvidence(deps);
 	const writer = createStateWriter(deps);
 	const state = createStateOps(deps, evidence, writer);
@@ -72,7 +75,7 @@ export function createCuration(deps: CurationDeps) {
 			input: { conversationId: string; items: readonly CurationItem[] },
 		): CurationResult[] {
 			if (!deps.ready()) throw new Error("memory_unavailable");
-			return input.items.map((item) => {
+			const results = input.items.map((item) => {
 				db.exec("SAVEPOINT memory_curation_item");
 				let result: CurationResult;
 				try {
@@ -96,6 +99,11 @@ export function createCuration(deps: CurationDeps) {
 				db.exec("RELEASE memory_curation_item");
 				return result;
 			});
+			if (
+				results.some((result) => result.status === "applied" && result.changed)
+			)
+				afterStateChange?.(db);
+			return results;
 		},
 	};
 }

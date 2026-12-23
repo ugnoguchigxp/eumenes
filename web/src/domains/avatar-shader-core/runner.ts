@@ -5,6 +5,7 @@ import {
 	type Camera,
 	type Color,
 	type Material,
+	type Matrix4,
 	type Object3D,
 	type Scene,
 	type Vector3,
@@ -36,12 +37,20 @@ export type OriginalMaterialState = Pick<
 
 type DressedMaterial = MeshStandardMaterial | MeshBasicMaterial;
 
+/** Where everything of a figure stands, bones too, and how much each mesh has of each of its shapes. */
+export type AvatarPose = ReadonlyMap<
+	Object3D,
+	{ matrix: Matrix4; shapes: readonly number[] }
+>;
+
 export type AvatarShaderContext = {
 	model: Object3D;
 	materials: ReadonlyMap<MeshStandardMaterial, OriginalMaterialState>;
 	/** The model and its props, and all their materials, lit or not: for a shader that dresses the whole. */
 	roots: readonly Object3D[];
 	everything: ReadonlyMap<DressedMaterial, OriginalMaterialState>;
+	/** As they stood when the shading was made: at rest. */
+	pose: AvatarPose;
 	moodUniforms: AvatarShaderMoodUniforms;
 	readLighting?: () => AvatarShaderLighting;
 };
@@ -172,9 +181,16 @@ export function createAvatarShading(
 	const materials = new Map<MeshStandardMaterial, OriginalMaterialState>();
 	const everything = new Map<DressedMaterial, OriginalMaterialState>();
 	const roots = [model, ...props];
+	const pose = new Map<Object3D, { matrix: Matrix4; shapes: number[] }>();
 	markFacePale(model);
-	for (const root of roots)
+	for (const root of roots) {
+		root.updateWorldMatrix(true, true);
 		root.traverse((mesh) => {
+			pose.set(mesh, {
+				matrix: mesh.matrixWorld.clone(),
+				shapes:
+					mesh instanceof Mesh ? [...(mesh.morphTargetInfluences ?? [])] : [],
+			});
 			if (!(mesh instanceof Mesh)) return;
 			for (const material of [mesh.material].flat()) {
 				const lit = material instanceof MeshStandardMaterial;
@@ -187,6 +203,7 @@ export function createAvatarShading(
 				if (lit && root === model) materials.set(material, original);
 			}
 		});
+	}
 
 	const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]));
 	const fallback = byId.get(DEFAULT_AVATAR_SHADER_ID) ?? plugins[0];
@@ -201,6 +218,7 @@ export function createAvatarShading(
 		materials,
 		roots,
 		everything,
+		pose,
 		moodUniforms,
 		readLighting,
 	};

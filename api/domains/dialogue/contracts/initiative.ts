@@ -36,7 +36,6 @@ export const initiativeRuleSchema = z.strictObject({
 	untilMs: ms.nullable(),
 	stopped: z.boolean(),
 });
-export type InitiativeRule = z.infer<typeof initiativeRuleSchema>;
 export const initiativeStateSchema = z.strictObject({
 	version: z.string(),
 	rules: z.array(initiativeRuleSchema),

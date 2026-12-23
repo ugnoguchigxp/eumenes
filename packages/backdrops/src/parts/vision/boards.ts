@@ -1,5 +1,6 @@
 import {
 	BufferGeometry,
+	GLSL3,
 	Float32BufferAttribute,
 	Mesh,
 	NoBlending,
@@ -20,7 +21,10 @@ void main() {
 }
 `;
 
-/** Pictures painted over the whole of a target by a fragment shader, all of the same uniforms. */
+/**
+ * Pictures painted over the whole of a target by a fragment shader, all of the same uniforms. One that
+ * does not write gl_FragColor has an output of its own.
+ */
 export function createBoards(
 	renderer: WebGLRenderer,
 	uniforms: Record<string, IUniform>,
@@ -40,6 +44,7 @@ export function createBoards(
 				uniforms,
 				vertexShader: vertex,
 				fragmentShader: body,
+				glslVersion: body.includes("gl_FragColor") ? null : GLSL3,
 				depthTest: false,
 				depthWrite: false,
 				blending: NoBlending,

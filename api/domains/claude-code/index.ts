@@ -21,16 +21,11 @@ import { drive, recover, recoverStopped, tryRecovery } from "./driver";
 import { createTaskPort } from "./task";
 import { goalTaskView } from "./goal-task";
 import {
-	authorityCurrent,
-	closeQuestion,
 	escalatePendingQuestion,
-	finish,
-	newId,
 	releaseGoalQuestionSlot,
 	requestStop,
 	view,
 	supervisedView,
-	workWorkspace,
 } from "./lifecycle";
 import { createProgressCache, type ProgressCache } from "./progress";
 import { pending, read, save, terminal } from "./repository";
@@ -39,6 +34,8 @@ import {
 	enqueueWorksDependency,
 	registerWorksDependencyJobs,
 } from "./works-dependency";
+import { authorityCurrent } from "./work-authority";
+import { closeQuestion, finish, newId, workWorkspace } from "./work-closing";
 
 export { migrations } from "./repository";
 export type { GoalTaskView } from "./goal-task";
@@ -50,13 +47,9 @@ export {
 	worksAdapterRef,
 	WorksSelectionRequired,
 	type WorksTarget,
-	type WorksDependencyApproval,
-	type WorksDependencyRequest,
 	type Runner,
 	type Host,
-	type ClaudeRunAuthorization,
-	type SupervisedAuthority,
-	type SupervisedView,
+	/** @public */ type ClaudeRunAuthorization,
 } from "./contracts";
 const log = getLogger("claude-code");
 
