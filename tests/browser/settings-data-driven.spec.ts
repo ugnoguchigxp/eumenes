@@ -341,7 +341,7 @@ test("AIと接続: an API key is applied through the draft, never stored in the 
 	// The browser draws one mark per character, never the key.
 	await expect(field).toHaveAttribute("type", "password");
 	await page.getByRole("button", { name: "変更一覧を開く" }).click();
-	await expect(page.getByText("更新・削除予定 1件")).toBeVisible();
+	await expect(page.getByText("更新予定 1件")).toBeVisible();
 	await expect(page.locator("body")).not.toContainText(KEY);
 	const applied = page.waitForResponse(
 		(response) =>
@@ -388,7 +388,7 @@ test("AIと接続: a connection added from the list form carries its key apart, 
 	).toBeEnabled();
 	await page.getByRole("button", { name: "変更一覧を開く" }).first().click();
 	await expect(page.getByText(`クラウドAPIを登録（${name}）`)).toBeVisible();
-	await expect(page.getByText("更新・削除予定 1件")).toBeVisible();
+	await expect(page.getByText("更新予定 1件")).toBeVisible();
 	await expect(page.locator("body")).not.toContainText(KEY);
 	const applied = page.waitForResponse(
 		(response) =>
@@ -426,15 +426,15 @@ test("AIと接続: a connection added from the list form carries its key apart, 
 		diagnostics.connections.find((c) => c.id === connectionId)
 			?.credentialAvailable,
 	).toBe(true);
-	// Delete it again: a confirmed row action staged in the draft, then applied.
+	// Delete it again: a confirmed row action, saved at once.
 	await page.getByRole("tab", { name: "AIと接続", exact: true }).click();
-	await page.getByRole("button", { name: `削除: ${name}` }).click();
+	await page
+		.getByRole("button", { name: `削除: ${name}`, exact: true })
+		.click();
 	await page.getByRole("button", { name: "実行する" }).click();
-	await page.getByRole("button", { name: "変更一覧を開く" }).first().click();
 	await expect(
-		page.getByRole("tabpanel").getByText("構成の変更"),
-	).toBeVisible();
-	await page.getByRole("button", { name: "設定の変更をすべて適用" }).click();
+		page.getByRole("button", { name: `削除: ${name}`, exact: true }),
+	).toHaveCount(0);
 	await expect
 		.poll(async () =>
 			(

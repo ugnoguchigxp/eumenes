@@ -1,9 +1,18 @@
 import { readFileSync } from "node:fs";
-import { SkinnedMesh, Vector3, type AnimationClip, type Object3D } from "three";
+import {
+	SkinnedMesh,
+	Vector3,
+	type AnimationClip,
+	type Camera,
+	type Object3D,
+	type Scene,
+	type WebGLRenderer,
+} from "three";
 import { expect, test, vi } from "bun:test";
 import { parseEmbeddedGlb } from "../../../components/domains/glb-scene";
 import { flightRig, maidInstance } from "../glb/flight-rig";
 import { createFlightStage } from "../glb/flight-stage";
+import { createProjectorStage } from "../glb/projector-stage";
 import {
 	SEAT_TARGET,
 	createVoyage,
@@ -145,12 +154,11 @@ test.each([jump.tunnel, jump.longest])(
 );
 
 test("the hands track the helm, then relax under the open hood independently of the speaking maid", async () => {
-	const [maid, seat, base] = await Promise.all([
+	const [maid, seat] = await Promise.all([
 		parseEmbeddedGlb(bytes("maid")),
 		parseEmbeddedGlb(bytes("cockpit")),
-		parseEmbeddedGlb(bytes("hologram-base")),
 	]);
-	const rig = flightRig(maid, seat, base);
+	const rig = flightRig(maid, seat);
 	const speaker = maidInstance(maid.scene);
 	const talk = createGlbMotion(speaker, maid.animations);
 	const jaw = (root: Object3D) =>
@@ -206,15 +214,17 @@ test("the hands track the helm, then relax under the open hood independently of 
 	talk.dispose();
 });
 
+const shaders = [
+	{
+		id: "standard",
+		label: "標準",
+		createSession: () => ({ activate() {}, deactivate() {} }),
+	},
+];
+
 test("switching away while props load cancels them and does not revive the old deck", async () => {
 	const maid = await parseEmbeddedGlb(bytes("maid"));
-	const stage = createFlightStage(maid, [
-		{
-			id: "standard",
-			label: "標準",
-			createSession: () => ({ activate() {}, deactivate() {} }),
-		},
-	]);
+	const stage = createFlightStage(maid, shaders);
 	const signals: AbortSignal[] = [];
 	const redraw = vi.fn();
 	const f = createVoyage().flight;
@@ -225,15 +235,15 @@ test("switching away while props load cancels them and does not revive the old d
 		);
 	});
 	try {
-		stage.setFlight(f, redraw);
-		stage.setFlight(f, redraw);
-		stage.setFlight(undefined, redraw);
+		stage.ask(f, redraw);
+		stage.ask(f, redraw);
+		stage.ask(undefined, redraw);
 		expect(signals).toHaveLength(2);
 		expect(signals.every((s) => s.aborted)).toBe(true);
-		stage.setFlight(f, redraw);
+		stage.ask(f, redraw);
 		await vi.waitFor(() => expect(stage.active).toBe(true));
 		expect(redraw).toHaveBeenCalledTimes(1);
-		stage.setFlight(undefined, redraw);
+		stage.ask(undefined, redraw);
 		expect(stage.active).toBe(false);
 	} finally {
 		stage.dispose();
@@ -241,35 +251,102 @@ test("switching away while props load cancels them and does not revive the old d
 	}
 });
 
-test.each([
+const figure = {
+	bottom: 0,
+	top: 1.6,
+	centerX: 0,
+	width: 0.63,
+	faceX: 0,
+	faceY: 1.45,
+};
+const views = [
 	[1280, 720, 0],
 	[1280, 720, -0.24],
 	[420, 820, 0],
-])("the projector follows the soles in a %s x %s view with x=%s", (w, h, x) => {
-	const figure = {
-		bottom: 0,
-		top: 1.6,
-		centerX: 0,
-		width: 0.63,
-		faceX: 0,
-		faceY: 1.45,
-	};
-	const frame = projectionFrame({ x: x!, y: 0, zoom: 1 }, w! / h!, figure);
-	const horizontal = 0.5 - frame.x / frame.width,
-		feet = 0.5 + frame.y / frame.height;
-	const { camera, eye, seat, pad } = solveBridge({
-		width: w!,
-		height: h!,
-		horizontal,
-		feet,
-		span: frame.height,
-	});
-	const shown = (at: { x: number; z: number }, height: number) =>
-		project(camera, [at.x, height - eye, at.z])!;
-	const light = shown(pad!, (PROJECTOR.light / PROJECTOR.radius) * pad!.radius);
-	expect((light.x / camera.aspect + 1) / 2).toBeCloseTo(horizontal, 5);
-	expect((1 - light.y) / 2).toBeCloseTo(feet, 5);
-	const pilot = shown(seat, SEAT_TARGET.height);
-	expect(pilot.y).toBeLessThan(-0.6);
-	expect(pilot.x * light.x).toBeLessThan(0);
+] as const;
+
+test.each(views)(
+	"without a ship the projector alone is fetched, and its light shows at the soles in a %s x %s view with x=%s",
+	async (w, h, x) => {
+		const asked: string[] = [];
+		vi.stubGlobal("fetch", async (url: string) => {
+			asked.push(url);
+			return new Response(bytes("hologram-base"));
+		});
+		const stage = createProjectorStage(shaders);
+		try {
+			await stage.ask({ clock: 0 }, () => {});
+			expect(asked).toEqual(["/avatars/hologram-base.glb"]);
+			expect(stage.active).toBe(true);
+			const frame = projectionFrame({ x, y: 0, zoom: 1 }, w / h, figure, false);
+			let origin: Vector3 | undefined;
+			const renderer = {
+				render(scene: Scene, camera: Camera) {
+					scene.updateMatrixWorld(true);
+					camera.updateMatrixWorld(true);
+					origin = scene
+						.getObjectByName("ProjectionOrigin")!
+						.getWorldPosition(new Vector3())
+						.project(camera);
+				},
+				clearDepth: vi.fn(),
+			} as unknown as WebGLRenderer;
+			stage.draw(renderer, { figure, frame }, "hologram", 0);
+			expect(renderer.clearDepth).toHaveBeenCalledOnce();
+			expect(origin!.x).toBeCloseTo((-2 * frame.x) / frame.width, 5);
+			expect(origin!.x).toBeCloseTo(2 * x, 5);
+			expect(origin!.y).toBeCloseTo((-2 * frame.y) / frame.height, 5);
+			// There is room for all of it under the figure.
+			expect(origin!.y).toBeGreaterThan(-0.8);
+			await stage.ask(undefined, () => {});
+			expect(stage.active).toBe(false);
+		} finally {
+			stage.dispose();
+			vi.unstubAllGlobals();
+		}
+	},
+);
+
+test("a projector that cannot be had is asked for once, and the figure is told", async () => {
+	const fetched = vi.fn(async () => new Response(null, { status: 404 }));
+	vi.stubGlobal("fetch", fetched);
+	const stage = createProjectorStage(shaders);
+	const redraw = vi.fn();
+	try {
+		await stage.ask({ clock: 0 }, redraw);
+		await stage.ask({ clock: 1 }, redraw);
+		expect([stage.active, stage.missing]).toEqual([false, true]);
+		expect(fetched).toHaveBeenCalledOnce();
+		expect(redraw).toHaveBeenCalledOnce();
+	} finally {
+		stage.dispose();
+		vi.unstubAllGlobals();
+	}
 });
+
+test.each(views)(
+	"the projector follows the soles in a %s x %s view with x=%s",
+	(w, h, x) => {
+		const frame = projectionFrame({ x: x!, y: 0, zoom: 1 }, w! / h!, figure);
+		const horizontal = 0.5 - frame.x / frame.width,
+			feet = 0.5 + frame.y / frame.height;
+		const { camera, eye, seat, pad } = solveBridge({
+			width: w!,
+			height: h!,
+			horizontal,
+			feet,
+			span: frame.height,
+		});
+		const shown = (at: { x: number; z: number }, height: number) =>
+			project(camera, [at.x, height - eye, at.z])!;
+		const light = shown(
+			pad!,
+			(PROJECTOR.light / PROJECTOR.radius) * pad!.radius,
+		);
+		expect((light.x / camera.aspect + 1) / 2).toBeCloseTo(horizontal, 5);
+		expect((1 - light.y) / 2).toBeCloseTo(feet, 5);
+		const pilot = shown(seat, SEAT_TARGET.height);
+		expect(pilot.y).toBeLessThan(-0.6);
+		expect(pilot.x * light.x).toBeLessThan(0);
+	},
+);

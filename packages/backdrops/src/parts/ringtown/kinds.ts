@@ -43,6 +43,9 @@ export const districts = [
 	"engine",
 	"farm",
 	"water",
+	"aquaria",
+	"waterwall",
+	"woods",
 ] as const;
 export type District = (typeof districts)[number];
 
@@ -75,7 +78,36 @@ export const ceilings: Readonly<Record<District, number>> = {
 	engine: 23,
 	farm: 12,
 	water: 19.5,
+	aquaria: 8.4,
+	waterwall: 6.4,
+	woods: 18,
 };
+/** The glass in them: metres from its middle to its sides, and how far its middle lies towards the open side. */
+export const skylights: Readonly<
+	Record<District, { half: number; aside: number }>
+> = {
+	lift: { half: 8.4, aside: 0 },
+	view: { half: 6.4, aside: 0 },
+	homes: { half: 16, aside: 0 },
+	shops: { half: 4.7, aside: 0 },
+	clinic: { half: 1.6, aside: 0 },
+	works: { half: 8, aside: 0 },
+	engine: { half: 8, aside: 0 },
+	farm: { half: 7, aside: 0 },
+	water: { half: 9, aside: 8 },
+	aquaria: { half: 2.4, aside: 0 },
+	waterwall: { half: 2, aside: 0 },
+	woods: { half: 7, aside: 0 },
+};
+/** The share of the ring's lamplight there is in a district: where the light comes out of the water it is dim. */
+export const dims: Readonly<Partial<Record<District, number>>> = {
+	aquaria: 0.4,
+	waterwall: 0.5,
+};
+/** Metres from the middle to the glass of the fishes' tanks, from there to their backs, up to their ground and to where they end. */
+export const TANK = { glass: 5.1, deep: 4.9, low: 0.8, high: 7.3 } as const;
+/** Metres along the way from one tank to the next. */
+export const TANKS = 12;
 export const sections: Readonly<Record<District, Section>> = {
 	lift: hall("lift", 13, ceilings.lift),
 	view: hall("view", 6.2, ceilings.view),
@@ -86,6 +118,9 @@ export const sections: Readonly<Record<District, Section>> = {
 	engine: hall("engine", 13, ceilings.engine),
 	farm: hall("farm", 12, ceilings.farm),
 	water: hall("water", 5.2, ceilings.water, 27),
+	aquaria: hall("aquaria", 5, ceilings.aquaria),
+	waterwall: hall("waterwall", 3.6, ceilings.waterwall),
+	woods: hall("woods", 13, ceilings.woods),
 };
 /** Each district's own colour: its lines, the edge of its gates, and its light in the ring overhead. */
 export const accents: Readonly<Record<District, Tint>> = {
@@ -98,6 +133,9 @@ export const accents: Readonly<Record<District, Tint>> = {
 	engine: [0.78, 0.46, 0.24],
 	farm: [0.5, 0.68, 0.38],
 	water: [0.36, 0.62, 0.76],
+	aquaria: [0.42, 0.56, 0.62],
+	waterwall: [0.5, 0.64, 0.64],
+	woods: [0.52, 0.62, 0.36],
 };
 
 /** What this town's boxes are besides the city's `Kind`: numbers from 20 on. */
@@ -117,26 +155,84 @@ export const Kind = {
 	crop: 25,
 	/** A screen as large as a wall: the whole ring and its port, as a buoy beside them sees them now. */
 	screen: 26,
+	/** Plants in a row, seen from the side, on a card as thin as paper: its flag says which (`Plant`). */
+	plant: 27,
+	/** The skin of a tank: sheets of steel, welded and riveted. */
+	vessel: 28,
+	/** What a tank of fish is closed by behind and below, seen through its water. */
+	tank: 29,
+	/** Air rising through water in a column. */
+	bubbles: 30,
+	/** A thick sheet of water in a wall, lit from behind. */
+	cell: 31,
 } as const;
+/** What grows on a card. */
+export const Plant = {
+	lettuce: 1,
+	grain: 2,
+	beet: 3,
+	tomato: 4,
+	bean: 5,
+	fern: 6,
+	weed: 7,
+} as const;
+/** A wall's flag: the front of a home, in battens, tiles or plaster. */
+export const CLAD = 3;
+/** The width of the widest of those screens to its height. */
+export const ASPECT = 2.8;
+/** Clear glass's flag: a lift's, that stands free among lamps and shows them; it has a frame of its own. */
+export const LIFT = 2;
 /** A lamp's flag: it belongs to the ceiling's, and goes with the time of day. */
 export const HOUSE = 2;
 
 export type Area = Stretch<District>;
+/** Metres from the middle to where the rooms of an area end on a side; there the decks begin. */
+export function roomsTo(
+	{ district, open }: Pick<Area, "district" | "open">,
+	side: Side,
+) {
+	switch (district) {
+		case "lift":
+			return 14.4;
+		case "view":
+			return 9;
+		case "homes":
+			return 24.4;
+		case "shops":
+			return 9.2;
+		case "clinic":
+			return 7.4;
+		case "water":
+			return side === open ? 29 : 9.4;
+		case "engine":
+			return 16.4;
+		case "aquaria":
+			return 11.4;
+		case "waterwall":
+			return 6;
+		default:
+			return 15.2;
+	}
+}
 export type RingRoad = Road<District> & { forget(before: number): void };
 
-/** The areas between two lifts: one may look out of every fourth or so, and none comes twice running. */
-function roundOf(random: () => number): District[] {
-	const rest: District[] = [
-		"homes",
-		"homes",
-		"shops",
-		"shops",
-		"clinic",
-		"works",
-		"engine",
-		"farm",
-		"water",
-	];
+/** What lies between two lifts besides the views, whichever round it is, and what only every other round has. */
+const always: readonly District[] = [
+	"homes",
+	"shops",
+	"works",
+	"farm",
+	"water",
+	"aquaria",
+	"woods",
+];
+const turns: readonly (readonly District[])[] = [
+	["clinic", "engine"],
+	["waterwall", "homes"],
+];
+/** The areas from the `index`th lift to the next: one may look out of every fourth or so, and none comes twice running. */
+function roundOf(random: () => number, index: number): District[] {
+	const rest = [...always, ...turns[index % turns.length]!];
 	for (;;) {
 		for (let i = rest.length - 1; i > 0; i--) {
 			const j = Math.floor(random() * (i + 1));
@@ -154,7 +250,7 @@ function roundOf(random: () => number): District[] {
  */
 export function createRingRoad(seed: number, only?: District): RingRoad {
 	const random = randomOf(seed, 131);
-	const areas = Array.from({ length: LIFTS }, () => roundOf(random))
+	const areas = Array.from({ length: LIFTS }, (_, i) => roundOf(random, i))
 		.flat()
 		.map((district) => {
 			const side: Side = random() < 0.5 ? 1 : -1;

@@ -26,6 +26,7 @@ const agenda = await assignmentAgenda({
 		return {
 			work: report,
 			checks: [{ scope: "テスト", status: "not_run" }],
+			requiredChecks: [],
 			remaining: [],
 			decisions: [],
 			review: null,
@@ -33,6 +34,7 @@ const agenda = await assignmentAgenda({
 	},
 	harness: {
 		timers: true,
+		readsImages: true,
 		terminals: (store) =>
 			createTerminals({
 				store,

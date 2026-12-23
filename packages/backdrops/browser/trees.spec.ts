@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evidencePath } from "./evidence";
+import { fileAt, workers } from "./files";
 import type {} from "./trees.fixture";
 
 /** Models by their place in ../src/parts/trees/species.ts. */
@@ -12,6 +13,19 @@ const CEDAR = 3;
 const CHERRY = 6;
 const PINE = 7;
 const ROADSIDE_CHERRY = 15;
+/** One of each kind of leaf. */
+const EACH = {
+	oak: OAK,
+	keyaki: 1,
+	cedar: CEDAR,
+	hinoki: 4,
+	cherry: CHERRY,
+	pine: PINE,
+	maple: 9,
+	birch: 11,
+	ginkgo: 13,
+	larch: 14,
+};
 const [SPRING, SUMMER, WINTER] = [0.4, 1.5, 3.5];
 /** What the walker goes in a second, and in a picture. */
 const SECOND = 0.98;
@@ -33,29 +47,41 @@ test.use({
 });
 
 let page: Page;
+let directory: string;
 test.beforeAll(async ({ browser }) => {
 	page = await browser.newPage();
-	const directory = mkdtempSync(join(tmpdir(), "eumenes-trees-"));
-	try {
-		execFileSync(
-			"bun",
-			[
-				"build",
-				join(import.meta.dirname, "trees.fixture.ts"),
-				"--target=browser",
-				"--format=iife",
-				`--outfile=${join(directory, "trees.js")}`,
-			],
-			{ stdio: "pipe" },
+	directory = mkdtempSync(join(tmpdir(), "eumenes-trees-"));
+	execFileSync(
+		"bun",
+		[
+			"build",
+			join(import.meta.dirname, "trees.fixture.ts"),
+			...workers,
+			"--target=browser",
+			"--entry-naming=[name].[ext]",
+			`--outdir=${directory}`,
+		],
+		{ stdio: "pipe" },
+	);
+	await page.route("http://127.0.0.1/**", (route) => {
+		const { pathname } = new URL(route.request().url());
+		if (pathname === "/trees.fixture.js")
+			return route.fulfill({ path: join(directory, pathname) });
+		return route.fulfill(
+			fileAt(directory, pathname) ?? {
+				contentType: "text/html",
+				body: '<body></body><script type="module" src="/trees.fixture.js"></script>',
+			},
 		);
-		await page.setContent("<body></body>");
-		await page.addScriptTag({ path: join(directory, "trees.js") });
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
+	});
+	await page.goto("http://127.0.0.1/");
+	await page.waitForFunction(() => "trees" in window);
 	await page.evaluate(() => window.trees.start([1920, 1080]));
 });
-test.afterAll(() => page.close());
+test.afterAll(async () => {
+	await page.close();
+	rmSync(directory, { recursive: true, force: true });
+});
 
 const one = (model: number) => [model, 0, 0, 0, 1, 0, 7, 1];
 /** Along the road, `far` metres before a tree that stands 4 m beside it. */
@@ -101,14 +127,14 @@ async function mostChange(
 }
 
 test("a tree in leaf hardly changes by itself as one walks past: nothing grows", async () => {
-	for (const [model, season, to] of [
-		[OAK, SUMMER, 2],
-		[CEDAR, SUMMER, 2],
-		[PINE, SUMMER, 2],
-		// (Nearer, its sprigs become solid: see below.)
-		[CHERRY, SPRING, 14],
+	for (const [model, season] of [
+		[OAK, SUMMER],
+		[CEDAR, SUMMER],
+		[PINE, SUMMER],
+		[CHERRY, SPRING],
 	] as const) {
-		const most = await mostChange(model, season, SECOND, 44, to, 1.5);
+		// (Nearer, its sprigs become solid: see below.)
+		const most = await mostChange(model, season, SECOND, 44, 18, 1.5);
 		console.log(model, most);
 		expect.soft(most.pixels, `${model}`).toBeLessThan(0.01);
 		expect.soft(most.mass, `${model}`).toBeLessThan(0.3);
@@ -211,6 +237,60 @@ const under = (x: number, season: number) => ({
 	season,
 });
 
+test("near every kind of tree its sprigs become solid leaf by leaf, and leave no hole", async () => {
+	const directory = evidencePath("avatar-tree-leaves-2026-12-23");
+	mkdirSync(directory, { recursive: true });
+	for (const [name, model] of Object.entries(EACH)) {
+		const states = [11, 7, 4].map((far) => ({
+			eye: at(far).eye,
+			to: [0, 5, 0] as [number, number, number],
+			trees: one(model),
+			season: SUMMER,
+		}));
+		const seen = await page.evaluate(
+			({ states, step }) =>
+				states.map((state) => {
+					const [x, y, z] = state.eye;
+					// (Seen from so high no branch is near, while all else is as it is from below.)
+					const flat = {
+						...state,
+						chosenFrom: [x, 1000, z] as [number, number, number],
+					};
+					return {
+						change: window.trees.change(state, {
+							chosenFrom: [x - step, y, z],
+						}),
+						more:
+							window.trees.shot(state).triangles -
+							window.trees.shot(flat).triangles,
+						solid: window.trees.covered(state),
+						flat: window.trees.together(flat, state),
+					};
+				}),
+			{ states, step: PICTURE },
+		);
+		console.log(name, JSON.stringify(seen));
+		for (const { change, solid, flat } of seen) {
+			expect.soft(change.pixels, name).toBeLessThan(0.02);
+			expect.soft(change.mass, name).toBeLessThan(0.2);
+			expect.soft(solid, name).toBeGreaterThan(flat.covered - 0.03);
+			expect.soft(solid, name).toBeLessThan(flat.covered + 0.05);
+			// (Of a pine whose sprigs stand but a third of their height too low it is 0.84.)
+			expect.soft(flat.alike, name).toBeGreaterThan(0.87);
+		}
+		expect(seen.at(-1)!.more, name).toBeGreaterThan(10_000);
+		const { url, error } = await page.evaluate(
+			(state) => window.trees.shot(state),
+			states.at(-1)!,
+		);
+		expect(error).toBe(0);
+		writeFileSync(
+			join(directory, `built-${name}.png`),
+			Buffer.from(url.split(",")[1]!, "base64"),
+		);
+	}
+});
+
 test("under the cherries sprigs become solid flower by flower, with nothing lost or grown", async () => {
 	for (const season of [SPRING, SUMMER])
 		for (const [step, pixels, mass] of [
@@ -280,6 +360,18 @@ test("under the cherries no more is drawn than keeps to 24 pictures a second", a
 					Buffer.from(url.split(",")[1]!, "base64"),
 				);
 		}
+});
+
+test("sprigs that are not seen for a minute leave the graphics card, and come back the same", async () => {
+	const { before, near, rested, back, differ } = await page.evaluate(
+		(state) => window.trees.rest(state, 24 * 61),
+		under(0, SUMMER),
+	);
+	console.log({ before, near, rested, back, differ });
+	expect(near).toBeGreaterThan(before + 20);
+	expect(rested).toBe(before);
+	expect(back).toBe(near);
+	expect(differ).toBe(0);
 });
 
 test("nothing of the trees stays on the graphics card once they are left", async () => {

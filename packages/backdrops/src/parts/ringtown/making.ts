@@ -15,7 +15,7 @@ import {
 	type Draft,
 } from "./frame";
 import { aside } from "./falling";
-import { Kind, accents, ceilings } from "./kinds";
+import { Kind, Plant, accents, ceilings, skylights } from "./kinds";
 
 const cases: readonly Tint[] = [
 	[0.36, 0.47, 0.5],
@@ -99,8 +99,7 @@ function arm(d: Draft, s: number, u: number, towards: Side, roll: number) {
 export const works: Builder = (d, area, from, to) => {
 	const high = ceilings.works;
 	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 15, 0, tones.day);
-	d.box(mid, 0, high - 0.5, [long, 0.4, 0.5], Kind.metal, tones.grey);
+	ceiling(d, from, to, high, 15, skylights.works, tones.day);
 	for (const side of sides) {
 		wall(d, area, from, to, side * 13, high, { rail: false });
 		railing(d, area, from, to, side * 3.6, 0, accents.works);
@@ -284,7 +283,7 @@ export const works: Builder = (d, area, from, to) => {
 export const engine: Builder = (d, area, from, to) => {
 	const high = ceilings.engine;
 	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 16, 0, [0.95, 0.84, 0.66]);
+	ceiling(d, from, to, high, 16, skylights.engine, [0.95, 0.84, 0.66]);
 	const pipes: readonly (readonly [number, number, number, Tint])[] = [
 		[4.5, 0.2, 0.7, tones.pale],
 		[5.3, 0.15, 0.5, tones.orange],
@@ -385,22 +384,20 @@ export const engine: Builder = (d, area, from, to) => {
 	});
 };
 
-/** What grows on the shelves: its colour, how high it stands, and whether it hangs heavy with fruit. */
-const crops: readonly { leaf: Tint; high: number; fruit?: Tint }[] = [
-	{ leaf: [0.34, 0.47, 0.22], high: 0.42 },
-	{ leaf: [0.5, 0.52, 0.27], high: 0.8 },
-	{ leaf: [0.36, 0.26, 0.29], high: 0.4 },
-	{ leaf: [0.27, 0.4, 0.26], high: 0.72, fruit: [0.68, 0.27, 0.2] },
-	{ leaf: [0.33, 0.45, 0.3], high: 0.55, fruit: [0.72, 0.56, 0.26] },
+/** What grows on the shelves: its colour, how high it stands, and what it is. */
+const crops: readonly { leaf: Tint; high: number; plant: number }[] = [
+	{ leaf: [0.36, 0.47, 0.22], high: 0.36, plant: Plant.lettuce },
+	{ leaf: [0.44, 0.48, 0.24], high: 0.92, plant: Plant.grain },
+	{ leaf: [0.35, 0.29, 0.25], high: 0.38, plant: Plant.beet },
+	{ leaf: [0.27, 0.4, 0.23], high: 1.08, plant: Plant.tomato },
+	{ leaf: [0.32, 0.44, 0.25], high: 0.94, plant: Plant.bean },
 ];
 /** The farm: shelves six high on both sides, a pale rose light under each. */
 export const farm: Builder = (d, area, from, to) => {
 	const high = ceilings.farm;
 	const [mid, long] = [(from + to) / 2, to - from];
 	const grow: Tint = [0.88, 0.7, 0.82];
-	ceiling(d, from, to, high, 14, 0, tones.day);
-	d.box(mid, 0, high - 0.7, [long, 0.5, 1.4], Kind.metal, tones.grey);
-	d.box(mid, 0, high - 0.76, [long, 0.08, 0.5], Kind.lamp, tones.day, house);
+	ceiling(d, from, to, high, 14, skylights.farm, tones.day);
 	for (const side of sides) {
 		wall(d, area, from, to, side * 12, high, { rail: false });
 		d.box(mid, side * 2.5, high - 2, [long, 0.3, 0.3], Kind.pipe, tones.pale);
@@ -430,15 +427,37 @@ export const farm: Builder = (d, area, from, to) => {
 						);
 				for (let k = 0; k < 6; k++) {
 					const y = 0.35 + k * 1.45;
-					d.box(s, side * u, y, [7, 0.14, 1.4], Kind.metal, tones.white);
+					// Its trough, with a lip, and in it row behind row; between them one sees only green.
+					d.box(s, side * u, y, [7, 0.1, 1.4], Kind.metal, tones.white);
 					d.box(
 						s,
-						side * u,
-						y + 0.12,
-						[6.8, crop.high, 1.34],
-						Kind.crop,
-						crop.leaf,
+						side * (u - 0.68),
+						y - 0.03,
+						[7, 0.2, 0.05],
+						Kind.metal,
+						tones.pale,
 					);
+					d.box(
+						s,
+						side * (u + 0.12),
+						y + 0.08,
+						[6.8, crop.high * 0.5, 1.06],
+						Kind.crop,
+						scale(crop.leaf, 0.7),
+					);
+					for (const off of row ? [-0.5] : [-0.56, -0.2])
+						d.box(
+							s,
+							side * (u + off),
+							y + 0.09,
+							[6.8, crop.high, 0.02],
+							Kind.plant,
+							crop.leaf,
+							{
+								flag: crop.plant,
+								seed: (hash(at, side, row, k, off * 10) % 89) + 1,
+							},
+						);
 					d.box(
 						s,
 						side * (u - 0.35),
@@ -448,16 +467,25 @@ export const farm: Builder = (d, area, from, to) => {
 						grow,
 					);
 					if (row) continue;
-					if (crop.fruit)
-						for (let j = 0; j < 7; j++)
-							d.round(
-								s - 3 + j + r() * 0.5,
-								side * (u - 0.66),
-								y + 0.2 + r() * 0.4,
-								[0.13, 0.13, 0.13],
-								Kind.metal,
-								crop.fruit,
-							);
+					// What it drinks from, and its label.
+					d.box(
+						s,
+						side * (u - 0.6),
+						y + 0.11,
+						[7, 0.035, 0.035],
+						Kind.metal,
+						tones.dark,
+					);
+					if (k < 3)
+						d.box(
+							s - 2.9 + 0.4 * r(),
+							side * (u - 0.72),
+							y - 0.04,
+							[0.5, 0.2, 0.03],
+							Kind.sign,
+							accents.farm,
+							{ sign: Sign.mark },
+						);
 					d.glow(side, s - 3.4, s + 3.4, y + 0.7, y + 1.4, grow, 0.42);
 				}
 			}
@@ -486,14 +514,134 @@ export const farm: Builder = (d, area, from, to) => {
 	});
 };
 
+/** One of the lake's tanks, `u` from the middle: courses of steel on a ring of feet, its ladder in a cage, its gauge, its number, and the pipes that lead into it. */
+function tankAt(d: Draft, s: number, u: number, side: Side) {
+	const front = (metres: number) => u - side * (4.7 + metres);
+	d.round(s, u, 0.9, [9.4, 9.7, 9.4], Kind.vessel, tones.pale);
+	for (const [h, high, wide, tint] of [
+		[0.3, 0.6, 10, tones.grey],
+		[8.35, 0.9, 9.46, tones.blue],
+		[10.6, 0.3, 9.8, tones.grey],
+		[10.9, 0.5, 8.2, tones.hull],
+		[11.4, 0.4, 5, tones.hull],
+	] as const)
+		d.round(s, u, h, [wide, high, wide], Kind.vessel, tint);
+	// The ladder: two strings, its rungs, and hoops round it.
+	const ladder = s - 1.3;
+	for (const x of [-0.24, 0.24])
+		d.box(
+			ladder + x,
+			front(0.2),
+			0.5,
+			[0.05, 11, 0.05],
+			Kind.metal,
+			tones.dark,
+		);
+	for (let h = 0.8; h < 11; h += 0.36)
+		d.box(ladder, front(0.2), h, [0.48, 0.035, 0.035], Kind.metal, tones.dark);
+	for (let h = 2.9; h < 11.5; h += 1.1) {
+		for (const x of [-0.4, 0.4])
+			d.box(
+				ladder + x,
+				front(0.5),
+				h,
+				[0.035, 0.05, 0.72],
+				Kind.metal,
+				tones.orange,
+			);
+		d.box(
+			ladder,
+			front(0.86),
+			h,
+			[0.82, 0.05, 0.035],
+			Kind.metal,
+			tones.orange,
+		);
+	}
+	for (const x of [-0.4, 0, 0.4])
+		d.box(
+			ladder + x,
+			front(0.86),
+			2.9,
+			[0.03, 8.3, 0.03],
+			Kind.metal,
+			tones.orange,
+		);
+	// How full it is: a glass beside it, with marks.
+	const gauge = s + 1.2;
+	d.box(gauge, front(0.12), 1.6, [0.5, 6.2, 0.08], Kind.metal, tones.dark);
+	d.round(
+		gauge,
+		front(0.26),
+		1.8,
+		[0.16, 5.8, 0.16],
+		Kind.lamp,
+		scale(accents.water, 0.42),
+	);
+	d.round(
+		gauge,
+		front(0.26),
+		1.8,
+		[0.18, 3.1 + (hash(s) % 20) / 10, 0.18],
+		Kind.lamp,
+		scale(accents.water, 1.05),
+	);
+	for (let h = 0; h <= 10; h++)
+		d.box(
+			gauge + 0.2,
+			front(0.18),
+			1.8 + h * 0.58,
+			[h % 5 ? 0.1 : 0.2, 0.03, 0.03],
+			Kind.metal,
+			tones.white,
+		);
+	d.box(s, front(0.3), 5.2, [1.5, 1.7, 0.1], Kind.sign, accents.water, {
+		sign: Sign.mark,
+	});
+	// In at its foot by two pipes with their flanges and valves, that come up out of the lake.
+	for (const [x, tint] of [
+		[-3.1, tones.blue],
+		[2.9, tones.orange],
+	] as const) {
+		const [pipe, h] = [s + x, 1.5];
+		d.box(pipe, front(1), h, [0.62, 0.62, 5.4], Kind.pipe, tint);
+		for (const m of [-0.9, 0.5, 1.9, 3.6])
+			d.box(
+				pipe,
+				front(m),
+				h - 0.12,
+				[0.86, 0.86, 0.13],
+				Kind.vessel,
+				tones.hull,
+			);
+		d.round(
+			pipe,
+			front(1.2),
+			h + 0.6,
+			[0.12, 0.6, 0.12],
+			Kind.metal,
+			tones.dark,
+		);
+		d.round(
+			pipe,
+			front(1.2),
+			h + 1.16,
+			[0.9, 0.09, 0.9],
+			Kind.metal,
+			tones.orange,
+		);
+		d.round(pipe, front(3.4), 0, [0.62, h + 0.6, 0.62], Kind.pipe, tint);
+	}
+}
+
 /** The water works: pipes of green water that breathe for the ring, and over the rail its lake, with tanks and falls that do not fall straight. */
 export const water: Builder = (d, area, from, to) => {
 	const { open } = area;
 	const closed = -open as Side;
 	const high = ceilings.water;
 	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 20, 0, tones.day, open * 11);
-	for (const u of [12, 19])
+	ceiling(d, from, to, high, 23, skylights.water, tones.day, open);
+	for (const u of [22, 26])
 		d.box(
 			mid,
 			open * u,
@@ -528,7 +676,7 @@ export const water: Builder = (d, area, from, to) => {
 			return;
 		}
 		const tint = scale(
-			[0.34, 0.56, 0.38],
+			[0.37, 0.5, 0.4],
 			0.75 + 0.3 * ((hash(i, 3) % 100) / 100),
 		);
 		d.round(s, u, 0.7, [1.1, 6.2, 1.1], Kind.algae, tint);
@@ -547,8 +695,7 @@ export const water: Builder = (d, area, from, to) => {
 	each(area, from, to, 24, (at, i) => {
 		const tank = open * 21;
 		const s = at + 13;
-		d.round(s, tank, 0, [9.4, 10.6, 9.4], Kind.metal, tones.pale);
-		d.round(s, tank, 10.6, [9.8, 0.6, 9.8], Kind.metal, tones.grey);
+		tankAt(d, s, tank, open);
 		for (const h of [3.4, 7])
 			d.round(
 				s,

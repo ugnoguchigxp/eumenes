@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { AvatarStage } from "./AvatarStage";
+import type { Projection } from "./themeShading";
 import { readAssistantMouth } from "../../../domains/audio";
 import {
 	defaultFlightChoice,
@@ -73,7 +74,8 @@ async function ribbonFixture(reduced = false) {
 		resize: vi.fn(),
 		dispose: vi.fn(),
 		render: vi.fn(),
-		setHologram: vi.fn<(on: boolean, redraw: () => void) => void>(),
+		setProjection:
+			vi.fn<(projection: Projection, redraw: () => void) => void>(),
 	};
 	const layer = {
 		resize: vi.fn(),
@@ -576,9 +578,9 @@ test.each(sceneries)(
 		expect(still.asked()).toBe(0);
 		await still.blink();
 		expect(stillScene.render).toHaveBeenCalledTimes(once);
-		// The still figure stays as drawn, but for turning into the hologram under the sea.
+		// The still figure stays as drawn, but for turning into the hologram of the sea and the ship.
 		expect(still.model.render).toHaveBeenCalledTimes(
-			choice === "submarine" ? 2 : 1,
+			choice === "submarine" || choice === "space" ? 2 : 1,
 		);
 	},
 );
@@ -978,21 +980,3 @@ test("the flight's options choose its time and country, and the saved choice rea
 	expect(aerial.dispose).toHaveBeenCalledTimes(1);
 	expect(screen.queryByRole("group", { name: "飛行の設定" })).toBeNull();
 });
-
-test.each([false, true])(
-	"under the sea alone the figure is a hologram, and the saved shading stays as it was (reduced motion: %s)",
-	async (reduced) => {
-		const { model, element, step } = await ribbonFixture(reduced);
-		const view = render(element("train"));
-		await waitFor(() => expect(model.render).toHaveBeenCalled());
-		const last = () => model.setHologram.mock.lastCall?.[0];
-		expect(last()).toBe(false);
-		view.rerender(element("submarine"));
-		await step();
-		expect(last()).toBe(true);
-		expect(model.render.mock.lastCall?.[4]).toEqual({ zoom: 1, x: 0, y: 0 });
-		view.rerender(element("flight"));
-		await step();
-		expect(last()).toBe(false);
-	},
-);

@@ -23,6 +23,7 @@ import type {
 } from "eumenes-agency/agenda/runtime";
 import type { HostResult } from "eumenes-memory-host";
 import type { IndexedNote, MarkdownService } from "../../domains/markdown";
+import type { AgendaGoalTicket } from "../../domains/dialogue/contracts/agency-always-on";
 export type AgencySettings = Settings["agency"];
 export type HostPersona = Pick<
 	Settings["general"],
@@ -96,6 +97,7 @@ export type NoteDocumentPort = {
 
 /** Optional per-host inquiry. It cannot register goals, speak or open research tickets. */
 export type CuriosityDrive = {
+	goalWaitingInTransaction?(db: Database, goal: AgendaGoalTicket): boolean;
 	findingInTransaction?(
 		db: Database,
 		conversationId: string,
@@ -145,7 +147,6 @@ export type AgencyHostDeps = {
 		| "cancelQueuedInTransaction"
 	>;
 	curiosity?: CuriosityDrive;
-	createCuriosity?: (host: AgencyHostDeps) => CuriosityDrive | undefined;
 	cancelDiscoveryNote?: (
 		db: import("bun:sqlite").Database,
 		operationId: string,

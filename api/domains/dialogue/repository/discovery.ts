@@ -1,5 +1,9 @@
 import { agencyRecords, agencyWorks } from "./agency";
-import { isAgendaSnapshot } from "../contracts/agency-always-on";
+import {
+	isAgendaSnapshot,
+	waitingGoalItems,
+	type AgendaGoalTicket,
+} from "../contracts/agency-always-on";
 import type { Database } from "bun:sqlite";
 import type { Interest } from "eumenes-agency/agenda";
 import type {
@@ -464,15 +468,23 @@ export function forgetDiscoveryInTransaction(
 
 /** Includes scopes that no browser has selected since boot. A missing or
  * incompatible checkpoint is not permission to do optional work. */
-export function discoveryAttention(db: Database, now: number) {
+export function discoveryAttention(
+	db: Database,
+	now: number,
+	goalWaiting?: (goal: AgendaGoalTicket) => boolean,
+) {
 	if (agencyWorks(db).length) return "promised";
 	for (const { snapshot } of agencyRecords(db)) {
 		if (!isAgendaSnapshot(snapshot)) return "unknown";
 		if ((snapshot.agent.quiet.allUntil ?? 0) > now) return "stopped";
+		const waiting = waitingGoalItems(snapshot.tickets, goalWaiting);
 		if (
-			snapshot.tickets.length ||
+			!waiting ||
 			snapshot.agent.items.some(
-				(i) => i.promised || i.requested || i.kind === "research" || i.report,
+				(i) =>
+					i.report ||
+					(!waiting.has(i.id) &&
+						(i.promised || i.requested || i.kind === "research")),
 			)
 		)
 			return "promised";

@@ -110,6 +110,9 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 			continue;
 		}
 		expect(eye.defines).toHaveProperty("AVATAR_PART_EYE");
+		// The mouth is read by its light and shade, and the eyes are not.
+		expect(mouth.defines).toHaveProperty("VISION_MOUTH");
+		expect(eye.defines).not.toHaveProperty("VISION_MOUTH");
 		expect(mouth.defines).toHaveProperty("VISION_STROKE");
 		expect(cloth.defines).not.toHaveProperty("VISION_STROKE");
 	}
@@ -149,8 +152,12 @@ test("the lines are far fewer triangles over the figure's own corners, and move 
 		new SphereGeometry(0.01),
 		new MeshBasicMaterial({ name: "Iris • blue" }),
 	);
+	const lip = new Mesh(
+		new SphereGeometry(0.01),
+		new MeshBasicMaterial({ name: "Lip • red" }),
+	);
 	const plate = new Mesh(new BoxGeometry(1, 1, 1), new MeshPhysicalMaterial());
-	const root = new Group().add(head, eye, plate);
+	const root = new Group().add(head, eye, lip, plate);
 	root.updateMatrixWorld();
 	const pose = new Map();
 	root.traverse((node) => pose.set(node, { matrix: node.matrixWorld }));
@@ -158,9 +165,10 @@ test("the lines are far fewer triangles over the figure's own corners, and move 
 	root.add(new Mesh(new BoxGeometry(), new MeshPhysicalMaterial()));
 	const wires = createWires([root], pose);
 	await wires.prepare();
-	const [face, box, ...more] = linesOf(root);
-	// None over the eyes: they are read by their light and shade.
+	const [face, iris, box, ...more] = linesOf(root);
+	// None over the mouth: it is read by its light and shade.
 	expect(more).toEqual([]);
+	expect(iris!.parent).toBe(eye);
 	expect(face!.parent).toBe(head);
 	expect(face!.geometry.getAttribute("position")).toBe(
 		dense.getAttribute("position"),
@@ -173,10 +181,13 @@ test("the lines are far fewer triangles over the figure's own corners, and move 
 	// What is made of a few large faces keeps them all.
 	expect(triangles(box!)).toBe(12);
 	wires.show(400);
-	const near = (face!.material as MeshBasicMaterial).opacity;
+	const clear = (mesh: Mesh) => (mesh.material as MeshBasicMaterial).opacity;
+	const near = clear(face!);
 	expect(face!.visible).toBe(true);
+	// The eyes' finer ones grow faint sooner.
+	expect(clear(iris!)).toBeLessThan(near);
 	wires.show(60);
-	expect((face!.material as MeshBasicMaterial).opacity).toBeLessThan(near / 2);
+	expect(clear(face!)).toBeLessThan(near / 2);
 	wires.hide();
 	expect(face!.visible).toBe(false);
 	wires.dispose();
@@ -205,7 +216,7 @@ test("the wireframe shows its lines only while the figure is drawn", async () =>
 		warmth: 0,
 		zoom: 1,
 	});
-	expect(seen).toEqual([true]);
+	expect(seen).toEqual([true, true]);
 	expect(linesOf(model).some((l) => l.visible)).toBe(false);
 	shade.dispose();
 });

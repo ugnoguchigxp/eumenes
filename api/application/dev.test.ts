@@ -11,7 +11,11 @@ import { join, resolve } from "node:path";
 import { createClient } from "../../client";
 import { readSse } from "../../client/sse";
 import { devAddresses } from "../../scripts/dev";
-import { createWebApply } from "../../scripts/dev-web-apply";
+import {
+	createWebApply,
+	serveWebApply,
+	type PreparedWebBuild,
+} from "../../scripts/dev-web-apply";
 import { waitFor } from "../infrastructure/wait-for";
 
 const root = resolve(import.meta.dir, "../..");
@@ -263,7 +267,7 @@ async function devApply(dir: string, args: string[] = []) {
 	return { code, stdout, stderr };
 }
 
-test("dev:apply requires a managed launcher and accepts no arguments", async () => {
+test("dev:apply requires a managed launcher and rejects unsupported arguments", async () => {
 	const dir = devDirectory();
 	try {
 		const absent = await devApply(dir);
@@ -277,23 +281,49 @@ test("dev:apply requires a managed launcher and accepts no arguments", async () 
 	}
 });
 
-test("Web apply waits for the matching reply and ignores a timed-out request's reply", async () => {
+test("Web apply discards a late build and publishes only a confirmed retry", async () => {
 	const web = createWebApply();
-	const first = new AbortController();
-	let staleId = "";
-	const timedOut = web.refresh(({ id }) => {
-		staleId = id;
-	}, first.signal);
-	first.abort();
-	await expect(timedOut).rejects.toThrow();
-	const second = new AbortController();
-	let nextId = "";
-	const failed = web.refresh(({ id }) => {
-		nextId = id;
-	}, second.signal);
-	web.receive({ id: staleId });
-	web.receive({ id: nextId, error: "main.tsx:1: no such name" });
-	await expect(failed).rejects.toThrow("main.tsx:1: no such name");
+	const lifetime = new AbortController();
+	const deadline = new AbortController();
+	const late = Promise.withResolvers<PreparedWebBuild>();
+	let shown = "old";
+	let discarded = false;
+	const fresh = {
+		publish: () => {
+			shown = "new";
+		},
+		discard: () => {},
+	};
+	let first = true;
+	const server = serveWebApply(
+		Promise.resolve(true),
+		() => {
+			if (!first) return Promise.resolve(fresh);
+			first = false;
+			return late.promise;
+		},
+		web.receive,
+	);
+	const timedOut = web.refresh(
+		server.receive,
+		deadline.signal,
+		lifetime.signal,
+	);
+	deadline.abort(new Error("Web build timed out"));
+	await expect(timedOut).rejects.toThrow("Web build timed out");
+	late.resolve({
+		publish: () => {
+			shown = "late";
+		},
+		discard: () => {
+			discarded = true;
+		},
+	});
+	await late.promise;
+	expect(discarded).toBe(true);
+	expect(shown).toBe("old");
+	await web.refresh(server.receive, lifetime.signal, lifetime.signal);
+	expect(shown).toBe("new");
 });
 
 /** A page of one script, in place of the app, and a reader of what that script holds as it is served. */
@@ -324,6 +354,55 @@ function apiStartPids(output: string) {
 		.filter((line) => line.includes('"event":"server.starting"'))
 		.map((line) => (JSON.parse(line) as { pid: number }).pid);
 }
+
+test("a failed initial Web build leaves apply available, and a prebuilt page reports ready", async () => {
+	const apiPort = await port(),
+		webPort = await port();
+	const dir = devDirectory();
+	const base = `http://127.0.0.1:${webPort}`;
+	const screen = prepareApplyWeb(dir, base);
+	screen.write("");
+	const broken = launch(
+		apiPort,
+		webPort,
+		"127.0.0.1",
+		["--port", String(webPort), "--entry", screen.page],
+		dir,
+	);
+	try {
+		await waitFor(() => broken.output().includes("Startup incomplete"), {
+			timeout: 20000,
+		});
+		expect(broken.output()).not.toContain("API and Web are ready.");
+		expect((await get(base))?.status).toBe(500);
+		screen.write('"repaired"');
+		const repaired = await devApply(dir);
+		expect(repaired.code, repaired.stderr).toBe(0);
+		expect(await screen.shown()).toContain("repaired");
+	} finally {
+		await broken.close();
+	}
+	const prebuiltDir = devDirectory();
+	writeFileSync(
+		join(prebuiltDir, "index.html"),
+		"<title>Prebuilt screen</title>",
+	);
+	const prebuilt = launch(
+		apiPort,
+		webPort,
+		"127.0.0.1",
+		["--port", String(webPort), "--built", prebuiltDir],
+		prebuiltDir,
+	);
+	try {
+		await waitFor(() => prebuilt.output().includes("API and Web are ready."), {
+			timeout: 20000,
+		});
+		expect(await (await get(base))?.text()).toContain("Prebuilt screen");
+	} finally {
+		await prebuilt.close();
+	}
+}, 60_000);
 
 test("dev:apply replaces the API and keeps the same Claude Code terminal and Web server", async () => {
 	const apiPort = await port(),
@@ -415,13 +494,20 @@ test("dev:apply replaces the API and keeps the same Claude Code terminal and Web
 		expect(resumed).toContain(`terminal-pid=${pid}`);
 		if (!live) expect(resumed).toContain(`received-by=${pid}:same-terminal`);
 
+		screen.write('"web-only"');
+		const kept = await devApply(dir, ["--", "--web"]);
+		expect(kept.code, kept.stderr).toBe(0);
+		expect(kept.stdout).toContain("The API kept running.");
+		expect(apiStartPids(dev.output())).toEqual(started);
+		expect(await screen.shown()).toContain("web-only");
+
 		// Code that does not build is said to the one who applies it, and the screen before it stays.
 		screen.write("");
 		const broken = await devApply(dir);
 		expect(broken.code).toBe(1);
 		expect(broken.stderr).toContain("The screen could not be built");
 		expect(broken.stderr).toContain("version.ts:1");
-		expect(await screen.shown()).toContain("after-apply");
+		expect(await screen.shown()).toContain("web-only");
 	} finally {
 		await dev.close();
 	}

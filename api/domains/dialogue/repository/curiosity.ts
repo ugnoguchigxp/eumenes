@@ -116,18 +116,6 @@ export const curiosityStorage = {
 			]),
 		);
 	},
-	invalidate(db: Database, conversationId: string, snapshot: string) {
-		writer(db);
-		db.query(
-			"DELETE FROM dialogue_curiosity_vectors WHERE conversation_id=? AND snapshot=?",
-		).run(conversationId, snapshot);
-	},
-	revoke(db: Database, key: GraphScope, conversationId: string) {
-		writer(db);
-		db.query(
-			"DELETE FROM dialogue_curiosity_vectors WHERE principal=? AND scope_key=? AND conversation_id=?",
-		).run(key.principal, key.scope, conversationId);
-	},
 	sync(
 		db: Database,
 		part: Partition,

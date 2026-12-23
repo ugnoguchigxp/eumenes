@@ -275,7 +275,7 @@ async function executeAgendaReply(
 		goals,
 		notes,
 		titles,
-		state,
+		pendingReports,
 		questionId,
 		recalled,
 		experienceCurrent,
@@ -386,19 +386,16 @@ async function executeAgendaReply(
 		assign,
 	});
 	try {
-		const formatReports =
-			!readOnly && !args.operation
-				? formatDevelopmentReports(notes, state.pendingReports ?? [])
-				: undefined;
+		const formatReports = formatDevelopmentReports(notes, pendingReports);
 		const tools = {
 			assertCurrent() {
 				own.assertCurrent?.();
 				if (recalled && !deps.store.readSnapshot(experienceCurrent))
 					throw Error("agency_reference_stale");
 			},
-			...(!readOnly && !args.operation && state.pendingReports?.length
+			...(pendingReports.length
 				? {
-						pendingReports: state.pendingReports,
+						pendingReports,
 						...(formatReports ? { formatReports } : {}),
 					}
 				: {}),

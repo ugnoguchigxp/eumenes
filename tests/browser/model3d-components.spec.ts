@@ -315,12 +315,14 @@ test("a browsed file requires upload and confirmation before the imported ID rea
 	await page.getByRole("button", { name: "この画像を使う" }).click();
 	expect(await page.evaluate(() => window.model3dTest.submitted)).toEqual([]);
 	await page.getByRole("button", { name: "3Dモデルを生成する" }).click();
-	expect(await page.evaluate(() => window.model3dTest.submitted)).toEqual([
-		{
-			title: "アップロード確認",
-			tags: "",
-			prompt: "",
-			imageId: "image_uploaded",
-		},
-	]);
+	await expect
+		.poll(() => page.evaluate(() => window.model3dTest.submitted))
+		.toEqual([
+			{
+				title: "アップロード確認",
+				tags: "",
+				prompt: "",
+				imageId: "image_uploaded",
+			},
+		]);
 });

@@ -93,6 +93,7 @@ const CONVERSATION_TOOLS = ["memory", "find_toolchain", "delegate"].map(
 	}),
 );
 import { fixtureParentReply, workerPacket } from "./toolchain-reply.fixture";
+import { webpImagePolicy } from "../../domains/larm/test/chat-input.fixture";
 import { appObservedSources } from "../../../apps/server";
 export { workerPacket };
 export async function harness(options: HarnessOptions = {}) {
@@ -193,7 +194,11 @@ export async function harness(options: HarnessOptions = {}) {
 		return handOver(chosen.id);
 	};
 	const model: LarmPort = {
-		status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
+		status: () => ({
+			state: "ready",
+			capabilities: ["llm", "asr", "tts"],
+			...(options.readsImages ? { chatInput: webpImagePolicy } : {}),
+		}),
 		connect: async () => {},
 		close: async () => {},
 		transcribe: async () => options.voiceText ?? "fixture speech",

@@ -133,20 +133,32 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 			name: "シェーダー",
 			exact: true,
 		});
+		await expect(
+			shaders.getByRole("button", { name: "ホログラム", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 		for (const name of [
 			"アニメ",
 			"ぬいぐるみ",
 			"漫画",
 			"クレイ",
-			"ホログラム",
 			"標準",
+			"ホログラム",
 		]) {
 			const choice = shaders.getByRole("button", { name, exact: true });
 			await choice.click();
 			await expect(choice).toHaveAttribute("aria-pressed", "true");
 			const frame = await region();
 			expect(frame.left).toBeGreaterThan(10000);
-			expect(frame.speaker).toBeGreaterThan(2000);
+			// The projector is there only under the hologram.
+			if (name === "ホログラム") {
+				expect(frame.speaker).toBeGreaterThan(8000);
+				expect(frame.beam).toBeGreaterThan(6000);
+			} else {
+				expect(frame.speaker, name).toBeLessThan(2000);
+				// The cockpit's own panels reach into that part.
+				expect(frame.beam, name).toBeLessThan(3000);
+			}
+			if (name === "アニメ") await picture("anime");
 		}
 		const x = page.getByRole("slider", { name: "左右の位置", exact: true });
 		await x.fill("-24");

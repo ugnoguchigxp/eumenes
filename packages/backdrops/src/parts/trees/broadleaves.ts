@@ -50,6 +50,7 @@ export const oak: Species = {
 			[0.48, 0.32, 0.2],
 		],
 		through: 0.62,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "beech",
@@ -59,10 +60,12 @@ export const oak: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 5, angle: 44, reach: 0.44, bend: 0.1 },
-		leaf: { shape: "ovate", long: 0.16, wide: 0.62 },
-		seat: { how: "alternate", gap: 0.06, angle: 50 },
+		leaves: 1300,
+		leaf: [0.065, 0.095],
+		wide: 0.62,
+		shape: "ovate",
+		stalk: [0.006, 0.014],
+		far: { cover: 0.366, light: 0.622 },
 	},
 };
 
@@ -122,10 +125,12 @@ export const keyaki: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 6, angle: 42, reach: 0.42, bend: 0.1 },
-		leaf: { shape: "ovate", long: 0.12, wide: 0.52 },
-		seat: { how: "alternate", gap: 0.045, angle: 56 },
+		leaves: 1500,
+		leaf: [0.05, 0.08],
+		wide: 0.46,
+		shape: "ovate",
+		stalk: [0.004, 0.009],
+		far: { cover: 0.361, light: 0.607 },
 	},
 };
 
@@ -231,14 +236,14 @@ export const cherry: Species = {
 		},
 	},
 	spray: {
-		layout: "sprig",
 		leaves: 700,
 		leaf: [0.08, 0.12],
 		wide: 0.52,
+		shape: "ovate",
+		stalk: [0.012, 0.032],
 		far: { cover: 0.385, light: 0.62 },
 	},
 	flowers: {
-		layout: "sprig",
 		umbels: 550,
 		flower: [0.034, 0.041],
 		far: { cover: 0.37, light: 0.645 },
@@ -323,6 +328,7 @@ export const maple: Species = {
 			[0.48, 0.18, 0.15],
 		],
 		through: 0.82,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "furrowed",
@@ -333,10 +339,15 @@ export const maple: Species = {
 		},
 	},
 	spray: {
-		layout: "tier",
-		twig: { sides: 5, angle: 46, reach: 0.48, bend: 0.06 },
-		leaf: { shape: "palm", long: 0.105, wide: 1 },
-		seat: { how: "opposite", gap: 0.11, angle: 52 },
+		leaves: 420,
+		leaf: [0.055, 0.085],
+		wide: 1.5,
+		shape: "palm",
+		stalk: [0.02, 0.045],
+		together: 2,
+		level: 1.4,
+		deep: 0.7,
+		far: { cover: 0.2, light: 0.6 },
 	},
 };
 
@@ -414,6 +425,7 @@ export const birch: Species = {
 			[0.58, 0.44, 0.25],
 		],
 		through: 0.72,
+		glows: 25,
 		bark: {
 			kind: "birch",
 			dark: [0.52, 0.5, 0.47],
@@ -428,10 +440,13 @@ export const birch: Species = {
 		},
 	},
 	spray: {
-		layout: "spray",
-		twig: { sides: 8, angle: 34, reach: 0.42, bend: 0.2 },
-		leaf: { shape: "ovate", long: 0.082, wide: 0.74 },
-		seat: { how: "alternate", gap: 0.056, angle: 60 },
+		leaves: 460,
+		leaf: [0.05, 0.075],
+		wide: 0.74,
+		shape: "ovate",
+		stalk: [0.012, 0.026],
+		deep: 0.6,
+		far: { cover: 0.325, light: 0.68 },
 	},
 };
 
@@ -498,6 +513,7 @@ export const ginkgo: Species = {
 			[0.72, 0.58, 0.22],
 		],
 		through: 0.66,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "furrowed",
@@ -507,9 +523,12 @@ export const ginkgo: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 4, angle: 38, reach: 0.4, bend: 0.06 },
-		leaf: { shape: "fan", long: 0.115, wide: 1.28 },
-		seat: { how: "spur", gap: 0.09, angle: 60 },
+		leaves: 900,
+		leaf: [0.05, 0.075],
+		wide: 1.74,
+		shape: "fan",
+		stalk: [0.025, 0.06],
+		together: 5,
+		far: { cover: 0.42, light: 0.595 },
 	},
 };

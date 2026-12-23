@@ -4,15 +4,17 @@ import {
 	Mesh,
 	MeshBasicMaterial,
 	SkinnedMesh,
-	type Material,
 	type Object3D,
 } from "three";
 import { pause } from "@eumenes/backdrops/parts/compile-ahead";
 import { classifyAvatarMaterial, type AvatarPose } from "../avatar-shader-core";
+import { isMouth, materialOf } from "./surfaces";
 
 /** How large the triangles left for the lines are, in square metres: all of them would fill the figure. */
 const size = 4e-4;
 const skinSize = 1.2e-4;
+/** Of the eyes and what lies about them, one over the other. */
+const eyeSize = 7e-5;
 /** How many pixels wide such a triangle has to be for its lines to show in full. */
 const clear = 9;
 /** The page gets its turn after this many milliseconds of thinning. */
@@ -65,14 +67,24 @@ async function thin(geometry: BufferGeometry, size: number, scale: number) {
 
 /** The lines of a figure and what belongs to it, drawn as its own thinned triangles. */
 export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
-	const material = new MeshBasicMaterial({
+	const lined = {
 		// As vLineColour has it near by (@eumenes/backdrops/parts/vision/patterns).
 		color: 0x9ccfde,
 		wireframe: true,
 		transparent: true,
 		depthWrite: false,
 		toneMapped: false,
-	});
+	};
+	const material = new MeshBasicMaterial(lined);
+	/** Of the eyes: finer, they grow faint sooner; and on so round a thing they lie a millimetre before it. */
+	const fine = new MeshBasicMaterial(lined);
+	fine.onBeforeCompile = (shader) => {
+		shader.vertexShader = shader.vertexShader.replace(
+			"#include <project_vertex>",
+			`#include <project_vertex>
+			gl_Position = projectionMatrix * vec4(mvPosition.xyz - normalize(mvPosition.xyz) * 0.001, 1.0);`,
+		);
+	};
 	const lines: Mesh[] = [];
 	let making: Promise<void> | undefined;
 	let disposed = false;
@@ -91,16 +103,21 @@ export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
 				since = performance.now();
 			}
 			if (disposed) return;
-			const { name } = [mesh.material as Material | Material[]].flat()[0]!;
+			const { name } = materialOf(mesh);
+			// It is read by its light and shade (./shader.ts): lines would hide it.
+			if (isMouth(name)) continue;
 			const part = classifyAvatarMaterial(name);
-			// Eyes, lashes and mouth are read by their light and shade (./shader.ts): lines would hide them.
-			if (part === "eye" || part === "skin-accent") continue;
+			const eyes = part === "eye" || part === "skin-accent";
 			const own = mesh.geometry as BufferGeometry;
 			const geometry = new BufferGeometry();
 			geometry.setIndex(
 				await thin(
 					own,
-					part === "maid-skin" || part === "skin" ? skinSize : size,
+					eyes
+						? eyeSize
+						: part === "maid-skin" || part === "skin"
+							? skinSize
+							: size,
 					mesh.matrixWorld.getMaxScaleOnAxis(),
 				),
 			);
@@ -113,10 +130,10 @@ export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
 			geometry.morphTargetsRelative = own.morphTargetsRelative;
 			let line: Mesh;
 			if (mesh instanceof SkinnedMesh) {
-				const skinned = new SkinnedMesh(geometry, material);
+				const skinned = new SkinnedMesh(geometry, eyes ? fine : material);
 				skinned.bind(mesh.skeleton, mesh.bindMatrix);
 				line = skinned;
-			} else line = new Mesh(geometry, material);
+			} else line = new Mesh(geometry, eyes ? fine : material);
 			// The very same numbers: an expression moves the face and its lines together.
 			line.morphTargetInfluences = mesh.morphTargetInfluences;
 			line.frustumCulled = false;
@@ -143,8 +160,13 @@ export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
 			})),
 		/** `metre`: how many of the page's pixels one is wide where they stand; small, the lines grow faint. */
 		show(metre: number) {
-			const wide = (metre * Math.sqrt(2 * size)) / clear;
-			material.opacity = 0.72 * Math.min(1, Math.max(0.1, wide));
+			for (const [of, area] of [
+				[material, size],
+				[fine, eyeSize],
+			] as const) {
+				const wide = (metre * Math.sqrt(2 * area)) / clear;
+				of.opacity = 0.72 * Math.min(1, Math.max(0.1, wide));
+			}
 			for (const line of lines) line.visible = true;
 		},
 		hide() {
@@ -154,6 +176,7 @@ export function createWires(roots: readonly Object3D[], pose: AvatarPose) {
 			disposed = true;
 			remove();
 			material.dispose();
+			fine.dispose();
 		},
 	};
 }

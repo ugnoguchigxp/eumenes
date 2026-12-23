@@ -1,4 +1,9 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import {
@@ -148,38 +153,28 @@ export function useConversationModel(client: EumenesClient) {
 		setBusy(true);
 		setError(null);
 		try {
-			const settings = structuredClone(value);
-			const llm = settings.routes.llm;
-			// The saved level moves with the model when the new one does not accept it, in the same save.
-			const next = options.find((o) => o.id === id);
-			if (next)
-				settings.general.reasoningEffort = adjustedEffort(
-					next,
-					value.general.reasoningEffort,
-				);
-			if (id.startsWith(larmPrefix)) {
-				settings.larm.profile = id.slice(larmPrefix.length);
-				if (llm.mode === "cloud-only") llm.mode = "larm-preferred";
-			} else {
-				llm.mode = "cloud-only";
-				llm.cloudAllowed = true;
-				llm.fallbackId = id;
-			}
-			const saved = await client.applySettings({
-				requestId: crypto.randomUUID(),
-				expectedRevision: value.revision,
-				settings,
-				keys: [],
+			await saveNext(cache, client, ({ general, larm, routes: { llm } }) => {
+				// The saved level moves with the model when the new one does not accept it, in the same save.
+				const next = options.find((o) => o.id === id);
+				if (next)
+					general.reasoningEffort = adjustedEffort(
+						next,
+						general.reasoningEffort,
+					);
+				if (id.startsWith(larmPrefix)) {
+					larm.profile = id.slice(larmPrefix.length);
+					if (llm.mode === "cloud-only") llm.mode = "larm-preferred";
+				} else {
+					llm.mode = "cloud-only";
+					llm.cloudAllowed = true;
+					llm.fallbackId = id;
+				}
 			});
-			cache.setQueryData([queryRoots.settings, client.identity], saved);
 			void cache.invalidateQueries({
 				queryKey: [queryRoots.larmDetails, client.identity],
 			});
 		} catch {
 			setError("会話モデルを切り替えられませんでした");
-			void cache.invalidateQueries({
-				queryKey: [queryRoots.settings, client.identity],
-			});
 		} finally {
 			setBusy(false);
 		}
@@ -196,20 +191,11 @@ export function useConversationModel(client: EumenesClient) {
 		setBusy(true);
 		setError(null);
 		try {
-			const settings = structuredClone(value);
-			settings.general.reasoningEffort = effort;
-			const saved = await client.applySettings({
-				requestId: crypto.randomUUID(),
-				expectedRevision: value.revision,
-				settings,
-				keys: [],
+			await saveNext(cache, client, ({ general }) => {
+				general.reasoningEffort = effort;
 			});
-			cache.setQueryData([queryRoots.settings, client.identity], saved);
 		} catch {
 			setError("思考レベルを切り替えられませんでした");
-			void cache.invalidateQueries({
-				queryKey: [queryRoots.settings, client.identity],
-			});
 		} finally {
 			setBusy(false);
 		}
@@ -260,20 +246,12 @@ export function useVoiceMute(client: EumenesClient) {
 		setBusy(true);
 		setError(null);
 		try {
-			const settings = structuredClone(value);
-			settings.voice.autoSpeak = !value.voice.autoSpeak;
-			const saved = await client.applySettings({
-				requestId: crypto.randomUUID(),
-				expectedRevision: value.revision,
-				settings,
-				keys: [],
+			const autoSpeak = !value.voice.autoSpeak;
+			await saveNext(cache, client, ({ voice }) => {
+				voice.autoSpeak = autoSpeak;
 			});
-			cache.setQueryData([queryRoots.settings, client.identity], saved);
 		} catch {
 			setError("ミュートを切り替えられませんでした");
-			void cache.invalidateQueries({
-				queryKey: [queryRoots.settings, client.identity],
-			});
 		} finally {
 			setBusy(false);
 		}
@@ -287,42 +265,75 @@ export function useVoiceMute(client: EumenesClient) {
 	};
 }
 
+/** The last save on its way from any part of the screen. */
+const lines = new WeakMap<QueryClient, Promise<unknown>>();
+
+/**
+ * Saves one change to the settings document, after every save asked for before it and on what those left:
+ * two parts of the screen that save at once would otherwise send the same revision, and the later be refused.
+ */
+function saveNext(
+	cache: QueryClient,
+	client: EumenesClient,
+	change: (settings: Settings) => void,
+) {
+	const queryKey = [queryRoots.settings, client.identity];
+	async function send() {
+		const latest = cache.getQueryData<Settings>(queryKey);
+		if (!latest) throw new Error("The settings are not loaded");
+		const settings = structuredClone(latest);
+		change(settings);
+		try {
+			const saved = await client.applySettings({
+				requestId: crypto.randomUUID(),
+				expectedRevision: latest.revision,
+				settings,
+				keys: [],
+			});
+			cache.setQueryData(queryKey, saved);
+		} catch (error) {
+			// Whoever is next saves on what is there now, not on what was just refused.
+			await cache.invalidateQueries({ queryKey });
+			throw error;
+		}
+	}
+	const sent = (lines.get(cache) ?? Promise.resolve()).then(send);
+	lines.set(
+		cache,
+		sent.catch(() => {}),
+	);
+	return sent;
+}
+
 /** Saves one change to the general settings through the shared settings document. */
 function useGeneralChange(client: EumenesClient, failure: string) {
 	const cache = useQueryClient();
 	const query = useSettings(client);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	/** A save is on its way: known at once, where `busy` is only from the next render on. */
+	const saving = useRef(false);
 	const value = query.data;
-	/** False when nothing was saved (not loaded, another save in flight, or a failure). */
+	/** False when nothing was saved (not loaded, another save of this part in flight, or a failure). */
 	async function save(
 		change: (general: Settings["general"]) => void,
 	): Promise<boolean> {
-		if (!value || busy) return false;
+		if (!value || busy || saving.current) return false;
+		saving.current = true;
 		setBusy(true);
 		setError(null);
 		try {
-			const settings = structuredClone(value);
-			change(settings.general);
-			const saved = await client.applySettings({
-				requestId: crypto.randomUUID(),
-				expectedRevision: value.revision,
-				settings,
-				keys: [],
-			});
-			cache.setQueryData([queryRoots.settings, client.identity], saved);
+			await saveNext(cache, client, ({ general }) => change(general));
 			return true;
 		} catch {
 			setError(failure);
-			void cache.invalidateQueries({
-				queryKey: [queryRoots.settings, client.identity],
-			});
 			return false;
 		} finally {
+			saving.current = false;
 			setBusy(false);
 		}
 	}
-	return { general: value?.general, busy, error, save };
+	return { general: value?.general, busy, saving, error, save };
 }
 
 /** Switches the conversation background without opening the settings page. */
@@ -456,7 +467,7 @@ const sameChoice = <C extends Record<string, string>>(a: C, b: C) =>
  * the saved choice again, with the error.
  */
 function useHeldChoice<C extends Record<string, string>>(
-	{ general, busy, save }: ReturnType<typeof useGeneralChange>,
+	{ general, busy, saving, save }: ReturnType<typeof useGeneralChange>,
 	saved: C,
 	write: (general: Settings["general"], choice: C) => void,
 ) {
@@ -467,7 +478,8 @@ function useHeldChoice<C extends Record<string, string>>(
 	const pending =
 		wanted && !busy && general && !sameChoice(wanted, saved) ? wanted : null;
 	useEffect(() => {
-		if (!pending) return;
+		// (Another choice's save that began just now makes this one wait for the next free line.)
+		if (!pending || saving.current) return;
 		void save((general) => write(general, pending)).then((done) => {
 			if (!done) setWanted((now) => (now === pending ? null : now));
 		});
@@ -483,33 +495,45 @@ function useHeldChoice<C extends Record<string, string>>(
 }
 
 /**
+ * What the maid wears; kept for every device, like the theme behind her. She changes at once and the
+ * choice is saved behind that.
+ */
+export function useAvatarOutfit(client: EumenesClient) {
+	const change = useGeneralChange(client, "服装を保存できませんでした");
+	const { choice, select } = useHeldChoice(
+		change,
+		{ outfit: change.general?.avatarOutfit ?? "maid" },
+		(general, { outfit }) => {
+			general.avatarOutfit = outfit;
+		},
+	);
+	return {
+		worn: choice.outfit,
+		error: change.error,
+		onWear: (outfit: Settings["general"]["avatarOutfit"]) => select({ outfit }),
+	};
+}
+
+/**
  * What moves behind the avatar (nothing, the ribbons of light or a full scene) and how strongly
  * the ribbons follow the agent. Each theme keeps its choices while another is shown.
  */
 export function useAvatarTheme(client: EumenesClient) {
 	const change = useGeneralChange(client, "背景テーマを保存できませんでした");
-	const { general, busy, error, save } = change;
-	const kind = general?.avatarTheme ?? "none";
-	const ribbons = general?.avatarRibbons ?? "subtle";
-	const vision = general?.avatarVision ?? "none";
-	async function selectKind(next: Settings["general"]["avatarTheme"]) {
-		if (next === kind) return;
-		await save((general) => {
-			general.avatarTheme = next;
-		});
-	}
-	async function selectRibbons(next: Settings["general"]["avatarRibbons"]) {
-		if (next === ribbons) return;
-		await save((general) => {
-			general.avatarRibbons = next;
-		});
-	}
-	async function selectVision(next: Settings["general"]["avatarVision"]) {
-		if (next === vision) return;
-		await save((general) => {
-			general.avatarVision = next;
-		});
-	}
+	const { general, busy, error } = change;
+	const shown = useHeldChoice(
+		change,
+		{
+			kind: general?.avatarTheme ?? "none",
+			ribbons: general?.avatarRibbons ?? "subtle",
+			vision: general?.avatarVision ?? "none",
+		},
+		(general, choice) => {
+			general.avatarTheme = choice.kind;
+			general.avatarRibbons = choice.ribbons;
+			general.avatarVision = choice.vision;
+		},
+	);
 	const aiLab = useHeldChoice(
 		change,
 		{
@@ -581,9 +605,7 @@ export function useAvatarTheme(client: EumenesClient) {
 	);
 	return {
 		ready: !!general,
-		kind,
-		ribbons,
-		vision,
+		...shown.choice,
 		aiLab: aiLab.choice,
 		flight: flight.choice,
 		train: train.choice,
@@ -591,9 +613,15 @@ export function useAvatarTheme(client: EumenesClient) {
 		walk: walk.choice,
 		busy,
 		error,
-		selectKind,
-		selectRibbons,
-		selectVision,
+		async selectKind(kind: Settings["general"]["avatarTheme"]) {
+			shown.select({ kind });
+		},
+		async selectRibbons(ribbons: Settings["general"]["avatarRibbons"]) {
+			shown.select({ ribbons });
+		},
+		async selectVision(vision: Settings["general"]["avatarVision"]) {
+			shown.select({ vision });
+		},
 		/** Saves the parts given; the others stay as they are. */
 		async selectTrain(next: Partial<TrainChoice>) {
 			train.select(next);

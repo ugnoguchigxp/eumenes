@@ -21,6 +21,11 @@ const unref = (timer: unknown) => (timer as { unref?(): unknown }).unref?.();
 
 export type LifecycleRunnerOptions = {
 	log?: LifecycleLog;
+	onStartupStep?: (
+		phase: "recover" | "start",
+		name: string,
+		durationMs: number,
+	) => void;
 	/** Injectable for tests; default is the global timer. */
 	setTimer?: (callback: () => void, ms: number) => Timer;
 	clearTimer?: (timer: Timer) => void;
@@ -42,10 +47,34 @@ export function createLifecycleRunner(
 		options.clearTimer ?? ((timer: Timer) => clearTimeout(timer as never));
 	return {
 		async recoverAll(): Promise<void> {
-			for (const item of items) await item.recover?.();
+			for (const item of items) {
+				if (!item.recover) continue;
+				const started = performance.now();
+				try {
+					await item.recover();
+				} finally {
+					options.onStartupStep?.(
+						"recover",
+						item.name,
+						Math.round(performance.now() - started),
+					);
+				}
+			}
 		},
 		startAll(): void {
-			for (const item of items) item.start?.();
+			for (const item of items) {
+				if (!item.start) continue;
+				const started = performance.now();
+				try {
+					item.start();
+				} finally {
+					options.onStartupStep?.(
+						"start",
+						item.name,
+						Math.round(performance.now() - started),
+					);
+				}
+			}
 		},
 		/**
 		 * Closes in reverse registration order. Each close runs in its own

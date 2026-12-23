@@ -63,6 +63,7 @@ const sourceImages = Array.from({ length: 9 }, (_, index) => ({
 
 function Fixture() {
 	const [selected, setSelected] = useState<Model3dAssetItem>();
+	const [images, setImages] = useState(sourceImages);
 	return (
 		<ResizableWorkspace
 			artifact={
@@ -72,17 +73,19 @@ function Fixture() {
 						<Model3dWorkspace
 							available
 							generations={[]}
-							sourceImages={sourceImages}
+							sourceImages={images}
 							onUploadImage={
 								document.body.dataset.fixture === "upload"
-									? async () => ({
-											status: "succeeded",
-											image: {
+									? async () => {
+											const image = {
 												id: "image_uploaded",
 												title: "取り込んだ画像",
 												thumbnailUrl: sourceImages[0]!.thumbnailUrl,
-											},
-										})
+											};
+											// The app reads its saved images again before it answers.
+											setImages((saved) => [image, ...saved]);
+											return { status: "succeeded", image };
+										}
 									: undefined
 							}
 							assets={items}

@@ -19,11 +19,13 @@ import type { LabPose } from "@eumenes/backdrops/themes/ai-lab";
 import { createCompanion, type AvatarGait } from "./gait";
 import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
-export { compileAhead } from "@eumenes/backdrops/parts/compile-ahead";
+export { compileAhead, pause } from "@eumenes/backdrops/parts/compile-ahead";
 export { createLabStage } from "./lab-stage";
 export { createFlightStage } from "./flight-stage";
-export { maidInstance } from "./flight-rig";
+export { createProjectorStage } from "./projector-stage";
+export { maidInstance, releaseInstance } from "./flight-rig";
 export { projectionFrame } from "./flight-view";
+export { dress } from "./outfit";
 
 // Both exports carry the same ten authored actions. Use only accepted delivery
 // metadata, never the text of a conversation, to choose a gesture.
@@ -153,6 +155,10 @@ export function createGlbMotion(
 	let lastTime = 0;
 	let lastGesture: string | undefined;
 	return {
+		get walking() {
+			return companion.walking;
+		},
+		walkOn: companion.walkOn,
 		update(
 			time: number,
 			motion: AvatarMotion,

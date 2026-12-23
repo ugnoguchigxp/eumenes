@@ -47,7 +47,9 @@ async function openHub(page: Page) {
 	await page.goto(`http://127.0.0.1:${webPort}`);
 	await page.getByRole("button", { name: "アーティファクトを開く" }).click();
 	await page.getByRole("menuitem", { name: TITLE, exact: true }).click();
-	await expect(page.getByRole("button", { name: "会話" })).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "会話", exact: true }),
+	).toBeVisible();
 }
 
 /** From the hub, opens one registered screen in its own tab. */
@@ -296,8 +298,11 @@ test("world: status remains visible while the empty lists switch", async ({
 	await expect(
 		screen.getByRole("table", { name: "主張の一覧", exact: true }),
 	).toBeVisible();
+	// The other lists stay in the page, hidden.
 	await expect(
-		screen.getByText("項目はありません。", { exact: true }),
+		screen
+			.getByText("記録はまだありません。", { exact: true })
+			.filter({ visible: true }),
 	).toBeVisible();
 	await screen.getByRole("tab", { name: "忘却の状況" }).click();
 	await expect(

@@ -65,6 +65,8 @@ export type HarnessOptions = {
 		messages: import("../../domains/inference/contracts").Messages,
 	) => { name: string; arguments: Record<string, unknown> };
 	model?: LarmPort;
+	/** The default model reads pictures, so a message can carry the screen that is open. */
+	readsImages?: boolean;
 	conversationAgent?: import("../../domains/dialogue").ConversationAgentPort;
 	agency?: Parameters<
 		typeof import("../../domains/dialogue").createDialogueService

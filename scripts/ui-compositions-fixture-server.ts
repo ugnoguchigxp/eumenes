@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LarmPort } from "../api/domains/larm";
+import { webpImagePolicy } from "../api/domains/larm/test/chat-input.fixture";
 import { harness } from "../api/application/toolchain/toolchain.fixture";
+import { collaborationScript } from "../api/application/toolchain/collaboration-script.fixture";
 import {
-	callsOf,
 	candidatesOf,
+	conversationByScript,
 	delegate,
 	findToolchain,
-	isUtteranceRound,
 	type Step,
 	UNAVAILABLE_TEXT,
 } from "../api/application/toolchain/conversation-script.fixture";
@@ -187,11 +188,10 @@ function specialistTurn(messages: Prompt) {
  */
 const uiStep = (
 	messages: Parameters<typeof candidatesOf>[0],
-	question: string,
 	wants: string,
 ): Step => {
 	const candidates = candidatesOf(messages);
-	if (!candidates) return { calls: [findToolchain(question)] };
+	if (!candidates) return { calls: [findToolchain(wants)] };
 	const studio = candidates.find(
 		(candidate) => candidate.id === "ui.compose",
 	) as { id: string; targets?: Array<{ ref: string }> } | undefined;
@@ -200,16 +200,21 @@ const uiStep = (
 		wants === requests.again ? studio.targets?.[0]?.ref : undefined;
 	return {
 		calls: [
-			delegate("ui.compose", question, {
+			delegate("ui.compose", wants, {
 				announcement: "制作担当に引き継ぎます。",
 				impact: "create",
-				...(target ? { target } : {}),
+				// With saved works, the conversation is asked which one is meant, or whether a new one is.
+				target: target ?? "new",
 			}),
 		],
 	};
 };
 const model: LarmPort = {
-	status: () => ({ state: "ready", capabilities: ["llm", "asr", "tts"] }),
+	status: () => ({
+		state: "ready",
+		capabilities: ["llm", "asr", "tts"],
+		chatInput: webpImagePolicy,
+	}),
 	connect: async () => {},
 	close: async () => {},
 	transcribe: async () => "",
@@ -228,35 +233,30 @@ const model: LarmPort = {
 				request.includes(text),
 			)?.[1];
 			if (!turn)
-				return JSON.stringify({ action: "reply", text: "承知しました。" });
+				return collaborationScript(
+					{ action: "reply", text: "承知しました。" },
+					messages,
+				);
 			// The operation carries the reply: the host speaks it once the change is accepted.
-			return JSON.stringify(
+			return collaborationScript(
 				turn.call && !applied
 					? { action: "invoke", ...turn.call(doc), text: turn.reply }
 					: { action: "reply", text: turn.reply },
+				messages,
 			);
 		}
-		if (isUtteranceRound(options)) {
-			// The conversation's own round: a UI request is searched for and handed to the studio; anything else is
-			// answered here in plain text.
-			const question = messages
-				.filter((m) => m.role === "user")
-				.at(-1)!.content;
+		// The conversation's own rounds: a UI request is searched for and handed to the studio; anything else is
+		// answered here in plain text.
+		const talk = conversationByScript(options, messages, (loop) => {
+			const question = loop.filter((m) => m.role === "user").at(-1)!.content;
 			const wants = [
 				requests.create,
 				requests.again,
 				...Object.keys(parts),
 			].find((text) => question.includes(text));
-			const step: Step = wants
-				? uiStep(messages, question, wants)
-				: { text: "かしこまりました。" };
-			if (step.calls?.length)
-				options?.onToolCalls?.(
-					callsOf(step, () => crypto.randomUUID()) as never,
-				);
-			return step.text ?? "";
-		}
-		return "かしこまりました。";
+			return wants ? uiStep(loop, wants) : { text: "かしこまりました。" };
+		});
+		return (await talk) ?? "かしこまりました。";
 	},
 };
 
@@ -272,6 +272,7 @@ const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT),
 	fetch: h.app.fetch,
+	idleTimeout: 60,
 });
 const stop = async () => {
 	await h.close();

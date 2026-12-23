@@ -1,27 +1,36 @@
 import { boxVaryings, boxVertexOf } from "../megacity/box-glsl";
 import { streetLight } from "../megacity/light-glsl";
 import { bendGlsl, bentVertex, roomLit } from "./bend";
-import { HOUSE, Kind, RADIUS, SHAFT } from "./kinds";
-import { spaceGlsl } from "./space-glsl";
+import { aquaGlsl, netGlsl, tankGlsl } from "./aqua-glsl";
+import {
+	ASPECT,
+	CLAD,
+	HOUSE,
+	Kind,
+	RADIUS,
+	SHAFT,
+	Plant,
+	TANK,
+	ceilings,
+	districts,
+	type District,
+} from "./kinds";
+import { OFF, liftGlsl, rideGlsl } from "./lifts";
+import { plantsGlsl } from "./plants-glsl";
+import { skyGlsl } from "./space-glsl";
 
 const is = (kind: keyof typeof Kind) => `kind == ${Kind[kind]}`;
 
-/**
- * The city's box and cylinder, but a cylinder of leaves is a ball: its rings (./three.ts) are drawn
- * in towards its top and its foot.
- */
+const isDistrict = (district: District) =>
+	`k == ${districts.indexOf(district)}`;
+
+/** The city's box and cylinder. Washing on its line hangs in the draught that goes through every street of the ring. */
 export const ringVertex = bentVertex(
 	boxVertexOf({
-		shape: /* glsl */ `
-	vec3 p = position * aSize.xyz;
-	vec3 n = normalize(normal / aSize.xyz);
-#ifdef ROUND
-	if (abs(aSize.w - ${Kind.leaf}.0) < 0.5) {
-		float up = position.y * 2.0 - 1.0;
-		p.xz *= sqrt(max(1.0 - up * up, 0.0));
-		n = normalize(vec3(p.x, (position.y - 0.5) * aSize.y, p.z) / (aSize.xyz * aSize.xyz));
-	}
-#endif
+		declares: liftGlsl,
+		moves: /* glsl */ `${rideGlsl}
+	if (abs(aSize.w - ${Kind.cloth}.0) < 0.5)
+		p.z += (1.0 - position.y) * aSize.y * (0.05 + 0.05 * sin(uClock * 1.1 + aTint.w) + 0.02 * sin(uClock * 2.9 + aTint.w * 1.7 + p.x * 4.0));
 `,
 	}),
 );
@@ -60,6 +69,55 @@ vec3 hullWall(vec3 colour, vec2 m, vec2 fw, float fine, float seed, vec4 dirt) {
 }
 `;
 
+const skins = /* glsl */ `
+/** A home's front: by its number in battens, in small tiles or in plaster, on a darker foot. */
+vec3 clad(vec3 colour, vec2 m, vec2 fw, float fine, float seed, vec4 dirt) {
+	float sort = hash(vec3(seed, 1.0, 8.0));
+	float px = max(fw.x, fw.y);
+	if (sort < 0.4) {
+		float at = abs(fract(m.x / 0.19) - 0.5);
+		float seen = 1.0 - smoothstep(0.02, 0.07, fw.x);
+		colour *= 1.0 + (0.1 * smoothstep(0.3, 0.24, at) - 0.34 * smoothstep(0.4, 0.46, at) + 0.03) * seen;
+		colour *= 0.95 + 0.1 * hash(vec3(floor(m.x / 0.19), seed, 2.0)) * seen;
+	} else if (sort < 0.7) {
+		vec2 cell = vec2(0.3, 0.1);
+		vec2 q = m / cell;
+		q.x += 0.5 * mod(floor(q.y), 2.0);
+		vec2 to = min(fract(q), 1.0 - fract(q)) * cell;
+		float seen = 1.0 - smoothstep(0.012, 0.04, px);
+		colour *= mix(0.95, (0.9 + 0.2 * hash(vec3(floor(q), seed))) * (1.0 - 0.28 * (1.0 - smoothstep(0.004, 0.008 + px, min(to.x, to.y)))), seen);
+	} else {
+		float grain = noise2(m * 31.0) * 0.6 + noise2(m * 67.0) * 0.4;
+		colour *= 0.97 + 0.08 * (grain - 0.5) * fine;
+	}
+	colour *= m.y < 0.32 ? 0.7 : 1.0;
+	return colour * (0.97 + 0.05 * dirt.r);
+}
+/** Sheets of steel bent round a tank, course over course: a bead of weld between them, rivets beside it. */
+vec3 vesselSkin(vec3 colour, vec2 m, float round_, vec2 fw, float fine, float seed) {
+	float wide = round_ / max(floor(round_ / 3.2 + 0.5), 1.0);
+	vec2 cell = vec2(wide, 1.76);
+	vec2 q = m / cell;
+	q.x += 0.5 * mod(floor(q.y), 2.0);
+	vec2 id = vec2(mod(floor(q.x), floor(round_ / wide + 0.5)), floor(q.y));
+	vec2 at = fract(q) * cell;
+	vec2 to = min(at, cell - at);
+	float px = max(fw.x, fw.y);
+	float seam = min(to.x, to.y);
+	float line = 1.0 - smoothstep(0.012, 0.018 + px, seam);
+	colour *= 0.97 + 0.06 * hash(vec3(id, seed));
+	colour *= 1.0 - 0.42 * line * min(1.0, 0.03 / max(px, 0.03)) + 0.16 * smoothstep(0.012, 0.0, abs(seam - 0.03)) * fine;
+	// (To each side of a seam a row of them.)
+	vec2 r = vec2(to.x < to.y ? to.x : to.y, to.x < to.y ? at.y : at.x);
+	vec2 bolt = vec2(r.x - 0.085, (fract(r.y / 0.17) - 0.5) * 0.17);
+	float head = length(bolt);
+	colour *= 1.0 + (0.24 * smoothstep(0.016, 0.008, length(bolt - vec2(0.0, 0.006))) - 0.3 * smoothstep(0.026, 0.016, head) * step(0.014, head)) * fine;
+	// What has run down from the seams, faint.
+	float run = noise2(vec2(m.x * 7.0, seed)) * noise2(vec2(m.x * 23.0, 4.0 + 0.2 * m.y));
+	return colour * (1.0 - 0.16 * run * smoothstep(0.0, 1.4, at.y) * step(at.y, cell.y));
+}
+`;
+
 const waters = /* glsl */ `
 /** Still water between the lamps, lit from below at its edge. */
 vec3 waterFace(vec2 p, vec3 view, vec3 light, float edge, float dist) {
@@ -67,21 +125,22 @@ vec3 waterFace(vec2 p, vec3 view, vec3 light, float edge, float dist) {
 	// (A wave no wider than a picture element would only glitter.)
 	float e = max(fwidth(p.x), fwidth(p.y));
 	float near = 1.0 - smoothstep(0.006, 0.03, e);
-	vec2 slope = vec2(noise2(p * 1.7 + vec2(t, -t * 0.7)) - 0.5, noise2(p * 1.9 + vec2(7.0 - t * 0.8, t)) - 0.5) * 0.09 * (1.0 - smoothstep(0.08, 0.35, e));
-	slope += vec2(noise2(p * 5.3 + vec2(-t * 1.6, t)) - 0.5, noise2(p * 5.9 + vec2(t, 3.0 + t * 1.3)) - 0.5) * 0.06 * near;
+	vec2 slope = vec2(noise2(p * 1.7 + vec2(t, -t * 0.7)) - 0.5, noise2(p * 1.9 + vec2(7.0 - t * 0.8, t)) - 0.5) * 0.05 * (1.0 - smoothstep(0.08, 0.35, e));
+	slope += vec2(noise2(p * 5.3 + vec2(-t * 1.6, t)) - 0.5, noise2(p * 5.9 + vec2(t, 3.0 + t * 1.3)) - 0.5) * 0.016 * near;
 	vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
 	vec3 ray = reflect(view, n);
 	ray.y = max(ray.y, 0.02);
 	float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(-view.y, 0.0, 1.0), 5.0);
 	// The net of light on its ground.
-	vec2 q = p * 1.1 + slope * 2.0;
-	float net = abs(noise2(q + vec2(t * 0.6, 0.0)) - noise2(q * 1.3 + vec2(3.0, t * 0.7)));
-	net = pow(1.0 - min(net * 2.4, 1.0), 3.0);
-	vec3 deep = vec3(0.07, 0.27, 0.31) * (0.5 + 0.5 * light) + vec3(0.14, 0.34, 0.34) * net * near + vec3(0.14, 0.44, 0.48) * exp(-edge * 0.55);
+	float net = netOf(p + slope * 1.5, near);
+	vec3 deep = vec3(0.07, 0.27, 0.31) * (0.5 + 0.5 * light) + vec3(0.14, 0.34, 0.34) * net + vec3(0.14, 0.44, 0.48) * exp(-edge * 0.55);
 	// The rows of lamps under the ceiling, and the pale walls.
 	float high = 18.0 / ray.y;
-	float row = abs(fract((p.y + ray.z * high) / 7.0) - 0.5) * 7.0;
-	vec3 above = uRoom * (0.32 + 2.2 * smoothstep(1.1, 0.2, row)) * smoothstep(0.02, 0.2, ray.y) + uRoom * 0.35;
+	float met = (p.y + ray.z * high) / 7.0;
+	float row = abs(fract(met) - 0.5) * 7.0;
+	// (Where the waves throw many rows into one picture element, only their mean is seen.)
+	float lamp = mix(smoothstep(1.4, 0.0, row), 0.19, smoothstep(0.012, 0.09, fwidth(met)));
+	vec3 above = uRoom * (0.32 + 2.2 * lamp) * smoothstep(0.02, 0.2, ray.y) + uRoom * 0.35;
 	return mix(deep, above, clamp(fresnel, 0.0, 0.62));
 }
 /** Water on its way down: threads, faster and thinner the longer it has fallen, white where it breaks. */
@@ -101,6 +160,7 @@ vec4 falling(float across, float up, float wide) {
 
 /** Straight up the lift's shaft, from its mouth in a ceiling to the axis: rings of lamps, four rails, and the cabin on its way. */
 const shaft = /* glsl */ `
+${liftGlsl}
 vec3 shaftUp(vec2 from, vec3 view) {
 	vec2 way = view.xz;
 	float a = max(dot(way, way), 1e-7);
@@ -110,10 +170,12 @@ vec3 shaftUp(vec2 from, vec3 view) {
 	const float TOP = ${(RADIUS - 60).toFixed(1)};
 	// Four cabins, each up and down along its own rail: floors with a lamp under them.
 	for (int i = 0; i < 4; i++) {
-		float cabin = 14.0 + (0.5 - 0.5 * cos(uClock * (0.05 + 0.013 * float(i)) + float(i) * 1.9)) * 420.0;
-		vec2 there = from + way * (cabin / max(view.y, 1e-3)) - vec2(i < 2 ? -3.9 : 3.9, i == 0 || i == 2 ? -3.9 : 3.9);
+		// (What one looks from is as high as the hall's ceiling.)
+		float cabin = cabinAt(i) - ${ceilings.lift.toFixed(1)};
+		if (cabin < 0.0) continue;
+		vec2 there = from + way * (cabin / max(view.y, 1e-3)) - vec2(i < 2 ? -${OFF.toFixed(1)} : ${OFF.toFixed(1)}, i == 0 || i == 2 ? -${OFF.toFixed(1)} : ${OFF.toFixed(1)});
 		float r = length(there);
-		if (h > cabin && r < 1.35) return vec3(0.12, 0.125, 0.135) + vec3(1.2, 1.05, 0.8) * smoothstep(0.35, 0.15, abs(r - 0.75));
+		if (h > cabin && r < 1.17) return mix(vec3(1.5, 1.24, 0.86), vec3(0.12, 0.125, 0.135), smoothstep(0.72, 0.78, r));
 	}
 	if (h > TOP) return vec3(0.95, 0.93, 0.85);
 	vec2 at = from + way * t;
@@ -139,10 +201,23 @@ ${boxVaryings}
 ${bendGlsl}
 /** How bright the ceilings' lamps burn at that time of day. */
 uniform vec3 uHouse;
-${spaceGlsl}
+/** The station as the buoy sees it (./buoy.ts). */
+uniform sampler2D uBuoy;
+${skyGlsl}
 ${hull}
+${netGlsl}
+${tankGlsl}
+${aquaGlsl}
+${plantsGlsl}
+${skins}
 ${waters}
 ${shaft}
+/** Whether it stands in a tank of fish, seen through the water: and what it looks like then. */
+vec3 submerged(vec3 colour, vec3 view, float s, float u, float up) {
+	int k = districtOf(sectionAt(s).w);
+	if (!(${isDistrict("aquaria")}) || abs(u) < ${(TANK.glass + 0.06).toFixed(2)} || up > ${TANK.high.toFixed(1)}) return colour;
+	return through(colour, view, abs(u) - ${TANK.glass.toFixed(1)}, up);
+}
 void main() {
 	int kind = int(vSize.w + 0.5);
 	vec3 n = normalize(vNormal);
@@ -172,38 +247,28 @@ void main() {
 	vec3 colour = vTint.rgb;
 	vec2 to = min(m, size - m);
 
-	if (${is("glass")} || ${is("screen")}) {
-		bool screen = ${is("screen")};
-		vec3 ray = normalize(ringBent(vWorld) - cameraPosition);
-		vec3 from = WITHIN;
-		vec2 turned = vec2(uAround.y, uAround.x + uAround.y);
-		if (screen) {
-			// The buoy lies off the port, and does not turn.
-			from = vec3(-250.0, 250.0, 1330.0);
-			vec3 fwd = normalize(vec3(-10.0, -25.0, 120.0) - from);
-			vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
-			vec2 q = (m - size * 0.5) / size.y * 1.32;
-			ray = normalize(fwd + right * q.x + cross(right, fwd) * q.y);
-			finest = max(length(fwidth(q)) * 0.7, 2e-4);
-			turned = vec2(-uAround.x, 0.0);
-		}
-		vec3 seen = spaceFrom(from, ray, turned.x, turned.y);
-		if (screen) {
-			// Its elements show close by; its frame is dark, and shines a little.
-			vec2 cell = abs(fract(m * 40.0) - 0.5);
-			seen = seen * 1.35 * (1.0 - 0.25 * smoothstep(0.36, 0.48, max(cell.x, cell.y)) * fine) + vec3(0.012, 0.02, 0.026);
-			float rim = min(to.x, to.y);
-			seen = mix(vec3(0.05, 0.055, 0.06), seen, smoothstep(0.09, 0.09 + fw.x, rim));
-			seen += vec3(0.3, 0.6, 0.65) * (1.0 - smoothstep(0.012, 0.02 + fw.x, abs(rim - 0.13))) * 0.5;
-			gl_FragColor = vec4(hazed(seen, dist * 0.4), 1.0);
-			return;
-		}
+	if (${is("glass")}) {
+		// Let into the floor: nothing of the ring is below it. (All other glass is seen through: ./outside-glsl.ts.)
+		vec3 seen = skyFrom(normalize(ringBent(vWorld) - cameraPosition), uAround.x + uAround.y);
 		// A little of the room lies on it, and dust.
 		float grazing = pow(max(1.0 - abs(dot(view, face)), 0.0), 4.0);
 		seen += uRoom * (0.012 + 0.16 * grazing) * (0.7 + 0.6 * noise2(m * 0.7));
 		vec2 bar = 1.0 - smoothstep(vec2(0.07), vec2(0.08) + fw, to);
 		vec3 frame = vec3(0.24, 0.245, 0.255) * lightAt(s, u, up, face);
 		gl_FragColor = vec4(mix(seen, frame, max(bar.x, bar.y)), 1.0);
+		return;
+	}
+	if (${is("screen")}) {
+		// (Of the picture's width a narrower screen shows the middle.)
+		vec2 q = (m - size * 0.5) / size.y;
+		vec3 seen = texture2D(uBuoy, vec2(q.x / ${ASPECT.toFixed(3)}, q.y) + 0.5).rgb;
+		// Its elements show close by; its frame is dark, and shines a little.
+		vec2 cell = abs(fract(m * 40.0) - 0.5);
+		seen = seen * 1.35 * (1.0 - 0.25 * smoothstep(0.36, 0.48, max(cell.x, cell.y)) * fine) + vec3(0.012, 0.02, 0.026);
+		float rim = min(to.x, to.y);
+		seen = mix(vec3(0.05, 0.055, 0.06), seen, smoothstep(0.09, 0.09 + fw.x, rim));
+		seen += vec3(0.3, 0.6, 0.65) * (1.0 - smoothstep(0.012, 0.02 + fw.x, abs(rim - 0.13))) * 0.5;
+		gl_FragColor = vec4(hazed(seen, dist * 0.4), 1.0);
 		return;
 	}
 	if (${is("shaft")}) {
@@ -217,7 +282,45 @@ void main() {
 			return;
 		}
 	}
+	if (${is("tank")}) {
+		gl_FragColor = vec4(hazed(submerged(tankSide(vec3(s, up, u), n, up, 1.0 - smoothstep(0.02, 0.09, max(fw.x, fw.y))), view, s, u, up), dist * 0.5), 1.0);
+		return;
+	}
+	if (${is("cell")}) {
+		if (!along) colour = vec3(0.03, 0.09, 0.1);
+		else colour = waterCell(m, size, vec2(view.x * sign(n.z), view.y), seed, 1.0 - smoothstep(0.02, 0.08, max(fw.x, fw.y)));
+		float grazing = pow(max(1.0 - abs(dot(view, face)), 0.0), 4.0);
+		gl_FragColor = vec4(hazed(colour + uRoom * 0.16 * grazing, dist * 0.6), 1.0);
+		return;
+	}
+	if (${is("bubbles")}) {
+		vec4 air = beads(vec2(across, vAt.y), seed, fine);
+		if (air.a < 0.5 || flatly || fine < 0.02) discard;
+		gl_FragColor = vec4(submerged(air.rgb * tankLight(up), view, s, u, up), 1.0);
+		return;
+	}
+	// (What grows is mostly gaps: these are out before any light is reckoned.)
+	vec4 grown = vec4(0.0);
+	if (${is("plant")}) {
+		if (!along) discard;
+		grown = plantAt(m, size.y, int(vBend.y + 0.5), seed, colour, max(fw.x, fw.y));
+		if (grown.a < 0.5) discard;
+	}
 	vec3 light = lightAt(s, u, up, face);
+	if (${is("plant")}) {
+		bool sunk = abs(vBend.y - ${Plant.weed}.0) < 0.5;
+		vec3 lit = grown.rgb * (sunk ? tankLight(up) : light + 0.1);
+		gl_FragColor = vec4(hazed(submerged(lit, view, s, u, up), dist * (sunk ? 0.5 : 1.0)), 1.0);
+		return;
+	}
+	if (${is("cloth")}) {
+		// It falls in folds from the pegs that hold it, with a hem.
+		float fold = noise2(vec2(m.x * 9.0 + seed, 0.6 * m.y)) * 0.6 + noise2(vec2(m.x * 21.0, seed)) * 0.4;
+		float stripe = hash(vec3(seed, 4.0, 4.0)) > 0.65 ? step(0.5, fract(m.y / 0.16)) : 0.0;
+		colour *= (0.72 + 0.5 * fold) * (1.0 - 0.22 * stripe) * (1.0 - 0.14 * step(to.y, 0.025) * fine);
+		gl_FragColor = vec4(hazed(colour * (light + 0.08), dist), 1.0);
+		return;
+	}
 	if (${is("water")}) {
 		float edge = min(to.x + 50.0 * step(size.x, 60.0), to.y);
 		gl_FragColor = vec4(hazed(flatly ? waterFace(vPath, view, light, edge, dist) : colour * light, dist), 1.0);
@@ -264,27 +367,26 @@ void main() {
 		gl_FragColor = vec4(hazed(room + uRoom * 0.25 * grazing, dist * 0.8), 1.0);
 		return;
 	}
-	if (${is("leaf")} || ${is("crop")}) {
+	if (${is("crop")}) {
 		// Leaf upon leaf in heaps; the outline is ragged.
 		vec3 p = vAt + seed * vec3(0.37, 0.0, 0.71);
-		bool bed = ${is("crop")};
-		float lies = bed ? 27.0 : 19.0;
-		// (Three ways at once, or on a round heap it would run in stripes.)
+		const float lies = 27.0;
 		vec3 a = noise2(p.xy * lies + 3.0) * vec3(1.0, 0.0, 0.0) + noise2(p.zy * lies) * vec3(0.0, 1.0, 0.0) + noise2(p.xz * lies + 9.0) * vec3(0.0, 0.0, 1.0);
 		vec3 b = noise2(p.xy * lies * 2.3) * vec3(1.0, 0.0, 0.0) + noise2(p.zy * lies * 2.3 + 5.0) * vec3(0.0, 1.0, 0.0) + noise2(p.xz * lies * 2.3) * vec3(0.0, 0.0, 1.0);
 		vec3 by = pow(abs(n), vec3(3.0)) + 1e-3;
 		by = by.zxy / (by.x + by.y + by.z);
 		// (Leaves no wider than a picture element would come and go at every step.)
-		vec2 seen = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y) * lies * vec2(1.0, 2.3));
-		float leafy = 0.5 * mix(0.5, dot(a, by), seen.x) + 0.5 * mix(0.5, dot(b, by), seen.y);
+		vec3 seen = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y) * lies * vec3(0.4, 1.0, 2.3));
+		vec3 c = vec3(noise2(p.xy * lies * 0.4 + 1.0), noise2(p.zy * lies * 0.4 + 4.0), noise2(p.xz * lies * 0.4 + 8.0));
+		// (As the fine ones go, the coarse ones come out more.)
+		vec3 share = vec3(0.2 + 0.4 * (1.0 - seen.y) + 0.2 * (1.0 - seen.z), 0.4, 0.4) * seen;
+		float leafy = 0.5 + dot(vec3(dot(c, by), dot(a, by), dot(b, by)) - 0.5, share);
 		leafy = clamp((leafy - 0.5) * 1.35 + 0.5, 0.0, 1.0);
 		float clump = noise2(vec2(p.x + p.z * 0.6, p.y - p.z * 0.4) * 3.7 + 3.0);
-		float whole = bed
-			? flatly ? 1.0 : smoothstep(0.0, 0.5, (size.y - vAt.y) / size.y + 0.35 * (clump - 0.35))
-			: smoothstep(0.08, 0.6, abs(dot(face, view)));
+		float whole = flatly ? 1.0 : smoothstep(0.0, 0.5, (size.y - vAt.y) / size.y + 0.35 * (clump - 0.35));
 		if (leafy < 0.62 - 0.62 * whole) discard;
-		float under = bed ? 0.45 + 0.6 * vAt.y / vSize.y : 0.55 + 0.45 * smoothstep(-0.7, 0.8, face.y);
-		vec3 tone = mix(colour, uLeaf, bed ? 0.0 : 0.35) * (0.35 + 0.95 * leafy) * (0.62 + 0.7 * clump) * under;
+		float under = 0.45 + 0.6 * vAt.y / vSize.y;
+		vec3 tone = colour * (0.35 + 0.95 * leafy) * (0.62 + 0.7 * clump) * under;
 		// (Light comes through the leaves.)
 		vec3 sheen = vec3(0.75, 0.9, 0.55) * smoothstep(0.62, 0.9, leafy) * 0.12;
 		gl_FragColor = vec4(hazed((tone + sheen) * (light + 0.12), dist), 1.0);
@@ -293,11 +395,23 @@ void main() {
 	vec4 dirt = texture2D(uGrime, (flatly ? vPath : m) / 3.7 + seed * 0.137);
 	float edge = min(to.x, to.y);
 	vec3 shine = vec3(0.0);
-	if (${is("wall")} || ${is("shaft")}) colour = hullWall(colour, m, fw, fine, seed, dirt);
-	else {
+	if (${is("wall")} && abs(vBend.y - ${CLAD}.0) < 0.5) colour = clad(colour, m, fw, fine, seed, dirt);
+	else if (${is("wall")} || ${is("shaft")}) {
+		colour = hullWall(colour, m, fw, fine, seed, dirt);
+		// (What the walls of water throw on the ceiling and the sheets over them.)
+		int k = districtOf(sectionAt(s).w);
+		if (${isDistrict("waterwall")} || ${isDistrict("aquaria")})
+			light += vec3(0.26, 0.4, 0.4) * netOf(flatly ? vPath : m, 1.0 - smoothstep(0.02, 0.09, max(fw.x, fw.y))) * (${isDistrict("waterwall")} ? 0.8 : 0.4);
+	} else if (${is("vessel")}) {
+		colour = flatly ? colour : vesselSkin(colour, m, size.x, fw, fine, seed);
+		// (Bent steel shows the rows of lamps as one tall gleam.)
+		float turned = dot(normalize(view.xz), normalize(face.xz + vec2(1e-4, 0.0)));
+		shine = uRoom * 0.22 * smoothstep(0.86, 1.0, -turned) * (1.0 - abs(n.y));
+	} else {
 		colour *= 0.92 + 0.14 * dirt.r + 0.1 * (dirt.a - 0.5) * fine;
 		if (${is("pipe")}) {
-			float at = max(vAt.y * step(vSize.x, vSize.y), abs(vAt.x));
+			// (Its joints go along its length, whichever way it lies.)
+			float at = vSize.y > max(vSize.x, vSize.z) ? vAt.y : vSize.x > vSize.z ? abs(vAt.x) : abs(vAt.z);
 			float ring = smoothstep(0.07, 0.05, abs(fract(at / 2.6) - 0.5) * 2.6);
 			colour *= 1.0 + 0.25 * ring - 0.3 * smoothstep(0.02, 0.0, abs(abs(fract(at / 2.6) - 0.5) * 2.6 - 0.08)) * fine;
 			light *= 0.6 + 0.75 * max(n.y * 0.4 + 0.5 + 0.3 * n.x, 0.0);
@@ -314,6 +428,6 @@ void main() {
 		vec3 ray = reflect(view, face);
 		shine = uRoom * 0.1 * smoothstep(0.2, 0.9, ray.y);
 	}
-	gl_FragColor = vec4(hazed(colour * light + shine, dist), 1.0);
+	gl_FragColor = vec4(hazed(submerged(colour * light + shine, view, s, u, up), dist), 1.0);
 }
 `);

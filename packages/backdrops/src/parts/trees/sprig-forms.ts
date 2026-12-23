@@ -8,8 +8,18 @@ import {
 	across,
 	type V,
 } from "../vector";
+import { blades } from "./blades";
 import type { close } from "./nearness";
-import type { Flower, Leaf, Sprig } from "./sprigs";
+import {
+	type Blossom,
+	type Flower,
+	type Leaf,
+	type Leafy,
+	needlesOf,
+	type Sprig,
+	type Tuft,
+	type Tufted,
+} from "./sprigs";
 
 /** How fine a form is (./nearness.ts). */
 export type FormName = keyof typeof close.forms;
@@ -24,7 +34,7 @@ export type SprigForm = {
 	 * changed for the other; and whether it is wood.
 	 */
 	bit: Uint8Array;
-	index: Uint32Array;
+	index: Uint16Array | Uint32Array;
 };
 
 function former(long: number) {
@@ -61,7 +71,9 @@ function former(long: number) {
 			position: Float32Array.from(position),
 			normal: Int8Array.from(normal),
 			bit: Uint8Array.from(bit),
-			index: Uint32Array.from(index),
+			index: (position.length / 3 > 0xffff ? Uint32Array : Uint16Array).from(
+				index,
+			),
 		}),
 	};
 }
@@ -163,63 +175,88 @@ function coarseFlower(out: Former, flower: Flower, own: number) {
 	out.fan(5);
 }
 
-/** Half a leaf's outline: how far along the blade, and how wide there for its widest. */
-const BLADE = [
-	[0.12, 0.6],
-	[0.36, 1],
-	[0.62, 0.84],
-	[0.85, 0.36],
-] as const;
-
-/** A blade folded along its middle, its tip bent down; with fewer corners if not `fine`, flat if `coarse`. */
+/** A leaf (./blades.ts) folded along its midrib and hanging a little, on its stalk; flat if `coarse`. */
 function leafBlade(
 	out: Former,
-	{ at, way, facing, long, light, due }: Leaf,
-	wide: number,
+	{ from, at, way, facing, long, light, due }: Leaf,
+	{ wide, shape }: Pick<Leafy, "wide" | "shape">,
 	own: number,
 	form: FormName,
 ) {
+	const { half, heart, fold, hang } = blades[shape];
 	const side = cross(facing, way);
-	const point = (x: number, y: number) =>
-		add(
+	const point = (x: number, aside: number) => {
+		const y = (aside * wide) / 2;
+		return add(
 			add(add(at, way, x * long), side, y * long),
 			facing,
-			(Math.abs(y) * 0.45 - 0.2 * x * x) * long,
+			(Math.abs(y) * fold - hang * (x * x + y * y)) * long,
 		);
+	};
+	const rim = half[form];
 	if (form === "coarse") {
-		for (const [x, y] of [
-			[0, 0],
-			[0.45, wide * 0.57],
-			[1, 0],
-			[0.45, -wide * 0.57],
-		] as const)
-			out.corner(point(x, y), facing, light * 0.95, due, own);
-		out.fan(4);
+		const other = rim.slice(0, -1).reverse();
+		for (const [x, y] of [[0, 0], ...rim, ...other.map(([x, y]) => [x, -y])])
+			out.corner(point(x!, y!), facing, light * 0.95, due, own);
+		out.fan(rim.length * 2);
 		return;
 	}
-	const plain = form === "plain";
 	for (const hand of [1, -1]) {
-		const looks = unit(add(facing, side, -0.42 * hand));
+		const looks = unit(add(facing, side, -0.93 * fold * hand));
 		const tone = light * (hand > 0 ? 1 : 0.86);
-		const edge = plain ? [BLADE[1], BLADE[2]] : BLADE;
-		out.corner(point(0.4, 0), looks, tone * 1.08, due, own);
-		const rim = [
-			[0, 0],
-			...edge.map(([x, y]) => [x, (y * wide * hand) / 2]),
-			[1, 0],
-		] as [number, number][];
-		for (const [x, y] of rim) out.corner(point(x, y), looks, tone, due, own);
-		out.fan(rim.length + 1);
+		out.corner(point(heart, 0), looks, tone * 1.08, due, own);
+		out.corner(point(0, 0), looks, tone, due, own);
+		for (const [x, y] of rim)
+			out.corner(point(x, y * hand), looks, tone, due, own);
+		out.fan(rim.length + 2);
 	}
-	if (plain) return;
-	const foot = add(add(at, way, -0.18 * long), facing, -0.05 * long);
-	for (const p of [add(at, side, 0.0012), add(at, side, -0.0012), foot])
+	if (form === "plain") return;
+	for (const p of [add(at, side, 0.0012), add(at, side, -0.0012), from])
 		out.corner(p, facing, light * 0.6, due, own, 1);
 	out.fan(3);
 }
 
+/** Of how many of its needles a tuft is made, and as much thicker they are. */
+const NEEDLES = {
+	fine: 1,
+	plain: 0.45,
+	coarse: 0.28,
+} as const satisfies Record<FormName, number>;
+
+/** A tuft of needles, each a thin blade, on its shoot. */
+function needleTuft(
+	out: Former,
+	tuft: Tuft,
+	picture: Tufted,
+	own: number,
+	form: FormName,
+) {
+	const { at, way, light, due } = tuft;
+	const many = Math.max(3, Math.round(picture.many * NEEDLES[form]));
+	const half = (picture.thick / 2) * (picture.many / many);
+	needlesOf(tuft, picture, many).forEach(([from, to], k) => {
+		const along = unit(sub(to, from));
+		const side = scale(unit(cross(along, way)), half);
+		const looks = unit(add(way, along, 0.6));
+		const tone = light * (0.8 + 0.3 * ((k * 0.382) % 1));
+		for (const foot of [add(from, side), add(from, side, -1)])
+			out.corner(foot, looks, tone * 0.6, due, own);
+		out.corner(to, looks, tone, due, own);
+		out.fan(3);
+	});
+	if (form === "fine")
+		twig(out, add(at, way, -picture.shoot), at, 0.0025, light * 0.6, own);
+}
+
 /** A twig's three sides. */
-function twig(out: Former, from: V, to: V, radius: number, light: number) {
+function twig(
+	out: Former,
+	from: V,
+	to: V,
+	radius: number,
+	light: number,
+	own = 0.5,
+) {
 	const way = unit(sub(to, from));
 	const [a, b] = across(way);
 	const first = out.count;
@@ -227,7 +264,7 @@ function twig(out: Former, from: V, to: V, radius: number, light: number) {
 		for (let k = 0; k < 3; k++) {
 			const turn = (k / 3) * Math.PI * 2;
 			const off = add(scale(a, Math.cos(turn)), b, Math.sin(turn));
-			out.corner(add(end, off, radius), off, light, 1, 0.5, 1);
+			out.corner(add(end, off, radius), off, light, 1, own, 1);
 		}
 	for (let k = 0; k < 3; k++) {
 		const next = (k + 1) % 3;
@@ -249,13 +286,13 @@ const flowerOf = {
 } as const satisfies Record<FormName, unknown>;
 
 /**
- * A form of a sprig `long` metres from foot to tip. The same flower or leaf has the same `own` number in
+ * A form of a sprig `long` metres from foot to tip. The same flower, leaf or tuft has the same `own` number in
  * all of them.
  */
 export function sprigForm(
-	{ twigs, flowers, leaves }: Sprig,
+	{ twigs, flowers, leaves, tufts }: Sprig,
 	long: number,
-	blade: number,
+	picture: Blossom | Leafy | Tufted,
 	form: FormName,
 ) {
 	const out = former(long);
@@ -267,6 +304,9 @@ export function sprigForm(
 		}
 	const own = (i: number) => (i * 0.6180339887) % 1;
 	flowers.forEach((flower, i) => flowerOf[form](out, flower, own(i)));
-	leaves.forEach((leaf, i) => leafBlade(out, leaf, blade, own(i), form));
+	if ("leaf" in picture)
+		leaves.forEach((leaf, i) => leafBlade(out, leaf, picture, own(i), form));
+	if ("needle" in picture)
+		tufts.forEach((tuft, i) => needleTuft(out, tuft, picture, own(i), form));
 	return out.form();
 }

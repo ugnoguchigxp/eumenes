@@ -1,0 +1,32 @@
+import { serve } from "../making";
+import { buildBarkData } from "./bark";
+import {
+	growTree,
+	pictures,
+	sprigForms,
+	type TreeMade,
+	type TreeOrder,
+} from "./orders";
+import { species } from "./species";
+import { paintSprays } from "./sprays";
+
+function made(order: TreeOrder): TreeMade {
+	if (order.what === "sprays") return paintSprays(pictures);
+	if (order.what === "bark") return buildBarkData();
+	if (order.what === "tree") return growTree(species[order.model]!);
+	return sprigForms(order.tile);
+}
+
+/** The memory of all the lists of numbers in it, each once. */
+function memoryOf(value: unknown, all = new Set<ArrayBufferLike>()) {
+	if (ArrayBuffer.isView(value)) all.add(value.buffer);
+	else if (value && typeof value === "object")
+		for (const part of Object.values(value)) memoryOf(part, all);
+	return all;
+}
+
+/** Everything trees are drawn from, a part at a time: a second and more of work, off the page's thread. */
+serve<TreeOrder, TreeMade>((order) => {
+	const part = made(order);
+	return { made: part, memory: [...memoryOf(part)] };
+});

@@ -537,6 +537,7 @@ export {
 } from "./repository/preparation";
 export {
 	validatePreparedPlan,
+	changedEvaluationPaths,
 	affectedByEvaluation,
 	broadEvaluationPath,
 	evaluateUpdate,

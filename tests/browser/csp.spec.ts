@@ -63,7 +63,7 @@ test("the SPA policy is sent and the main screens raise no CSP violation", async
 	await expect(page.locator("#root")).not.toBeEmpty();
 	// Conversation (initial screen), then settings.
 	await openSettings(page, "記録");
-	await expect(page.getByRole("tab", { name: "AIの利用" })).toBeVisible();
+	await expect(page.getByRole("tab", { name: "ツールチェーン" })).toBeVisible();
 	const violations = await page.evaluate(() => window.__cspViolations);
 	// zod 4 probes `new Function("")` once and swallows the CSP failure (it only
 	// disables its JIT); the browser still reports it. No other code uses eval.

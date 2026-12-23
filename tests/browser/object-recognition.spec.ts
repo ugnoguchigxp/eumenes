@@ -346,7 +346,11 @@ test("history restores a cancelled video's original playback while the camera is
 	await page
 		.getByRole("menuitem", { name: "映っている物を調べる", exact: true })
 		.click();
-	await expect(workspace.getByRole("img", { name: "desk.png" })).toBeVisible();
+	// The screen opens with nothing chosen; the materials are in their list.
+	await expect(
+		workspace.getByRole("button", { name: "資料一覧", exact: true }),
+	).toBeVisible();
+	await expect(workspace.getByRole("img", { name: "desk.png" })).toHaveCount(0);
 	await workspace.getByRole("button", { name: "カメラを開く" }).click();
 	await expect(workspace.getByLabel("カメラプレビュー")).toBeVisible();
 	await workspace

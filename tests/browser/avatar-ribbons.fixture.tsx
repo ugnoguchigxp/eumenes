@@ -19,6 +19,7 @@ import {
 	type SubmarineChoice,
 	type TrainChoice,
 	type AvatarCue,
+	type AvatarOutfit,
 	type AvatarThemeKind,
 	type RibbonStrength,
 	type Space,
@@ -42,6 +43,9 @@ type Scene = {
 	flight: FlightChoice;
 	walk: WalkChoice;
 	vision: AvatarVision;
+	outfit: AvatarOutfit;
+	/** The other figure, with "?glb"; at first the address says which ("&batler"). */
+	batler: boolean;
 };
 
 declare global {
@@ -219,6 +223,8 @@ function Shell() {
 		flight: defaultFlightChoice,
 		walk: defaultWalkChoice,
 		vision: "none",
+		outfit: "maid",
+		batler: new URLSearchParams(location.search).has("batler"),
 	});
 	useEffect(() => {
 		window.ribbonScene = (next) => setScene((now) => ({ ...now, ...next }));
@@ -231,14 +237,15 @@ function Shell() {
 				style={{ flex: 1 }}
 			>
 				<Background
-					kind={
-						new URLSearchParams(location.search).has("batler")
-							? "glb-batler"
-							: "glb-maid"
-					}
+					kind={scene.batler ? "glb-batler" : "glb-maid"}
 					active
 					interactive={scene.interactive ?? true}
 					cue={scene.cue}
+					wardrobe={{
+						worn: scene.outfit,
+						error: null,
+						onWear: (outfit) => setScene((now) => ({ ...now, outfit })),
+					}}
 					phase={scene.phase}
 					backdrop={{
 						url: scene.image,

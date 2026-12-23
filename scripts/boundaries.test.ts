@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import {
 	allSourceFiles,
 	checkSource,
@@ -6,6 +6,9 @@ import {
 	unusedDependencies,
 } from "./boundaries";
 import { closure, dependsOf } from "./domains";
+
+// One runs the whole unused-dependency check, which takes over five seconds.
+setDefaultTimeout(30_000);
 
 const check = (name: string, spec: string) =>
 	checkSource(name, `import { x } from "${spec}";`);

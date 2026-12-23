@@ -8,6 +8,8 @@ import {
 	desertLand,
 	desertOasis,
 	isles,
+	isMountainous,
+	needed,
 	plans,
 	setDesert,
 	setIsle,
@@ -36,9 +38,11 @@ export function createStanding(
 	return {
 		/** Has the country's made, if it is not yet: some seconds' work, off the page's thread. */
 		make(land: FlightCountry, done: () => void, failed: () => void) {
-			under[land].make(done, failed);
+			if (isMountainous(land)) range.make(done, failed, needed[land]);
+			else under[land].make(done, failed);
 		},
-		whole: (land: FlightCountry) => under[land].whole,
+		whole: (land: FlightCountry) =>
+			isMountainous(land) ? range.holds(needed[land]) : under[land].whole,
 		/** For a program that draws the country: mountains or islands on units 9 and 10, the desert on 9 to 12. */
 		set(at: Program["at"], land: FlightCountry, { tile, x, z }: FlightPose) {
 			const from = [tile[0] * TILE, tile[1] * TILE] as const;

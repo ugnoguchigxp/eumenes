@@ -75,6 +75,10 @@ def normals(P, closed):
 _tagged = 0
 
 
+# Below this row the cloth is free to swing.
+HIPS = 400.0
+
+
 def tag(kind):
     """How the rig moves everything made since the last tag."""
     global _tagged
@@ -110,17 +114,13 @@ def sheet(name, P, mat, C, closed=True, thick=0.0, out=None, caps=False):
     # Clamped columns (a slanting edge) leave faces of no size.
     pts = P.reshape(-1, 3)
     size = np.linalg.norm(np.cross(pts[q[:, 2]] - pts[q[:, 0]], pts[q[:, 3]] - pts[q[:, 1]]), axis=1)
-    keep = size > 1e-7
-    faces_ = []
-    for quad in q[keep]:
-        out_ = []
-        for i in quad:
-            if not out_ or np.abs(pts[i] - pts[out_[-1]]).max() > 1e-9:
-                out_.append(int(i))
-        if len(out_) > 2 and np.abs(pts[out_[0]] - pts[out_[-1]]).max() <= 1e-9:
-            out_.pop()
-        if len(out_) > 2:
-            faces_.append(tuple(out_))
+    q = q[size > 1e-7]
+    near = np.stack([np.abs(pts[q[:, i]] - pts[q[:, (i + 1) % 4]]).max(1) <= 1e-9 for i in range(4)], 1)
+    faces_ = list(map(tuple, q[~near.any(1)].tolist()))
+    for quad, same in zip(q[near.any(1)], near[near.any(1)]):
+        left = tuple(int(i) for i, s in zip(quad, same) if not s)
+        if len(left) > 2:
+            faces_.append(left)
     verts = pts.tolist()
     cols = C.reshape(-1, 3)
     if caps and not thick:
@@ -208,21 +208,28 @@ def cables(turn, v, pitch=13.0):
     s = q / 0.29
     dome = np.sqrt(np.clip(1 - s * s, 0, 1))
     phase = v / pitch + 0.86 * np.abs(s)
-    leaf = np.abs(np.cos(np.pi * phase)) ** 0.62
+    leaf = np.abs(np.cos(np.pi * phase)) ** 0.75
     split = bell(s, 0.075)
     plait = dome**0.6 * (0.30 + 0.70 * leaf) - 0.33 * split * dome
-    dark = dome**0.35 * (bell(np.cos(np.pi * phase), 0.25) * 0.92 + 0.5 * split) + 0.32 * bell(np.abs(s) - 1, 0.12)
+    dark = dome**0.35 * (bell(np.cos(np.pi * phase), 0.34) * 0.92 + 0.5 * split) + 0.32 * bell(np.abs(s) - 1, 0.12)
     r = (0.5 - np.abs(q)) * np.sign(q) / 0.125
     dome2 = np.sqrt(np.clip(1 - r * r, 0, 1))
     phase2 = v / (pitch * 1.06) + 0.62 * r
     twist = np.abs(np.cos(np.pi * phase2)) ** 0.62
     rope = dome2**0.6 * (0.25 + 0.6 * twist)
-    dark2 = dome2**0.35 * bell(np.cos(np.pi * phase2), 0.27) * 0.8 + 0.3 * bell(np.abs(r) - 1, 0.2)
+    dark2 = dome2**0.35 * bell(np.cos(np.pi * phase2), 0.36) * 0.8 + 0.3 * bell(np.abs(r) - 1, 0.2)
     inside = np.abs(s) < 1
     height = np.where(inside, plait, np.where(np.abs(r) < 1, rope, 0))
     purl = bell(np.abs(q) - 0.332, 0.018)
     shade = np.where(inside, dark, np.where(np.abs(r) < 1, dark2, 0.42)) + 0.35 * purl
     return height - 0.22 * purl, np.clip(shade, 0, 1)
+
+
+def along_cables(turn, pitch=13.0):
+    """How far to slide the grid down at each turn, so that its lines run along the stitches."""
+    q = (np.asarray(turn, float) + 0.5) % 1
+    return np.interp(q, [0, .125, .21, .5, .79, .875, 1],
+                     np.array([0, .657, -.86, 0, -.86, -.657, 0]) * pitch)
 
 
 def ribs(turn, depth=1.0):
@@ -324,7 +331,7 @@ def hosiery(name, mat, light, dark):
         o.data.materials.clear()
         o.data.materials.append(core.mats[mat])
         for m in list(o.modifiers):
-            m.levels = m.render_levels
+            m.levels = m.render_levels = 0
 
 
 class Boot:
@@ -356,25 +363,29 @@ class Boot:
         """v < 0 is the shaft, -1 its top."""
         t, v = np.broadcast_arrays(np.asarray(t, float), np.asarray(v, float))
         u = np.abs(t)
-        front, back = smooth(1.35, 0.5, u), smooth(1.9, 2.8, u)
-        h0 = self.ankle + 6 * front - 2 * back
+        front, back = smooth(1.45, 0.25, u), smooth(1.9, 2.8, u)
+        h0 = self.ankle + 7 * front - 2 * back
         hs = h0 + (self.top - h0) * np.clip(-v, 0, 1)
         x0, d0 = self.ring(t, hs, off)
         x1, d1 = self.outline(t, off - 1.0)
         w = np.clip(v, 0, 1)
-        rise = 0.9 * self.toe * front
-        h = h0 + (self.sole - h0) * w ** (1 + rise)
-        turn = w + (np.sin(np.pi / 2 * w) - w) * (0.25 + 0.72 * front)
-        d = d0 + (d1 - d0) * turn
-        x = x0 + (x1 - x0) * w ** (1 - 0.18 * (1 - front) * (1 - back))
         k = np.sin(np.pi * w)
-        d = d + 1.6 * k * back - 5.2 * self.toe * k**1.2 * front
-        h = h - 3.0 * self.toe * bell(w - 0.72, 0.22) * front
-        side = (1 - front) * (1 - back)
-        x = x + self.s * np.sign(np.sin(t)) * 2.4 * k * side
+        # Over the toes the leather first runs forwards, then turns down round the cap.
+        h = h0 + (self.sole - h0) * w ** (1 + 0.55 * self.toe * front)
+        turn = w + (np.sin(np.pi / 2 * w) - w) * (0.2 + 0.62 * front)
+        d = d0 + (d1 - d0) * turn
+        x = x0 + (x1 - x0) * w ** (1 - 0.2 * (1 - front) * (1 - back))
+        d = d + 1.5 * k * back - 1.2 * self.toe * k * front
+        h = h - 2.2 * self.toe * bell(w - 0.74, 0.2) * front
+        x = x + self.s * np.sign(np.sin(t)) * 2.0 * k * (1 - back) * (1 - 0.55 * front) * np.abs(np.sin(t))
         # An offset also lifts what lies flat over the toes.
-        h = h - off * 0.7 * front * w
+        h = h - off * 0.75 * front * np.clip(v, 0, 1) ** 0.5 * (1 - smooth(0.75, 1, w))
         return np.stack([np.where(v < 0, x0, x), np.where(v < 0, d0, d), np.where(v < 0, hs, h)], -1)
+
+    def skin(self, t, v, off=0.0):
+        """The leather itself, with its folds: what is sewn on follows them."""
+        t, v = np.broadcast_arrays(np.asarray(t, float), np.asarray(v, float))
+        return self.at(t, v, off - self.creases(t, v)[0])
 
     def upper(self, name, mat, paint, n=112):
         t = np.linspace(-np.pi, np.pi, n, endpoint=False)
@@ -404,26 +415,28 @@ class Boot:
         t = np.linspace(-np.pi, np.pi, n, endpoint=False)
         x, d = self.outline(t, off)
         c = np.array([self.s * 39.5, 730.0])
-        # A little spring under the toes, as in her own shoes, so that a rolling foot stays on top.
-        spring = 6.5 * smooth(697.0, 658.0, d) ** 1.3
-        waist = 5.5 * smooth(718, 727, d) * smooth(heel + 3, heel - 3, d)
+
+        def rise_(d_):
+            """A little spring under the toes, as in her own shoes, and the arch before the heel."""
+            spring = 6.5 * smooth(697.0, 658.0, d_) ** 1.3
+            return spring, 4.6 * smooth(712, 724, d_) * smooth(heel + 1.5, heel - 1.5, d_)
+        spring, waist = rise_(d)
         notch = np.zeros(n)
         if lugs:
-            s = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(d)))]
-            notch = 2.6 * smooth(0.18, 0.30, np.abs((s / lugs) % 1 - 0.5)) * (waist < 1)
-            notch = 2.6 * (np.abs((s / lugs) % 1 - 0.5) < 0.17) * (waist < 1)
-        bottom = 1016.0 - spring - waist
+            run = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(d)))]
+            notch = 2.6 * (np.abs((run / lugs) % 1 - 0.5) < 0.17) * (waist < 0.4)
         rows, cols = [], []
         for k, lvl, dark in [(0.965, 0.0, 0.3), (1.0, 0.10, 0.0), (1.0, 0.46, 0.1), (0.988, 0.52, 0.8),
                              (1.0, 0.58, 0.15), (1.0, 0.93, 0.25), (0.985, 1.0, 0.5)]:
-            low = bottom - (notch if lvl > 0.55 else 0)
-            h = top - 0.55 * spring + (low - top + 0.55 * spring) * lvl
+            low = 1016.0 - spring - waist - (notch if lvl > 0.55 else 0)
+            start = top - 0.55 * spring
             kk = k - (0.018 * (notch > 0) if lvl > 0.55 else 0)
-            rows.append(np.stack([c[0] + (x - c[0]) * kk, c[1] + (d - c[1]) * kk, h], -1))
+            rows.append(np.stack([c[0] + (x - c[0]) * kk, c[1] + (d - c[1]) * kk, start + (low - start) * lvl], -1))
             cols.append(np.tile(blend(tone, edge, np.array([dark]))[0], (n, 1)))
-        for k in (0.8, 0.45, 0.05):
-            rows.append(np.stack([c[0] + (x - c[0]) * k, c[1] + (d - c[1]) * k,
-                                  bottom + (1.5 if k < 0.8 else 0) * 0 - 0.4], -1))
+        for k in (0.92, 0.84, 0.74, 0.62, 0.48, 0.34, 0.2, 0.05):
+            dk = c[1] + (d - c[1]) * k
+            up, arch = rise_(dk)
+            rows.append(np.stack([c[0] + (x - c[0]) * k, dk, 1015.7 - up - arch], -1))
             cols.append(np.tile(linear(edge), (n, 1)))
         P = np.array(rows)
         f = faces(len(rows), n, True, False)

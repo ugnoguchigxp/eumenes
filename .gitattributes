@@ -1,4 +1,3 @@
-packages/design-system/dist/** -whitespace
 # Unified diffs prefix context with a space, including blank or tab-indented lines.
 # Check the embedded source with git apply --whitespace=error-all (vendor/agency/README.md).
 vendor/agency/*-adoption-source.patch whitespace=-space-before-tab,-blank-at-eol

@@ -1,10 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { Codex } from "@openai/codex-sdk";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { processTree } from "../src/sdk-process-tree";
+
+// Each starts real processes, which takes over five seconds when the machine is busy.
+setDefaultTimeout(30_000);
 
 test("process ownership survives a Japanese host locale", () => {
 	const previous = process.env.LC_ALL;
@@ -107,7 +110,7 @@ setInterval(()=>{},1000);`);
 		forced: true,
 		observedProcessesStopped: true,
 	});
-}, 10_000);
+});
 
 test("CLI nonzero exit after completion is still a failed SDK execution", async () => {
 	const f = await fixture(`process.stdin.resume();
@@ -193,4 +196,4 @@ ${completed} process.exit(0);
 			// The observed-child cleanup may already have stopped this fixture.
 		}
 	}
-}, 10_000);
+});

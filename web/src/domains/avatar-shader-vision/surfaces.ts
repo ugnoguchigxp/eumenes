@@ -17,6 +17,9 @@ import type { Surface } from "./cubes";
 
 export const materialOf = (mesh: Mesh) =>
 	[mesh.material as Material | Material[]].flat()[0]!;
+/** What one sees speak: unlike the eyes it is read by its light and shade, even among lines or signs. */
+export const isMouth = (name: string) =>
+	/(^|  )(Lip|Oral cavity|Tongue|Enamel|Mouth seam)\b/.test(name);
 /** A finger is thinner than a cube: the hand is one piece. */
 const finger = /^(Index|Middle|Ring|Little|Pinky|Thumb)/;
 function handOf(bone: Object3D): Object3D {

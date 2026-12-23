@@ -84,6 +84,27 @@ export type AgendaResearchTicket = {
 	goal?: { goalId: string; revision: number };
 };
 
+export type AgendaGoalTicket = NonNullable<AgendaResearchTicket["goal"]>;
+
+/** A goal's display ticket can remain while the owner's goal is waiting. */
+export function waitingGoalItems(
+	tickets: readonly AgendaResearchTicket[],
+	goalWaiting?: (goal: AgendaGoalTicket) => boolean,
+) {
+	const waiting = new Set<string>();
+	for (const ticket of tickets) {
+		if (
+			!ticket.goal ||
+			ticket.pendingAdmission ||
+			ticket.assignment ||
+			!goalWaiting?.(ticket.goal)
+		)
+			return null;
+		waiting.add(ticket.itemId);
+	}
+	return waiting;
+}
+
 /**
  * What the user asked a toolchain for through `delegate`, kept by the agent's item id until the item is started: the
  * agent holds the item (its request, status, question and result), the host what the toolchain needs to start it.

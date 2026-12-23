@@ -19,6 +19,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { barkLayerOf, barkTexture } from "./bark";
+import { seated } from "./cards";
 import { closeUniforms, createCloseSprigs } from "./close";
 import { createImpostorBaker } from "./impostor";
 import type { Surface } from "./mesh";
@@ -115,7 +116,7 @@ function buildSpeciesData(
 		data[o + 2] = b;
 		data[o + 3] = a;
 	};
-	species.forEach(({ look }, m) => {
+	species.forEach(({ look, foliage }, m) => {
 		const [lStart, lCount, fStart, fCount] = layers[m]!;
 		const { bark } = look;
 		setRow(m, 0, 0, 0, 0, 0);
@@ -131,6 +132,8 @@ function buildSpeciesData(
 		setRow(m, 9, bark.upper[0], bark.upper[1], bark.upper[2], bark.rings);
 		const glows = look.glows ?? 1;
 		setRow(m, 10, bark.plates, bark.bands, solid[m] ? 1 : 0, glows);
+		const { rise, hang, up } = seated(foliage);
+		setRow(m, 11, rise, hang, foliage.crossed ? 1 : 0, up);
 	});
 	const tex = new DataTexture(
 		data,
@@ -201,8 +204,9 @@ export function createTreeKit(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	uniforms: Uniforms,
-	{ models, sprays, bark, layers, sprigs }: TreeStock,
+	{ models, sprays, bark, layers, sprigs, hold }: TreeStock,
 ) {
+	const letSprigsGo = hold?.();
 	Object.assign(uniforms, closeUniforms());
 	const closeBy =
 		sprigs && createCloseSprigs(scene, uniforms, { models, layers }, sprigs);
@@ -407,6 +411,7 @@ export function createTreeKit(
 		paint,
 		dispose() {
 			closeBy?.dispose();
+			letSprigsGo?.();
 			for (const { mesh, geometry, surface } of slots) {
 				scene.remove(mesh);
 				// With the surface's own attributes this time: nothing else has them let go on the card.

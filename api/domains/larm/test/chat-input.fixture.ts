@@ -34,6 +34,15 @@ export const imagePolicy: ChatInput = {
 	},
 };
 
+/** The same, and WebP too: what the browser sends of the open screen. */
+export const webpImagePolicy: ChatInput = {
+	...imagePolicy,
+	images: {
+		...imagePolicy.images,
+		mimeTypes: [...imagePolicy.images.mimeTypes, "image/webp"],
+	},
+};
+
 export function imageLarmFixture(
 	options: {
 		fits?: boolean;
@@ -65,15 +74,7 @@ export function imageLarmFixture(
 		supportedCapabilities:
 			options.vision === false ? ["llm"] : ["llm", "llm.vision"],
 		chatInput: {
-			...imagePolicy,
-			...(options.webp
-				? {
-						images: {
-							...imagePolicy.images,
-							mimeTypes: [...imagePolicy.images.mimeTypes, "image/webp"],
-						},
-					}
-				: {}),
+			...(options.webp ? webpImagePolicy : imagePolicy),
 			maxRequestBytes: options.maxBody ?? imagePolicy.maxRequestBytes,
 		},
 	});

@@ -42,6 +42,8 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 	const turn = new Quaternion();
 	const standing = root.position.clone();
 	let walking = 0;
+	/** How far another figure had come, whose place this one takes. */
+	let handed = 0;
 	/** 0 at a walk, 1 at a jog: running, only the face looks back. */
 	let running = 0;
 	let shoulders = 0;
@@ -60,6 +62,10 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 	return {
 		get walking() {
 			return walking;
+		},
+		/** On from where another figure is, not from standing still; from the next moment on. */
+		walkOn(share: number) {
+			handed = share;
 		},
 		/** Undo our overlay before the mixer runs, then face along the pavement. */
 		begin(
@@ -83,10 +89,12 @@ export function createCompanion(root: Object3D, hasFootsteps: boolean) {
 				if (!walking) {
 					halfTurn = gait.roadYaw > 0 ? Math.PI : -Math.PI;
 					roadYaw = gait.roadYaw;
+					walking = handed;
 				} else {
 					roadYaw += (gait.roadYaw - roadYaw) * (1 - Math.exp(-dt / 0.12));
 				}
 			}
+			handed = 0;
 			const ease = still ? 1 : 1 - Math.exp(-dt / 0.35);
 			// Without a walk the last pace is kept while the figure eases out of it.
 			if (gait)

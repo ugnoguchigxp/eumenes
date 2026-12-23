@@ -8,14 +8,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createFixture } from "./fixture";
 
 const TOKEN = "fixture-api-token-0123456789abcdef";
 const root = process.cwd();
 const fixture = createFixture();
 let dir: string;
-let apiPort: number, webPort: number, larmPort: number;
+let apiPort: number, webPort: number;
 // Node has no Sec-Fetch-Site, so the Web server rightly refuses to authorize it:
 // fixture-side API calls go straight to the backend with the explicit token.
 const apiFetch = (input: string, init: RequestInit = {}) =>
@@ -25,7 +25,7 @@ const apiFetch = (input: string, init: RequestInit = {}) =>
 	});
 test.beforeAll(async () => {
 	dir = mkdtempSync(join(tmpdir(), "eumenes-browser-"));
-	({ apiPort, webPort, larmPort } = await fixture.startVoiceStack({
+	({ apiPort, webPort } = await fixture.startVoiceStack({
 		dir,
 		token: TOKEN,
 	}));
@@ -58,6 +58,58 @@ test.beforeEach(async ({ page }) => {
 		});
 	});
 });
+/**
+ * A microphone that hears the sample voice in the given spans (ms after `startVoice` finds the page listening); a plain
+ * tone is no speech to the detector. `triggerSpeech()` in the page says the sample once more, and `captureStartedAt` is
+ * when the spans began.
+ */
+async function hearVoice(page: Page, spans: Array<[number, number]>) {
+	await page.route("**/fixture-voice.wav", (route) =>
+		route.fulfill({
+			contentType: "audio/wav",
+			body: readFileSync("tests/browser/fixtures/asr-utterance.wav"),
+		}),
+	);
+	await page.addInitScript((spans) => {
+		Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+			configurable: true,
+			value: async () => {
+				const context = new AudioContext(),
+					output = context.createMediaStreamDestination();
+				const voice = await context.decodeAudioData(
+					await (await fetch("/fixture-voice.wav")).arrayBuffer(),
+				);
+				// On the sound's own clock: a busy machine must not stretch a pause.
+				const speak = (from = 0, to = voice.duration * 1000) => {
+					const source = context.createBufferSource();
+					source.buffer = voice;
+					source.loop = true;
+					source.connect(output);
+					source.start(context.currentTime + from / 1000);
+					source.stop(context.currentTime + to / 1000);
+				};
+				Reflect.set(window, "triggerSpeech", () => speak());
+				Reflect.set(window, "beginSpeech", () => {
+					Reflect.set(window, "captureStartedAt", performance.now());
+					for (const [from, to] of spans) speak(from, to);
+				});
+				return output.stream;
+			},
+		});
+	}, spans);
+}
+/** Turns the microphone on, and speaks once the page says that it listens. */
+async function startVoice(page: Page) {
+	await page.getByRole("button", { name: "音声を開始" }).click();
+	await expect(page.locator(".composer-status")).toContainText(
+		"話しかけてください",
+		{ timeout: 20000 },
+	);
+	await page.evaluate(() =>
+		(window as unknown as { beginSpeech: () => void }).beginSpeech(),
+	);
+}
+
 test("the mobile composer stays usable and backgrounds can switch when the default 3D model cannot load", async ({
 	page,
 }) => {
@@ -195,28 +247,7 @@ test("text and browser audio complete through real services with fixture provide
 	expect((await fetch(`http://127.0.0.1:${apiPort}/api/status`)).status).toBe(
 		401,
 	);
-	await page.addInitScript(() => {
-		const media = navigator.mediaDevices;
-		Object.defineProperty(media, "getUserMedia", {
-			configurable: true,
-			value: async () => {
-				const context = new AudioContext();
-				const output = context.createMediaStreamDestination();
-				const speak = () => {
-					const oscillator = context.createOscillator();
-					const gain = context.createGain();
-					gain.gain.value = 0.2;
-					oscillator.connect(gain);
-					gain.connect(output);
-					oscillator.start();
-					setTimeout(() => oscillator.stop(), 550);
-				};
-				Reflect.set(window, "triggerSpeech", speak);
-				setTimeout(speak, 400);
-				return output.stream;
-			},
-		});
-	});
+	await hearVoice(page, [[0, 2800]]);
 	await page.goto(`http://127.0.0.1:${webPort}/`);
 	await expect(page.getByRole("textbox", { name: "メッセージ" })).toBeVisible();
 	await expect(page.locator('input[type="password"]')).toHaveCount(0);
@@ -272,7 +303,15 @@ test("text and browser audio complete through real services with fixture provide
 	await expect(
 		page.locator(".messages").getByText("CLIからの挨拶"),
 	).toBeVisible();
-	await page.getByRole("button", { name: "音声を開始" }).click();
+	// The browser reports what it has finished playing of each spoken turn.
+	const played = new Set<string>();
+	page.on("requestfinished", (request) => {
+		const turn = /^\/api\/voice\/turns\/([^/]+)\/played$/.exec(
+			new URL(request.url()).pathname,
+		)?.[1];
+		if (turn) played.add(turn);
+	});
+	await startVoice(page);
 	try {
 		await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveValue(
 			"こんにちは",
@@ -287,9 +326,7 @@ test("text and browser audio complete through real services with fixture provide
 	await expect(
 		page.locator(".messages").getByText("こんにちは", { exact: true }).first(),
 	).toBeVisible({ timeout: 20000 });
-	await expect(page.getByText(/^(playing|再生済み)$/)).toBeVisible({
-		timeout: 20000,
-	});
+	await expect.poll(() => played.size, { timeout: 20000 }).toBe(1);
 	await page.evaluate(() =>
 		(window as unknown as { triggerSpeech: () => void }).triggerSpeech(),
 	);
@@ -298,20 +335,19 @@ test("text and browser audio complete through real services with fixture provide
 	).toHaveCount(2, {
 		timeout: 20000,
 	});
-	await expect(page.getByText("再生済み", { exact: true })).toBeVisible({
-		timeout: 20000,
-	});
+	await expect.poll(() => played.size, { timeout: 20000 }).toBe(2);
 	await page.getByRole("button", { name: "マイクを停止" }).click();
+	// What was said is in the conversation; nothing of it waits to be sent again.
 	await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveValue(
-		"こんにちは",
+		"",
 	);
 	await expect(
 		page.getByRole("button", { name: "送信", exact: true }),
-	).toBeEnabled();
+	).toBeDisabled();
 	await expect(page.getByRole("button", { name: "音声を開始" })).toBeEnabled();
 });
 
-test("idle views keep one SSE stream without periodic snapshot requests", async ({
+test("idle views keep one SSE stream, and only the known checks repeat", async ({
 	page,
 }) => {
 	const counts = new Map<string, number>();
@@ -343,9 +379,25 @@ test("idle views keep one SSE stream without periodic snapshot requests", async 
 	await page.clock.runFor(600);
 	// Development StrictMode remounts once; the settled page must share one stream.
 	maxStreams = activeStreams;
-	const before = Object.fromEntries(counts);
-	await page.clock.runFor(6200);
-	expect(Object.fromEntries(counts)).toEqual(before);
+	// By design: the screen says that it is there, and drawings and video work asked for elsewhere are looked for.
+	const repeating =
+		/^\/api\/(inference\/screen\/.+|excalidraw\/operations|videos\/admission)$/;
+	const settled = () =>
+		Object.fromEntries([...counts].filter(([path]) => !repeating.test(path)));
+	// The first reads, and a late change on a busy server, come in waves. Something that repeats would never leave
+	// six seconds without a request.
+	await expect
+		.poll(
+			async () => {
+				const before = settled();
+				await page.clock.runFor(6200);
+				await page.waitForTimeout(500);
+				const after = settled();
+				return Object.keys(after).filter((p) => after[p] !== before[p]);
+			},
+			{ timeout: 40000 },
+		)
+		.toEqual([]);
 	expect(activeStreams).toBe(1);
 	expect(maxStreams).toBe(1);
 	await page.goto("about:blank");
@@ -433,88 +485,37 @@ test("failed notifications are visible while API works; returning to the page re
 	).toHaveCount(0);
 });
 
-test("partial ASR and text arrive early; speech waits for the completed answer", async ({
+test("words show while they are spoken; typing takes the input over and sends nothing by itself", async ({
 	page,
 }) => {
-	const control = (path: string) =>
-		fetch(`http://127.0.0.1:${larmPort}/fixture/${path}`, {
-			headers: { Authorization: "Bearer fixture-control" },
-		});
-	await control("hold-next");
-	await page.addInitScript(() => {
-		Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-			configurable: true,
-			value: async () => {
-				const context = new AudioContext(),
-					output = context.createMediaStreamDestination();
-				setTimeout(() => {
-					const oscillator = context.createOscillator(),
-						gain = context.createGain();
-					gain.gain.value = 0.2;
-					oscillator.connect(gain);
-					gain.connect(output);
-					oscillator.start();
-					setTimeout(() => oscillator.stop(), 2600);
-				}, 400);
-				return output.stream;
-			},
-		});
-	});
-	try {
-		await page.goto(`http://127.0.0.1:${webPort}/#conversation`);
-		await page.getByRole("button", { name: "音声を開始" }).click();
-		await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveValue(
-			"こんにちは",
-			{
-				timeout: 10000,
-			},
-		);
-		await expect(page.getByText("認識: こんにちは")).toHaveCount(0);
-		await expect(
-			page.getByRole("button", { name: "送信", exact: true }),
-		).toBeDisabled();
-		// Typing after a prefix takes ownership; final ASR must not overwrite that edit.
-		await page
-			.getByRole("textbox", { name: "メッセージ" })
-			.fill("手入力の修正");
-		// Prefix recognition is visible while the microphone has not finalized a run.
-		await expect(page.locator('.message[aria-busy="true"]')).toHaveCount(0);
-		const streaming = page.locator('.message-assistant[aria-busy="true"]');
-		await expect(streaming).toContainText("承知しました。", { timeout: 10000 });
-		await expect(streaming).not.toContainText("先ほどの話");
-		const seen = await (await control("observations")).json();
-		expect(seen.ttsInputs).toEqual([]);
-		expect(seen.asrInputs.length).toBeGreaterThanOrEqual(2);
-		expect(
-			seen.asrInputs.every((a: { rate: number }) => a.rate === 16000),
-		).toBe(true);
-		await control("release");
-		await expect(streaming).toHaveCount(0, { timeout: 10000 });
-		await expect(page.getByText("再生済み", { exact: true })).toBeVisible({
-			timeout: 10000,
-		});
-		await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveValue(
-			"手入力の修正",
-		);
-		await expect(
-			page.getByRole("button", { name: "送信", exact: true }),
-		).toBeEnabled();
-		const finished = await (await control("observations")).json();
-		expect(finished.ttsInputs).toEqual([
-			"承知しました。",
-			"先ほどの話を覚えています。",
-		]);
-	} finally {
-		await control("release");
+	const sent: string[] = [];
+	page.on("request", (request) => {
+		const { pathname } = new URL(request.url());
 		if (
-			await page
-				.getByRole("button", { name: "マイクを停止", exact: true })
-				.count()
+			request.method() === "POST" &&
+			/^\/api\/(runs|voice\/turns\/[^/]+\/commit)$/.test(pathname)
 		)
-			await page
-				.getByRole("button", { name: "マイクを停止", exact: true })
-				.click();
-	}
+			sent.push(pathname);
+	});
+	await hearVoice(page, [[0, 8000]]);
+	const input = page.getByRole("textbox", { name: "メッセージ" });
+	const send = page.getByRole("button", { name: "送信", exact: true });
+	await page.goto(`http://127.0.0.1:${webPort}/#conversation`);
+	await startVoice(page);
+	await expect(input).toHaveValue("こんにちは", { timeout: 10000 });
+	await expect(page.getByText("認識: こんにちは")).toHaveCount(0);
+	// What is still being spoken is sent by itself, not by hand.
+	await expect(send).toBeDisabled();
+	expect(sent).toEqual([]);
+	// An edit takes the input over: the microphone lets go, and late words do not overwrite it.
+	await input.fill("手入力の修正");
+	await expect(
+		page.getByRole("button", { name: "音声を開始", exact: true }),
+	).toBeVisible();
+	await expect(send).toBeEnabled();
+	await page.waitForTimeout(3000);
+	await expect(input).toHaveValue("手入力の修正");
+	expect(sent).toEqual([]);
 });
 
 test("answer emotions sit beside Eumenes, neutral and legacy motions stay hidden, and reload preserves them", async ({
@@ -621,51 +622,31 @@ test("answer emotions sit beside Eumenes, neutral and legacy motions stay hidden
 test("a long question with a one-second pause is sent once after final silence", async ({
 	page,
 }) => {
-	const uploads: number[] = [];
+	const sent: string[] = [];
 	page.on("request", (request) => {
 		if (
 			request.method() === "POST" &&
-			new URL(request.url()).pathname === "/api/voice/turns"
+			/^\/api\/voice\/turns\/[^/]+\/commit$/.test(
+				new URL(request.url()).pathname,
+			)
 		)
-			uploads.push(Number(request.headers()["x-sequence"]));
+			sent.push(request.url());
 	});
-	await page.addInitScript(() => {
-		Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
-			configurable: true,
-			value: async () => {
-				const context = new AudioContext(),
-					output = context.createMediaStreamDestination();
-				setTimeout(() => {
-					const oscillator = context.createOscillator(),
-						gain = context.createGain();
-					gain.gain.value = 0.2;
-					oscillator.connect(gain);
-					gain.connect(output);
-					oscillator.start();
-					Reflect.set(window, "captureStartedAt", performance.now());
-					setTimeout(() => {
-						gain.gain.value = 0;
-					}, 4000);
-					setTimeout(() => {
-						gain.gain.value = 0.2;
-					}, 5000);
-					setTimeout(() => oscillator.stop(), 12000);
-				}, 400);
-				return output.stream;
-			},
-		});
-	});
+	await hearVoice(page, [
+		[0, 4000],
+		[5000, 12000],
+	]);
 	await page.goto(`http://127.0.0.1:${webPort}/#conversation`);
-	await page.getByRole("button", { name: "音声を開始" }).click();
+	await startVoice(page);
 	await page.waitForFunction(() => {
 		const started = Reflect.get(window, "captureStartedAt");
 		return typeof started === "number" && performance.now() - started >= 11000;
 	});
-	expect(uploads).toEqual([]);
-	await expect.poll(() => uploads, { timeout: 5000 }).toEqual([1]);
-	await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveValue(
-		"こんにちは",
-	);
+	expect(sent).toEqual([]);
+	await expect.poll(() => sent.length, { timeout: 5000 }).toBe(1);
+	await expect(
+		page.locator(".messages").getByText("こんにちは", { exact: true }).last(),
+	).toBeVisible({ timeout: 20000 });
 	await page.getByRole("button", { name: "マイクを停止" }).click();
-	expect(uploads).toEqual([1]);
+	expect(sent).toHaveLength(1);
 });

@@ -26,9 +26,15 @@ function indicateDecision(
 	thought: Thought,
 ) {
 	const question = saved.id && handle(saved.id);
-	const graphBased = view.relations?.links.some(
-		(link) => link.kind === "requires" && link.to === question,
-	);
+	const graphBased =
+		question &&
+		view.relations?.links.some(
+			(link) =>
+				(link.kind === "requires" && link.to === question) ||
+				("sourceRef" in link &&
+					!!link.sourceRef &&
+					plan.evidenceRefs.includes(link.sourceRef)),
+		);
 	const checkInputs = (state.journal.proofs ?? []).filter(
 		(proof) => proof.output && plan.evidenceRefs.includes(proof.output),
 	);
@@ -101,17 +107,30 @@ export async function runDiscoveryDecision(input: {
 				}
 			: undefined,
 	);
-	if (!store.readSnapshot(current)) return;
+	const skipped = (reason: string) =>
+		log.info("agency.curiosity_decision_skipped", {
+			reason,
+			count: view.relations?.links.length ?? 0,
+			retrieval: view.search,
+		});
+	if (!store.readSnapshot(current)) {
+		skipped("changed_before_inference");
+		return;
+	}
 	const plan = await decideDiscovery(llm, view.input, turn);
-	if (!plan || turn.aborted || now() >= deadline) return;
+	if (!plan || turn.aborted || now() >= deadline) {
+		skipped(!plan ? "plan_not_valid" : "cancelled_or_expired");
+		return;
+	}
 	if (!flags.record) {
 		if (store.readSnapshot(current)) ports.observe?.(plan);
 		return;
 	}
 	const saved = await store.write((db) => {
 		const live = current(db);
-		if (!live || now() >= deadline) return;
-		if (adoption && !adoption.acceptInTransaction(db)) return;
+		if (!live || now() >= deadline) return "changed_before_adoption" as const;
+		if (adoption && !adoption.acceptInTransaction(db))
+			return "receipt_not_current" as const;
 		return rememberDiscovery(
 			db,
 			input.engine,
@@ -121,9 +140,11 @@ export async function runDiscoveryDecision(input: {
 			flags.experience,
 		);
 	});
-	if (saved) {
-		adoption?.markCommitted();
-		indicateDecision(state, plan, saved, view, turn, thought);
+	if (typeof saved === "string") {
+		skipped(saved);
+		return;
 	}
+	adoption?.markCommitted();
+	indicateDecision(state, plan, saved, view, turn, thought);
 	return saved;
 }

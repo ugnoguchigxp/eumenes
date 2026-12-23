@@ -25,6 +25,7 @@ outfit = importlib.import_module(name)
 outfit.materials()
 outfit.build()
 materials.ensure_tints()
+made = time.time()
 bpy.context.view_layer.update()
 dg = bpy.context.evaluated_depsgraph_get()
 arrays, info = {}, []
@@ -49,7 +50,15 @@ for i, o in enumerate(core.parts):
     mat = o.data.materials[0]
     info.append(dict(name=o.name, rig=o["rig"], material=mat.name, roughness=mat.roughness, metallic=mat.metallic))
     e.to_mesh_clear()
+# The free part of the cloth as an even grid: from the hips to the hem, once round.
+a = np.linspace(0, 2 * np.pi, 288, endpoint=False)
+hem = outfit.hem(a)
+A, K = np.meshgrid(a, np.linspace(0, 1, 57))
+grid = outfit.fall(A, cloth.HIPS + (hem - cloth.HIPS) * K)
+arrays["cloth"] = np.stack([grid[..., 0], 1016 - grid[..., 2], 768 - grid[..., 1]], -1) * 1.6
+arrays["hem"] = (1016 - hem) * 1.6
 np.savez(work / f"{name}.npz", info=json.dumps(info), **arrays)
+read = time.time()
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(work / f"{name}.blend"), compress=True)
-print("CUT", name, len(info), "parts", sum(len(arrays[f"{i}p"]) for i in range(len(info))), "points", f"{time.time() - began:.0f} s")
+print("CUT", name, len(info), "parts", sum(len(arrays[f"{i}p"]) for i in range(len(info))), "points", f"made {made - began:.0f} s, read {read - made:.0f} s, saved {time.time() - read:.0f} s")

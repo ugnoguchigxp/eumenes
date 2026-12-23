@@ -7,10 +7,10 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import tailwind from "bun-plugin-tailwind";
-import type { BuildConfig } from "bun";
+import type { BuildConfig, BunPlugin } from "bun";
 import {
 	checkBuild,
 	neighbourFiles,
@@ -27,11 +27,24 @@ const threadFolders = ["web/src", "packages/backdrops/src", "apps"].map(
 	(path) => join(root, path),
 );
 
+const developmentTailwind: BunPlugin = {
+	name: tailwind.name,
+	setup(build) {
+		// Scope Tailwind's filesystem scan. It still reads the whole bundle graph and explicit @source paths.
+		return tailwind.setup({
+			...build,
+			config: { ...build.config, root: join(root, "web") },
+		});
+	},
+};
+
 export type WebBuild = {
 	outDir: string;
 	development?: boolean;
 	/** A test's own small screen in place of the app: a page, or a script that becomes fixture.js and fixture.css. */
 	entry?: string;
+	/** Only the managed development build writes an input list for restart reuse. */
+	inputManifest?: string;
 };
 
 /** Marks a folder as a build's, which the next build may empty. */
@@ -63,8 +76,29 @@ async function build(config: BuildConfig) {
 }
 
 /** Builds the screen into `outDir`, which it empties first. The app, its tests and the development server use this one. */
-export async function buildWeb({ outDir, development, entry }: WebBuild) {
+export async function buildWeb({
+	outDir,
+	development,
+	entry,
+	inputManifest,
+}: WebBuild) {
 	emptied(outDir);
+	const inputs =
+		development && !entry && inputManifest ? new Set<string>() : undefined;
+	const bundlerMetadata = inputs ? { metafile: true } : {};
+	const recordInput =
+		inputs &&
+		((path: string) => {
+			const local = relative(root, resolve(path));
+			if (local.split(sep).includes("node_modules")) inputs.add(local);
+		});
+	let metadataAvailable = true;
+	function recordBuild(result: Awaited<ReturnType<typeof build>>) {
+		if (!recordInput) return;
+		if (!result.metafile) metadataAvailable = false;
+		for (const input of Object.keys(result.metafile?.inputs ?? {}))
+			if (!input.startsWith("neighbour:")) recordInput(input);
+	}
 	const script = !!entry && !entry.endsWith(".html");
 	const name = development ? "development" : "production";
 	const mode = {
@@ -82,19 +116,22 @@ export async function buildWeb({ outDir, development, entry }: WebBuild) {
 	const threads = new Map<string, string>();
 	await Promise.all(
 		(await threadSources(threadFolders)).map(async (path) => {
-			const { outputs } = await build({
+			const result = await build({
 				...mode,
+				...bundlerMetadata,
 				entrypoints: [path],
-				plugins: [neighbourFiles(outDir, folders, threads)],
+				plugins: [neighbourFiles(outDir, folders, threads, recordInput)],
 			});
+			recordBuild(result);
 			threads.set(
 				path,
-				await placeThread(outDir, path, await outputs[0]!.text()),
+				await placeThread(outDir, path, await result.outputs[0]!.text()),
 			);
 		}),
 	);
-	await build({
+	const result = await build({
 		...mode,
+		...bundlerMetadata,
 		entrypoints: [entry ?? join(root, "web/index.html")],
 		outdir: outDir,
 		// A test puts its one script straight into a page that no server stands behind.
@@ -106,19 +143,45 @@ export async function buildWeb({ outDir, development, entry }: WebBuild) {
 			chunk: "assets/[name]-[hash].[ext]",
 			asset: "assets/[name]-[hash].[ext]",
 		},
-		plugins: [tailwind, neighbourFiles(outDir, folders, threads)],
+		plugins: [
+			development && !entry ? developmentTailwind : tailwind,
+			neighbourFiles(outDir, folders, threads, recordInput),
+		],
 	});
+	recordBuild(result);
+	const fonts = join(
+		root,
+		"node_modules/@excalidraw/excalidraw/dist/prod/fonts",
+	);
 	if (!entry) {
 		const copied = { recursive: true, mode: constants.COPYFILE_FICLONE };
 		cpSync(join(root, "web/public"), outDir, copied);
 		// The drawing editor's fonts come from here, not from its makers' service.
-		cpSync(
-			join(root, "node_modules/@excalidraw/excalidraw/dist/prod/fonts"),
-			join(outDir, "excalidraw-assets/fonts"),
-			copied,
-		);
+		cpSync(fonts, join(outDir, "excalidraw-assets/fonts"), copied);
 	}
 	await checkBuild(outDir);
+	if (inputs && recordInput && inputManifest && metadataAvailable) {
+		try {
+			// These dependencies are read by the plugins or copied outside Bun.build.
+			const plugin = dirname(Bun.resolveSync("bun-plugin-tailwind", root));
+			const tailwindPackage = dirname(
+				Bun.resolveSync(
+					"tailwindcss/package.json",
+					join(root, "packages/design-system"),
+				),
+			);
+			for (const [dir, pattern] of [
+				[plugin, "*"],
+				[tailwindPackage, "*.css"],
+				[fonts, "**/*"],
+			] as const)
+				for (const path of new Bun.Glob(pattern).scanSync(dir))
+					recordInput(join(dir, path));
+			await Bun.write(inputManifest, JSON.stringify([...inputs].sort()));
+		} catch {
+			// The page is valid. Without a complete input list, rebuild on the next launch.
+		}
+	}
 }
 
 if (import.meta.main) {
@@ -127,6 +190,7 @@ if (import.meta.main) {
 			out: { type: "string", default: join(root, "dist-web") },
 			entry: { type: "string" },
 			development: { type: "boolean", default: false },
+			"input-manifest": { type: "string" },
 		},
 	});
 	try {
@@ -134,6 +198,7 @@ if (import.meta.main) {
 			outDir: resolve(values.out),
 			development: values.development,
 			entry: values.entry && resolve(values.entry),
+			inputManifest: values["input-manifest"],
 		});
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);

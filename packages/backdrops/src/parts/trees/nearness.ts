@@ -22,7 +22,7 @@ export const comes = {
  */
 export const close = {
 	/** Within this of the eye, less up to `spread` for some, a sprig begins to come in. */
-	reach: 8,
+	reach: 12,
 	spread: 1.5,
 	/** A sprig is whole this much further in, and its card gone after that much again. */
 	comes: 0.5,

@@ -9,7 +9,6 @@ import {
 	ceiling,
 	each,
 	flowers,
-	greens,
 	pick,
 	picking,
 	sides,
@@ -19,7 +18,9 @@ import {
 	type Builder,
 	type Draft,
 } from "./frame";
-import { AREA, Kind, SHAFT, accents, ceilings } from "./kinds";
+import { AREA, Kind, SHAFT, accents, ceilings, skylights } from "./kinds";
+import { OFF, liftAt } from "./lifts";
+import { avenues } from "./planting";
 
 /** A basin with a jet as high as a house's first floor, which comes down beside its spout. */
 function fountain(d: Draft, s: number, u: number) {
@@ -60,7 +61,7 @@ export const lift: Builder = (d, area, from, to) => {
 		[from, Math.min(to, middle - hole)],
 		[Math.max(from, middle + hole), to],
 	] as const)
-		if (b > a) ceiling(d, a, b, high, half + 1);
+		if (b > a) ceiling(d, a, b, high, half + 1, skylights.lift);
 	const [a, b] = [Math.max(from, middle - hole), Math.min(to, middle + hole)];
 	if (b > a)
 		for (const side of sides)
@@ -89,36 +90,13 @@ export const lift: Builder = (d, area, from, to) => {
 			Kind.shaft,
 			tones.hull,
 		);
-		for (const x of sides)
-			for (const side of sides) {
-				// One lift: its tube of glass, its foot, its doors to the outside.
-				const [s, u] = [middle + x * 3.9, side * 3.9];
-				d.round(
-					s,
-					u,
-					0.25,
-					[2.7, high, 2.7],
-					Kind.pane,
-					scale(tones.cool, 0.62),
-					{ seed: 1 },
-				);
-				d.round(s, u, 0, [3.1, 0.3, 3.1], Kind.metal, tones.pale);
-				for (const h of [3, 6.6, 10.2])
-					d.round(s, u, h, [2.95, 0.24, 2.95], Kind.metal, tones.white);
-				d.round(s, u, 3.24, [2.8, 0.1, 2.8], Kind.lamp, accents.lift);
-				d.box(s + x * 1.36, u, 0.3, [0.16, 2.6, 1.5], Kind.metal, tones.grey);
-				d.box(
-					s + x * 1.46,
-					u,
-					1.2,
-					[0.05, 0.5, 0.12],
-					Kind.lamp,
-					accents.clinic,
-				);
-				d.hold(s, u, 3.1, 3.1);
-				d.foot(s, u, [3, 3, high], tones.pale);
-			}
+		sides.forEach((x, i) => {
+			sides.forEach((side, j) => {
+				liftAt(d, middle + x * OFF, side * OFF, side, i * 2 + j, high);
+			});
+		});
 	}
+	const sort = pick(avenues.lift, picking(d, area.from, 83)());
 	each(area, from, to, 12, (at, i) => {
 		const s = at + 6;
 		for (const side of sides) {
@@ -160,8 +138,7 @@ export const lift: Builder = (d, area, from, to) => {
 			// Away from the shaft one waits among green.
 			if (Math.abs(s - middle) < 14) continue;
 			if (i === 2 && side === area.open) fountain(d, s, side * 8.4);
-			else if (i % 2)
-				tree(d, s, side * 7.6, 6.4 + r() * 1.4, pick(greens, r()));
+			else if (i % 2) tree(d, s, side * 7.6, sort);
 			else {
 				bed(d, s, side * 8.2, 4.4, 1.3, 0.45, pick(flowers, r()));
 				for (const x of [-1.2, 1.2]) bench(d, s + x, side * 6.9, 2);

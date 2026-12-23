@@ -7,7 +7,7 @@ export type MipLevel = {
 /** What a tile comes to look like where it is small: the share of it covered, and its mean light. */
 export type FarTile = { cover: number; light: number };
 /** The last level with a tile's own cover and light, a pixel to some 2 cm of a spray; the next has the far one's. */
-const OWN_LEVEL = 2;
+export const OWN_LEVEL = 2;
 
 /** Two-pass color bleed inside a tile so bilinear sampling never pulls dark background RGB. */
 export function dilateTile(data: Uint8Array, w: number, h: number) {

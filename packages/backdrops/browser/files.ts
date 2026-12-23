@@ -9,6 +9,7 @@ export const workers = [
 	"mountains/skyline-worker.ts",
 	"dunes/dune-worker.ts",
 	"shoal/shoal-worker.ts",
+	"trees/tree-worker.ts",
 ].map((path) => join(src, "parts", path));
 
 /** Where models and pictures lie. */

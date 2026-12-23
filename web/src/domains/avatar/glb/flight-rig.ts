@@ -31,15 +31,16 @@ export function maidInstance(template: Object3D, pilot = false) {
 			? node.material.map(copy)
 			: copy(node.material);
 		const jaw = !pilot && node.morphTargetDictionary?.Talk !== undefined;
-		if (!pilot && !jaw) return;
 		// Share the GLB's vertex, index and morph arrays. The mouth mask writes
 		// only the speaker's position buffer. Shader layers use geometry-local
-		// disposal hooks, so give the short-lived pilot its own geometry handles.
+		// disposal hooks, so each instance has its own geometry handles.
 		const original = node.geometry;
 		const geometry = new BufferGeometry();
 		geometry.attributes = { ...original.attributes };
-		if (jaw)
+		if (jaw) {
 			geometry.setAttribute("position", original.attributes.position!.clone());
+			geometry.userData.ownPosition = true;
+		}
 		geometry.index = original.index;
 		geometry.groups = original.groups.slice();
 		geometry.morphAttributes = original.morphAttributes;
@@ -49,15 +50,19 @@ export function maidInstance(template: Object3D, pilot = false) {
 	return root;
 }
 
-/** A detached pilot must not dispose the speaker's vertex buffers or textures. */
-export function releasePilot(root: Object3D) {
+/** One instance must not dispose the vertex buffers or textures that the others share. */
+export function releaseInstance(root: Object3D) {
 	const surfaces: SkinnedMesh[] = [];
 	root.traverse((node) => {
 		if (node instanceof SkinnedMesh) surfaces.push(node);
 	});
 	for (const node of surfaces) {
 		node.skeleton.dispose();
-		node.geometry.attributes = {};
+		const { position } = node.geometry.attributes;
+		// Only what is left here is taken off the graphics card.
+		node.geometry.attributes = node.geometry.userData.ownPosition
+			? { position: position! }
+			: {};
 		node.geometry.setIndex(null);
 		node.geometry.dispose();
 		for (const m of [node.material].flat()) m.dispose();
@@ -66,7 +71,7 @@ export function releasePilot(root: Object3D) {
 }
 
 /** An absolute sample, even after a slow frame or a background-tab pause. */
-function sampler(root: Object3D, clips: AnimationClip[]) {
+export function sampler(root: Object3D, clips: AnimationClip[]) {
 	const mixer = new AnimationMixer(root);
 	let current: AnimationAction | undefined;
 	return {
@@ -90,28 +95,20 @@ function sampler(root: Object3D, clips: AnimationClip[]) {
 
 export type FlightAsset = { scene: Object3D; animations: AnimationClip[] };
 
-export function flightRig(
-	maid: FlightAsset,
-	consoleAsset: FlightAsset,
-	base: FlightAsset,
-) {
+export function flightRig(maid: FlightAsset, consoleAsset: FlightAsset) {
 	const pilot = maidInstance(maid.scene, true);
 	const hands = sampler(pilot, maid.animations);
 	const instruments = sampler(consoleAsset.scene, consoleAsset.animations);
-	const projector = sampler(base.scene, base.animations);
-	const loop = base.animations.find((c) => c.name === "motion_projector_loop")!;
 	return {
 		pilot,
-		pose({ clip, time, clock }: FlightFrame) {
+		pose({ clip, time }: FlightFrame) {
 			hands.seek(clip, time);
 			instruments.seek(clip, time);
-			projector.seek(loop.name, clock % loop.duration);
 		},
 		dispose() {
 			hands.dispose();
 			instruments.dispose();
-			projector.dispose();
-			releasePilot(pilot);
+			releaseInstance(pilot);
 		},
 	};
 }

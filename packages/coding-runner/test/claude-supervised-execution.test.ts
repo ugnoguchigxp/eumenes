@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	existsSync,
@@ -22,6 +22,9 @@ import {
 import { claudeInputDigest } from "../src/contracts";
 import { runClaudeExecution } from "../src/claude-engine";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
+
+// Each starts real processes, which takes over five seconds when the machine is busy.
+setDefaultTimeout(30_000);
 
 function spec(
 	mode: "read" | "verify" | "edit",

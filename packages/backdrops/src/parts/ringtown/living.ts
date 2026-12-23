@@ -1,4 +1,4 @@
-/** Where people live: homes in terraces, the shopping street, the promenade before the stars and the hospital. */
+/** Where people go: the shopping street, the promenade before the stars and the hospital. (Their homes: ./homes.ts.) */
 import {
 	Shop,
 	Sign,
@@ -16,7 +16,6 @@ import {
 	ceiling,
 	each,
 	flowers,
-	greens,
 	house,
 	pick,
 	picking,
@@ -27,222 +26,8 @@ import {
 	type Builder,
 	type Draft,
 } from "./frame";
-import { Kind, accents, ceilings } from "./kinds";
-
-const fronts: readonly Tint[] = [
-	[0.72, 0.71, 0.67],
-	[0.66, 0.69, 0.69],
-	[0.72, 0.66, 0.59],
-	[0.62, 0.66, 0.62],
-	[0.7, 0.7, 0.71],
-];
-const doors: readonly Tint[] = [
-	[0.3, 0.42, 0.44],
-	[0.55, 0.36, 0.26],
-	[0.36, 0.4, 0.3],
-	[0.5, 0.46, 0.4],
-];
-
-/** Metres from floor to floor of the homes, how far each steps back, and of one home along the way. */
-const STOREY = 3.3;
-const BACK = 2.9;
-const HOME = 8;
-/** Five storeys of homes, each set back behind the one below, whose roof is its garden; trees down the middle. */
-export const homes: Builder = (d, area, from, to) => {
-	ceiling(d, from, to, ceilings.homes, 30, 6.5, tones.day);
-	for (const side of sides)
-		d.box(
-			(from + to) / 2,
-			side * 23.5,
-			0,
-			[to - from, 27, 1],
-			Kind.wall,
-			tones.pale,
-			bare,
-		);
-	each(area, from, to, HOME, (at, n) => {
-		const s = at + HOME / 2;
-		// The gardens' stairs, at every third home: its door is beyond them, and nothing else stands there.
-		const stairs: Side | 0 =
-			n % 3 !== 1 ? 0 : hash(d.road.seed, at, 3) & 1 ? 1 : -1;
-		for (let k = 0; stairs && k < 8; k++)
-			d.box(
-				at + 0.2 + k * 0.3,
-				stairs * 6.7,
-				0,
-				[0.3, 0.4 + k * 0.4, 1],
-				Kind.metal,
-				tones.white,
-			);
-		if (stairs) d.hold(at + 1.25, stairs * 6.7, 2.4, 1);
-		for (const side of sides) {
-			const r = picking(d, at, side, 5);
-			for (let k = 0; k < 5; k++) {
-				const u = 7.5 + k * BACK;
-				const y = k * STOREY;
-				const deep = 23 - u;
-				const out = (metres: number) => side * (u - metres);
-				const tone = pick(fronts, r());
-				d.box(
-					s,
-					side * (u + deep / 2),
-					y,
-					[HOME - 0.05, STOREY, deep],
-					Kind.wall,
-					scale(tone, 0.95 + r() * 0.1),
-					bare,
-				);
-				// A wide window and a door, now one first and now the other.
-				const turned = r() < 0.5 || (!k && side === stairs) ? 1 : -1;
-				const lamp = scale(
-					r() < 0.8 ? tones.warm : tones.cool,
-					0.55 + r() * 0.3,
-				);
-				const seed = hash(d.road.seed, at, side, k) % 997;
-				d.box(
-					s - turned * 1.3,
-					out(0.05),
-					y + 0.55,
-					[3.5, 2.05, 0.16],
-					Kind.pane,
-					lamp,
-					{ seed },
-				);
-				d.box(
-					s - turned * 1.3,
-					out(0.12),
-					y + 0.46,
-					[3.7, 0.09, 0.3],
-					Kind.metal,
-					tones.white,
-				);
-				d.box(
-					s + turned * 2,
-					out(0.05),
-					y + 0.02,
-					[1.05, 2.25, 0.16],
-					Kind.metal,
-					pick(doors, r()),
-				);
-				d.box(
-					s + turned * 2,
-					out(0.14),
-					y + 1.05,
-					[0.06, 0.4, 0.06],
-					Kind.metal,
-					tones.white,
-				);
-				d.box(
-					s + turned * 2,
-					out(0.14),
-					y + 2.34,
-					[0.9, 0.06, 0.1],
-					Kind.lamp,
-					tones.warm,
-				);
-				d.glow(
-					side,
-					s - turned * 1.3 - 1.7,
-					s - turned * 1.3 + 1.7,
-					y + 0.6,
-					y + 2.6,
-					lamp,
-					0.45,
-				);
-				// The wall between two homes.
-				d.box(
-					at,
-					out(0.5),
-					y,
-					[0.22, k ? 1.7 : 2.7, 1.1],
-					Kind.metal,
-					scale(tone, 0.9),
-				);
-				if (k < 4) {
-					// The next one's garden, on this one's roof.
-					const edge = side * (u + 0.42);
-					d.box(
-						s,
-						side * (u + 0.42),
-						y + STOREY - 0.02,
-						[HOME - 0.1, 0.62, 0.8],
-						Kind.metal,
-						tones.white,
-					);
-					const green = pick(flowers, r());
-					d.box(
-						s + (r() - 0.5),
-						edge,
-						y + STOREY + 0.55,
-						[5 + r() * 2.2, 0.24 + r() * 0.2, 0.72],
-						Kind.crop,
-						green,
-					);
-					for (let j = 0; j < 4; j++) {
-						const size = 0.6 + r() * 0.6;
-						d.round(
-							s - 3.1 + j * 2 + r() * 0.8,
-							edge,
-							y + STOREY + 0.5,
-							[size, size * (0.8 + r() * 0.5), size],
-							Kind.leaf,
-							scale(green, 0.9 + r() * 0.3),
-						);
-					}
-					// It hangs over the edge here and there.
-					if (r() < 0.5)
-						d.box(
-							s - 3 + r() * 6,
-							side * (u - 0.02),
-							y + STOREY - 0.7 - r() * 0.4,
-							[1 + r() * 1.4, 1.2 + r() * 0.3, 0.2],
-							Kind.crop,
-							green,
-						);
-					d.box(
-						s,
-						side * (u + 0.02),
-						y + STOREY - 0.06,
-						[HOME - 0.2, 0.05, 0.07],
-						Kind.lamp,
-						scale(tones.warm, 0.7),
-					);
-				}
-				if (!k) {
-					// Before the lowest: pots, a bench, a lamp by the door.
-					const roll = r();
-					const pot = s + turned * 3.05;
-					if (d.claim(pot, out(0.55), 0.6, 0.6)) {
-						d.prop("potted", pot, out(0.55), 0, { turn: r() * 6 });
-						d.foot(pot, out(0.55), [0.5, 0.5, 0.9], inks.leaf);
-					}
-					if (side === stairs) continue;
-					if (roll < 0.35) bench(d, s - turned * 1.3, out(0.75), 1.8);
-					else if (roll < 0.65)
-						bed(
-							d,
-							s - turned * 1.3,
-							out(0.6),
-							2.6,
-							0.6,
-							0.4,
-							pick(flowers, r()),
-						);
-				}
-			}
-		}
-	});
-	each(area, from, to, 12, (at, i) => {
-		const s = at + 6;
-		if (s > area.to - 5) return;
-		const side = i % 2 ? 1 : -1;
-		const r = picking(d, at, 21);
-		tree(d, s, side * 4.5, 4.6 + r() * 1.7, pick(greens, r()));
-		const other = -side * 4.5;
-		if (i % 3 === 0) bench(d, s, other);
-		else if (i % 3 === 1) bed(d, s, other, 3.2, 1.1, 0.4, pick(flowers, r()));
-	});
-};
+import { Kind, accents, ceilings, skylights } from "./kinds";
+import { avenues } from "./planting";
 
 /** What a shop may be, the common ones more often. */
 const trades: readonly ShopKind[] = [
@@ -321,8 +106,7 @@ function shopFront(
 export const shops: Builder = (d, area, from, to) => {
 	const high = ceilings.shops;
 	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 9, 0, tones.warm);
-	d.box(mid, 0, high - 0.06, [long, 0.1, 5.4], Kind.metal, tones.white);
+	ceiling(d, from, to, high, 9, skylights.shops, tones.warm);
 	for (const side of sides) {
 		d.box(mid, side * 7.7, 0, [long, high, 2.2], Kind.wall, tones.pale, bare);
 		// The gallery before the upper floor.
@@ -338,16 +122,6 @@ export const shops: Builder = (d, area, from, to) => {
 		railing(d, area, from, to, side * 5.28, 4.62);
 	}
 	each(area, from, to, 6, (at, i) => {
-		for (const x of [0.6, 3.6])
-			d.box(
-				at + x + 0.9,
-				0,
-				high - 0.12,
-				[2.4, 0.08, 4.6],
-				Kind.lamp,
-				tones.day,
-				house,
-			);
 		d.box(at, 0, high - 0.6, [0.3, 0.6, 14], Kind.metal, tones.pale);
 		for (const side of sides) {
 			const r = picking(d, at, side, 41);
@@ -420,8 +194,9 @@ export const shops: Builder = (d, area, from, to) => {
 				);
 		}
 	});
+	const sort = pick(avenues.shops, picking(d, area.from, 47)());
 	each(area, from, to, 24, (at) => {
-		tree(d, at + 12, 3.5, 3.9, pick(greens, picking(d, at, 47)()));
+		tree(d, at + 12, 3.5, sort);
 	});
 };
 
@@ -431,7 +206,7 @@ export const view: Builder = (d, area, from, to) => {
 	const closed = -open as Side;
 	const high = ceilings.view;
 	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 8, 4.6, tones.cool);
+	ceiling(d, from, to, high, 8, skylights.view, tones.cool);
 	d.box(
 		mid,
 		closed * 7.6,
@@ -526,11 +301,50 @@ export const view: Builder = (d, area, from, to) => {
 	railing(d, area, from, to, closed * 5.4, 4.74);
 };
 
+/** Metres from the middle of a ward's door to the outside of its frame. */
+const WARD = 0.96;
+/** What runs along the clinic's walls from `a` to `b`, between its frames and its doors: a line of colour, a rail to hold on to, a skirting. */
+function wainscot(d: Draft, a: number, b: number, side: Side) {
+	const [mid, long] = [(a + b) / 2, b - a];
+	const strip = (
+		u: number,
+		h: number,
+		high: number,
+		deep: number,
+		tint: Tint,
+	) => d.box(mid, side * u, h, [long, high, deep], Kind.metal, tint);
+	strip(4.56, 1.02, 0.12, 0.1, accents.clinic);
+	strip(4.5, 0.9, 0.06, 0.07, [0.6, 0.5, 0.38]);
+	strip(4.58, 0, 0.16, 0.08, scale(accents.clinic, 0.6));
+}
+/** A ward's sliding door: its leaf lies behind the frame, under the box its rail is in; a slit of glass, a long handle, a plate where beds push it. */
+function wardDoor(d: Draft, s: number, side: Side, tint: Tint) {
+	const part = (
+		off: number,
+		h: number,
+		[wide, high]: readonly [number, number],
+		/** Metres it stands out from the wall. */
+		out: number,
+		colour: Tint,
+		kind: number = Kind.metal,
+	) =>
+		d.box(s + off, side * (4.62 - out / 2), h, [wide, high, out], kind, colour);
+	part(0, 0, [2 * WARD - 0.1, 2.5], 0.07, tint);
+	part(0, 0.02, [2 * WARD - 0.1, 0.3], 0.085, tones.grey);
+	for (const x of sides)
+		part(x * (WARD - 0.05), 0, [0.1, 2.5], 0.2, tones.white);
+	part(0.1, 2.48, [2 * WARD + 0.3, 0.2], 0.26, tones.white);
+	part(-0.3, 1.18, [0.34, 0.92], 0.09, tones.dark);
+	part(-0.3, 1.24, [0.24, 0.8], 0.1, scale(tones.cool, 0.45), Kind.lamp);
+	part(0.62, 0.72, [0.05, 1], 0.15, tones.white);
+	part(0, 2.74, [0.9, 0.2], 0.12, accents.clinic, Kind.lamp);
+}
+
 /** A pale low passage: a frame every 4 m shows best how the ring bends. Wards and rooms on both sides. */
 export const clinic: Builder = (d, area, from, to) => {
 	const high = ceilings.clinic;
 	const [mid, long] = [(from + to) / 2, to - from];
-	d.box(mid, 0, high, [long, 1.2, 14], Kind.wall, tones.white, bare);
+	ceiling(d, from, to, high, 7, skylights.clinic, tones.day);
 	for (const side of sides) {
 		d.box(
 			mid,
@@ -540,30 +354,6 @@ export const clinic: Builder = (d, area, from, to) => {
 			Kind.wall,
 			tones.white,
 			bare,
-		);
-		d.box(
-			mid,
-			side * 4.56,
-			1.02,
-			[long, 0.12, 0.1],
-			Kind.metal,
-			accents.clinic,
-		);
-		d.box(
-			mid,
-			side * 4.5,
-			0.9,
-			[long, 0.06, 0.07],
-			Kind.metal,
-			[0.6, 0.5, 0.38],
-		);
-		d.box(
-			mid,
-			side * 4.58,
-			0,
-			[long, 0.16, 0.08],
-			Kind.metal,
-			scale(accents.clinic, 0.6),
 		);
 		d.box(
 			mid,
@@ -591,6 +381,7 @@ export const clinic: Builder = (d, area, from, to) => {
 			);
 			if ((i + (side > 0 ? 1 : 0)) % 2) {
 				// A room one looks into.
+				wainscot(d, at, at + 4, side);
 				d.shop(
 					s,
 					side * 4.62,
@@ -603,36 +394,22 @@ export const clinic: Builder = (d, area, from, to) => {
 			} else {
 				const roll = r();
 				// A sliding door with its number's light, a plate, or a row of seats.
-				d.box(
+				wardDoor(
+					d,
 					s - 0.5,
-					side * 4.58,
-					0,
-					[1.7, 2.5, 0.14],
-					Kind.metal,
+					side,
 					roll < 0.5 ? [0.62, 0.74, 0.74] : [0.72, 0.68, 0.6],
 				);
+				for (const [a, b] of [
+					[at, s - 0.5 - WARD],
+					[s - 0.5 + WARD, at + 4],
+				] as const)
+					wainscot(d, a, b, side);
 				d.box(
-					s - 0.5,
-					side * 4.54,
-					1.35,
-					[0.36, 0.72, 0.16],
-					Kind.pane,
-					tones.cool,
-					{ seed: 1 },
-				);
-				d.box(
-					s - 0.5,
-					side * 4.52,
-					2.64,
-					[0.9, 0.24, 0.12],
-					Kind.lamp,
-					accents.clinic,
-				);
-				d.box(
-					s + 1.05,
+					s + 1.12,
 					side * 4.55,
 					1.5,
-					[0.8, 0.8, 0.1],
+					[0.7, 0.7, 0.1],
 					Kind.sign,
 					accents.clinic,
 					{ sign: Sign.head, flag: 1 / 20 },
@@ -644,9 +421,6 @@ export const clinic: Builder = (d, area, from, to) => {
 				}
 			}
 		}
-		d.box(s, 0, high - 0.08, [3, 0.1, 1.5], Kind.lamp, tones.day, house);
 		d.box(at, 0, high - 0.34, [0.42, 0.34, 8.6], Kind.metal, tones.white);
 	});
 };
-
-/** Below a spoke: the shaft to the axis opens in the ceiling, and four lifts come down through it. */

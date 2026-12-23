@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { checkedDiscovery } from "eumenes-agency/agenda";
 import { join } from "node:path";
 import type { WorldQueryBasis } from "../../domains/world/contracts/query";
 import { curiosityStorage, discoveryScope } from "../../domains/dialogue";
@@ -20,7 +21,7 @@ import {
 	readKnowledge,
 	rememberDiscovery,
 } from "./curiosity-knowledge";
-import type { Materials } from "./curiosity-material";
+import { targetData, type Materials } from "./curiosity-material";
 import {
 	searchDiscovery,
 	type DiscoveryEmbedding,
@@ -149,6 +150,86 @@ test("the active discovery input follows live conditions; correction and reopen 
 		expect((await discoveryInput(read(), signal)).relations).toBeUndefined();
 	} finally {
 		await store.close();
+		removeDialogueStore(f.dir);
+	}
+});
+
+test("a fresh observation can cite a prior work relation and select its exact World method", async () => {
+	const engine = await import("eumenes-curiosity/graph");
+	const f = openDialogueStore("curiosity-linked-sources-");
+	const current = relation("satisfied");
+	const target = current.worldRelation!.recordTarget;
+	const work = {
+		...observation("work"),
+		worldTargets: [{ name: "待ち行列を使うサービス", subject: target.subject }],
+	};
+	const method = localMethod(() => true, "world", target);
+	const material: Materials = {
+		observations: [work, current],
+		methods: [
+			{
+				...method,
+				type: "local",
+				world: true,
+				read: () => ({ kind: "boolean", value: true }),
+			},
+		],
+		nextAt: null,
+	};
+	const { signal } = new AbortController();
+	const read = () =>
+		f.store.readSnapshot((db) =>
+			readKnowledge(db, engine, material, 30, flags)!,
+		);
+	try {
+		await f.store.write((db) =>
+			rememberDiscovery(
+				db,
+				engine,
+				readKnowledge(db, engine, material, 5, flags)!,
+				{ ...discovery(work.ref), question: null, interest: null },
+				5,
+				false,
+			),
+		);
+		const fresh = {
+			...observation("new", "independent", 20),
+			conversationIds: work.conversationIds,
+		};
+		material.observations.push(fresh);
+		const state = read();
+		expect(state.context.observations.some((o) => o.ref === current.ref)).toBe(
+			false,
+		);
+		expect(state.context.methods).toEqual([]);
+
+		const offered = await discoveryInput(state, signal);
+		expect(offered.relations?.links).toContainEqual(
+			expect.objectContaining({
+				kind: "condition",
+				state: "satisfied",
+				sourceRef: current.ref,
+				methodRefs: [method.ref],
+			}),
+		);
+		expect(offered.input.observations).toContainEqual(
+			expect.objectContaining({ ref: current.ref, fresh: false }),
+		);
+		expect(offered.input.methods).toContainEqual(
+			expect.objectContaining({ ref: method.ref, target: targetData(target) }),
+		);
+		const plan = discovery(fresh.ref, target);
+		plan.evidenceRefs.push(current.ref);
+		plan.question!.methodRefs = [method.ref];
+		expect(checkedDiscovery(offered.input, plan)).toEqual(plan);
+
+		material.observations = [work, fresh];
+		material.methods = [];
+		const withdrawn = await discoveryInput(read(), signal);
+		expect(withdrawn.relations).toBeUndefined();
+		expect(checkedDiscovery(withdrawn.input, plan)).toBeNull();
+	} finally {
+		await f.store.close();
 		removeDialogueStore(f.dir);
 	}
 });

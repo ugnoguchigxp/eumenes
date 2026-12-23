@@ -3,6 +3,7 @@ import type { GoalStore } from "eumenes-agency/agenda/runtime";
 import { approvedPublicMethods, publicNoteOwner } from "./curiosity-public";
 import type { WebNoteService } from "../../domains/web-note";
 import { discoveryAttention } from "../../domains/dialogue";
+import type { AgendaGoalTicket } from "../../domains/dialogue/contracts/agency-always-on";
 import { PRINCIPAL } from "../../domains/memory/contracts";
 import type { buildCore } from "../server-core";
 import { createDiscoveryDrive } from "./curiosity-drive";
@@ -16,7 +17,7 @@ import {
 import { scheduled } from "./goal-recovery";
 import { goalHasParkedWork } from "./goal-receipts";
 import type { createIdleWatch } from "./registered-goals";
-import type { CuriosityAvailability } from "./curiosity-input";
+import { goalWaitingAt, type CuriosityAvailability } from "./curiosity-input";
 import type { AgencyHostDeps } from "./host-types";
 import type { WorldAssembly } from "../world/world";
 import { workObservations } from "./curiosity-work";
@@ -26,7 +27,8 @@ const workReflectionInstructions = [
 	"採用済みの作業結果があれば、結果と以前の理解を比べ、予想外だったことやまだ説明できないことから、自分で確かめたい問いを選びます。",
 	"worldTargets は作業結果に登場した World Model の対象です。手段があれば記録の値や関係を照合します。手段がまだなければ、同じ対象に結びつけて、答えを区別できる問いと必要な証拠を残します。World Model の記録内容を問う場合は対象の subject と「World Model の記録: 元の述語」の形式を使います。",
 	"照合で新しい答えが得られたら、以前と比べて何が分かり、どの理解や関心を見直すかを reason に書きます。記録の鮮度や適用範囲を越えて判断しません。",
-	"relations は関係と前提の参照資料です。links の条件や必要な観測をたどり、どの答えがまだ確認されていないかを判断します。照合できる対象は methods で確認し、条件が充足したときと不成立・未確認のときを区別します。",
+	"relations は関係と前提の参照資料です。links の条件や必要な観測から、まだ確認されていない点を選びます。evidenceRefs には observations の ref を指定し、使った関係の sourceRef があればそれも入れます。sameAs と related に入れられるのは knowledge の ref です。",
+	"links の methodRefs は同じ対象・条件・期間を照合できる methods の参照です。原典の再照合が役立つときはその方法を選び、問いには方法の target をそのまま指定します。条件の充足・不成立・未確認を区別し、記録を確かめた結果だけで適用可否を決めません。",
 ].join("\n");
 
 type ServerPorts = MaterialPorts &
@@ -72,6 +74,16 @@ export function createServerCuriosity(p: ServerPorts) {
 		return undefined;
 	}
 	const { store, inference, settings, idle, queue } = p;
+	const waitingGoal = (db: Database, goal: AgendaGoalTicket) =>
+		p.goals
+			.progressRowsInTransaction(db)
+			.some(
+				(row) =>
+					row.principal === PRINCIPAL &&
+					row.goalId === goal.goalId &&
+					row.goalRevision === goal.revision &&
+					goalWaitingAt(row, Date.now()),
+			);
 	const worldMaterials = p.world && createWorkWorldMaterials(store, p.world);
 	const nextIdentity = () => ({
 		independent: true as const,
@@ -98,7 +110,7 @@ export function createServerCuriosity(p: ServerPorts) {
 		inference,
 		next: nextIdentity,
 	});
-	return createDiscoveryDrive({
+	const drive = createDiscoveryDrive({
 		store,
 		idle,
 		llm: wrapLlm(llm),
@@ -137,7 +149,7 @@ export function createServerCuriosity(p: ServerPorts) {
 			const conversations =
 				p.active(db) || inference.foregroundBusy()
 					? "foreground"
-					: discoveryAttention(db, now);
+					: discoveryAttention(db, now, (goal) => waitingGoal(db, goal));
 			const busy = Object.values(queue.stats().resources).some(
 				(r) => r.inUse > 0,
 			);
@@ -170,4 +182,5 @@ export function createServerCuriosity(p: ServerPorts) {
 			};
 		},
 	});
+	return { ...drive, goalWaitingInTransaction: waitingGoal };
 }

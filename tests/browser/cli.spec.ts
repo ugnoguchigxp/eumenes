@@ -34,7 +34,8 @@ test("CLI opens from the launcher, reconnects to the same shell and shows conver
 	await expect(page.locator(".terminal-pane")).toHaveCount(1);
 	const sessions = async () => {
 		const r = await page.request.get(`${origin}/api/shell/sessions`, {
-			headers: { authorization: "Bearer fixture-token-for-toolchain-browser" },
+			// The web server lends its credential only to the app's own requests.
+			headers: { Origin: origin },
 		});
 		return r.json();
 	};
@@ -55,7 +56,9 @@ test("CLI opens from the launcher, reconnects to the same shell and shows conver
 	await page.getByRole("textbox").first().fill("CLIで端末の動作を確認して");
 	await page.getByRole("button", { name: "送信", exact: true }).click();
 	await expect(page.locator(".terminal-pane")).toHaveCount(2);
-	await expect(page.getByText("終了コード 0", { exact: true })).toBeVisible();
+	await expect(
+		page.getByText("終了しました: 終了コード 0", { exact: true }),
+	).toBeVisible();
 	await expect(
 		page
 			.locator("p")

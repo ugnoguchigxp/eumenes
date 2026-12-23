@@ -63,15 +63,32 @@ function pushHex(out: CardWriter, first: number) {
 	);
 }
 
-/** Where a crown's card stands: its middle, its two sides and, square to them, the way it faces. */
-export function crownCard(s: SprayData, long: number) {
-	return {
-		middle: add(s.at, s.dir, long * 0.18),
-		right: unit(cross(s.dir, s.face)),
-		along: s.dir,
-		face: s.face,
-	};
+/**
+ * How large a card of size 1 is; how far along its way from the branch it has its middle, and how far its tip
+ * hangs, for its length: one round the twig, one that begins there, or a pine's pad upright over it. `up`: how
+ * much of its light is from above, whichever way it stands.
+ */
+export function seated({ placement = "branch", droop, long, wide }: Foliage) {
+	if (placement === "crown")
+		return { long, wide, rise: 0.18, hang: 0, up: 0.28 };
+	if (placement === "branch")
+		return { long, wide, rise: 0.5, hang: droop * 0.45, up: 0.28 };
+	return { long: long * PAD, wide, rise: LIFT / PAD + 0.14, hang: 0, up: 1 };
 }
+/** How high a pine's pad is, and how far above its branch, for its foliage's length. */
+const PAD = 0.64;
+const LIFT = 0.14;
+
+/** How a card stands: its two sides and, square to them, the way it faces. */
+export function cardOf({ dir, face }: SprayData, { placement }: Foliage) {
+	if (placement !== "tips")
+		return { right: unit(cross(dir, face)), along: dir, face };
+	const level = Math.hypot(dir[0], dir[2]);
+	const ahead: V =
+		level > 0.05 ? [dir[0] / level, 0, dir[2] / level] : [1, 0, 0];
+	return { right: [-ahead[2], 0, ahead[0]] as V, along: UP, face: ahead };
+}
+const UP: V = [0, 1, 0];
 
 /** How a card is written: with its crossed second plane or without, at what size, and folded or flat. */
 export type CardStyle = { planes: 1 | 2; size: number; flat: boolean };
@@ -98,13 +115,8 @@ export function writeCard(
 	const baseN = unit(add(scale(s.out, 0.74), s.face, 0.26));
 
 	if (placement === "tips") {
-		const center = add(s.at, [0, long * 0.14, 0]);
-		const horizLen = Math.hypot(s.dir[0], s.dir[2]);
-		const fwd: V =
-			horizLen > 0.05
-				? [s.dir[0] / horizLen, 0, s.dir[2] / horizLen]
-				: [1, 0, 0];
-		const side: V = [-fwd[2], 0, fwd[0]];
+		const center = add(s.at, [0, long * LIFT, 0]);
+		const { right: side, face: fwd } = cardOf(s, foliage);
 		const ang = s.seed * Math.PI;
 		const ca = Math.cos(ang);
 		const sa = Math.sin(ang);
@@ -119,7 +131,7 @@ export function writeCard(
 			const p = add(
 				add(center, vAxis, (u - 0.5) * wide),
 				[0, 1, 0],
-				(v - 0.36) * long * 0.64,
+				(v - 0.36) * long * PAD,
 			);
 			const n = unit(
 				add(add(scale(s.out, 0.45), vAxis, (u - 0.5) * 0.45), [
@@ -153,7 +165,7 @@ export function writeCard(
 	}
 
 	if (placement === "crown") {
-		const { middle: center } = crownCard(s, long);
+		const center = add(s.at, s.dir, long * seated(foliage).rise);
 		const planes: readonly [V, V][] = [
 			[right, s.dir],
 			[s.face, unit(add(s.dir, right, 0.25))],
@@ -182,7 +194,7 @@ export function writeCard(
 		const perp = unit(cross(side, s.dir));
 		const first = out.count;
 		const pt = (u: number, v: number, lift = 0): V => {
-			const droopY = -foliage.droop * v * v * long * 0.45;
+			const droopY = -seated(foliage).hang * v * v * long;
 			return add(add(add(s.at, s.dir, v * long), side, (u - 0.5) * wide), [
 				perp[0] * lift,
 				perp[1] * lift + droopY,

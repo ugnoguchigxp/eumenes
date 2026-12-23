@@ -58,17 +58,26 @@ export function makeAll<Order, Made>(
 	return stop;
 }
 
+type Answer<Made> = { made: Made; memory: ArrayBufferLike[] };
+
 /** The worker's side: answers each order with what `work` makes of it, handing its memory over. */
 export function serve<Order, Made>(
-	work: (order: Order) => { made: Made; memory: ArrayBufferLike[] },
+	work: (order: Order) => Answer<Made> | Promise<Answer<Made>>,
 ) {
 	const here = globalThis as unknown as {
 		onmessage:
 			((event: MessageEvent<{ index: number; order: Order }>) => void) | null;
 		postMessage(message: unknown, transfer: ArrayBufferLike[]): void;
 	};
-	here.onmessage = ({ data }) => {
-		const { made, memory } = work(data.order);
-		here.postMessage({ index: data.index, made }, memory);
+	here.onmessage = async ({ data }) => {
+		try {
+			const { made, memory } = await work(data.order);
+			here.postMessage({ index: data.index, made }, memory);
+		} catch (error) {
+			// Outside the promise, where the page hears of it.
+			setTimeout(() => {
+				throw error;
+			});
+		}
 	};
 }

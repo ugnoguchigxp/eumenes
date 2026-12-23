@@ -108,7 +108,7 @@
 | continuity | `api/domains/continuity/index.ts` | なし | `api/domains/continuity/test/` |
 | capabilities | `api/domains/capabilities/index.ts` | CLI/API | `api/domains/capabilities/test/` |
 | tool-runtime | `api/domains/tool-runtime/index.ts` | なし | `api/domains/tool-runtime/test/` |
-| agent-runtime | `api/domains/agent-runtime/index.ts` | `web/src/domains/agent-runtime/index.ts` | `api/domains/agent-runtime/test/`、`api/application/toolchain/toolchain.test.ts`、`tests/browser/toolchain.spec.ts` |
+| agent-runtime | `api/domains/agent-runtime/index.ts` | `web/src/domains/agent-runtime/index.ts` | `api/domains/agent-runtime/test/`、`api/application/toolchain/toolchain.test.ts` |
 | toolchain-history | `api/domains/toolchain-history/index.ts` | なし（設定の「ツールチェーンの記録」は `web/src/domains/settings-data/records-adapter.tsx`。CLI/API は `docs/toolchain.md`） | `api/domains/toolchain-history/test/`、結合試験 `api/application/toolchain/toolchain-history.test.ts`・`toolchain-recipe-e2e.test.ts` |
 | web-research | `api/domains/web-research/index.ts` | CLI/API | `api/domains/web-research/test/` |
 | memory | `api/domains/memory/index.ts` | なし | `api/domains/memory/test/` |

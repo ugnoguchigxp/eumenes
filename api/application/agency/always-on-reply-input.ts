@@ -182,7 +182,10 @@ export async function prepareReplyInput(
 	const goals = asks ? await input.goalAgenda?.init() : undefined;
 	const { notes, titles, visible: visibleNotes } = replyNoteReferences(deps, c);
 	// The memory is not in the state: the reply reads it with `read_memory`, and what that returns is recorded below.
-	const { state, questionId } = agendaReplyState(
+	const {
+		state: { pendingReports: pending, developmentReports, ...state },
+		questionId,
+	} = agendaReplyState(
 		{
 			agent: asks ? c.agent : { ...c.agent, askForReply: () => null },
 			known: [],
@@ -193,16 +196,23 @@ export async function prepareReplyInput(
 		!!args.intake,
 	);
 	args.intake?.offeredNotes(state.notes);
-	const experience = deps.curiosity?.experienceInTransaction;
-	const words =
-		c.agent
-			.view()
-			.said.filter((s) => s.who === "user")
-			.at(-1)?.text ?? "";
-	const recalled =
-		asks && !args.operation && experience
-			? deps.store.readSnapshot((db) => experience(db, c.id, words))
-			: null;
+	const reports =
+		args.readOnly || args.operation
+			? []
+			: (pending ?? []).flatMap((ref) => {
+					const note = notes.find((n) => `note:${n.id}` === ref.resultRef);
+					return note ? [{ title: note.title, ref }] : [];
+				});
+	const experience =
+		asks && !args.operation
+			? deps.curiosity?.experienceInTransaction
+			: undefined;
+	const words = experience
+		? (c.agent.view().said.findLast((s) => s.who === "user")?.text ?? "")
+		: "";
+	const recalled = experience
+		? deps.store.readSnapshot((db) => experience(db, c.id, words))
+		: null;
 	const receipt: { text?: string } = {};
 	const development =
 		asks && !args.operation ? developmentContext(deps, c) : [];
@@ -216,6 +226,10 @@ export async function prepareReplyInput(
 		content: agencyStateData(
 			{
 				...state,
+				...(reports.length > 0 && {
+					pendingReports: reports,
+					developmentReports,
+				}),
 				...(recalled ? { experience: recalled.data } : {}),
 				...(development.length
 					? {
@@ -259,7 +273,7 @@ export async function prepareReplyInput(
 		goals,
 		notes,
 		titles,
-		state,
+		pendingReports: reports.map(({ ref }) => ref),
 		questionId,
 		recalled,
 		experienceCurrent,

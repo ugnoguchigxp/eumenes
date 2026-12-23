@@ -20,7 +20,13 @@ test("LARM measurement quality reaches the existing fourteen-shape fallback with
 		}),
 	);
 	await page.route("**/api/settings", async (route) => {
-		const response = await route.fetch();
+		// Fetched by the test, not the browser: it says itself that the app asks, or it gets no credential.
+		const response = await route.fetch({
+			headers: {
+				...route.request().headers(),
+				origin: `http://127.0.0.1:${webPort}`,
+			},
+		});
 		const settings = await response.json();
 		await route.fulfill({
 			json: {

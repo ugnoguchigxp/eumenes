@@ -236,6 +236,26 @@ test.each(["maid", "batler"] as const)(
 	20000,
 );
 
+test("a figure that takes another's place on the walk is on its way from the first moment", async () => {
+	const walker = await figure("maid");
+	walker.go(3, WALK);
+	expect(walker.player.walking).toBe(1);
+	const next = await figure("maid");
+	next.player.update(0, "neutral", 0);
+	next.player.walkOn(walker.player.walking);
+	next.go(1 / 24, WALK);
+	expect(next.player.walking).toBe(1);
+	expect(next.scene.quaternion.angleTo(walker.scene.quaternion)).toBeLessThan(
+		1e-3,
+	);
+	// With no walk behind, it stands.
+	const still = await figure("maid");
+	still.player.walkOn(1);
+	still.go(1 / 24);
+	expect(still.player.walking).toBe(0);
+	for (const { player } of [walker, next, still]) player.dispose();
+});
+
 test("now and then the figure glances back by itself, part of the way, and looks ahead again", async () => {
 	vi.spyOn(Math, "random").mockReturnValue(0);
 	const f = await figure("maid");

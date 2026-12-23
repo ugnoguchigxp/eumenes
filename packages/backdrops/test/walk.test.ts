@@ -19,7 +19,7 @@ import {
 } from "../src/themes/walk/road";
 import { cherriesAt, roadsideTrees } from "../src/themes/walk/avenue";
 import { Kind, species } from "../src/parts/trees/species";
-import { growTree } from "../src/parts/trees/stock";
+import { growTree } from "../src/parts/trees/orders";
 import { FOLD } from "../src/parts/paths/lay";
 import { Part } from "../src/parts/paths/section";
 import { buildStretch, Grows } from "../src/themes/walk/roadside";

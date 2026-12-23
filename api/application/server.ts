@@ -26,6 +26,16 @@ const log = getLogger("server");
 // with the runner, so they cannot be closed here; the process exit releases the
 // flock and the files.
 async function main() {
+	const startupStarted = performance.now();
+	let phaseStarted = startupStarted;
+	function measured(phase: string) {
+		const now = performance.now();
+		log.info("server.startup_step", {
+			phase,
+			durationMs: Math.round(now - phaseStarted),
+		});
+		phaseStarted = now;
+	}
 	const config = loadProcessConfig();
 	configureLogging({
 		file: config.logFile,
@@ -71,6 +81,7 @@ async function main() {
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 		process.on(signal, () => terminate(signal));
 	log.info("server.starting");
+	measured("configure");
 	try {
 		if (config.host !== "127.0.0.1" && config.host !== "localhost")
 			throw new Error("loopback_host_required");
@@ -95,26 +106,39 @@ async function main() {
 		}
 		const listening = server;
 		log.info("server.listening", { port: listening.port });
+		measured("listen");
 		const services = await gate.step(async () => {
 			const built = await buildServices(config);
 			const lifecycles = createLifecycles(built, {
 				name: "http",
 				close: () => listening.stop(true),
 			});
-			runner = createLifecycleRunner(lifecycles);
 			works = built.works;
-			if (works)
-				runner = createLifecycleRunner([...lifecycles, works.lifecycle]);
+			runner = createLifecycleRunner(
+				works ? [...lifecycles, works.lifecycle] : lifecycles,
+				{
+					onStartupStep(phase, name, durationMs) {
+						log.info("server.lifecycle_startup_step", {
+							phase,
+							source: name,
+							durationMs,
+						});
+					},
+				},
+			);
 			return built;
 		});
 		if (stopping) return;
+		measured("assemble");
 		const active = runner as ReturnType<typeof createLifecycleRunner>;
 		log.info("server.recovery_started");
 		await gate.step(() => active.recoverAll());
 		if (stopping) return;
 		log.info("server.recovery_completed");
+		measured("recover");
 		await gate.step(() => active.startAll());
 		if (stopping) return;
+		measured("start_services");
 		const app = createApp({
 			token,
 			origin: config.origin,
@@ -123,6 +147,7 @@ async function main() {
 				...(works ? [works.module] : []),
 			],
 		});
+		measured("create_routes");
 		await gate.step(() => {
 			listening.reload({
 				fetch(request, server) {
@@ -138,7 +163,10 @@ async function main() {
 			});
 		});
 		if (stopping) return;
-		log.info("server.ready");
+		measured("activate_routes");
+		log.info("server.ready", {
+			durationMs: Math.round(performance.now() - startupStarted),
+		});
 		if (process.connected) process.send?.("server.ready", () => {});
 		// LARM connections begin only once the server is ready; startup never waits behind them.
 		// Probe once so the UI reports a real result before the first message.

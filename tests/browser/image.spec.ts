@@ -298,10 +298,11 @@ test("image deletion confirms, preserves failed results, then removes the saved 
 	await studio.getByRole("button", { name: "画像を生成", exact: true }).click();
 	await expect(
 		studio.getByText("画像が完成しました", { exact: true }),
-	).toBeVisible();
+	).toBeVisible({ timeout: 30000 });
 	await studio.getByRole("button", { name: "画像一覧", exact: true }).click();
 	const gallery = studio.locator(".image-workspace-history");
-	const count = await gallery.locator(".image-gallery-card").count();
+	// The one just made, and the one the fixture already has.
+	await expect(gallery.locator(".image-gallery-card")).toHaveCount(2);
 	let deletes = 0;
 	page.on("request", (request) => {
 		if (
@@ -341,7 +342,7 @@ test("image deletion confirms, preserves failed results, then removes the saved 
 	await expect(
 		page.getByText("画像を削除しました。", { exact: true }),
 	).toBeVisible();
-	await expect(gallery.locator(".image-gallery-card")).toHaveCount(count - 1);
+	await expect(gallery.locator(".image-gallery-card")).toHaveCount(1);
 	await expect(
 		gallery.getByRole("button", { name: "夕焼けの海を表示" }),
 	).toHaveCount(0);

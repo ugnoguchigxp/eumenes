@@ -100,8 +100,15 @@ export function worldRelation(
 		origin: "record",
 		kind: "World Model の関係",
 		text: (
-			name + " " + recordTarget.predicate + " " +
-			JSON.stringify({ 条件: entry.condition, 期間: entry.validTime, 適用: state })
+			name +
+			" " +
+			recordTarget.predicate +
+			" " +
+			JSON.stringify({
+				条件: entry.condition,
+				期間: entry.validTime,
+				適用: state,
+			})
 		).slice(0, 800),
 		worldRelation: {
 			workRefs: work.map((o) => o.ref),

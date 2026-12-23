@@ -95,6 +95,13 @@ export const avatarThemes = [
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
 export { type Vision as AvatarVision } from "@eumenes/backdrops/parts/vision/kinds";
+/** What the maid can wear. All but her own dress are separate files put over `maid.glb`. */
+export const avatarOutfits = [
+	{ id: "maid", label: "メイド服" },
+	{ id: "knit", label: "ニット", file: "/avatars/maid-knit.glb" },
+	{ id: "duffle", label: "ダッフルコート", file: "/avatars/maid-duffle.glb" },
+] as const;
+export type AvatarOutfit = (typeof avatarOutfits)[number]["id"];
 export const loadGlbMotions = () => import("./glb/motion");
 export type { AvatarGait } from "./glb/gait";
 

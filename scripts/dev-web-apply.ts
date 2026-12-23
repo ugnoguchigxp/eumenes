@@ -1,56 +1,132 @@
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
 
-const webListening = "eumenes:web-listening";
-const applyWeb = "eumenes:apply-web";
-type WebApply = { type: typeof applyWeb; id: string };
-/** `error` says why the screen could not be built; the one before it stays. */
-type WebApplied = { id: string; error?: string };
+export const WEB_BUILD_LIMIT_MS = 60_000;
 
-/** The Web server's side: says that it listens, and builds again for each request of the launcher. */
-export function answerWebApply(rebuild: () => Promise<void>) {
-	if (!process.send) return;
-	const answer = (message: WebApplied | typeof webListening) => {
-		if (process.connected) process.send?.(message, () => {});
-	};
-	process.on("message", (message: unknown) => {
-		const { type, id } = (message ?? {}) as Partial<WebApply>;
-		if (type !== applyWeb || typeof id !== "string") return;
-		void rebuild().then(
-			() => answer({ id }),
-			(error: unknown) =>
-				answer({
+type WebStartup = {
+	type: "eumenes:web-startup";
+	ready: boolean;
+};
+type WebApply = { type: "prepare" | "publish" | "discard"; id: string };
+type WebReply = { id: string; phase: "prepared" | "published"; error?: string };
+
+export type PreparedWebBuild = { publish(): void; discard(): void };
+
+/** A build can finish late, but only a matching publish request can serve it. */
+export function serveWebApply(
+	startup: Promise<boolean>,
+	prepare?: (signal: AbortSignal) => Promise<PreparedWebBuild>,
+	send = (reply: WebStartup | WebReply) => {
+		if (process.connected) process.send?.(reply, () => {});
+	},
+) {
+	let active:
+		| { id: string; cancel: AbortController; build?: PreparedWebBuild }
+		| undefined;
+	function discard() {
+		const previous = active;
+		active = undefined;
+		previous?.cancel.abort();
+		previous?.build?.discard();
+	}
+	void startup.then((ready) => send({ type: "eumenes:web-startup", ready }));
+	return {
+		discard,
+		receive(message: unknown) {
+			const { type, id } = (message ?? {}) as Partial<WebApply>;
+			if (typeof id !== "string") return;
+			if (type === "prepare") {
+				if (!prepare) {
+					send({ id, phase: "prepared", error: "Web uses a prebuilt page." });
+					return;
+				}
+				discard();
+				const attempt: NonNullable<typeof active> = {
 					id,
-					error: error instanceof Error ? error.message : String(error),
-				}),
-		);
-	});
-	answer(webListening);
+					cancel: new AbortController(),
+				};
+				active = attempt;
+				void prepare(attempt.cancel.signal).then(
+					(build) => {
+						if (active !== attempt) return build.discard();
+						attempt.build = build;
+						send({ id, phase: "prepared" });
+					},
+					(error: unknown) => {
+						if (active !== attempt) return;
+						active = undefined;
+						send({
+							id,
+							phase: "prepared",
+							error: error instanceof Error ? error.message : String(error),
+						});
+					},
+				);
+			} else if (type === "discard" && active?.id === id) {
+				discard();
+			} else if (type === "publish") {
+				const build = active?.id === id ? active.build : undefined;
+				if (!build) {
+					send({
+						id,
+						phase: "published",
+						error: "The prepared page was lost.",
+					});
+					return;
+				}
+				active = undefined;
+				build.publish();
+				send({ id, phase: "published" });
+			}
+		},
+	};
 }
 
-/** The launcher's side. */
 export function createWebApply() {
-	const listening = Promise.withResolvers<void>();
+	const startup = Promise.withResolvers<WebStartup>();
 	let pending:
-		{ id: string; resolve: (applied: WebApplied) => void } | undefined;
+		| { id: string; phase: WebReply["phase"]; resolve(reply: WebReply): void }
+		| undefined;
 	return {
-		listening: listening.promise,
+		startup: startup.promise,
 		receive(message: unknown) {
-			if (message === webListening) listening.resolve();
-			const applied = message as WebApplied | null;
-			if (pending && applied?.id === pending.id) pending.resolve(applied);
+			const boot = message as Partial<WebStartup> | null;
+			if (
+				boot?.type === "eumenes:web-startup" &&
+				typeof boot.ready === "boolean"
+			)
+				startup.resolve(boot as WebStartup);
+			const reply = message as WebReply | null;
+			if (pending && reply?.id === pending.id && reply.phase === pending.phase)
+				pending.resolve(reply);
 		},
-		async refresh(send: (message: WebApply) => void, signal: AbortSignal) {
-			signal.throwIfAborted();
+		async refresh(
+			send: (message: WebApply) => void,
+			buildSignal: AbortSignal,
+			lifetime: AbortSignal,
+			beforePublish: () => void = () => {},
+		) {
+			buildSignal.throwIfAborted();
 			const id = crypto.randomUUID();
-			const { promise, resolve } = Promise.withResolvers<WebApplied>();
-			pending = { id, resolve };
+			const prepared = Promise.withResolvers<WebReply>();
+			let publishing = false;
+			pending = { id, phase: "prepared", resolve: prepared.resolve };
 			try {
-				send({ type: applyWeb, id });
-				const { error } = await waitForShared(promise, signal);
-				if (error !== undefined)
-					throw new Error(`The screen could not be built.\n${error}`);
+				send({ type: "prepare", id });
+				const ready = await waitForShared(prepared.promise, buildSignal);
+				if (ready.error !== undefined)
+					throw new Error(`The screen could not be built.\n${ready.error}`);
+				beforePublish();
+				buildSignal.throwIfAborted();
+				const published = Promise.withResolvers<WebReply>();
+				pending = { id, phase: "published", resolve: published.resolve };
+				send({ type: "publish", id });
+				publishing = true;
+				// After authorizing publication the build deadline cannot undo it.
+				const result = await waitForShared(published.promise, lifetime);
+				if (result.error !== undefined) throw new Error(result.error);
 			} finally {
 				pending = undefined;
+				if (!publishing && !lifetime.aborted) send({ type: "discard", id });
 			}
 		},
 	};

@@ -26,17 +26,22 @@ import { drawSigns } from "../megacity/signs";
 import { createSceneTown, type Layer, type TownLight } from "../megacity/town";
 import type { Finish } from "../post";
 import type { SceneSky } from "../sky/three";
-import { bentVertex, glazed, roomLit } from "./bend";
+import type { TreeStock } from "../trees/stock";
+import { bentVertex, boarded, glazed, roomLit } from "./bend";
 import { buildRing } from "./block";
 import { ringFloorFragment, ringFloorVertex } from "./floor-glsl";
+import { createBuoy } from "./buoy";
+import { createFishes } from "./fishes-three";
+import { createGrove } from "./grove";
+import { createOutside } from "./outside-three";
 import { lampsAt } from "./hours";
+import { createTurf } from "./turf";
 import {
 	AREA,
-	AREAS,
 	RADIUS,
 	RING,
+	ROUND,
 	SPIN,
-	accents,
 	type District,
 	type RingRoad,
 } from "./kinds";
@@ -67,17 +72,19 @@ export function createSceneRingtown(
 	renderer: WebGLRenderer,
 	heaven: SceneSky,
 	shapes: PropShapes,
+	trees: TreeStock,
 	road: RingRoad,
 ) {
 	const ring = { value: new Vector3(0, 0, RADIUS) };
 	const around = { value: new Vector2() };
 	const [room, house] = [{ value: new Color() }, { value: new Color() }];
-	const areas = { value: Array.from({ length: AREAS }, () => new Color()) };
-	const paint = (next: RingRoad) =>
-		areas.value.forEach((colour, i) =>
-			colour.setRGB(...accents[next.at((i + 0.5) * AREA).district]),
-		);
-	paint(road);
+	const buoy = createBuoy(renderer, room, road);
+	const grove = createGrove(renderer, heaven, trees, ring);
+	let outside: ReturnType<typeof createOutside> | undefined;
+	let fishes: ReturnType<typeof createFishes> | undefined;
+	let turf: ReturnType<typeof createTurf> | undefined;
+	let here = 0;
+	let whole = true;
 	const town = createSceneTown<District>(renderer, heaven, road, (uniforms) => {
 		// (No sun ever comes over its roofs.)
 		(uniforms.uRoofs!.value as Vector2).set(1000, 1);
@@ -92,7 +99,7 @@ export function createSceneRingtown(
 			uAround: around,
 			uRoom: room,
 			uHouse: house,
-			uAreas: areas,
+			uBuoy: { value: buoy.texture },
 		};
 		for (const [name, value] of Object.entries(art)) own[name] = { value };
 		Object.assign(uniforms, own);
@@ -103,7 +110,7 @@ export function createSceneRingtown(
 		) =>
 			new ShaderMaterial({ uniforms, vertexShader, fragmentShader, defines });
 		// (In pieces along the way, or the middle of a long one would hang 9 cm over the floor.)
-		const box = new BoxGeometry(1, 1, 1, 8, 1, 1).translate(0, 0.5, 0);
+		const box = new BoxGeometry(1, 1, 1, 4, 1, 1).translate(0, 0.5, 0);
 		const round = (corners: number, rings: number) =>
 			new CylinderGeometry(0.5, 0.5, 1, corners, rings).translate(0, 0.5, 0);
 		const caster = new ShaderMaterial({
@@ -128,7 +135,7 @@ export function createSceneRingtown(
 			{
 				list: "signs",
 				unit: box,
-				look: material(bent, roomLit(signFragment)),
+				look: material(bent, roomLit(boarded(signFragment))),
 				caster,
 			},
 			{
@@ -138,38 +145,55 @@ export function createSceneRingtown(
 				caster,
 			},
 		];
+		outside = createOutside(uniforms, box, road);
+		fishes = createFishes(uniforms, road);
+		turf = createTurf(uniforms, heaven, road);
+		uniforms.uTurf = turf.green;
 		const beside = besideTheWay(createSceneProps(shapes, uniforms), uniforms);
 		bend(beside.objects);
 		return {
 			build: buildRing,
 			layers,
 			floor: material(ringFloorVertex, ringFloorFragment),
-			company: [{ ...beside, casters: [] }],
+			company: [{ ...beside, casters: [] }, grove, outside, fishes, turf],
 			light: () => lit,
 			dispose() {
 				for (const texture of Object.values(art)) texture.dispose();
+				buoy.dispose();
 			},
 		};
 	});
 	return {
 		...town,
+		/** Kept once all is there that it is drawn from. */
+		loaded: fishes?.loaded,
 		along(next: RingRoad) {
-			paint(next);
+			buoy.along(next);
 			town.along(next);
 		},
-		keep(here: number, place: readonly [number, number], whole: boolean) {
-			around.value.y = ((here % RING) / RING) * 2 * Math.PI;
-			town.keep(here, place, whole);
+		keep(at: number, place: readonly [number, number], still: boolean) {
+			here = at;
+			whole = still;
+			around.value.y = ((at % RING) / RING) * 2 * Math.PI;
+			town.keep(at, place, still);
 		},
 		light(light: Atmosphere, clock: number, place: Vector3, forward: Vector3) {
 			ring.value.x = place.x;
 			around.value.x = (clock * SPIN) % (2 * Math.PI);
 			room.value.setRGB(...lampsAt(light, "room"));
 			house.value.setRGB(...lampsAt(light, "house"));
+			outside?.stand(here, clock);
+			if (screened(here)) buoy.look(clock, whole);
 			town.light(light, clock, place, forward);
+			grove.look(place, forward);
+			fishes?.swim(here, clock);
+			turf?.look(here, place, forward);
 		},
 	};
 }
+/** Whether a screen may be seen from there: they hang in the lifts' halls, and one looks into those from the area before. */
+const screened = (s: number) =>
+	(((s + AREA) % (AREA * ROUND)) + AREA * ROUND) % (AREA * ROUND) < 2 * AREA;
 /** Its lamps are always on: how bright those of the ceilings are is `uRoom` and `uHouse`. */
 const lit: TownLight = {
 	lamps: 1,

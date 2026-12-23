@@ -24,6 +24,7 @@ await agenda.host.attend("main");
 const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT),
+	idleTimeout: 60,
 	fetch(request) {
 		const u = new URL(request.url);
 		// Authenticated fixture controls are only in this isolated runner, never production.

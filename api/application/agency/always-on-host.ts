@@ -84,6 +84,9 @@ function connectCuriosity(
 	on: () => boolean,
 	watch: Pick<ReturnType<typeof createAgendaAttention>, "busy" | "paused">,
 ) {
+	const curiosity = deps.curiosity;
+	if (!curiosity) return;
+	const now = deps.nowMs ?? Date.now;
 	const { state, convs, recovering, stoppers, track } = runtime;
 	const { busy, paused } = watch;
 	const attention = () => {
@@ -96,37 +99,56 @@ function connectCuriosity(
 			return "unknown" as const;
 		if ([...convs.values()].some((c) => c.stepping || c.reply))
 			return "foreground" as const;
-		return curiosityConversations(convs.values(), { busy, paused });
+		const goalWaiting = curiosity.goalWaitingInTransaction;
+		return curiosityConversations(convs.values(), {
+			busy,
+			paused,
+			...(goalWaiting && {
+				goalWaiting: (goal) => deps.store.read((db) => goalWaiting(db, goal)),
+			}),
+		});
 	};
-	const inquiry = deps.curiosity?.connect(attention, (ids, kind, text) => {
+	const inquiry = curiosity.connect(attention, (ids, kind, text) => {
 		if (!on()) return;
 		for (const id of ids) {
 			const c = convs.get(id);
-			if (c) think(c, (deps.nowMs ?? Date.now)(), kind, text);
+			if (c) think(c, now(), kind, text);
 		}
 	});
 	let waiting = false;
+	let scheduled: ReturnType<typeof setImmediate> | undefined;
 	const explore = () => {
-		if (!inquiry || !on()) return;
-		waiting = attention() !== "clear";
-		if (waiting) {
-			inquiry.interrupt();
-			return;
-		}
-		void track(inquiry.step().catch(() => {}));
+		if (!on() || scheduled) return;
+		// Commit listeners also run during settings saves. Leave material reads to the next turn.
+		scheduled = setImmediate(() => {
+			scheduled = undefined;
+			if (!on()) return;
+			waiting = attention() !== "clear";
+			if (waiting) inquiry.interrupt();
+			else void track(inquiry.step().catch(() => {}));
+		});
 	};
-	if (inquiry) stoppers.push(() => inquiry.close());
+	stoppers.push(() => {
+		if (scheduled) clearImmediate(scheduled);
+		inquiry.close();
+	});
 	return {
-		explore,
+		afterStep(c: AgendaScope) {
+			if (
+				state.activeId === c.id &&
+				convs.get(c.id) === c &&
+				!controlFor(deps, c.id, now()).experience
+			)
+				explore();
+		},
 		sync() {
-			if (!inquiry) return;
 			if (attention() !== "clear") {
 				waiting = true;
 				inquiry.interrupt();
 			} else if (waiting) explore();
 		},
 		start() {
-			if (inquiry && on()) {
+			if (on()) {
 				stoppers.push(inquiry.subscribe(explore));
 				explore();
 			}
@@ -223,14 +245,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 						? undefined
 						: runGoalStepIfDue({ state, goalAgenda, on, busy, now }, c),
 				)
-				.then(() => {
-					if (
-						state.activeId === c.id &&
-						convs.get(c.id) === c &&
-						!controlFor(deps, c.id, now()).experience
-					)
-						inquiry.explore();
-				})
+				.then(() => inquiry?.afterStep(c))
 				.finally(() => {
 					if (convs.get(c.id) === c) arm(c);
 				}),
@@ -254,7 +269,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	});
 	const syncBusy = () => {
 		targets.drain();
-		inquiry.sync();
+		inquiry?.sync();
 		syncAgendaBusy({
 			state,
 			convs,
@@ -393,7 +408,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 				track,
 				presence,
 			});
-			inquiry.start();
+			inquiry?.start();
 		},
 		close: () =>
 			closeAgendaHost({

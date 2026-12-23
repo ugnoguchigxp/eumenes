@@ -14,7 +14,7 @@ import {
 	Vector2,
 	Vector3,
 } from "three";
-import { crownCard, type SprayData } from "./cards";
+import { cardOf, seated, type SprayData } from "./cards";
 import { close } from "./nearness";
 import type { Foliaged } from "./seasons";
 import { species } from "./species";
@@ -25,6 +25,8 @@ import type { TreeStock } from "./stock";
 /** A tile's sprig in each of its forms. */
 export type SprigForms = Record<FormName, SprigForm>;
 const names = Object.keys(close.forms) as FormName[];
+/** After so many pictures without it, about a minute's walk, a form leaves the graphics card until it is seen again. */
+const KEPT = 60 * 24;
 /** Shader and list need not agree to the last digit: a card this near a change is listed on both sides of it. */
 const SLACK = 0.1;
 
@@ -76,12 +78,17 @@ function createDraw(form: SprigForm, material: ShaderMaterial, most: number) {
 	mesh.visible = false;
 	// After the solid bark, before the cards: they hide much of both.
 	mesh.renderOrder = -3.8;
-	return { mesh, geometry, each, count: 0 };
+	return { mesh, geometry, each, count: 0, idle: Number.POSITIVE_INFINITY };
 }
 type Draw = ReturnType<typeof createDraw>;
 
-/** A tree near enough for its sprigs to be drawn: PLANTED numbers, and where each of its cards' branches is. */
-type Near = { tree: readonly number[]; model: number; at: Float32Array };
+/** A tree near enough for its sprigs to be drawn: PLANTED numbers, how far out, and where, its cards' branches are. */
+type Near = {
+	tree: readonly number[];
+	model: number;
+	wide: number;
+	at: Float32Array;
+};
 
 /** Where the branches of `cards` are on a tree, as closeTo in the shaders has them. */
 function branchesOf(tree: readonly number[], cards: readonly SprayData[]) {
@@ -159,14 +166,17 @@ export function createCloseSprigs(
 	const cards = models.map(({ cards }, m) => {
 		const [leaf, leaves, flower, flowers] = layers[m]!;
 		if (!sprigs.has(leaf) && !sprigs.has(flower)) return undefined;
-		const { long } = species[m]!.foliage;
+		const { foliage } = species[m]!;
+		const { long, wide, rise } = seated(foliage);
 		return cards.map((s) => ({
 			blooms: pickOf(s.seed, 7.13),
 			leaf: leaf + Math.floor(pickOf(s.seed, 31.7) * leaves),
 			flower: flower + Math.floor(pickOf(s.seed, 31.7) * flowers),
 			later: close.spread * pickOf(s.seed, 53.3),
 			side: long * s.size,
-			...crownCard(s, long),
+			/** All of the sprig is within this of its branch. */
+			within: (long * rise + Math.hypot(long, wide) * 0.53) * s.size,
+			...cardOf(s, foliage),
 			spray: s,
 		}));
 	});
@@ -182,7 +192,7 @@ export function createCloseSprigs(
 		card: number;
 		into: Draw[];
 	};
-	let ready = false;
+	const unready = new Set<unknown>(materials);
 
 	/** What the sprig for a card is drawn with now; none where the twig is bare. */
 	function drawsFor(model: number, card: number) {
@@ -196,7 +206,15 @@ export function createCloseSprigs(
 	function inReach() {
 		const found: Found[] = [];
 		for (const tree of near) {
-			const size = tree.tree[4]!;
+			const [, footX, , footZ, size] = tree.tree as [
+				number,
+				number,
+				number,
+				number,
+				number,
+			];
+			const off = Math.hypot(footX - from.value.x, footZ - from.value.z);
+			if (off - tree.wide > close.reach) continue;
 			const own = cards[tree.model]!;
 			for (let i = 0; i < own.length; i++) {
 				const card = own[i]!;
@@ -213,7 +231,7 @@ export function createCloseSprigs(
 				const into = drawsFor(tree.model, i);
 				if (!into) continue;
 				ball.center.set(x, y, z);
-				ball.radius = card.side * size * 0.9;
+				ball.radius = card.within * size;
 				if (frustum.intersectsSphere(ball))
 					found.push({ far, key, tree, card: i, into });
 			}
@@ -252,7 +270,8 @@ export function createCloseSprigs(
 				const wide = models[model]!.half * tree[4]! * 1.2;
 				const far = Math.hypot(tree[1]! - x, tree[3]! - z);
 				if (far - wide > close.reach + margin) continue;
-				near.push({ tree, model, at: branchesOf(tree, models[model]!.cards) });
+				const at = branchesOf(tree, models[model]!.cards);
+				near.push({ tree, model, wide, at });
 			}
 		},
 		season(next: readonly Foliaged[]) {
@@ -290,12 +309,16 @@ export function createCloseSprigs(
 				});
 			}
 			for (const each of draws.values())
-				for (const { mesh, geometry, each: attributes, count } of each) {
-					// All are in the first picture, if only with nothing to see: it is made before the scene is shown, and
-					// none has to be made ready as one walks up to the first tree.
-					const drawn = ready ? count : Math.max(1, count);
+				for (const draw of each) {
+					const { mesh, geometry, each: attributes, count } = draw;
+					// One of each material is in the first picture, if only with nothing to see: it is made before the
+					// scene is shown, and no shader has to be made ready as one walks up to the first tree.
+					const drawn = unready.delete(mesh.material) ? count || 1 : count;
 					mesh.visible = drawn > 0;
 					geometry.instanceCount = drawn;
+					draw.idle = drawn ? 0 : draw.idle + 1;
+					// (Its numbers stay here, and are sent there again with the next picture it is in.)
+					if (draw.idle === KEPT) geometry.dispose();
 					if (!count) continue;
 					for (const attribute of attributes) {
 						attribute.clearUpdateRanges();
@@ -303,7 +326,6 @@ export function createCloseSprigs(
 						attribute.needsUpdate = true;
 					}
 				}
-			ready = true;
 		},
 		dispose() {
 			for (const each of draws.values())

@@ -1,0 +1,3 @@
+# Source: api/application/agency/always-on-reply-state.ts
+text = '''
+- pendingReports は、この会話で引き受けて結果が届いた仕事のうち、報告を記録していないものです。今回の返事で該当する結果を伝えるときは、必要な資料を読んだあと、最終返答の全文を text、対応する ref をそのまま reportRefs に入れて report_results を単独で呼びます。閲覧や表示の操作だけ、相づち、別件の返事では使いません。参照の ID は本文に書きません。'''

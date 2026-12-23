@@ -1,3 +1,4 @@
+import { setImmediate as yieldToIo } from "node:timers/promises";
 import { experienceFor } from "./curiosity-experience";
 import type { Database } from "bun:sqlite";
 import type { DiscoveryPlan } from "eumenes-agency/agenda";
@@ -340,7 +341,9 @@ export function createDiscoveryDrive(p: DrivePorts): CuriosityDrive {
 					: null;
 			}
 			async function advance(signal: AbortSignal) {
-				if (stopped) return;
+				// A commit wakes this: whoever is waiting for that write gets its answer before the reading begins.
+				await yieldToIo();
+				if (stopped || signal.aborted) return;
 				if (store.readSnapshot((db) => pendingChecks(db).length > 0)) {
 					const module = (engine ??= await import("eumenes-curiosity/graph"));
 					await checks(module).reconcile(signal, arm);

@@ -35,7 +35,10 @@ export type TownView<D extends string> = {
 		renderer: WebGLRenderer,
 		heaven: SceneSky,
 		road: Street<D>,
-	): SceneTown<D>;
+	): SceneTown<D> & {
+		/** Where it is still reading some of what it draws: kept once that is there. */
+		loaded?: Promise<unknown>;
+	};
 	finish: Readonly<Finish>;
 	/** Degrees from the top of the picture to its bottom, by its width to its height. */
 	fov(aspect: number): number;
@@ -167,7 +170,11 @@ export function createCityScene<D extends string>(
 			if (raising) return;
 			raising = true;
 			const pose = createWalker(cityWay(road)).pose(0, true);
-			void drawAhead(renderer, () => draw(pose, 0, light, true)).then(() => {
+			const make = async () => {
+				if (!disposed)
+					await drawAhead(renderer, () => draw(pose, 0, light, true));
+			};
+			void (city.loaded ? city.loaded.then(make) : make()).then(() => {
 				if (disposed) return;
 				ready = true;
 				done();

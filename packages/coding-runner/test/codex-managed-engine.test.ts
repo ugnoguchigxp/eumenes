@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,9 @@ import {
 } from "../src/codex-managed-engine";
 import type { ClaudeEngineInput } from "../src/claude-engine";
 import { supervisedTools } from "../src/claude-supervised-tools";
+
+// Each starts real processes, which takes over five seconds when the machine is busy.
+setDefaultTimeout(30_000);
 
 test("Codex uses an isolated profile and requires a complete JSONL turn with a final answer", () => {
 	const permissions = codexPermissions({

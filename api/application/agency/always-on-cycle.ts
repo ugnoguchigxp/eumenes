@@ -17,6 +17,10 @@ import {
 import { controlFor, scopeControl } from "./initiative-control";
 import type { Database } from "bun:sqlite";
 import {
+	waitingGoalItems,
+	type AgendaGoalTicket,
+} from "../../domains/dialogue/contracts/agency-always-on";
+import {
 	keepDecisionInputs,
 	memoryInputCurrent,
 } from "./always-on-plan-memory";
@@ -115,14 +119,19 @@ export function researchWaiting(c: AgendaScope) {
  * and its result is told there (a conversation the agent only talks in steps while it is the active one).
  * A drafted report still counts while it waits for its speech time.
  */
-export function keepsPromise(c: AgendaScope) {
+export function keepsPromise(
+	c: AgendaScope,
+	goalWaiting?: (goal: AgendaGoalTicket) => boolean,
+) {
+	const waiting = waitingGoalItems(c.tickets, goalWaiting);
 	return (
-		c.tickets.length > 0 ||
+		!waiting ||
 		c.agent
 			.view()
 			.items.some(
 				(i) =>
 					(i.status === "open" || i.status === "doing") &&
+					(!waiting.has(i.id) || i.report) &&
 					(i.kind === "research" || (i.kind === "talk" && i.promised)),
 			)
 	);

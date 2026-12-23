@@ -646,7 +646,10 @@ export const settingsArtifacts: Record<string, ArtifactDefinitionV1> = {
 				"structure:settings.add-connection@1",
 				"クラウドAPIを登録",
 				"settings-connections",
-				{ connectionId: { generate: "uuid" } },
+				{
+					connectionId: { generate: "uuid" },
+					resourceId: { generate: "uuid" },
+				},
 			),
 			...(["delete-key", "delete-connection"] as const).map(
 				(actionId): Binding => ({

@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	BoxGeometry,
+	Vector3,
+	type InstancedBufferGeometry,
+	type Mesh,
+} from "three";
 import { atmosphere, inputsOf } from "../src/parts/climate/atmosphere";
 import type { SceneryTime, SceneryWeather } from "../src/parts/climate/choice";
 import { boxVertex } from "../src/parts/megacity/box-glsl";
@@ -9,9 +13,13 @@ import { shopFragment } from "../src/parts/megacity/shop-glsl";
 import { signFragment } from "../src/parts/megacity/sign-glsl";
 import {
 	bentVertex,
+	boarded,
+	fishBent,
 	glazed,
+	grassBent,
 	roomLit,
 	swapped,
+	treeVertex,
 } from "../src/parts/ringtown/bend";
 import { buildRing } from "../src/parts/ringtown/block";
 import { ringFloorFragment } from "../src/parts/ringtown/floor-glsl";
@@ -30,9 +38,23 @@ import {
 	ceilings,
 	createRingRoad,
 	districts,
+	TANK,
+	TANKS,
 	sections,
+	skylights,
 } from "../src/parts/ringtown/kinds";
+import { OFF, Rides } from "../src/parts/ringtown/lifts";
+import { emptyShoals, room, swim } from "../src/parts/ringtown/fishes";
+import { FISH_STRIDE } from "../src/parts/shoal/rules";
+import { shoalVertex } from "../src/parts/shoal/glsl";
+import { grassVertex } from "../src/parts/grass/shaders";
 import { aside, thrown } from "../src/parts/ringtown/falling";
+import { createOutside } from "../src/parts/ringtown/outside-three";
+import { outsideVertex } from "../src/parts/ringtown/outside-glsl";
+import { ROW, Skin, hubOf, outsideOf } from "../src/parts/ringtown/outside";
+import { growing } from "../src/parts/ringtown/planting";
+import { barkVertex, foliageVertex } from "../src/parts/trees/shaders";
+import { sprigVertex } from "../src/parts/trees/sprig-shaders";
 import { ringWay } from "../src/themes/walk/ring-way";
 import { createWalker } from "../src/themes/walk/walker";
 
@@ -88,6 +110,8 @@ test.each(seeds)(
 	(seed) => {
 		const road = createRingRoad(seed);
 		const way = ringWay(road);
+		// (Hundreds of thousands of rows: what is wrong with any is gathered, and asked for once.)
+		const wrong: string[] = [];
 		for (let index = 0; index < BLOCKS; index++) {
 			const block = buildRing(road, index, false);
 			if (index % 16 === 0)
@@ -104,29 +128,29 @@ test.each(seeds)(
 					return ["foot", at[2] + block.origin[1], across / 2] as const;
 				}),
 			])
-				expect(
-					Math.abs(z - way.keepAt(index * BLOCK + 1, 0.6)) - reach,
-					`${name} in block ${index}`,
-				).toBeGreaterThan(1);
+				if (Math.abs(z - way.keepAt(index * BLOCK + 1, 0.6)) - reach <= 1)
+					wrong.push(`${name} in block ${index}`);
 			for (const list of listsOf(block)) {
 				expect(list.length % STRIDE).toBe(0);
 				expect(list.every(Number.isFinite)).toBe(true);
 				for (const row of rowsOf(list)) {
 					const [y, z] = [row[1]!, row[2]! + block.origin[1]];
 					const [wide, high, deep] = [row[4]!, row[5]!, row[6]!];
-					expect(Math.min(wide, high, deep)).toBeGreaterThan(0);
+					if (!(Math.min(wide, high, deep) > 0))
+						wrong.push(
+							`${row[7]} in block ${index} is ${wide}, ${high}, ${deep}`,
+						);
 					if (y > 2.4 || y + high < 0.05) continue;
 					const s = index * BLOCK + 1;
 					const keeps = way.keepAt(s, 0.6);
 					const turned = Math.abs(Math.sin(row[3]!)) > 0.5;
 					const reach = (turned ? wide : deep) / 2;
-					expect(
-						Math.abs(z - keeps) - reach,
-						`${road.at(s).district} ${row[7]} at ${row[12]}, ${z}`,
-					).toBeGreaterThan(1);
+					if (Math.abs(z - keeps) - reach <= 1)
+						wrong.push(`${road.at(s).district} ${row[7]} at ${row[12]}, ${z}`);
 				}
 			}
 		}
+		expect(wrong).toEqual([]);
 	},
 );
 
@@ -210,6 +234,72 @@ test("nothing stands in the gardens' stairs, and no door is behind them", () => 
 	expect(met).toBeGreaterThan(20);
 });
 
+test("no rail, line or skirting runs across a ward's door", () => {
+	const road = createRingRoad(7, "clinic");
+	let met = 0;
+	const wrong: number[][] = [];
+	for (let index = 0; index < AREA / BLOCK; index++) {
+		const rows = rowsOf(buildRing(road, index, false).boxes).filter(
+			(row) => Math.abs(row[13]!) > 4 && row[7] === Kind.metal,
+		);
+		const leaves = rows.filter(
+			(row) => row[1]! === 0 && row[5] === 2.5 && row[4]! > 1,
+		);
+		met += leaves.length;
+		for (const leaf of leaves)
+			for (const row of rows) {
+				const along = row[4]! > 1 && row[5]! < 0.2 && row[1]! < 2.4;
+				const apart = Math.abs(row[12]! - leaf[12]!);
+				if (
+					along &&
+					row[13]! * leaf[13]! > 0 &&
+					apart < (row[4]! + leaf[4]!) / 2
+				)
+					wrong.push(row);
+			}
+	}
+	expect(met).toBe(AREA / 4);
+	expect(wrong).toEqual([]);
+});
+
+test("under the shaft stand four lifts: a cabin that fits its tube, two leaves that meet, and a way in that is free", () => {
+	const road = createRingRoad(7);
+	const rows = Array.from({ length: AREA / BLOCK }, (_, i) => {
+		const { boxes, rounds, panes } = buildRing(road, i, false);
+		return [boxes, rounds, panes].flatMap(rowsOf);
+	}).flat();
+	for (let which = 0; which < 4; which++) {
+		const [s, u] = [
+			AREA / 2 + (which < 2 ? -OFF : OFF),
+			which % 2 ? OFF : -OFF,
+		];
+		const off = (row: number[]) => [row[12]! - s, row[13]! - u] as const;
+		const cabin = rows.filter((row) => row[15] === Rides.cabin + which);
+		expect(cabin.length).toBeGreaterThan(20);
+		// (The glass stands 1.42 m from the middle, the rails 1.24.)
+		for (const row of cabin) expect(Math.hypot(...off(row))).toBeLessThan(1.2);
+		const leaves = [Rides.left, Rides.right].map(
+			(part) => rows.filter((row) => row[15] === part + which)[0]!,
+		);
+		expect(leaves[0]![13]! + leaves[0]![6]! / 2).toBeCloseTo(
+			leaves[1]![13]! - leaves[1]![6]! / 2,
+			6,
+		);
+		const before = rows.filter((row) => {
+			const [ds, du] = off(row);
+			return (
+				row[15]! < Rides.cabin &&
+				row[1]! > 0.1 &&
+				row[1]! < 2 &&
+				ds > -3 &&
+				ds < -1.2 &&
+				Math.abs(du) - row[6]! / 2 < 0.5
+			);
+		});
+		expect(before).toEqual([]);
+	}
+});
+
 test("the screen over the hall's way out leaves the gate's board free", () => {
 	const road = createRingRoad(7);
 	for (let round = 0; round < LIFTS; round++) {
@@ -236,11 +326,14 @@ test("wide windows look out in the areas that have a view, and there alone", () 
 		const road = createRingRoad(7, only);
 		const glass = Array.from({ length: AREA / BLOCK }, (_, i) =>
 			buildRing(road, i, false),
-		)
-			.flatMap(({ boxes }) => rowsOf(boxes))
-			.filter((row) => row[7] === Kind.glass);
+		).flatMap(({ panes }) => rowsOf(panes));
+		// (Overhead there is some everywhere: one sees the ring through it.)
+		expect(glass.some((row) => row[1]! > 4 && row[5]! < 0.2)).toBe(true);
 		const beside = glass.filter((row) => row[5]! > 4 && row[13]! > 0);
 		if (only === "view") expect(beside.length).toBeGreaterThan(3);
+		// (The tanks' glass has the station's own water behind it, not space.)
+		else if (only === "aquaria")
+			for (const row of beside) expect(row[13]!).toBeCloseTo(TANK.glass);
 		else expect(beside).toEqual([]);
 	}
 });
@@ -273,10 +366,17 @@ test("the city's own shaders are drawn in the ring and under its lamps", () => {
 		bent.indexOf("void main()"),
 	);
 	for (const fragment of [signFragment, shopFragment]) {
-		expect(roomLit(fragment)).toContain("vec3 tint = uRoom;");
+		// (Where the light comes through water the room's own is less.)
+		expect(roomLit(fragment)).toContain(
+			"vec3 tint = uRoom * SHARE[districtOf(sectionAt(s).w)];",
+		);
 		expect(roomLit(fragment)).toContain("uHaze * 0.22 + uRoom * 0.13");
 	}
 	expect(glazed(shopFragment)).toContain("mix(street, airThere(), ");
+	// A square board has no slashes across its pictogram.
+	expect(boarded(signFragment)).toContain(
+		"bool striped = w > h * 1.5 && hash(",
+	);
 	// The floor mirrors the ring's lamps, and none of the city's own halls'.
 	expect(ringFloorFragment).toContain("return light + uHouse * exp(");
 	expect(ringFloorFragment).not.toContain("vec3(1.5, 1.28, 0.98)");
@@ -318,12 +418,11 @@ test("the ceilings' lamps go with the hour on Earth, and no weather comes in", (
 	expect(indoors.figure(at("day")).night).toBe(0);
 });
 
-test("one looks up into the lift's shaft before it, out where there is a view, and else as in a town", () => {
+test("one looks out where there is a view, and else ahead as in a town", () => {
 	const road = createRingRoad(7);
 	const way = ringWay(road);
-	const shaft = AREA / 2;
-	expect(way.liftAt(shaft)).toBeGreaterThan(way.liftAt(4) + 0.3);
-	expect(way.liftAt(AREA - 4)).toBe(way.liftAt(4));
+	// (The ring is seen through the roofs as one goes: nowhere does one stop to look up.)
+	for (let s = 0; s < RING; s += 8) expect(way.liftAt(s)).toBe(way.liftAt(4));
 	const { from } = road
 		.stretches(0, RING)
 		.find(({ district }) => district === "view")!;
@@ -345,15 +444,192 @@ test("one looks up into the lift's shaft before it, out where there is a view, a
 	expect(walker.walked).toBeGreaterThan(2 * RING);
 });
 
-test("the shaders name the areas in the order they are told apart by", () => {
-	const floor = readFileSync(
-		join(import.meta.dirname, "../src/parts/ringtown/floor-glsl.ts"),
-		"utf8",
+test("trees of one sort line each area that has any, and many grow in the wood, clear of the way and under the ceiling", () => {
+	for (const seed of seeds) {
+		const road = createRingRoad(seed);
+		const sorts = new Map<number, Set<unknown>>();
+		for (let i = 0; i < BLOCKS; i++) {
+			const at = road.at((i + 0.5) * BLOCK);
+			const from = Math.floor((i * BLOCK) / AREA);
+			const block = buildRing(road, i, false);
+			for (const { species, tall, at: foot, seed } of block.trees) {
+				expect([...foot, tall, seed].every(Number.isFinite)).toBe(true);
+				expect(Math.abs(foot[2])).toBeGreaterThan(2.4);
+				expect(foot[1] + tall).toBeLessThan(ceilings[at.district]);
+				sorts.set(from, (sorts.get(from) ?? new Set()).add(species));
+			}
+		}
+		expect(sorts.size).toBeGreaterThan(LIFTS * 4);
+		for (const [area, kinds] of sorts)
+			if (road.at((area + 0.5) * AREA).district === "woods")
+				expect(kinds.size).toBeGreaterThan(3);
+			else expect(kinds.size).toBe(1);
+	}
+});
+
+test("the trees' own shaders can be bent into the ring, and what lies along it is turned, not mirrored", () => {
+	for (const vertex of [barkVertex, foliageVertex, sprigVertex])
+		expect(treeVertex(vertex)).toContain("ringBent(world.xyz)");
+	expect(grassBent(grassVertex(2.4))).toContain("ringBent(");
+	expect(fishBent(shoalVertex(""))).toContain("ringBent(");
+	const [, x, y, z] = outsideVertex
+		.match(/p = vec3\((-?)p\.y - size\.y \* 0\.5, (-?)p\.x, (-?)p\.z\)/)!
+		.map((sign) => (sign === "-" ? -1 : 1));
+	// (Two axes change places, so one of them has to change its sign.)
+	expect(-x! * y! * z!).toBe(1);
+});
+
+test("the trees flower and turn, but no winter comes in", () => {
+	expect(growing(0.5)).toBe(0.5);
+	expect(growing(2.5)).toBe(2.5);
+	for (const cold of [0, 0.1, 2.8, 3.5, 4]) expect(growing(cold)).toBe(1.5);
+});
+
+test("nothing solid of the ring's outside stands over the glass one looks through, nor before a view", () => {
+	for (const seed of seeds) {
+		const road = createRingRoad(seed);
+		const { boxes, rounds } = outsideOf(road);
+		const seen: number[] = [Skin.truss, Skin.beacon, Skin.glazing, Skin.lamp];
+		for (const list of [boxes, rounds]) {
+			expect(list.length % ROW).toBe(0);
+			expect(list.every(Number.isFinite)).toBe(true);
+			for (let i = 0; i < list.length; i += ROW) {
+				const [s, h, u, , , high, across, skin] = list.slice(i, i + ROW) as [
+					number,
+					number,
+					number,
+					number,
+					number,
+					number,
+					number,
+					number,
+				];
+				expect(s >= 0 && s < RING).toBe(true);
+				if (seen.includes(skin)) continue;
+				const { district, open } = road.at(s);
+				const from = Math.floor(s / AREA) * AREA;
+				// (A lift goes up in its shaft; next to it are only its own walls.)
+				if (district === "lift" && Math.abs(s - from - AREA / 2) < 12) continue;
+				const { half, aside } = skylights[district];
+				const off = Math.abs(u - open * aside) - across / 2;
+				if (h + high > ceilings[district])
+					expect(off).toBeGreaterThan(half - 0.1);
+				if (district === "view" && s - from > 2)
+					expect(u * open - across / 2).toBeLessThan(sections.view.closed + 2);
+			}
+		}
+	}
+});
+
+test("all of the ring that rises before the eye is drawn, and what is behind it is not", () => {
+	const road = createRingRoad(7);
+	const { boxes, rounds } = outsideOf(road);
+	const outside = createOutside(
+		{ uRing: { value: new Vector3(0, 0, RADIUS) } },
+		new BoxGeometry(),
+		road,
 	);
-	for (const name of districts) expect(floor).toContain(`\t${name}: [`);
-	// (From 8.5 on the city's light takes a hall for a station.)
-	for (const { sort } of Object.values(sections)) {
+	for (const here of [0, 5, 1000, RING - 3, RING + 40, 3 * RING + 2500]) {
+		outside.stand(here, 12);
+		[boxes, rounds].forEach((list, k) => {
+			const { geometry } = outside.objects[k] as Mesh<InstancedBufferGeometry>;
+			const spot = geometry.getAttribute("aSpot");
+			const drawn = new Set<string>();
+			for (let i = 0; i < geometry.instanceCount; i++)
+				drawn.add(
+					[spot.getX(i), spot.getY(i), spot.getZ(i)].map(Math.fround).join(),
+				);
+			let missing = 0;
+			for (let i = 0; i < list.length; i += ROW) {
+				const off = (((list[i]! - here) % RING) + RING) % RING;
+				const row = [list[i]!, list[i + 1]!, list[i + 2]!].map(Math.fround);
+				if ((off < 1300 || off > RING - 90) && !drawn.has(row.join()))
+					missing++;
+			}
+			expect(missing).toBe(0);
+			expect(geometry.instanceCount).toBeLessThan((list.length / ROW) * 0.45);
+		});
+	}
+	outside.dispose();
+});
+
+test("the shaders can tell every area from the others, and none is taken for the city's station", () => {
+	const sorts = districts.map((district) => sections[district].sort);
+	expect(new Set(sorts).size).toBe(districts.length);
+	expect(sorts).toEqual(sorts.toSorted((a, b) => a - b));
+	// (From 8.5 on the city's light takes a hall for one.)
+	for (const sort of sorts) {
 		expect(sort).toBeGreaterThanOrEqual(8);
 		expect(sort).toBeLessThan(8.5);
+	}
+});
+
+test("the fish go round in their tanks, all of them behind the glass, and there is room for all one may see", () => {
+	const road = createRingRoad(7, "aquaria");
+	const shoals = emptyShoals();
+	let [low, high, near, far, along] = [99, 0, 99, 0, 0];
+	for (const [here, clock] of [
+		[0, 0],
+		[5, 41],
+		[300, 777],
+		[RING + 91, 5000],
+	] as const) {
+		swim(road, here, clock, [0, 0], shoals);
+		for (const [fish, { data, many }] of Object.entries(shoals)) {
+			expect(many).toBeGreaterThan(0);
+			// (One that found no room would be left out: there is always some over.)
+			expect(many, fish).toBeLessThan(room[fish as keyof typeof room]);
+			for (let i = 0; i < many * FISH_STRIDE; i += FISH_STRIDE) {
+				const [x, y, z, long] = [0, 1, 2, 3].map((k) => data[i + k]!);
+				low = Math.min(low, y! - long! / 4);
+				high = Math.max(high, y! + long! / 4);
+				near = Math.min(near, Math.abs(z!) - long! / 8);
+				far = Math.max(far, Math.abs(z!));
+				const within = (x! % TANKS) - TANKS / 2;
+				along = Math.max(along, Math.abs(within) + long! / 2);
+			}
+			expect(data.subarray(0, many * FISH_STRIDE).every(Number.isFinite)).toBe(
+				true,
+			);
+		}
+	}
+	expect(low).toBeGreaterThan(TANK.low);
+	expect(high).toBeLessThan(TANK.high);
+	expect(near).toBeGreaterThan(TANK.glass);
+	expect(far).toBeLessThan(TANK.glass + TANK.deep);
+	expect(along).toBeLessThan(TANKS / 2);
+	// Where there are no tanks there are none, and as many every time.
+	swim(createRingRoad(7, "homes"), 0, 9, [0, 0], shoals);
+	for (const { many } of Object.values(shoals)) expect(many).toBe(0);
+});
+
+test("the axle and the port that the hall's screen shows are whole, and lie round the middle of the ring", () => {
+	const { boxes, rounds } = hubOf();
+	for (const list of [boxes, rounds]) {
+		expect(list.length).toBeGreaterThan(0);
+		expect(list.length % ROW).toBe(0);
+		expect(list.every(Number.isFinite)).toBe(true);
+		for (let i = 0; i < list.length; i += ROW)
+			expect(list[i + 1]!).toBeGreaterThan(RADIUS - 200);
+	}
+});
+
+test("a lantern stands wherever the wood's floor is lit by one", () => {
+	const road = createRingRoad(7, "woods");
+	const lamps = Array.from({ length: AREA / BLOCK }, (_, i) =>
+		rowsOf(buildRing(road, i, false).boxes),
+	)
+		.flat()
+		.filter((row) => row[7] === Kind.lamp && row[1]! > 0 && row[1]! < 1)
+		.map((row) => [row[12]!, row[13]!] as const);
+	// (`woodland`, ../src/parts/ringtown/floor-glsl.ts: every 12 m, from 1.5 on the left and 7.5 on the right.)
+	for (const [first, u] of [
+		[1.5, -2.35],
+		[7.5, 2.35],
+	] as const) {
+		const there = lamps.filter((lamp) => Math.abs(lamp[1] - u) < 1e-6);
+		expect(there.map(([s]) => s)).toEqual(
+			Array.from({ length: AREA / 12 }, (_, k) => first + k * 12),
+		);
 	}
 });

@@ -1,8 +1,10 @@
 import {
+	avatarOutfits,
 	GLB_CHEST_UP_ZOOM,
 	GLB_YAW_MAX,
 	GLB_ZOOM_MAX,
 	defaultAvatarView,
+	type AvatarOutfit,
 	type AvatarView,
 } from "../../../domains/avatar";
 import {
@@ -12,7 +14,15 @@ import {
 import type { AvatarTheme } from "./AvatarStage";
 import { StageMenu } from "./StageMenu";
 
-/** The model's own view: framing, direction and shader. What is behind it has its own menu. */
+/** What the figure wears, and the operation that changes it. */
+export type AvatarWardrobe = {
+	worn: AvatarOutfit;
+	onWear(outfit: AvatarOutfit): void;
+	/** Why the last choice was not saved. */
+	error?: string | null;
+};
+
+/** The model's own view: framing, direction, clothes and shader. What is behind it has its own menu. */
 export function AvatarViewControls({
 	open,
 	onOpenChange,
@@ -20,6 +30,7 @@ export function AvatarViewControls({
 	view,
 	onChange,
 	theme,
+	wardrobe,
 }: {
 	open: boolean;
 	onOpenChange(open: boolean): void;
@@ -27,6 +38,7 @@ export function AvatarViewControls({
 	view: AvatarView;
 	onChange: (view: AvatarView) => void;
 	theme?: AvatarTheme;
+	wardrobe?: AvatarWardrobe;
 }) {
 	const yaw = view.yaw ?? 0;
 	// Walking, the figure faces the road ahead and turns back by itself: no turn or focus to set.
@@ -158,6 +170,24 @@ export function AvatarViewControls({
 					</button>
 				</div>
 			</fieldset>
+			{wardrobe && (
+				<fieldset className="avatar-view-section">
+					<legend>服装</legend>
+					<div className="avatar-view-actions">
+						{avatarOutfits.map(({ id, label }) => (
+							<button
+								key={id}
+								type="button"
+								aria-pressed={wardrobe.worn === id}
+								onClick={() => wardrobe.onWear(id)}
+							>
+								{label}
+							</button>
+						))}
+					</div>
+					{wardrobe.error && <p role="alert">{wardrobe.error}</p>}
+				</fieldset>
+			)}
 			{shaders && shaders.length > 0 && (
 				<fieldset className="avatar-view-section">
 					<legend>シェーダー</legend>

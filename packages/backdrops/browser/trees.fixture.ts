@@ -214,13 +214,44 @@ const page = {
 	},
 	/** The share of the picture that the trees take. */
 	covered(state: State) {
-		const trees = draw(state);
+		return this.together(state, state).covered;
+	},
+	/** The same, and how much of all that is covered in either is covered in both. */
+	together(state: State, other: State) {
 		const none = draw({ ...state, trees: [] });
+		const [one, two] = [state, other].map((each) => draw(each));
+		const seen = (at: Uint8Array, i: number) =>
+			[0, 1, 2].some((c) => Math.abs(at[i + c]! - none[i + c]!) > 8);
 		let covered = 0;
-		for (let i = 0; i < trees.length; i += 4)
-			if ([0, 1, 2].some((c) => Math.abs(trees[i + c]! - none[i + c]!) > 8))
-				covered++;
-		return covered / (W * H);
+		let both = 0;
+		let either = 0;
+		for (let i = 0; i < none.length; i += 4) {
+			const first = seen(one!, i);
+			const second = seen(two!, i);
+			if (first) covered++;
+			if (first && second) both++;
+			if (first || second) either++;
+		}
+		return { covered: covered / (W * H), alike: both / Math.max(1, either) };
+	},
+	/**
+	 * How many buffers there are after `pictures` without a sprig, once `state` is seen, after so many again
+	 * and once back; and in how many numbers the last picture differs from the first.
+	 */
+	rest(state: State, pictures: number) {
+		const rest = () => {
+			chosenFrom.value.y = 1000;
+			for (let k = 0; k < pictures; k++) kit.closeUp(camera, chosenFrom.value);
+			return buffers.size;
+		};
+		draw(state);
+		const before = rest();
+		const first = draw(state);
+		const near = buffers.size;
+		const rested = rest();
+		const again = draw(state);
+		const differ = again.reduce((n, c, i) => n + Number(c !== first[i]), 0);
+		return { before, near, rested, back: buffers.size, differ };
 	},
 	/** Has the trees go, for good: how many buffers they had on the card, and how many are left of them. */
 	leave(state: State) {

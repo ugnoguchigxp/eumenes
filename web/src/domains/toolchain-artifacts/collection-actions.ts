@@ -3,7 +3,7 @@ import { useCallback, type MutableRefObject } from "react";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import type { EumenesClient } from "../../../../client";
 import {
-	createdId,
+	createdIds,
 	findRow,
 	getPath,
 	guardOf,
@@ -171,12 +171,12 @@ export function useCollectionActions({
 				const store = draftStoreFor(client.identity, binding.draftDocument!);
 				if (store.getView().busy)
 					return refuse("保存中です。完了してから登録してください。");
-				const target = createdId(binding, input);
+				const [target, ...createdBeside] = createdIds(binding, input);
 				store.stage({
 					id: crypto.randomUUID(),
 					structure: binding.structure!,
 					input,
-					...(target ? { created: target } : {}),
+					...(target ? { created: target, createdBeside } : {}),
 					label:
 						(binding.label ?? binding.actionId) +
 						(typeof input.name === "string" ? `（${input.name}）` : ""),

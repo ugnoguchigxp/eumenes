@@ -1,5 +1,6 @@
 import { common } from "../climate/glsl";
 import { SPUR, TWIG } from "./mesh";
+import { OWN_LEVEL } from "./mipmaps";
 import { close, comes } from "./nearness";
 import { ATLAS_COLS, ATLAS_ROWS, SIDE } from "./sprays";
 
@@ -133,7 +134,7 @@ vec3 leafColour(float modelId, float turned, float treeVar, float due, float min
 `;
 
 /**
- * Who stands under a cherry sees the day through its petals, and less of it through its leaves: what their
+ * Who stands under a tree sees the day through its petals, and less of it through its leaves: what their
  * shaded side is lit by besides, within `glows` metres of the eye. Beyond that a crown's shaded side stays
  * dark. (`light`: the picture's own.)
  */
@@ -167,10 +168,10 @@ vec3 sprayColour(vec4 pic, float due, vec3 n, vec3 view, float dist, float lit, 
 	} else {
 		baseCol *= 0.42 + 0.74 * pic.r;
 	}
-	light += dayThrough(spRow(tree.w, 10).w, dist, wrap, pic.r) * (flower ? 1.0 : ${LEAF_GLOW});
+	float through = spRow(tree.w, 1).w;
+	light += dayThrough(spRow(tree.w, 10).w, dist, wrap, pic.r) * (flower ? 1.0 : ${LEAF_GLOW} * min(1.0, through * 1.75));
 	baseCol *= tree.z;
 	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
-	float through = spRow(tree.w, 1).w;
 	vec3 backDir = normalize(uSunDir + n * 0.35);
 	float back = max(dot(view, -backDir), 0.0);
 	float sss = through * uSunStrength * (0.14 + 0.72 * back * back * back) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
@@ -363,7 +364,7 @@ void main() {
 		float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
 		seen = ${comingIn(comes.crossed)};
 	}
-	// A solid sprig stands in its place (only these models have any).
+	// A solid sprig stands in its place (where a theme has them drawn: ./stock.ts, closeTreeStock).
 	if (uCloseReach > 0.0 && spRow(look.w, 10).z > 0.5) {
 		float into = withinReach(closeTo(from, tree, look), aPart.w);
 		seen *= 1.0 - clamp((into - ${num(close.comes)}) / ${num(close.goes)}, 0.0, 1.0);
@@ -387,6 +388,9 @@ varying vec4 vPart;
 varying vec4 vSpray;
 varying float vShade;
 varying float vModel;
+float leavesLeft(float share, float mine) {
+	return smoothstep(0.0, 0.2, share * 1.2 - mine);
+}
 void main() {
 	float lod = levelOf(vUv);
 	vec4 pic = sampleSpray(floor(vSpray.x + 0.5), vUv, lod);
@@ -404,10 +408,16 @@ void main() {
 	float dist = length(toEye);
 	vec3 view = toEye / max(dist, 0.001);
 	vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-	// Seen along its plane a card is but a streak. Close by, its other plane has the whole of the spray.
-	float edge = spRow(vModel, 10).z * (1.0 - smoothstep(14.0, 22.0, dist));
-	alpha *= smoothstep(mix(0.06, 0.2, edge), mix(0.18, 0.5, edge), abs(dot(face, view)));
-	if (vPart.x < 0.999) alpha = dissolved(alpha * vPart.x, vec3(vUv, vPart.w));
+	// Seen along its plane a card is but a streak. Close by, its other plane, if any, has the whole of the spray.
+	float nearby = 1.0 - smoothstep(14.0, 22.0, dist);
+	float edge = spRow(vModel, 10).z * spRow(vModel, 11).z * nearby;
+	float slant = smoothstep(mix(0.06, 0.2, edge), mix(0.18, 0.5, edge), abs(dot(face, view)));
+	// Leaf after leaf (each has its own pic.g): of a dark spray grown thin all over one would see a ghost.
+	bool leafy = vSpray.w >= 0.0;
+	if (leafy) slant = mix(slant, leavesLeft(slant, pic.g), nearby);
+	alpha *= slant;
+	if (vPart.x < 0.999)
+		alpha = leafy && nearby > 0.5 ? alpha * leavesLeft(vPart.x, pic.g) : dissolved(alpha * vPart.x, vec3(vUv, vPart.w));
 	if (alpha < 0.14) discard;
 	vec3 colour = sprayColour(
 		vec4(pic.rg, twig, leaf), due, normalize(vNormal), view, dist, vPart.z, vec4(vSpray.w, vSpray.y, vShade, vModel)
@@ -444,7 +454,8 @@ varying float vDue;
 varying float vBare;
 varying float vTile;
 void main() {
-	vec4 pic = sampleSpray(floor(vTile + 0.5), vUv, 1.0);
+	// (As full as the tree is from afar.)
+	vec4 pic = sampleSpray(floor(vTile + 0.5), vUv, ${num(OWN_LEVEL + 1)});
 	float due = vDue * 0.58 + pic.g * 0.42;
 	if (pic.a * step(vBare, due) < 0.45) discard;
 	gl_FragColor = vec4(1.0);

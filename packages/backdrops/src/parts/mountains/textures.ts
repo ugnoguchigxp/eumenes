@@ -21,8 +21,13 @@ export function createRangeTextures(
 	anisotropy: EXT_texture_filter_anisotropic | null,
 	made: (index: number, height: Float32Array) => void,
 ) {
-	let stopMaking: (() => void) | undefined;
+	const every: readonly number[] = stock.map((_, index) => index);
+	/** Those made, or being made; and those on the card. */
+	const asked = new Set<number>();
 	const drawn = new Set<number>();
+	const making = new Set<() => void>();
+	/** Which of the stock are waited for, and by whom. */
+	const waited = new Map<readonly number[], () => void>();
 	const pictures = createPictureStack(gl, {
 		side: stock[0]!.cells,
 		layers: stock.length,
@@ -99,25 +104,40 @@ export function createRangeTextures(
 		get whole() {
 			return drawn.size === stock.length;
 		},
-		/** Has the mountains made, once, off the page's thread; `done` once all are. (Or `take` each.) */
-		make(done: () => void, failed: () => void) {
-			if (stopMaking) return;
-			let broken = false;
-			const stop = makeAll<Stock, MassifMaps>(
+		/** Whether these of the stock can be. */
+		holds: (which: readonly number[]) => which.every((k) => drawn.has(k)),
+		/**
+		 * Has the mountains made, each once, off the page's thread; `done` once all are. (Or `take` each.)
+		 * `which`: only these of the stock, the same list each time.
+		 */
+		make(done: () => void, failed: () => void, which = every) {
+			if (waited.has(which)) return;
+			waited.set(which, done);
+			const orders = which.filter((index) => !asked.has(index));
+			if (!orders.length) return;
+			for (const index of orders) asked.add(index);
+			let over = false;
+			let stop: (() => void) | undefined;
+			stop = makeAll<Stock, MassifMaps>(
 				open,
-				stock,
-				(index, maps) => {
-					take(index, maps);
-					if (drawn.size === stock.length) done();
+				orders.map((index) => stock[index]!),
+				(k, maps) => {
+					take(orders[k]!, maps);
+					for (const [those, tell] of waited)
+						if (those.includes(orders[k]!) && those.every((i) => drawn.has(i)))
+							tell();
 				},
 				// (Asked for again, they are made anew.)
 				() => {
-					broken = true;
-					stopMaking = undefined;
+					over = true;
+					if (stop) making.delete(stop);
+					waited.clear();
+					for (const index of orders)
+						if (!drawn.has(index)) asked.delete(index);
 					failed();
 				},
 			);
-			if (!broken) stopMaking = stop;
+			if (!over) making.add(stop);
 		},
 		/**
 		 * The mountains of `layout` for the program in use, on `unit` and the one after it, the eye
@@ -145,7 +165,7 @@ export function createRangeTextures(
 		},
 		/** Calls off the making; safe with the context lost. */
 		stop() {
-			stopMaking?.();
+			for (const stop of making) stop();
 		},
 		dispose() {
 			pictures.dispose();

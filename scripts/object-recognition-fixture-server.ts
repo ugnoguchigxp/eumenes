@@ -23,6 +23,7 @@ const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT),
 	fetch: h.app.fetch,
+	idleTimeout: 60,
 });
 const stop = async () => {
 	await h.close();

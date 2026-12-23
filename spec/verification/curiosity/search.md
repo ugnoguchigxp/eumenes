@@ -1,5 +1,7 @@
 # Curiosity の横断検索
 
+以下は試験用入口の記録。[通常サーバーへの統合](../../curiosity-implementation-plan-2026-12-13.md#10-通常サーバーへの統合)以降は、起動中の探索判断が[横断検索](../../../api/application/agency/curiosity-retrieval.ts)を使う。
+
 依頼範囲は、既知と未知のグラフに対して全文検索、埋め込み検索、両者の併用を選べるようにすること。既存の [接続設計](../../curiosity-integration-2026-12-13.md) の通り、通常起動時に自発実行を有効にしない。既存の手番、行動選択、原典への採用、設定と製品 DB は変更しない。
 
 ## 接続と受入条件
@@ -16,7 +18,7 @@
 
 ## 接続方法
 
-[GraphDrive](../../../api/application/agency/curiosity-graph.ts)に渡す [SearchPorts](../../../api/application/agency/curiosity-search.ts) の `authorize(db, conversationId, scope)` は、会話にその断面の全体を見せてよい場合に限り `{ version, allowEmbedding, labels? }` を返す。権限変更時は版を変える。`labels` は命題 ID ごとの閲覧可能な説明を渡す。`embed` は本体の既存の埋め込みプロバイダーを渡す。通常のホストには検索先を自動登録しない。
+`GraphDrive` に渡した旧 `SearchPorts` の `authorize(db, conversationId, scope)` は、会話にその断面の全体を見せてよい場合に限り `{ version, allowEmbedding, labels? }` を返した。権限変更時は版を変えた。`labels` は命題 ID ごとの閲覧可能な説明を渡し、`embed` は本体の既存の埋め込みプロバイダーを使った。
 
 `drive.search(conversationId, { mode, text, statuses?, minSimilarity?, limit? }, signal)` で `fulltext`、`embedding`、`hybrid` を選ぶ。停止、取消、未許可、途中で断面が変化したときは `null`。結果が空なら `hits` が空配列になる。モデルの欠落やベクトルの不整合はエラーになる。確定した証拠の採用手続きは従来のまま。
 
@@ -28,6 +30,6 @@
 ## 2026年12月13日の確認
 
 - 配布物は `vendor/curiosity/eumenes-curiosity-0.3.0-5dc9af464e1a.tgz`。パッケージのハッシュ、公開面、オフライン再導入、型検査、依存指定とロックの一致を確認した。
-- Curiosity、埋め込み分割、共有 DB の直接試験は58件、マイグレーション試験は18件を通過した。[共有 DB の試験](../../../api/domains/dialogue/test/curiosity-storage.test.ts) で同一ファイルとロールバック、別の主体の分離、更新・忘却時の削除を確認した。[検索の試験](../../../api/application/agency/curiosity-search.test.ts) では本体の DB を閉じて再度開き、文書ベクトルを再利用した。権限喪失後に再許可すると文書を再計算した。
+- Curiosity、埋め込み分割、共有 DB の直接試験は58件、マイグレーション試験は18件を通過した。[共有 DB の試験](../../../api/domains/dialogue/test/curiosity-storage.test.ts) で同一ファイルとロールバック、別の主体の分離、更新・忘却時の削除を確認した。隔離経路の検索試験では DB を閉じて再度開き、文書ベクトルを再利用した。権限喪失後に再許可すると文書を再計算した。
 - `bun run verify -- --domain world` は合格。対象外の既存警告は7件。Dialogue と Goals は対象の試験一覧からサーバー起動を伴う2件を外し、バックエンド1,014件と個別指定7件、Web 18件を確認した。実環境の登録目標を使う既定無効の試験は1件スキップ。直接試験と重なるため合算していない。
 - 合成した World の3命題で、ローカルの実モデルを使った。表示文の区切りを修正後、「会場の空き状況」では全文0件、埋め込みで会場の空きが1位。別の GraphDrive から「ホールの予約」を併用検索すると同じ未確認の命題が両方で1位になった。推論は検索語2回、文書3件の処理1回。能動的な原典の照合は0回。保存済みの実環境の接続先は使っていない。

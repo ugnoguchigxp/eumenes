@@ -5,6 +5,7 @@
 | いま使っているファイル（`web/public/avatars/`） | 作り直し方 | 確かめたこと（2026-12-23） |
 | --- | --- | --- |
 | `maid.glb` | `sh maid/build.sh` のあと `sh cockpit/build.sh maid` | 原図の採寸から全段を通して（約4分）、今のファイルと1バイトも違わない |
+| `maid-knit.glb`・`maid-duffle.glb`（私服。`maid.glb` に重ねる服だけ） | `sh maid/outfits/build.sh knit`・`sh maid/outfits/build.sh duffle` | 同じ（1着で約6分。ほかの作業で混んでいる時の実測。裁った時の40.6万点と36.5万点を、15.9万点と10.4万点へ間引く） |
 | `batler.glb` | `sh batler/build.sh` | 同じ（約3分） |
 | `cockpit.glb`・`hologram-base.glb` | `sh cockpit/build.sh props` | 同じ（約10秒） |
 
@@ -25,6 +26,9 @@
 | | `light` 軽量化 | `maid/light/` | 上の `.blend` | `maid/light/AI-Maid-san_light.{blend,glb}` |
 | | `rig` 骨と会話の動き10本 | `maid/rig/` | 軽量版と、前の版の `maid/rig/AI-Maid-san-V12.glb` | `maid/rig/AI-Maid-san_light_Blender.glb`（骨68本） |
 | | `gait` 歩き・走り・研究室・アホ毛 | `maid/gait/` | 上の GLB | `maid/gait/AI-Maid-san.glb`（42本） |
+| 私服 | `tailor` 裁つ | `maid/outfits/{knit,duffle,cloth}.py` | なし（形はスクリプトの中） | `maid/outfits/work/<服>.{npz,blend}` |
+| | `moves` 裾の動き | `maid/outfits/{moves,fall}.py` | 上の npz と、使っている `maid.glb` | `work/<服>-moves.npz` |
+| | `rig` 骨へ結ぶ、間引き、検査、圧縮 | `maid/outfits/{rig,check}.py`・`light.ts`・`pack.ts` | 上の2つと `maid.glb`・`cockpit.glb` | `work/maid-<服>.glb` |
 | 操縦席 | `props` 操縦席と投影台 | `cockpit/source/` | なし（形はスクリプトの中） | `Cockpit.blend`、50 KB 以内の2点 |
 | | `maid` 操縦の動き10本を足す | 同じ | `maid/gait/AI-Maid-san.glb` | `cockpit/work/AI-Maid-san-52.glb` ＝ `maid.glb` |
 | 執事 | `figure` 造形 | `batler/source/` | 採寸データと、同じ場所の原図3枚 | `batler/batler.blend`（381メッシュ） |
@@ -60,6 +64,7 @@ git -C ../web-blender show HEAD:examples/animation/Midnight-r46-Idle.glb > model
 | 顔、まぶた、瞳、口 | `source/facial.py`・`eyes.py`・`mouth.py`・`face.py` | `source/physiognomy.py`・`eyes.py`、口の開きは `expressions/sculpt-mouth.py` |
 | 髪と飾り | `source/hair.py`・`hairlines.py`・`headpiece.py` | `source/hair.py`・`coiffure.py` |
 | 服 | `source/skirt.py`・`bodice.py`・`bows.py`・`sleeves.py` | `source/coat.py`・`shirt.py`・`sleeves.py`・`trousers.py` |
+| 私服 | 形と色は `outfits/knit.py`・`duffle.py`、裾の重さと揺れは `fall.py`、お辞儀の手は `moves.py` の `closer_hands`、コートのフードは `duffle.py` の `HOOD`、点の減らし方は `light.ts` の `LOOSE`（面のずれの上限、mm） | — |
 | 手、脚、靴 | `source/hands.py`・`legs.py`・`shoes.py` | `source/hands.py`・`oxfords.py` |
 | 色と材質 | `source/materials.py`、頬と唇は `gait/settings.json` の `cheekFade`・`lipPink`（0〜1） | `source/shading.py` |
 | 会話の動き | `rig/move.py` | `rig/rig_batler.py` |
@@ -67,6 +72,7 @@ git -C ../web-blender show HEAD:examples/animation/Midnight-r46-Idle.glb > model
 | 研究室での動き | `gait/lab.py` | — |
 | 操縦の動き、ボタンとレバー | `cockpit/source/pilot.py`、操縦席の形は `station.py`（軽い版は `mini_geometry.py`・`mini-pair.ts`） | — |
 
+- `maid.glb` の骨・動き・メッシュの名前を変えたら、私服も `maid/outfits/build.sh` で作り直します。私服は `maid.glb` の形と動きに合わせて裾を計算しています。
 - 歩幅と歩調を変えたら、背景の側の `packages/backdrops/src/parts/steps.ts` も同じ値にします。違うと足が滑ります。
 - `gait/bake.py` は、読む GLB が決まった版かを SHA-256 で確かめます。`rig` より前の段を変えたら、その値も書き換えます。
 - 裾のひだは谷で面が交わらないように1段目の細分化を確定しています。長さと折り返しは `skirt.py` の `plate`・`hem`・`panel` で変えます。

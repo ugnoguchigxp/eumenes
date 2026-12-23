@@ -10,6 +10,7 @@ import { TILE, hash, noise } from "../src/parts/noise";
 import {
 	footing,
 	heightAt,
+	needed,
 	plans,
 	setIsle,
 	setMassif,
@@ -333,3 +334,16 @@ test("the layer goes over to the chosen country, and with `auto` moves on to ano
 	layer.dispose();
 	expect(host.querySelector("canvas")).toBeNull();
 }, 30_000);
+
+test("a country waits for the mountains that stand in it, and for no others", () => {
+	for (const land of ["clouds", "glacier"] as const) {
+		const seen = new Set<number>();
+		for (let i = -40; i < 40; i++)
+			for (let j = -40; j < 40; j++) {
+				const site = plans[land].site(i, j);
+				if (site) seen.add(site.which);
+			}
+		expect([...seen].sort((a, b) => a - b)).toEqual([...needed[land]]);
+	}
+	expect(needed.clouds.length + needed.glacier.length).toBeLessThan(12);
+});

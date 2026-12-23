@@ -31,8 +31,6 @@ export function assembleAgency(
 		| "goalResearchNoteInTransaction"
 		| "goalWork"
 		| "agendaGoals"
-		| "curiosity"
-		| "createCuriosity"
 		| "cancelDiscoveryNote"
 		| "publish"
 		| "terminalObservationInTransaction"

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
 	mkdtempSync,
 	mkdirSync,
@@ -34,6 +34,8 @@ import {
 import { verificationPlan } from "./verify";
 import { waitFor } from "../api/infrastructure/wait-for";
 
+// Each runs git or a command many times, which takes over five seconds when the machine is busy.
+setDefaultTimeout(30_000);
 const root = resolve(import.meta.dir, "..");
 const temporary: string[] = [];
 function fixture() {

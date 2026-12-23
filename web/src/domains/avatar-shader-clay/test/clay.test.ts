@@ -280,6 +280,29 @@ test("clay post-processing allocates contact SSAO passes lazily on render and di
 	expect(sceneTarget?.resolveDepthBuffer).toBe(true);
 	expect(sceneTarget?.depthTexture).toBeDefined();
 
+	// Over a cockpit drawn before it the picture is laid on top: only its own targets are cleared.
+	const clearedOutput = () =>
+		vi
+			.mocked(renderer.clear)
+			.mock.invocationCallOrder.some(
+				(order) =>
+					order >
+					vi.mocked(renderer.setRenderTarget).mock.invocationCallOrder.at(-1)!,
+			);
+	expect(clearedOutput()).toBe(true);
+	renderer.autoClear = false;
+	setShading.render({
+		renderer,
+		scene,
+		camera,
+		time: 1,
+		pulse: 0,
+		warmth: 0,
+		zoom: 1,
+	});
+	expect(clearedOutput()).toBe(false);
+	expect(renderer.autoClear).toBe(false);
+
 	setShading.resize(1000, 800);
 	setShading.dispose();
 	expect(() => setShading.dispose()).not.toThrow();

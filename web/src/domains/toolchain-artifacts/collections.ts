@@ -371,16 +371,18 @@ export function rowInput(
 	return input;
 }
 
-/** The id the host made for the element an action creates: its first generated (`{generate:"uuid"}`) input key. */
-export function createdId(
+/**
+ * The ids the host made for what an action creates: its generated (`{generate:"uuid"}`) input keys. The first names
+ * the element itself; the others are made along with it, such as a connection's first model.
+ */
+export function createdIds(
 	binding: ActionBindingV1,
 	input: Record<string, unknown>,
-): string | undefined {
-	const key = Object.entries(binding.rowInput ?? {}).find(
-		([, source]) => typeof source !== "string" && "generate" in source,
-	)?.[0];
-	const value = key ? input[key] : undefined;
-	return typeof value === "string" ? value : undefined;
+): string[] {
+	return Object.entries(binding.rowInput ?? {})
+		.filter(([, source]) => typeof source !== "string" && "generate" in source)
+		.map(([key]) => input[key])
+		.filter((value) => typeof value === "string");
 }
 export type ParsedForm =
 	| { ok: true; values: Record<string, unknown> }

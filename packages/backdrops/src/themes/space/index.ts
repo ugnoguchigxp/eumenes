@@ -184,6 +184,6 @@ export function createSpace(
 	};
 }
 export type Space = ReturnType<typeof createSpace>;
-export { PROJECTOR, solveBridge, type Bridge } from "./bridge";
+export { PROJECTOR, projectorScale, solveBridge, type Bridge } from "./bridge";
 export { SPACE_FOV } from "./camera";
 export type { FlightFrame } from "./flight";

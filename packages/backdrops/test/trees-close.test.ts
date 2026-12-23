@@ -16,7 +16,7 @@ import {
 import { close } from "../src/parts/trees/nearness";
 import { Kind, species } from "../src/parts/trees/species";
 import type { SprigForm } from "../src/parts/trees/sprig-forms";
-import { growTree } from "../src/parts/trees/stock";
+import { growTree } from "../src/parts/trees/orders";
 
 const form = (): SprigForm => ({
 	position: new Float32Array(9),
@@ -159,24 +159,53 @@ test("bare twigs take no sprig, nor a flower's place", () => {
 	const all = count(1, 1);
 	expect(all).toBeGreaterThan(60);
 	// Few flowers are out, and none that is near is left a card for the sake of bare twigs.
-	const { uniforms, look } = setUp(0.3, 1);
+	const { uniforms, look } = setUp(0.06, 1);
 	expect(look(at).some((names) => names.size > 0)).toBe(true);
 	expect(uniforms.uCloseReach.value).toBe(close.reach);
-	expect(count(0.3, 1)).toBeLessThan(all * 0.6);
+	expect(count(0.06, 1)).toBeLessThan(all * 0.6);
 });
 
-test("every form is in the first picture, and all go with the kit", () => {
+test("one of each shader is in the first picture, and all go with the kit", () => {
 	const { scene, sprigs, look } = setUp(0, 1);
 	const meshes = [...scene.children] as Mesh[];
 	expect(meshes.length).toBe(18);
+	const seen = () => meshes.filter(({ visible }) => visible);
 	look(new Vector3(0, 1.6, 4.8));
-	expect(meshes.every(({ visible }) => visible)).toBe(true);
+	expect(seen().length).toBe(6);
+	expect(new Set(seen().map(({ material }) => material)).size).toBe(6);
 	look(new Vector3(0, 1.6, 4.8));
-	expect(meshes.some(({ visible }) => visible)).toBe(false);
+	expect(seen().length).toBe(0);
 	let gone = 0;
 	for (const { geometry } of meshes)
 		geometry.addEventListener("dispose", () => gone++);
 	sprigs.dispose();
 	expect(gone).toBe(18);
 	expect(scene.children.length).toBe(0);
+});
+
+test("a form that is not seen for a minute leaves the graphics card, once, and is there again when one comes back", () => {
+	const { scene, look } = setUp(1, 1);
+	const near = new Vector3(0, 1.6, 4.8);
+	const away = new Vector3(0, 1000, 4.8);
+	const gone = new Map<Mesh, number>();
+	for (const mesh of scene.children as Mesh[])
+		mesh.geometry.addEventListener("dispose", () =>
+			gone.set(mesh, (gone.get(mesh) ?? 0) + 1),
+		);
+	look(near);
+	const used = (scene.children as Mesh[]).filter(({ visible }) => visible);
+	expect(used.length).toBeGreaterThan(6);
+	for (let k = 0; k < 24 * 59; k++) look(away);
+	expect(gone.size).toBe(0);
+	for (let k = 0; k < 24 * 3; k++) look(away);
+	// (What was never sent there need not go.)
+	expect(new Set(gone.keys())).toEqual(new Set(used));
+	expect([...gone.values()].every((times) => times === 1)).toBe(true);
+	look(near);
+	for (const { visible } of used.filter(({ geometry }) => {
+		const { instanceCount } = geometry as InstancedBufferGeometry;
+		return instanceCount > 0;
+	}))
+		expect(visible).toBe(true);
+	expect(look(near).some((names) => names.size > 0)).toBe(true);
 });

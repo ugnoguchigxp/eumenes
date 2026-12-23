@@ -169,6 +169,9 @@ export function replyRules(
 		...(filled(state.notes) || filled(state.researchLog)
 			? [systemContext("dialogue.contexts.agency.rules-notes", {}).trim()]
 			: []),
+		...(filled(state.pendingReports)
+			? [systemContext("dialogue.contexts.agency.rules-reports", {}).trim()]
+			: []),
 		...(quiet.speechForMin != null || quiet.pausedForMin != null
 			? [quietRule()]
 			: []),

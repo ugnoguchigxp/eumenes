@@ -57,20 +57,31 @@ const often = (turns: Partial<Record<MountainName, number>>) =>
 		const alike = stock.filter((other) => other.kind === kind).length;
 		return (own?.[1] ?? 0) / alike;
 	});
+const turns: Record<MountainCountry, Partial<Record<MountainName, number>>> = {
+	clouds: { range: 3, wall: 2, horn: 3, volcano: 2 },
+	glacier: { arete: 9, horn: 1 },
+};
+const standingIn = (land: MountainCountry) =>
+	often(turns[land]).flatMap((turn, index) => (turn > 0 ? [index] : []));
+/** Which of the stock stand in the country: it need not wait for the others. */
+export const needed: Record<MountainCountry, readonly number[]> = {
+	clouds: standingIn("clouds"),
+	glacier: standingIn("glacier"),
+};
 /** From the middling to the great: broader ones are taller, so none is stretched into a needle. */
 const size = [0.85, 1.25] as const;
 export const plans: Record<MountainCountry, Layout> = {
 	clouds: everywhere({
 		seed: 5,
 		cell: 6200,
-		often: often({ range: 3, wall: 2, horn: 3, volcano: 2 }),
+		often: often(turns.clouds),
 		size,
 		tall: [0.75, 1.25],
 	}),
 	glacier: everywhere({
 		seed: 11,
 		cell: 5600,
-		often: often({ arete: 9, horn: 1 }),
+		often: often(turns.glacier),
 		size,
 		tall: [0.8, 1.15],
 	}),
@@ -88,10 +99,9 @@ export function setIsle(index: number, height: Float32Array) {
 /** Whether the country's ground is known: the mountains and the dunes take a moment to be made. */
 export const groundReady = (land: FlightCountry) => {
 	if (land === "desert") return sands !== undefined;
-	const [of, heights] = isMountainous(land)
-		? [stock, massifHeights]
-		: [isleStock, isleHeights];
-	return of.every((_, i) => heights[i] !== undefined);
+	return isMountainous(land)
+		? needed[land].every((i) => massifHeights[i] !== undefined)
+		: isleStock.every((_, i) => isleHeights[i] !== undefined);
 };
 
 function mountainAt(

@@ -29,14 +29,12 @@ function fixture() {
 		gl: {} as WebGLRenderer,
 		signal: abort.signal,
 		setShading: setShading as unknown as AvatarShadingController,
-		flight: ship,
+		props: ship,
 		compileAhead: (_, paint) => {
 			paint();
 			return new Promise<void>((resolve) => waiting.push(resolve));
 		},
 		paint,
-		light: () => [1, 1, 1, 0],
-		bridgeFor: () => ({}) as never,
 	});
 	return {
 		abort,
@@ -44,7 +42,7 @@ function fixture() {
 		ship,
 		paint,
 		look,
-		shown: (aboard = false) => look.figure(view, aboard).id,
+		shown: (settled = false) => look.figure(view, settled).id,
 		made: async () => {
 			await settled();
 			for (const go of waiting.splice(0)) go();
@@ -70,7 +68,7 @@ test("the look before a vision stays until its programs are ready, and comes bac
 	expect(shown()).toBe("anime");
 	await made();
 	expect(redraw).toHaveBeenCalledOnce();
-	expect([shown(), look.shadingOf(view)]).toEqual([
+	expect([shown(), look.shadingOfProps()]).toEqual([
 		visionShaderId("code"),
 		visionShaderId("code"),
 	]);
@@ -98,12 +96,27 @@ test("a vision given up while it was made never shows", async () => {
 	expect(redraw).toHaveBeenCalledOnce();
 });
 
-test("a vision comes before the hologram of the craft and of the ship, which are back after it", async () => {
+test("a figure given up while a vision was made for its ship draws nothing more", async () => {
+	const { abort, look, paint } = fixture();
+	const draw = vi.fn();
+	const going = look.rehearse(draw, async () => {});
+	abort.abort();
+	await going;
+	expect(draw).not.toHaveBeenCalled();
+	expect(paint).not.toHaveBeenCalled();
+});
+
+test("a vision comes before the theme's hologram, which is back after it", async () => {
 	const { look, shown, made } = fixture();
-	look.setHologram(true, vi.fn());
-	expect(shown()).toBe("anime");
-	await made();
-	expect([shown(), shown(true)]).toEqual(["hologram", "hologram"]);
+	look.setThemed("hologram");
+	// The hologram waits for its projector, and stays once it has been shown.
+	expect([shown(), shown(true), shown()]).toEqual([
+		"anime",
+		"hologram",
+		"hologram",
+	]);
+	// The pilot of the ship is never one.
+	expect(look.shadingOfProps()).toBe("anime");
 	look.setVision("code", vi.fn());
 	await made();
 	expect([shown(), shown(true)]).toEqual([
@@ -112,8 +125,19 @@ test("a vision comes before the hologram of the craft and of the ship, which are
 	]);
 	look.setVision("none", vi.fn());
 	expect([shown(), shown(true)]).toEqual(["hologram", "hologram"]);
-	look.setHologram(false, vi.fn());
-	expect([shown(), shown(true)]).toEqual(["anime", "hologram"]);
+	look.setThemed(null);
+	expect([shown(), shown(true)]).toEqual(["anime", "anime"]);
+});
+
+test("another shading chosen in the theme shows at once on the figure and its ship, and stays until the hologram is ready again", () => {
+	const { look, shown } = fixture();
+	look.setThemed("hologram");
+	shown(true);
+	look.setThemed("clay");
+	expect([shown(), look.shadingOfProps()]).toEqual(["clay", "clay"]);
+	look.setThemed("hologram");
+	expect([shown(), look.shadingOfProps()]).toEqual(["clay", "anime"]);
+	expect(shown(true)).toBe("hologram");
 });
 
 test("a vision that could not be made leaves the look before it, and is tried again when chosen anew", async () => {
@@ -152,7 +176,7 @@ test("a ship is made ready in the vision that is shown as well, while another is
 		visionShaderId("code"),
 		visionShaderId("voxel"),
 	]);
-	expect(draw.mock.calls.map(([, , shading]) => shading)).toEqual([
+	expect(draw.mock.calls.map(([shading]) => shading)).toEqual([
 		visionShaderId("code"),
 		visionShaderId("voxel"),
 	]);
@@ -161,16 +185,20 @@ test("a ship is made ready in the vision that is shown as well, while another is
 });
 
 test("a ship that comes while a vision is being made is made ready in it too, and is left as it is shown", async () => {
-	const { look, shown, made } = fixture();
-	expect(shown(true)).toBe("hologram");
+	const { look, setShading, shown, made } = fixture();
+	look.setThemed("hologram");
+	expect(shown()).toBe("anime");
 	look.setVision("code", vi.fn());
 	const draw = vi.fn();
 	const ship = look.rehearse(draw, async () => {});
 	await settled();
-	expect(draw.mock.calls.map(([, , shading]) => shading)).toEqual([
+	expect(draw.mock.calls.map(([shading]) => shading)).toEqual([
 		visionShaderId("code"),
 		"anime",
 	]);
+	// The figure is made ready as the hologram it will be.
+	expect(setShading).toHaveBeenCalledWith("hologram");
+	expect(setShading).toHaveBeenLastCalledWith("anime");
 	await made();
 	await ship;
 	expect(shown(true)).toBe(visionShaderId("code"));
@@ -179,9 +207,11 @@ test("a ship that comes while a vision is being made is made ready in it too, an
 test("fire burns around the figure and its ship, which stay in their own look", async () => {
 	const { look, setShading, ship, paint, shown, made } = fixture();
 	const redraw = vi.fn();
+	expect(shown()).toBe("anime");
+	look.setThemed("hologram");
 	look.setVision("flame", redraw);
 	await made();
-	expect([shown(), shown(true), look.shadingOf(view)]).toEqual([
+	expect([shown(), shown(true), look.shadingOfProps()]).toEqual([
 		"anime",
 		"hologram",
 		"anime",
@@ -193,5 +223,5 @@ test("fire burns around the figure and its ship, which stay in their own look", 
 	await made();
 	expect(shown()).toBe(visionShaderId("code"));
 	look.setVision("flame", redraw);
-	expect(shown()).toBe("anime");
+	expect(shown()).toBe("hologram");
 });

@@ -1,5 +1,22 @@
 import { keepsPromise } from "./always-on-cycle";
 import type { AgendaScope } from "./always-on-scope";
+import type { AgendaGoalTicket } from "../../domains/dialogue/contracts/agency-always-on";
+import type { GoalProgress } from "eumenes-agency/agenda/runtime";
+
+export function goalWaitingAt(
+	row: Pick<
+		GoalProgress,
+		"phase" | "dueAtMs" | "needsEnqueue" | "currentWorkId"
+	>,
+	at: number,
+) {
+	return (
+		row.phase === "waiting" &&
+		(row.dueAtMs === null || row.dueAtMs > at) &&
+		row.currentWorkId === null &&
+		!row.needsEnqueue
+	);
+}
 
 // A complete view of *all* conversations for this principal is required. The
 // caller supplies the goal worker's state separately: its queue is independent.
@@ -8,13 +25,14 @@ export function curiosityConversations(
 	attention: {
 		busy(scope: AgendaScope): boolean;
 		paused(scope: AgendaScope): boolean;
+		goalWaiting?(goal: AgendaGoalTicket): boolean;
 	},
 ) {
 	let promised = false;
 	for (const scope of scopes) {
 		if (attention.busy(scope)) return "foreground";
 		if (attention.paused(scope)) return "stopped";
-		if (keepsPromise(scope)) promised = true;
+		if (keepsPromise(scope, attention.goalWaiting)) promised = true;
 	}
 	return promised ? "promised" : "clear";
 }

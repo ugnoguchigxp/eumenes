@@ -57,6 +57,7 @@ export function neighbourFiles(
 	outDir: string,
 	folders: readonly string[],
 	threads: ReadonlyMap<string, string>,
+	input?: (path: string) => void,
 ): BunPlugin {
 	const address = (path: string) => {
 		if (script.test(path)) {
@@ -65,6 +66,7 @@ export function neighbourFiles(
 			return built;
 		}
 		if (!existsSync(path)) throw new Error(`There is no file ${path}`);
+		input?.(path);
 		const name = named(path, readFileSync(path), extname(path));
 		place(path, join(outDir, "assets", name));
 		return `/assets/${name}`;

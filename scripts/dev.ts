@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 import { resolveApiToken } from "../api/infrastructure/auth-config";
 import { PROCESS_SHUTDOWN_DEADLINE_MS } from "../api/infrastructure/shutdown";
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
-import { openDevControl } from "./dev-control";
-import { createWebApply } from "./dev-web-apply";
+import { type ApplyScope, openDevControl } from "./dev-control";
+import { createWebApply, WEB_BUILD_LIMIT_MS } from "./dev-web-apply";
 import { webArguments } from "./web-address";
 import {
 	createTerminalHost,
@@ -40,7 +40,6 @@ function webEnv(source: Record<string, string | undefined>, apiToken: string) {
 type Child = ReturnType<typeof Bun.spawn>;
 const API_KILL_GRACE_MS = PROCESS_SHUTDOWN_DEADLINE_MS + 1_000;
 const WEB_KILL_GRACE_MS = 12_000;
-const WEB_BUILD_LIMIT_MS = 60_000;
 type Managed = { child: Child; graceMs: number; stopping?: boolean };
 
 /** Same rule as config.ts: empty or whitespace-only means unset. */
@@ -101,6 +100,7 @@ async function waitForApiStatus(
 
 function startApi(env: Record<string, string | undefined>) {
 	const ready = Promise.withResolvers<void>();
+	const started = performance.now();
 	const child = Bun.spawn([process.execPath, "api/application/server.ts"], {
 		cwd: root,
 		env,
@@ -108,7 +108,12 @@ function startApi(env: Record<string, string | undefined>) {
 		stdout: "inherit",
 		stderr: "inherit",
 		ipc(message) {
-			if (message === "server.ready") ready.resolve();
+			if (message === "server.ready") {
+				console.log(
+					`[dev] API process ready durationMs=${Math.round(performance.now() - started)}`,
+				);
+				ready.resolve();
+			}
 		},
 	});
 	return { child, graceMs: API_KILL_GRACE_MS, ready: ready.promise };
@@ -166,7 +171,7 @@ async function main() {
 	let web: Managed | undefined;
 	let closeControl: (() => Promise<void>) | undefined;
 	let applying: Promise<Response> | undefined;
-	let started = false;
+	let startupChecked = false;
 	const lifetime = new AbortController();
 	const { signal } = lifetime;
 	const webApply = createWebApply();
@@ -188,6 +193,7 @@ async function main() {
 	);
 	try {
 		const webArgs = process.argv.slice(2).filter((arg) => arg !== "--");
+		const { built } = webArguments(webArgs);
 		const { host, port, webUrl, origin } = devAddresses(webArgs, process.env);
 		const token = resolveApiToken(process.env);
 		const env: Record<string, string | undefined> = {
@@ -196,42 +202,80 @@ async function main() {
 			EUMENES_ORIGIN: origin,
 		};
 		const url = `http://${host}:${port}`;
+		async function checkWeb(signal: AbortSignal) {
+			const response = await fetch(webUrl, {
+				method: "HEAD",
+				headers: { Host: new URL(origin).host },
+				redirect: "manual",
+				signal,
+			});
+			if (
+				!response.ok ||
+				!response.headers.get("content-type")?.startsWith("text/html")
+			)
+				throw new Error(
+					`Expected the Web page, received HTTP ${response.status}.`,
+				);
+		}
 
-		async function apply(web: Managed) {
-			console.log("[dev] Applying API and Web changes.");
-			let stage = "stopping API";
-			terminalHost.preserve(true);
+		async function apply(web: Managed, scope: ApplyScope) {
+			const replaceApi = scope === "all";
+			const target = replaceApi ? (built ? "API" : "API and Web") : "Web";
+			console.log(`[dev] Applying ${target} changes.`);
+			let stage = "checking the Web server";
 			try {
-				await stop(api);
-				signal.throwIfAborted();
-				stage = "starting API";
-				const replacement = startApi(env);
-				api = replacement;
-				try {
-					await waitForApi(replacement, url, token, signal, true);
-					terminalHost.checkpointRestored();
-				} catch (error) {
-					await stop(replacement);
-					throw error;
+				if (built && !replaceApi)
+					throw new Error("The Web server is serving a prebuilt page.");
+				if (built)
+					await checkWeb(AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
+				if (replaceApi) {
+					stage = "stopping API";
+					terminalHost.preserve(true);
+					await stop(api);
+					signal.throwIfAborted();
+					stage = "starting API";
+					const replacement = startApi(env);
+					api = replacement;
+					try {
+						await waitForApi(replacement, url, token, signal, true);
+						terminalHost.checkpointRestored();
+					} catch (error) {
+						await stop(replacement);
+						throw error;
+					}
+					watch(replacement, "API");
+				} else {
+					stage = "checking API readiness";
+					await waitForApiStatus(
+						url,
+						token,
+						AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
+						true,
+					);
 				}
-				watch(replacement, "API");
-				stage = "refreshing Web (API was replaced)";
-				const webSignal = AbortSignal.any([
-					signal,
-					AbortSignal.timeout(WEB_BUILD_LIMIT_MS),
-				]);
-				await webApply.refresh((message) => web.child.send(message), webSignal);
-				const response = await fetch(webUrl, {
-					method: "HEAD",
-					redirect: "manual",
-					signal: webSignal,
-				});
-				if (response.status >= 400)
-					throw new Error(`The Web server returned HTTP ${response.status}.`);
-				signal.throwIfAborted();
-				if (!running(replacement.child))
-					throw new Error("The new API exited before apply completed.");
-				const done = "Applied API and Web changes. Both are ready.";
+				if (!built) {
+					stage = replaceApi
+						? "refreshing Web (API was replaced)"
+						: "refreshing Web";
+					const buildSignal = AbortSignal.any([
+						signal,
+						AbortSignal.timeout(WEB_BUILD_LIMIT_MS),
+					]);
+					await webApply.refresh(
+						(message) => web.child.send(message),
+						buildSignal,
+						signal,
+						() => {
+							if (!api || !running(api.child))
+								throw new Error("The API exited during apply.");
+						},
+					);
+				}
+				const done = built
+					? "The API and the prebuilt Web page are ready."
+					: replaceApi
+						? "Applied API and Web changes. Both are ready."
+						: "Applied Web changes. The API kept running.";
 				console.log(`[dev] ${done}`);
 				return new Response(`${done}\n`);
 			} catch (error) {
@@ -241,18 +285,18 @@ async function main() {
 				console.error(`[dev] ${failure}`);
 				return new Response(`${failure}\n`, { status: 500 });
 			} finally {
-				terminalHost.preserve(false);
+				if (replaceApi) terminalHost.preserve(false);
 			}
 		}
 
 		const control = await openDevControl(
 			root,
-			() => {
+			(scope) => {
 				if (signal.aborted)
 					return new Response("The development launcher is stopping.\n", {
 						status: 503,
 					});
-				if (!started || !web || !running(web.child))
+				if (!startupChecked || !web || !running(web.child))
 					return new Response("The development environment is starting.\n", {
 						status: 503,
 					});
@@ -260,7 +304,7 @@ async function main() {
 					return new Response("Another apply is in progress.\n", {
 						status: 409,
 					});
-				applying = apply(web).finally(() => {
+				applying = apply(web, scope).finally(() => {
 					applying = undefined;
 				});
 				return applying;
@@ -297,10 +341,33 @@ async function main() {
 		);
 		web = { child: webChild, graceMs: WEB_KILL_GRACE_MS };
 		watch(web, "Web server");
-		void Promise.all([initialApi.ready, webApply.listening]).then(() => {
-			if (signal.aborted) return;
-			started = true;
-			console.log("[dev] API and Web are ready.");
+		const webStartupSignal = AbortSignal.any([
+			signal,
+			AbortSignal.timeout(WEB_BUILD_LIMIT_MS + 5_000),
+		]);
+		void Promise.allSettled([
+			waitForApi(initialApi, url, token, signal, true),
+			waitForShared(webApply.startup, webStartupSignal).then(
+				async (startup) => {
+					if (!startup.ready)
+						throw new Error("The Web page could not be prepared.");
+					await checkWeb(webStartupSignal);
+				},
+			),
+		]).then(([apiResult, webResult]) => {
+			if (signal.aborted || !running(webChild) || !running(initialApi.child))
+				return;
+			startupChecked = true;
+			if (
+				apiResult.status === "fulfilled" &&
+				webResult.status === "fulfilled"
+			) {
+				console.log("[dev] API and Web are ready.");
+			} else {
+				for (const result of [apiResult, webResult])
+					if (result.status === "rejected")
+						console.error(`[dev] Startup incomplete. ${result.reason.message}`);
+			}
 		});
 		const exited = await Promise.race([
 			cancelled.then(() => null),

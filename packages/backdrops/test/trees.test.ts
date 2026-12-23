@@ -1,4 +1,10 @@
 import { expect, test } from "bun:test";
+import {
+	cardOf,
+	seated,
+	type SprayData,
+	writeCard,
+} from "../src/parts/trees/cards";
 import { grow, type Habit } from "../src/parts/trees/grow";
 import type { Species } from "../src/parts/trees/kinds";
 import type { Surface } from "../src/parts/trees/mesh";
@@ -15,7 +21,9 @@ import {
 	sprigOn,
 } from "../src/parts/trees/sprays";
 import { type FormName, sprigForm } from "../src/parts/trees/sprig-forms";
-import { growTree } from "../src/parts/trees/stock";
+import { needlesOf } from "../src/parts/trees/sprigs";
+import { growTree } from "../src/parts/trees/orders";
+import { add, cross, length, sub, unit, type V } from "../src/parts/vector";
 
 const nameOf = (s: Species) =>
 	`${Object.entries(Kind).find(([, kind]) => kind === s.kind)![0]} ${s.seed}`;
@@ -326,8 +334,8 @@ test("a tree's bark is solid but where a finer one takes its place, and always t
 
 test("a sprig of cherry blossom bears flowers of their real size, within its card", () => {
 	const { flowers: picture, foliage } = first(Kind.cherry);
-	if (picture?.layout !== "sprig") throw new Error("no sprig");
-	const sprig = sprigOn(0, picture, foliage.long);
+	if (!picture || !("umbels" in picture)) throw new Error("no blossom");
+	const sprig = sprigOn(0, picture, foliage);
 	expect(sprig.flowers.length).toBeGreaterThan(1900);
 	expect(sprig.flowers.length).toBeLessThan(2500);
 	for (const { at, size } of sprig.flowers) {
@@ -337,40 +345,116 @@ test("a sprig of cherry blossom bears flowers of their real size, within its car
 		expect(at[1]).toBeGreaterThan(0);
 		expect(at[1]).toBeLessThan(foliage.long);
 	}
-	expect(sprigOn(0, picture, foliage.long)).toEqual(sprig);
-	expect(sprigOn(1, picture, foliage.long)).not.toEqual(sprig);
+	expect(sprigOn(0, picture, foliage)).toEqual(sprig);
+	expect(sprigOn(1, picture, foliage)).not.toEqual(sprig);
 });
 
-test("a sprig in leaf bears blades of their real size, within its card", () => {
-	const { spray: picture, foliage } = first(Kind.cherry);
-	if (picture.layout !== "sprig") throw new Error("no sprig");
-	const { leaves } = sprigOn(2, picture, foliage.long);
-	expect(leaves.length).toBe(700);
-	for (const { at, way, long } of leaves) {
-		expect(long).toBeGreaterThanOrEqual(0.08);
-		expect(long).toBeLessThanOrEqual(0.12);
-		for (const along of [0, long]) {
-			expect(Math.abs(at[0] + way[0] * along)).toBeLessThan(foliage.wide / 2);
-			const y = at[1] + way[1] * along;
+/** Every picture that is painted, one of each. */
+const pictures = [
+	...new Map(
+		species.flatMap(({ spray, flowers, foliage }) =>
+			[spray, flowers].flatMap((picture) =>
+				picture ? [[picture, seated(foliage)] as const] : [],
+			),
+		),
+	),
+];
+
+test("every kind's sprig bears leaves or needles of their real size, within its card", () => {
+	expect(pictures.length).toBe(11);
+	for (const [k, [picture, room]] of pictures.entries()) {
+		const { leaves, tufts } = sprigOn(k, picture, room);
+		const within = ([x, y]: V) => {
+			expect(Math.abs(x)).toBeLessThan(room.wide / 2);
 			expect(y).toBeGreaterThan(0);
-			expect(y).toBeLessThan(foliage.long);
+			expect(y).toBeLessThan(room.long);
+		};
+		if ("leaf" in picture) {
+			expect(leaves.length).toBe(picture.leaves);
+			for (const { at, way, long } of leaves) {
+				expect(long).toBeGreaterThanOrEqual(picture.leaf[0]);
+				expect(long).toBeLessThanOrEqual(picture.leaf[1]);
+				expect(long).toBeLessThan(0.2);
+				within(at);
+				within(add(at, way, long));
+			}
+		}
+		if ("needle" in picture) {
+			expect(tufts.length).toBe(picture.tufts);
+			for (const tuft of tufts) {
+				within(tuft.at);
+				for (const [from, to] of needlesOf(tuft, picture, picture.many)) {
+					expect(length(sub(to, from))).toBeCloseTo(tuft.long, 5);
+					expect(tuft.long).toBeLessThanOrEqual(picture.needle[1]);
+					within(to);
+				}
+			}
 		}
 	}
 });
 
-test("each flower and leaf is in every form of a sprig, about as large, for ever fewer corners", () => {
-	const { spray, flowers, foliage } = first(Kind.roadsideCherry);
-	for (const picture of [spray, flowers!]) {
-		if (picture.layout !== "sprig") throw new Error("no sprig");
-		const sprig = sprigOn(1, picture, foliage.long);
+test("kinds that share a picture have cards of one shape", () => {
+	for (const { spray, flowers, foliage } of species)
+		for (const picture of [spray, flowers]) {
+			if (!picture) continue;
+			const [, room] = pictures.find(([p]) => p === picture)!;
+			const own = seated(foliage);
+			expect(own.wide / own.long / (room.wide / room.long)).toBeCloseTo(1, 2);
+		}
+});
+
+test("a solid sprig stands where its card does, for every way that cards stand", () => {
+	for (const { foliage } of species) {
+		const spray: SprayData = {
+			at: [1, 5, -2],
+			dir: unit([0.8, 0.4, 0.3]),
+			face: unit(cross([0.8, 0.4, 0.3], [0, 1, 0.2])),
+			size: 0.9,
+			light: 1,
+			due: 0.5,
+			rank: 1,
+			seed: 0.37,
+			out: [0, 1, 0],
+			limb: 0,
+		};
+		const corners: { p: V; u: number; v: number }[] = [];
+		writeCard(
+			{
+				get count() {
+					return corners.length;
+				},
+				vertex: (p, _n, u, v) => corners.push({ p, u, v }),
+				index: [],
+				build: () => {
+					throw new Error("not built");
+				},
+			},
+			spray,
+			foliage,
+			{ planes: 1, size: 1, flat: true },
+		);
+		const { long, wide, rise, hang } = seated(foliage);
+		const { right, along } = cardOf(spray, foliage);
+		for (const { p, u, v } of corners.slice(0, 6)) {
+			// As ./sprig-shaders.ts has it, for a corner of the picture.
+			const up = (v - 0.5 + rise) * long * spray.size;
+			const aside = (u - 0.5) * wide * spray.size;
+			const flat = add(add(spray.at, along, up), right, aside);
+			const stands = add(flat, [0, -hang * v * v * long * spray.size, 0]);
+			expect(p[1]).toBeCloseTo(stands[1], 5);
+			// (A pine's upright card is turned about its middle, the sprig in it round.)
+			const out = (at: V) => Math.hypot(at[0] - 1, at[2] + 2);
+			expect(out(p)).toBeCloseTo(out(stands), 5);
+		}
+	}
+});
+
+test("each flower, leaf and tuft is in every form of a sprig, about as large, for ever fewer corners", () => {
+	for (const [picture, room] of pictures) {
+		const sprig = sprigOn(1, picture, room);
 		const names = Object.keys(close.forms) as FormName[];
 		const forms = names.map((name) =>
-			sprigForm(
-				sprig,
-				foliage.long,
-				"leaf" in picture ? picture.wide : 0,
-				name,
-			),
+			sprigForm(sprig, room.long, picture, name),
 		);
 		/** What is not wood of a form: how large it is, and each flower's or leaf's own number. */
 		const seen = forms.map(({ position, bit, index }) => {

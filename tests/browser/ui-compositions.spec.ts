@@ -224,7 +224,7 @@ test("saving makes a work; history shows it and its form takes real answers", as
 		.first()
 		.click();
 	await expect(reopened.getByText("保存済み", { exact: true })).toBeVisible();
-	await expect(button(reopened, "保存")).toBeDisabled();
+	await expect(button(reopened, "保存")).toHaveCount(0);
 	await reopened.getByRole("radio", { name: "満足" }).check();
 	// A saved work's form submits for real; its button is labelled 送信 (the draft's trial says 送信（試用）).
 	await reopened

@@ -3,7 +3,11 @@ import { effectiveBackground } from "../../../api/domains/settings/contracts";
 import type { EumenesClient } from "../../../client";
 import { ConversationBackground } from "../components/ConversationBackground";
 import { Subtitle } from "../components/domains/subtitle/Subtitle";
-import { useAvatarBackdrop, useAvatarTheme } from "../domains/settings";
+import {
+	useAvatarBackdrop,
+	useAvatarOutfit,
+	useAvatarTheme,
+} from "../domains/settings";
 import { imageContentUrl } from "../media/use-image-library";
 import { CloudImagePreview } from "../domains/image/CloudImagePreview";
 import { AvatarBackdropPicker } from "./AvatarBackdropPicker";
@@ -66,6 +70,7 @@ export function ConversationPanel({
 	);
 	const avatarBackdrop = useAvatarBackdrop(client);
 	const avatarTheme = useAvatarTheme(client);
+	const wardrobe = useAvatarOutfit(client);
 	const [backdropPicking, setBackdropPicking] = useState(false);
 	const backdrop = {
 		url: avatarBackdrop.imageId
@@ -96,6 +101,7 @@ export function ConversationPanel({
 				general={settings.data?.general}
 				interactive={chatHidden}
 				backdrop={backdrop}
+				wardrobe={wardrobe}
 				theme={{
 					kind: avatarTheme.kind,
 					ribbons: avatarTheme.ribbons,

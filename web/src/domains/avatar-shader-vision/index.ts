@@ -21,6 +21,7 @@ import {
 import { createDotsPost, createGlowPost } from "./post";
 import { visionShaders } from "./shader";
 import { createStatue } from "./statue";
+import { isMouth } from "./surfaces";
 import { createWires } from "./wires";
 
 /** The fire burns around the figure and leaves it as it is. */
@@ -31,8 +32,8 @@ const labels: Record<FigureVision, string> = {
 	pixel: "ドット絵",
 	voxel: "ボクセル",
 };
-/** What a face is drawn with, dark on it as it is: light where the face itself is dark. */
-const strokes = /^(Lashes|Lower lash|Brows|Lip)\b|Brows and lashes|Mouth seam/;
+/** What the mouth is drawn with, dark on a face as it is: light where the face itself is dark. */
+const strokes = /^Lip\b|Mouth seam/;
 /** What of the figure falls on the ground under it: its light, or else its shadow; of mere lines, nothing. */
 const light: Record<
 	FigureVision,
@@ -128,6 +129,7 @@ function visionShader(vision: FigureVision): AvatarShaderPlugin {
 						[`AVATAR_VISION_${vision.toUpperCase()}`]: 1,
 						...(part && { [avatarPartDefine(part)]: 1 }),
 						...(material instanceof MeshBasicMaterial && { VISION_UNLIT: 1 }),
+						...(isMouth(material.name) && { VISION_MOUTH: 1 }),
 						...(strokes.test(material.name) && { VISION_STROKE: 1 }),
 					};
 					material.onBeforeCompile = compile;

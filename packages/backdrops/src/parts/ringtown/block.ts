@@ -1,10 +1,14 @@
 /** One block of the ring's town: the pieces of the areas in it, and the bulkhead where one begins. */
-import { BLOCK, LAP, STRIDE, type Block, type Road } from "../megacity/kinds";
+import { BLOCK, LAP, STRIDE, type Road } from "../megacity/kinds";
 import { bulkhead, draftOf, type Builder } from "./frame";
 import { BLOCKS, RING, type District } from "./kinds";
 import { lift } from "./hall";
-import { clinic, homes, shops, view } from "./living";
+import { aquaria, waterwall } from "./aqua";
+import { homes } from "./homes";
+import { clinic, shops, view } from "./living";
 import { engine, farm, water, works } from "./making";
+import type { RingBlock } from "./planting";
+import { woods } from "./woods";
 
 const builders: Readonly<Record<District, Builder>> = {
 	lift,
@@ -16,13 +20,16 @@ const builders: Readonly<Record<District, Builder>> = {
 	engine,
 	farm,
 	water,
+	aquaria,
+	waterwall,
+	woods,
 };
 /** The road's `index`th block; after once round the ring they are the same again, only further on. */
 export function buildRing(
 	road: Road<District>,
 	index: number,
 	coarse: boolean,
-): Block {
+): RingBlock {
 	const own = index % BLOCKS;
 	const [s0, s1] = [own * BLOCK, (own + 1) * BLOCK];
 	const draft = draftOf(road, own, coarse);
@@ -46,10 +53,16 @@ export function buildRing(
 	return moved(draft.finish(), index, (index - own) * BLOCK);
 }
 /** The block as it stands `by` metres further on. */
-function moved(block: Block, index: number, by: number): Block {
+function moved(block: RingBlock, index: number, by: number): RingBlock {
 	if (!by) return block;
 	const lapped = (s: number) => (s + by) % LAP;
-	for (const list of [block.boxes, block.rounds, block.signs, block.shops])
+	for (const list of [
+		block.boxes,
+		block.rounds,
+		block.signs,
+		block.shops,
+		block.panes as number[],
+	])
 		for (let i = 12; i < list.length; i += STRIDE) list[i] = lapped(list[i]!);
 	const along = <T extends { from: number; to: number }>(part: T): T => ({
 		...part,

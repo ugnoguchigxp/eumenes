@@ -129,16 +129,18 @@ async function loadScene(
 			{ loadProps },
 			{ createSceneRingtown, ringFinish },
 			{ indoors },
+			{ closeTreeStock },
 		] = await Promise.all([
 			import("./city-scene"),
 			import("../../parts/megacity/load"),
 			import("../../parts/ringtown/three"),
 			import("../../parts/ringtown/hours"),
+			import("../../parts/trees/stock"),
 		]);
-		const shapes = await loadProps();
+		const [shapes, trees] = await Promise.all([loadProps(), closeTreeStock()]);
 		const view: TownView<RingDistrict> = {
 			create: (renderer, heaven, road) =>
-				createSceneRingtown(renderer, heaven, shapes, road),
+				createSceneRingtown(renderer, heaven, shapes, trees, road),
 			finish: ringFinish,
 			// As much as shows both the floor ahead and what is overhead.
 			fov: () => 54,

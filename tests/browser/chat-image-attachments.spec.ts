@@ -252,9 +252,13 @@ test("cloud-only composer sends images without requiring a LARM connection", asy
 	page,
 	request,
 }) => {
-	const settings = await (await request.get(origin + "/api/settings")).json();
+	// The web server lends its credential only to the app's own requests.
+	const headers = { Origin: origin };
+	const settings = await (
+		await request.get(origin + "/api/settings", { headers })
+	).json();
 	const fixture = await (
-		await request.get(origin + "/api/chat-image-fixture/cloud")
+		await request.get(origin + "/api/chat-image-fixture/cloud", { headers })
 	).json();
 	const connectionId = crypto.randomUUID(),
 		id = crypto.randomUUID();
@@ -282,6 +286,7 @@ test("cloud-only composer sends images without requiring a LARM connection", asy
 		fallbackId: id,
 	};
 	const applied = await request.post(origin + "/api/settings/apply", {
+		headers,
 		data: {
 			requestId: crypto.randomUUID(),
 			expectedRevision: settings.revision,
@@ -315,7 +320,7 @@ test("cloud-only composer sends images without requiring a LARM connection", asy
 	await page.getByRole("button", { name: "送信", exact: true }).click();
 	await expect(page.locator(".message-assistant")).toHaveCount(before + 1);
 	const result = await (
-		await request.get(origin + "/api/chat-image-fixture/cloud")
+		await request.get(origin + "/api/chat-image-fixture/cloud", { headers })
 	).json();
 	expect(
 		result.requests.some((r: { imageCount: number }) => r.imageCount === 1),

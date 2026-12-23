@@ -38,6 +38,8 @@ const padMargin = 0.5;
 const seatReach = 1.2;
 /** The model of the projector: its radius, and how high over its foot its light begins. */
 export const PROJECTOR = { radius: 0.495, light: 0.238 };
+/** The projector's size against the metres of the figure over it, smaller in a narrow area. */
+export const projectorScale = (aspect: number) => Math.min(0.86, 1.22 * aspect);
 /** The place in the cockpit the picture is composed on: before the pilot's chest. */
 export const SEAT_TARGET = { height: 1.062, ahead: 0.125 };
 /** How far off that place is where the cockpit shows at its full size. */
@@ -71,8 +73,7 @@ export function solveBridge(input: {
 	// The cockpit stands across from the hologram, and shrinks where there is little room.
 	const side = horizontal < 0.49 ? -1 : 1;
 	const room = (side > 0 ? horizontal : 1 - horizontal) * aspect;
-	/** The projector's size against the hologram's metres. */
-	const projector = Math.min(0.86, 1.22 * aspect);
+	const projector = projectorScale(aspect);
 	const below = feet > 1.05;
 	const margin = below ? 0.18 * aspect : (0.51 * projector) / span;
 	const scale = clamp(Math.min(aspect / 1.7, (room - margin) / 0.88), 0.34, 1);

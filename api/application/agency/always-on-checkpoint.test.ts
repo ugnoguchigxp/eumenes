@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { START_PREPARATION } from "eumenes-agency/agenda";
 import {
 	agendaFixture,
+	composeDecline,
 	composeSay,
 	planNothing,
 	promiseResearch,
@@ -226,6 +227,110 @@ test("a saved research report is already shared when the restored agent plans ag
 		});
 		expect(f.calls("compose")).toHaveLength(compositions);
 		expect(speeches().map((m) => m.id)).toEqual([reported!.id]);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a normal reply records its exact work report, while a note read alone leaves it open", async () => {
+	const answer = "展示会の最終入場は午後4時です。";
+	let giveReport = false;
+	const f = await agendaFixture({
+		connectAssignments: true,
+		webNote: {
+			turn: async () => ({
+				text: `題: 展示会の入場時刻\n要約: ${answer}\n---\n## 案内\n${answer}\n\n## 出典\n- [展示会の案内](https://example.org/exhibition)`,
+				searches: 1,
+				usage: null,
+			}),
+		},
+		dialogue: {
+			firstRound(tools, _question, messages) {
+				const input = messages.at(-1)?.content ?? "";
+				const user = messages.findLast((m) => m.role === "user")!.content;
+				const data = JSON.parse(
+					user.match(/<あなたの今の状態[^>]*>(.*?)<\/あなたの今の状態>/u)![1]!,
+				);
+				const [report] = data.pendingReports ?? [];
+				expect(report?.title).toBe("展示会の入場時刻");
+				expect(user).toContain("対応する ref をそのまま reportRefs");
+				expect(tools.some((t) => t.function.name === "report_results")).toBe(
+					true,
+				);
+				if (messages.at(-1)?.role !== "tool")
+					return {
+						calls: [
+							{
+								name: "note",
+								args: { action: "read", id: report.ref.resultRef },
+							},
+						],
+					};
+				expect(input).toContain(answer);
+				return giveReport
+					? {
+							calls: [
+								{
+									name: "report_results",
+									args: { text: answer, reportRefs: [report.ref] },
+								},
+							],
+						}
+					: { text: "メモを確認しました。" };
+			},
+		},
+		script(kind) {
+			if (kind === "compose") return composeDecline();
+		},
+	});
+	try {
+		await f.start();
+		await f.user("user-a", "ao", "展示会のお知らせを調べてください。");
+		await replyWith(f, [
+			{
+				name: START_PREPARATION,
+				arguments: { request: "展示会の最終入場を調べる", askedByUser: true },
+			},
+		]);
+		const openReport = () =>
+			f.host.inspect("ao")?.snapshot.agent.items.find((i) => i.report)?.report;
+		await waitFor(async () => {
+			await f.advance(1_000);
+			return !!openReport();
+		});
+		const ref = openReport()!;
+		const preview = await replyWith(f, [], { readOnly: true });
+		expect(preview.offered[0]).not.toContain("report_results");
+		expect(preview.seen[0]?.at(-1)?.content).not.toContain("pendingReports");
+		const submit = async (text: string) => {
+			const run = await f.h.dialogue.submit({
+				requestId: crypto.randomUUID(),
+				conversationId: "ao",
+				text,
+			});
+			const result = await f.h.dialogue.waitForTerminal(run.id, {
+				timeoutMs: 5_000,
+			});
+			expect(result).toMatchObject({
+				status: "completed",
+				answerMessageId: expect.any(String),
+			});
+			return result!.answerMessageId!;
+		};
+		const viewed = await submit("展示会の調査メモを確認してください。");
+		const receipts = (id: string) =>
+			f.h.store.read((db) => reportsForMessage(db, "ao", id));
+		expect(receipts(viewed)).toEqual([]);
+		expect(openReport()).toEqual(ref);
+
+		giveReport = true;
+		const delivered = await submit("展示会の調査結果を教えてください。");
+		const committed = receipts(delivered);
+		expect(committed).toMatchObject([ref]);
+		await waitFor(() => !openReport());
+		await f.restart();
+		expect(openReport()).toBeUndefined();
+		expect(receipts(delivered)).toEqual(committed);
 	} finally {
 		await f.close();
 	}

@@ -92,6 +92,26 @@ export type Materials = {
 	methods: SourceMethod[];
 	nextAt: number | null;
 };
+
+export function describeObservation(
+	{ ref, kind, text, at, origin, worldTargets }: MaterialObservation,
+	fresh: boolean,
+) {
+	return {
+		ref,
+		kind,
+		text,
+		at,
+		origin,
+		fresh,
+		...(worldTargets && { worldTargets }),
+	};
+}
+
+export function describeMethod({ ref, target, description }: SourceMethod) {
+	return { ref, target: targetData(target), description };
+}
+
 export type MaterialPorts = {
 	memory: Pick<
 		MemoryService,

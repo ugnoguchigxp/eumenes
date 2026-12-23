@@ -50,6 +50,7 @@ export const cedar: Species = {
 			[0.34, 0.26, 0.2],
 		],
 		through: 0.16,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "cedar",
@@ -60,10 +61,13 @@ export const cedar: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 7, angle: 38, reach: 0.4, bend: 0.2 },
-		leaf: { shape: "scale", long: 0.16, wide: 0.65 },
-		seat: { how: "brush", gap: 0.015, angle: 34 },
+		leaves: 1450,
+		leaf: [0.11, 0.19],
+		wide: 0.21,
+		shape: "tail",
+		stalk: [0, 0.012],
+		together: 4,
+		far: { cover: 0.397, light: 0.725 },
 	},
 };
 
@@ -110,10 +114,13 @@ export const hinoki: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 6, angle: 40, reach: 0.42, bend: 0.14 },
-		leaf: { shape: "scale", long: 0.15, wide: 0.72 },
-		seat: { how: "pinnate", gap: 0.018, angle: 38 },
+		leaves: 1150,
+		leaf: [0.09, 0.14],
+		wide: 0.94,
+		shape: "frond",
+		stalk: [0, 0.014],
+		together: 2,
+		far: { cover: 0.439, light: 0.727 },
 	},
 };
 
@@ -197,6 +204,7 @@ export const pine: Species = {
 			[0.4, 0.28, 0.21],
 		],
 		through: 0.14,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "pine",
@@ -208,10 +216,16 @@ export const pine: Species = {
 		},
 	},
 	spray: {
-		layout: "pad",
-		twig: { sides: 5, angle: 42, reach: 0.42, bend: 0.2 },
-		leaf: { shape: "needle", long: 0.18, wide: 0.032 },
-		seat: { how: "tuft", gap: 0.011, angle: 34 },
+		tufts: 64,
+		needle: [0.11, 0.17],
+		thick: 0.0042,
+		many: 40,
+		shoot: 0.08,
+		spread: [16, 78],
+		pad: true,
+		// (As its lying card: ./cards.ts.)
+		deep: 2.1,
+		far: { cover: 0.334, light: 0.515 },
 	},
 };
 
@@ -235,7 +249,8 @@ export const redPine: Species = {
 	},
 	foliage: {
 		...pine.foliage,
-		long: 0.84,
+		// (Of the shape of the black pine's, whose picture and sprigs these are.)
+		long: 0.886,
 		wide: 1.56,
 		per: 1.5,
 	},
@@ -310,6 +325,7 @@ export const larch: Species = {
 			[0.62, 0.42, 0.22],
 		],
 		through: 0.44,
+		glows: 25,
 		bark: {
 			...furrowed,
 			kind: "pine",
@@ -320,9 +336,12 @@ export const larch: Species = {
 		},
 	},
 	spray: {
-		layout: "cluster",
-		twig: { sides: 7, angle: 46, reach: 0.4, bend: 0.2 },
-		leaf: { shape: "needle", long: 0.068, wide: 0.05 },
-		seat: { how: "rosette", gap: 0.06, angle: 70 },
+		tufts: 620,
+		needle: [0.024, 0.038],
+		thick: 0.0026,
+		many: 22,
+		shoot: 0.006,
+		spread: [28, 82],
+		far: { cover: 0.214, light: 0.425 },
 	},
 };

@@ -777,6 +777,7 @@ export const domains = {
 			"api/application/agency/curiosity-drive.test.ts",
 			"api/application/agency/curiosity-conversation.test.ts",
 			"api/application/agency/curiosity-cloud.test.ts",
+			"api/application/agency/curiosity-input.test.ts",
 			"api/application/agency/curiosity-work-world.test.ts",
 			"api/application/agency/curiosity-knowledge.test.ts",
 			"api/application/agency/curiosity-checks.test.ts",

@@ -487,6 +487,59 @@ test("set_quiet persists a scoped stop only on a quoted current instruction and 
 	}
 });
 
+test("settings save finishes before curiosity starts and notices in one turn start one exploration", async () => {
+	let steps = 0;
+	let wake: (() => void) | undefined;
+	const f = await agendaFixture({
+		curiosity: {
+			judgment: () => null,
+			connect: () => ({
+				async step() {
+					steps++;
+				},
+				subscribe(listener) {
+					wake = listener;
+					return () => {
+						wake = undefined;
+					};
+				},
+				interrupt() {},
+				close() {},
+			}),
+		},
+	});
+	try {
+		await f.start();
+		const before = steps;
+		let notified = false;
+		const unsubscribe = f.h.store.onCommit(() => {
+			if (notified) return;
+			notified = true;
+			wake?.();
+			wake?.();
+		});
+		try {
+			const settings = f.h.settings.get();
+			settings.agency.emotion = true;
+			await f.h.settings.apply({
+				requestId: crypto.randomUUID(),
+				expectedRevision: settings.revision,
+				settings,
+				keys: [],
+			});
+			expect(notified).toBe(true);
+			expect(f.h.settings.get().agency.emotion).toBe(true);
+			expect(steps).toBe(before);
+			await settle();
+			expect(steps).toBe(before + 1);
+		} finally {
+			unsubscribe();
+		}
+	} finally {
+		await f.close();
+	}
+});
+
 test("a stop that invalidates its own experience returns only the committed receipt and no stale continuation", async () => {
 	const { readInitiativeControl } = await import("../../domains/dialogue");
 	const f = await agendaFixture({

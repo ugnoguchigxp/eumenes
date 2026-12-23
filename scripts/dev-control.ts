@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { flock, LOCK_EX_NB } from "../api/infrastructure/flock";
 
 const applyUrl = "http://localhost/apply";
+export type ApplyScope = "all" | "web";
 const unavailable =
 	"No managed development launcher is running for this checkout.";
 
@@ -51,7 +52,7 @@ function ownerSocket(path: string) {
 
 export async function openDevControl(
 	root: string,
-	apply: () => Response | Promise<Response>,
+	apply: (scope: ApplyScope) => Response | Promise<Response>,
 	terminals: (request: Request, socket: string) => Promise<Response | null>,
 ) {
 	const directory = controlDirectory(root);
@@ -75,7 +76,7 @@ export async function openDevControl(
 				const url = new URL(request.url);
 				if (
 					request.method !== "POST" ||
-					url.pathname !== "/apply" ||
+					(url.pathname !== "/apply" && url.pathname !== "/apply/web") ||
 					url.search
 				)
 					return (
@@ -90,7 +91,7 @@ export async function openDevControl(
 						status: 400,
 					});
 				listener.timeout(request, 0);
-				return apply();
+				return apply(url.pathname === "/apply/web" ? "web" : "all");
 			},
 		});
 		chmodSync(socket, 0o600);
@@ -116,19 +117,24 @@ export async function openDevControl(
 	};
 }
 
-export async function requestDevApply(root: string) {
+export async function requestDevApply(root: string, scope: ApplyScope = "all") {
 	const directory = controlDirectory(root);
 	const socket = join(directory, "apply.sock");
 	if (!ownerDirectory(directory) || !ownerSocket(socket))
 		throw new Error(unavailable);
-	const signal = AbortSignal.timeout(160_000);
+	// Allow for API shutdown, up to a minute each for API startup and Web
+	// preparation, and the local publication acknowledgement.
+	const signal = AbortSignal.timeout(180_000);
 	try {
-		const response = await fetch(applyUrl, {
-			unix: socket,
-			method: "POST",
-			redirect: "error",
-			signal,
-		});
+		const response = await fetch(
+			scope === "web" ? `${applyUrl}/web` : applyUrl,
+			{
+				unix: socket,
+				method: "POST",
+				redirect: "error",
+				signal,
+			},
+		);
 		return { ok: response.ok, message: (await response.text()).trim() };
 	} catch (error) {
 		if (

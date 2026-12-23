@@ -33,10 +33,43 @@ export function isRetiredResult(
 	);
 }
 
+type Listing = ReturnType<typeof listAllState>;
+type ListInput = Parameters<typeof listAllState>[1];
+
+/**
+ * The listing as last read, for as long as nothing has been written. One reading of the notes asks for it
+ * once a note, and each time it is the whole of the state. Only where `data_version` tells of every write:
+ * on a connection that never writes itself (a rollback there would go unnoticed).
+ */
+function createListings() {
+	const kept = new WeakMap<
+		Database,
+		{ version: number; listings: Map<string, Listing> }
+	>();
+	return (db: Database, input: ListInput): Listing => {
+		const { version, written } = db
+			.query<{ version: number; written: number }, []>(
+				"SELECT data_version AS version, total_changes() AS written FROM pragma_data_version",
+			)
+			.get()!;
+		if (written || !db.inTransaction) return listAllState(db, input);
+		let now = kept.get(db);
+		if (now?.version !== version) {
+			now = { version, listings: new Map() };
+			kept.set(db, now);
+		}
+		const key = JSON.stringify(input);
+		const listing = now.listings.get(key) ?? listAllState(db, input);
+		now.listings.set(key, listing);
+		return listing;
+	};
+}
+
 export function observedResultAccess(
 	observedSources: ObservedSources,
 	scoped: CurationDeps["scoped"],
 ) {
+	const listing = createListings();
 	return {
 		stateItems(
 			db: Database,
@@ -44,14 +77,14 @@ export function observedResultAccess(
 			purpose = "memory.read",
 			suppressed: "mark" | "omit" = "mark",
 		) {
-			const result = listAllState(db, {
+			const result = listing(db, {
 				...scoped(db, purpose),
 				includeInactive,
 				suppressed,
 			});
 			if (result.status !== "ok") throw new Error("memory_blocked");
 			return purpose === "memory.maintenance"
-				? result.items
+				? [...result.items]
 				: result.items.filter(
 						(item) =>
 							!isRetiredResult(item, (namespace) =>

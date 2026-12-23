@@ -30,6 +30,9 @@ export const avatarVisions = [
 	"voxel",
 ] as const;
 
+/** What the maid wears: her dress, or one of the outfits that come in their own file. */
+export const avatarOutfits = ["maid", "knit", "duffle"] as const;
+
 /** Hours shared by the scenery controls. */
 const sceneryTimes = [
 	"auto",
@@ -139,8 +142,9 @@ export const trainSettingsShape = {
 	trainLandscape: z.enum(trainLandscapes).default("auto"),
 };
 
-/** The vision, whichever theme is chosen, and every theme's own choices in the general settings. */
+/** The outfit and the vision, whichever theme is chosen, and every theme's own choices in the general settings. */
 export const themeSettingsShape = {
+	avatarOutfit: z.enum(avatarOutfits).default("maid"),
 	avatarVision: z.enum(avatarVisions).default("none"),
 	...trainSettingsShape,
 	...submarineSettingsShape,

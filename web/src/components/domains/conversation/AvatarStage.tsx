@@ -19,12 +19,10 @@ import {
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	defaultWalkChoice,
-	readAvatarView,
 	saveAvatarView,
 	type Aerial,
 	type AiLab,
 	type FlightChoice,
-	type FlightFrame,
 	type LabFrame,
 	type SceneryChoice as Climate,
 	type AvatarBackground,
@@ -45,10 +43,12 @@ import {
 } from "../../../domains/avatar";
 import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
 import { AvatarThemeControls } from "./AvatarThemeControls";
-import { AvatarViewControls } from "./AvatarViewControls";
+import { AvatarViewControls, type AvatarWardrobe } from "./AvatarViewControls";
 import { keepLayer } from "./keepLayer";
+import { keepModel, useMaker } from "./keepModel";
 import { sceneryOf } from "./SceneryChoice";
 import { SnowGlobePullBack, useSnowGlobeView } from "./SnowGlobeControls";
+import { keepLook, useFigureView, type AskedFigure } from "./themeShading";
 import "./avatar-stage.css";
 
 /** The saved image and colour behind the model, with the operations that change them. */
@@ -121,7 +121,7 @@ const colorSaveDelayMs = 300;
 /** The model and every layer behind it are drawn 24 times a second. */
 const frameMs = 1000 / 24;
 
-type AvatarModel = {
+type AvatarModel = AskedFigure & {
 	canvas: HTMLCanvasElement;
 	resize(): void;
 	dispose(): void;
@@ -134,13 +134,8 @@ type AvatarModel = {
 		cue: AvatarCue | null | undefined,
 		vowels?: VowelMix,
 	): void;
-	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
-	/** Shows the figure as a hologram whatever shading is chosen; `redraw` once it can be shown. */
-	setHologram?(on: boolean, redraw: () => void): void;
-	/** Draws the figure in a vision, whatever shading is chosen; `redraw` once it can be shown. */
-	setVision?(vision: AvatarVision, redraw: () => void): void;
 	/** How the voyage's own ship lies under the figure; null for a figure without a cockpit. */
-	bridge?(view: AvatarView): Bridge | null;
+	bridge?(view: AvatarView, projector: boolean): Bridge | null;
 	setLab?(frame: LabFrame | undefined): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
@@ -381,6 +376,7 @@ function useStageInputs(
 	cue: AvatarCue | null,
 	phase: "neutral" | "listening" | "thinking",
 	interactive: boolean,
+	themed: string | null,
 ) {
 	// null: the ribbons are not the chosen theme.
 	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
@@ -400,6 +396,7 @@ function useStageInputs(
 			phase,
 			strength,
 			scenery,
+			themed,
 			vision,
 			globe,
 			globeInteractive,
@@ -420,6 +417,7 @@ function useStageInputs(
 			phase,
 			strength,
 			scenery,
+			themed,
 			vision,
 			time,
 			season,
@@ -448,36 +446,6 @@ function useStageInputs(
 
 type StageInputs = ReturnType<typeof useStageInputs>["inputs"];
 
-/** How the figure was last asked to look: aboard its ship, as the hologram of the craft under the sea, in a vision. */
-function keepLook() {
-	type Inputs = Pick<StageInputs, "scenery" | "vision">;
-	let projected = false;
-	let envisioned: AvatarVision = "none";
-	return {
-		ask(
-			model: AvatarModel,
-			inputs: Inputs,
-			flight: FlightFrame | undefined,
-			redraw: () => void,
-		) {
-			model.setFlight?.(flight, redraw);
-			projected = inputs.scenery === "submarine";
-			model.setHologram?.(projected, redraw);
-			envisioned = inputs.vision;
-			model.setVision?.(envisioned, redraw);
-		},
-		/** Whether a still figure has to be drawn anew for what is chosen now. */
-		changed: (
-			model: AvatarModel,
-			{ scenery, vision }: Inputs,
-			flying: boolean,
-		) =>
-			(!!model.setVision && envisioned !== vision) ||
-			(!!model.setFlight && (scenery === "space" || flying)) ||
-			(!!model.setHologram && projected !== (scenery === "submarine")),
-	};
-}
-
 type AvatarStageProps = {
 	active: boolean;
 	cue?: AvatarCue | null;
@@ -486,9 +454,11 @@ type AvatarStageProps = {
 	backdrop?: AvatarBackdrop;
 	/** Absent: nothing moves behind the model and there is no control for it. */
 	theme?: AvatarTheme;
+	/** Absent: the figure has nothing else to wear. */
+	wardrobe?: AvatarWardrobe;
 	kind: "glb-batler" | "glb-maid";
 	shaders?: readonly AvatarShaderOption[];
-	createModel: (host: HTMLElement, signal: AbortSignal) => Promise<AvatarModel>;
+	createModel: Parameters<typeof useMaker<AvatarModel>>[0];
 	createRibbonLayer?: MakeLayer<Ribbons>;
 	createSpaceLayer?: MakeLayer<Space>;
 	createTrainLayer?: MakeLayer<Train>;
@@ -506,6 +476,7 @@ export function AvatarStage({
 	interactive = false,
 	backdrop,
 	theme,
+	wardrobe,
 	kind,
 	shaders,
 	createModel,
@@ -519,11 +490,10 @@ export function AvatarStage({
 }: AvatarStageProps) {
 	const host = useRef<HTMLDivElement>(null);
 	const { menu, openView, openTheme } = useStageMenu(interactive && active);
-	const [view, setView] = useState(() =>
-		readAvatarView(
-			kind,
-			shaders?.map((shader) => shader.id),
-		),
+	const { view, themed, shown, change } = useFigureView(
+		kind,
+		shaders,
+		theme?.kind,
 	);
 	const viewRef = useRef(view);
 	const { background, pickColor, resetBackground } = usePickedColor(backdrop);
@@ -538,6 +508,7 @@ export function AvatarStage({
 		cue,
 		phase,
 		interactive && active && menu !== "view",
+		themed,
 	);
 	const { globe, globeInteractive } = inputs;
 	const latest = useRef(inputs);
@@ -552,19 +523,21 @@ export function AvatarStage({
 		viewRef.current = view;
 		redraw.current?.();
 	}, [view, kind]);
+	const followMaker = useMaker(createModel);
 	useEffect(() => {
 		const element = host.current;
 		if (!element || !active) return;
-		const abort = new AbortController();
 		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-		let model: AvatarModel | undefined;
 		let observer: ResizeObserver | undefined;
 		let frame = 0;
 		let previous = -Infinity;
 		let mouth = 0;
 		const articulation: MouthArticulation = {};
 		let glowing = false;
-		const look = keepLook();
+		const look = keepLook(() => ({
+			...latest.current,
+			view: viewRef.current,
+		}));
 		let stale = true;
 		const origin = performance.now();
 		const stop = () => {
@@ -575,15 +548,17 @@ export function AvatarStage({
 		const woken = () => wake.current?.();
 		/** The theme behind lends the figure its light; a still figure is then drawn once more. */
 		const lend = (light: ArrayLike<number> | null) => {
-			if (model?.setRibbonLight?.(light)) stale = true;
+			if (figure.made?.setRibbonLight?.(light)) stale = true;
 		};
 		const unlit = () => lend(null);
 		const ribbonLayer = keepLayer(
 			() => createRibbonLayer(element, woken),
 			unlit,
 		);
-		const walkAlong = (gait: AvatarGait | null) => model?.setGait?.(gait);
-		const bridge = () => model?.bridge?.(viewRef.current) ?? null;
+		const walkAlong = (gait: AvatarGait | null) => figure.made?.setGait?.(gait);
+		const bridge = () =>
+			figure.made?.bridge?.(viewRef.current, look.projection().projector) ??
+			null;
 		const scenes = keepScenery(element, woken, lend, walkAlong, bridge, {
 			space: createSpaceLayer,
 			train: createTrainLayer,
@@ -615,26 +590,20 @@ export function AvatarStage({
 			ribbonLayer.drop();
 			scenes.drop();
 			observer?.disconnect();
-			model?.canvas.removeEventListener("webglcontextlost", lost);
-			model?.dispose();
-			model = undefined;
+			figure.drop();
 		};
-		const lost = (event: Event) => {
+		const figure = keepModel<AvatarModel>(element, (event) => {
 			event.preventDefault();
 			element.dataset.avatarState = "context-lost";
 			release();
-		};
+		});
 		const drawScenery = (timestamp: number) => {
 			scenes.draw(latest.current, timestamp / 1000, reduced.matches);
 		};
 		const draw = (timestamp: number) => {
 			frame = 0;
-			if (
-				!model ||
-				abort.signal.aborted ||
-				document.visibilityState === "hidden"
-			)
-				return;
+			const model = figure.made;
+			if (!model || document.visibilityState === "hidden") return;
 			const elapsed = timestamp - previous;
 			// A frame up to 2 ms early still counts, and the next one is due a 24th of a second after
 			// this one was: a 60 Hz display then takes turns of two and three frames, not always three.
@@ -654,7 +623,7 @@ export function AvatarStage({
 						const { scenery, phase, cue } = latest.current;
 						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
 						const flight = inSpace ? scenes.flight() : undefined;
-						look.ask(model, latest.current, flight, sync);
+						look.ask(model, flight, sync);
 						model.setLab?.(
 							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
 								? scenes.perform?.(time, engage)
@@ -687,6 +656,7 @@ export function AvatarStage({
 			stop();
 			previous = -Infinity;
 			stale = true;
+			const model = figure.made;
 			if (!model) return;
 			model.setBackgroundColor?.(lightColor.current);
 			element.dataset.avatarState =
@@ -697,8 +667,9 @@ export function AvatarStage({
 		wake.current = () => {
 			const { strength, scenery } = latest.current;
 			const made = ribbonLayer.made || scenes.made;
+			const model = figure.made;
 			if (!model) return;
-			const anew = look.changed(model, latest.current, !!scenes.flight());
+			const anew = look.changed(model, !!scenes.flight());
 			// Turning a layer off also needs one frame, to take it away.
 			if (!(made || strength || scenery || anew)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
@@ -706,34 +677,31 @@ export function AvatarStage({
 			if (reduced.matches && anew) stale = true;
 			if (!frame) frame = requestAnimationFrame(draw);
 		};
-		element.dataset.avatarState = "loading";
-		void createModel(element, abort.signal)
-			.then((loaded) => {
-				if (abort.signal.aborted) {
-					loaded.dispose();
-					return;
-				}
-				model = loaded;
-				model.canvas.addEventListener("webglcontextlost", lost);
+		const bring = async (make: typeof createModel) => {
+			if (!figure.made) element.dataset.avatarState = "loading";
+			try {
+				if (!(await figure.bring(make))) return;
+				observer?.disconnect();
 				observer = new ResizeObserver(() => {
-					model?.resize();
+					figure.made?.resize();
 					scenes.made?.resize();
 					ribbonLayer.made?.resize();
 					sync();
 				});
 				observer.observe(element);
 				sync();
-			})
-			.catch(() => {
-				if (!abort.signal.aborted) element.dataset.avatarState = "load-failed";
+			} catch {
+				element.dataset.avatarState = "load-failed";
 				release();
-			});
+			}
+		};
+		const unfollow = followMaker((make) => void bring(make));
 		document.addEventListener("visibilitychange", sync);
 		reduced.addEventListener("change", sync);
 		return () => {
 			redraw.current = undefined;
 			wake.current = undefined;
-			abort.abort();
+			unfollow();
 			release();
 			document.removeEventListener("visibilitychange", sync);
 			reduced.removeEventListener("change", sync);
@@ -741,7 +709,7 @@ export function AvatarStage({
 	}, [
 		active,
 		kind,
-		createModel,
+		followMaker,
 		createRibbonLayer,
 		createSpaceLayer,
 		createTrainLayer,
@@ -775,9 +743,10 @@ export function AvatarStage({
 						open={menu === "view"}
 						onOpenChange={openView}
 						shaders={shaders}
-						view={view}
-						onChange={setView}
+						view={shown}
+						onChange={change}
 						theme={theme}
+						wardrobe={wardrobe}
 					/>
 					<AvatarThemeControls
 						open={menu === "theme"}

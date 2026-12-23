@@ -53,8 +53,11 @@ void main() {
 	vec3 face = cross(aRight.xyz, aAlong.xyz);
 	mat3 turn = mat3(aRight.xyz, aAlong.xyz, face);
 	vec3 off = turn * position;
-	vec3 n = normalize(aOut.xyz * 0.62 + off * 0.68 + vec3(0.0, 0.28, 0.0));
-	vec3 p = aFoot.xyz + (aAlong.xyz * 0.18 + off) * aOut.w;
+	vec4 seat = spRow(look.w, 11);
+	vec3 n = normalize(aOut.xyz * 0.62 + off * 0.68 + vec3(0.0, seat.w, 0.0));
+	vec3 p = aFoot.xyz + (aAlong.xyz * seat.x + off) * aOut.w;
+	float along = position.y + seat.x;
+	p.y -= seat.y * along * along * aOut.w;
 	p += n * sin(uClock * 3.3 + aFoot.w * 40.0 + look.y) * 0.02 * (position.y + 0.5);
 	p += swaying(aFoot.xyz, look.y);
 	n = normalize(n + turn * normal * 0.8);

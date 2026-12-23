@@ -9,6 +9,8 @@ const TOKEN = "fixture-token-for-toolchain-browser";
 /** The single launcher entry and tab title of the registered (data-driven) timer screen. */
 const TITLE = "タイマー";
 const ACTIONS = "/api/toolchain-actions";
+/** The length of the sound a timer ends with by default (web/src/domains/settings/sounds/soft-chime.wav). */
+const CHIME_SECONDS = 5;
 
 /**
  * Opens the one launcher entry and starts a timer from the screen's own h/m/s fields.
@@ -482,27 +484,38 @@ test("a 90-second request opens the saved timer", async ({ page, request }) => {
 		{ timeout: 20000 },
 	);
 	await page.getByRole("textbox").fill("90秒タイマー測って");
-	const receiptPending = page.waitForResponse(
-		(response) =>
-			response.url().includes("/api/timer-actions/by-run/") && response.ok(),
+	const asked = page.waitForRequest(
+		(req) => req.url().includes("/api/timer-actions/by-run/"),
 		{ timeout: 30000 },
 	);
 	await page.getByRole("button", { name: "送信", exact: true }).click();
-	const receipt = await receiptPending;
-	const body = (await receipt.json()) as {
+	const path = new URL((await asked).url()).pathname;
+	type Started = {
 		receipt: {
 			action: string;
 			artifact: { timerId: string };
 			timer: { durationSeconds: number; id: string; dueAt: string };
 		} | null;
 	};
-	expect(body.receipt?.action).toBe("started");
+	let body: Started = { receipt: null };
+	// The request is taken on first; the timer starts a moment after the answer.
+	await expect
+		.poll(async () => {
+			const response = await request.get(`http://127.0.0.1:${apiPort}${path}`, {
+				headers: { authorization: `Bearer ${TOKEN}` },
+			});
+			body = (await response.json()) as Started;
+			return body.receipt?.action;
+		})
+		.toBe("started");
 	expect(body.receipt?.timer.durationSeconds).toBe(90);
 	expect(body.receipt?.artifact.timerId).toBe(body.receipt?.timer.id);
+	// The agent took the request on and then reports it in its own words (the fixture's).
 	await expect(
-		page.getByRole("paragraph").filter({
-			hasText: "90秒のタイマーを開始しました",
-		}),
+		page
+			.getByRole("paragraph")
+			.filter({ hasText: /^できました。$/ })
+			.first(),
 	).toBeVisible({ timeout: 20000 });
 	const clock = page.getByRole("timer");
 	await expect(clock).toBeVisible({ timeout: 20000 });
@@ -661,7 +674,7 @@ test("the timer has usable controls and fits both themes and a narrow screen", a
 test("expiry plays one real beep and posts an assistant message even after the artifact closes", async ({
 	page,
 }) => {
-	await page.addInitScript(() => {
+	await page.addInitScript((chimeSeconds) => {
 		const counter = window as unknown as { timerBeeps: number };
 		counter.timerBeeps = 0;
 		const create = AudioContext.prototype.createBufferSource;
@@ -669,13 +682,13 @@ test("expiry plays one real beep and posts an assistant message even after the a
 			const source = create.call(this);
 			const start = source.start.bind(source);
 			source.start = (...args) => {
-				if (Math.abs((source.buffer?.duration ?? 0) - 0.6) < 0.01)
+				if (Math.abs((source.buffer?.duration ?? 0) - chimeSeconds) < 0.01)
 					counter.timerBeeps++;
 				start(...args);
 			};
 			return source;
 		};
-	});
+	}, CHIME_SECONDS);
 	await page.goto(`http://127.0.0.1:${webPort}`);
 	await expect(page.getByText(/接続済み/)).toBeVisible({ timeout: 20000 });
 	await page.getByRole("textbox").fill("3秒タイマー測って");
@@ -723,8 +736,11 @@ test("top-right banners and notification drawer fit desktop and mobile in both t
 	await page.emulateMedia({ colorScheme: "dark" });
 	const now = new Date().toISOString();
 	// Presentation fixture: real expiration, speech and repeated tones are checked separately.
-	await page.route("**/api/timer-notifications?*", (route) =>
-		route.fulfill({
+	// Held back until the page is arranged: a banner folds up by itself after eight seconds.
+	const arranged = Promise.withResolvers<void>();
+	await page.route("**/api/timer-notifications?*", async (route) => {
+		await arranged.promise;
+		await route.fulfill({
 			json: {
 				serverNow: now,
 				activeTimers: 0,
@@ -743,13 +759,14 @@ test("top-right banners and notification drawer fit desktop and mobile in both t
 							: `${index + 1}件目のタイマーが終了しました。`,
 				})),
 			},
-		}),
-	);
+		});
+	});
 	await page.goto(`http://127.0.0.1:${webPort}`);
 	await expect(page.getByText(/接続済み/)).toBeVisible({ timeout: 20000 });
 	const notice = page.getByRole("status", { name: "タイマーの終了" });
-	await expect(notice).toBeVisible({ timeout: 10000 });
 	await openFromLauncher(page, "設定");
+	arranged.resolve();
+	await expect(notice).toBeVisible({ timeout: 10000 });
 	for (const width of [1840, 1280, 790, 390]) {
 		await page.setViewportSize({ width, height: 1000 });
 		const geometry = await page
@@ -802,6 +819,8 @@ test("top-right banners and notification drawer fit desktop and mobile in both t
 	for (const theme of ["dark", "light"] as const) {
 		await page.emulateMedia({ colorScheme: theme });
 		await page.setViewportSize({ width: 1280, height: 900 });
+		// A fresh page shows the banners again.
+		await page.reload();
 		await expect(
 			notice.getByRole("button", { name: "通知を停止" }).first(),
 		).toBeEnabled();
@@ -819,6 +838,10 @@ test("top-right banners and notification drawer fit desktop and mobile in both t
 			path: resolve(directory, `notification-center-${theme}.png`),
 		});
 		await page.setViewportSize({ width: 390, height: 844 });
+		// Its width follows the window's over half a second.
+		await expect
+			.poll(async () => (await drawer.boundingBox())!.x)
+			.toBeGreaterThanOrEqual(0);
 		const bounds = await drawer.boundingBox();
 		expect(bounds!.x).toBeGreaterThanOrEqual(0);
 		expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
@@ -838,7 +861,6 @@ test("top-right banners and notification drawer fit desktop and mobile in both t
 		await page.keyboard.press("Escape");
 		await expect(drawer).toHaveCount(0);
 		await expect(trigger).toBeFocused();
-		await expect(notice).toBeVisible();
 	}
 });
 
@@ -851,13 +873,14 @@ test("a restored alarm waits for audio activation and then beeps and requests TT
 		data: {
 			requestId: crypto.randomUUID(),
 			issuedAt: new Date().toISOString(),
-			durationSeconds: 15,
+			// Over by the time the page is there: the offer to turn sound on folds up after eight seconds.
+			durationSeconds: 3,
 			label: "音声再開の確認",
 		},
 	});
 	expect(started.ok()).toBe(true);
 	const { timer } = await started.json();
-	await page.addInitScript(() => {
+	await page.addInitScript((chimeSeconds) => {
 		const counter = window as unknown as {
 			timerBeeps: number;
 			pendingRepeatTimers: () => number;
@@ -890,15 +913,15 @@ test("a restored alarm waits for audio activation and then beeps and requests TT
 			const source = create.call(this);
 			const start = source.start.bind(source);
 			source.start = (...args) => {
-				if (Math.abs((source.buffer?.duration ?? 0) - 0.6) < 0.01)
+				if (Math.abs((source.buffer?.duration ?? 0) - chimeSeconds) < 0.01)
 					counter.timerBeeps++;
 				start(...args);
 			};
 			return source;
 		};
-	});
+	}, CHIME_SECONDS);
 	await page.goto(`http://127.0.0.1:${webPort}`);
-	const message = "「音声再開の確認」のタイマー（15秒）が終了しました。";
+	const message = "「音声再開の確認」のタイマー（3秒）が終了しました。";
 	await expect(
 		page.getByRole("status", { name: "タイマーの終了" }).getByText(message),
 	).toBeVisible({ timeout: 20000 });
@@ -941,13 +964,13 @@ test("a restored alarm waits for audio activation and then beeps and requests TT
 			),
 		)
 		.toBeGreaterThanOrEqual(2);
+	// The banner has folded up by now; the notification center still has the notice.
+	await page.getByRole("button", { name: /^通知センター/ }).click();
+	const drawer = page.getByRole("dialog", { name: "通知センター" });
 	await mkdir(evidencePath("timers"), { recursive: true });
-	await page
-		.getByRole("status", { name: "タイマーの終了" })
-		.screenshot({ path: evidencePath("timers/audio-repeat.png") });
+	await drawer.screenshot({ path: evidencePath("timers/audio-repeat.png") });
 	// Earlier tests leave their own notices in this shared backend; stop only ours.
-	await page
-		.getByRole("status", { name: "タイマーの終了" })
+	await drawer
 		.locator(".timer-notification")
 		.filter({ hasText: message })
 		.getByRole("button", { name: "通知を停止" })

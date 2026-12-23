@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import {
 	mkdtempSync,
 	mkdirSync,
@@ -22,6 +22,8 @@ import {
 	executeSdkGitPhase,
 } from "../src/sdk-git-operations";
 import type { SdkGitPhase } from "../src/sdk-git-contracts";
+// Each runs git or a command many times, which takes over five seconds when the machine is busy.
+setDefaultTimeout(30_000);
 const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0))

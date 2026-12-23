@@ -49,6 +49,8 @@ export type StructuralEntry = {
 	input: Record<string, unknown>;
 	/** The id the host made for the element this operation creates (targets of later edits). */
 	created?: string;
+	/** The ids of what it creates along with that element. */
+	createdBeside?: readonly string[];
 	/** Shown in the change review. */
 	label: string;
 };
@@ -180,14 +182,17 @@ export function createDraftStore() {
 		 */
 		forgetMissing(exists: (id: string) => boolean, refKeys: readonly string[]) {
 			const known = (id: string) =>
-				exists(id) || structural.some((entry) => entry.created === id);
+				exists(id) ||
+				structural.some(
+					(entry) => entry.created === id || entry.createdBeside?.includes(id),
+				);
 			let changed = false;
 			// Dropping an operation drops what it creates, so repeat until nothing more goes.
 			for (;;) {
 				const kept = structural.filter((entry) =>
 					refKeys.every((key) => {
 						const id = entry.input[key];
-						return typeof id !== "string" || id === entry.created || known(id);
+						return typeof id !== "string" || known(id);
 					}),
 				);
 				if (kept.length === structural.length) break;

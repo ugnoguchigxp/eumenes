@@ -11,6 +11,8 @@
 - 単位はメートル、+y が上。
 - 乱数は使う側が渡す。同じ番号からは同じ形ができる。
 - 作ったものは `dispose()` で消す。
+- 1秒近くかかる計算は Web Worker で行う（`making.ts` の `makeAll` と `serve`）。Worker を足したら、試験用の一覧 `packages/backdrops/browser/files.ts` にも書く。
+- 計算の結果をブラウザに取っておくときは、Worker の中で `keeping.ts` の `keeping(名前)` を使う。Worker のコードが変わると前の分は使われず、消える。[決まりと容量](../spec/avatar-theme-switching-2026-12-23.md#3-取り置きの決まり)
 
 ## 一覧
 
@@ -95,14 +97,17 @@ rocks.clear(group); // 使い終わったら
 - `plant(trees, x, z, { ahead, about }, drawn)`：木の一覧を作り直します。`x`・`z` は目の位置、`about` は次に作り直すまでに目がどの向きへでも動く距離、`ahead` は x の向きへ進む距離（m）です。**次の作り直しまでに動く分を必ず渡します**。足りないと、枝や葉がまとめて現れます。散歩は2 mごとに `about: 2`、車窓は10 mごとに `ahead: 10` です。
 - `drawn` から後ろの木は、影だけを落とします。
 - 距離ごとに何を描くかは `trees/nearness.ts` の表だけで決まります。シェーダーも同じ表を使うので、距離を変えるときはここだけを直します。
-- 木から8 m より近くを通るテーマは、`treeStock()` の代わりに `closeTreeStock()` を渡し、カメラを置いたあと毎コマ `closeUp(camera)` を呼びます。小枝の絵を持つ種類（いまは桜の2本）の札が、同じ場所に立つ立体の小枝へ1輪ずつ替わります。呼ばないテーマでは、何も変わらず費用も増えません。
+- 木から12 m より近くを通るテーマは、`treeStock()` の代わりに `closeTreeStock()` を渡し、カメラを置いたあと毎コマ `closeUp(camera)` を呼びます。どの樹種の札も、同じ場所に立つ立体の小枝へ葉1枚・花1輪ずつ替わります。呼ばないテーマでは札のままで、費用も増えません。
+- 立体の小枝の形（約38 MB）は、`closeTreeStock()` を使う画面がなくなって1分で解放されます。`createTreeKit` が使用中の印を付け、`dispose()` で外すので、**`dispose()` を必ず呼びます**。GPU側は、1分見えなかった形から順に手放します。
 - 立体の小枝の形は3段（`fine`・`plain`・`coarse`）で、どこまで近いとどの段か、同時に何本までかは `nearness.ts` の `close` にあります。上限を超えるほど枝が集まると、入れ替わる距離が縮み、遠い方が札のまま残ります。
-- 立体の小枝を別の種類にも足すときは、`spray` か `flowers` の絵を `layout: "sprig"` にします。札の絵も立体も、同じ小枝の元データ（`sprigs.ts`）から作られます。
+- 樹種の葉は `spray`（花は `flowers`）に**実寸で**書きます。形は3通りです：葉（枚数・長さ・幅の比・輪郭・葉柄）、針葉の束（束の数・針の長さと太さ・1束の本数）、花（花序の数・花の大きさ）。札の絵も立体も、同じ小枝の元データ（`sprigs.ts`）から作られます。葉の輪郭は `blades.ts` の表に足します。
+- 実寸の葉は、遠くでは細かすぎて薄く見えます。`far` に、絵の濃さ（`cover`）と明るさ（`light`）を書くと、縮んだ絵と地面の影がその値になります。
+- 同じ絵を使う樹種どうしは、札の縦横の比をそろえます（立体の小枝も共用するため）。試験が確かめます。
 - 型は16本が上限です（樹種の表と遠景の絵の大きさ）。いまちょうど16本です。
 - 近づいても、枝と葉の位置と長さは変わりません。葉の2枚目の面は溶けて現れ、細い枝と短い枝は細い線から太くなります。
 - `bun x playwright test browser/trees.spec.ts`（`packages/backdrops` で実行）が、歩いた1秒の間に木だけで絵が変わる量を測り、上限を超えると失敗します。
 
-設計と実測は[木へ近づいたときの描き方](../spec/avatar-tree-closeup-2026-12-23.md)と[散歩の桜並木](../spec/avatar-walk-cherry-avenue-2026-12-23.md)にあります。
+設計と実測は[木へ近づいたときの描き方](../spec/avatar-tree-closeup-2026-12-23.md)と[散歩の桜並木](../spec/avatar-walk-cherry-avenue-2026-12-23.md)、[全樹種の実寸の葉](../spec/avatar-tree-leaves-2026-12-23.md)にあります。
 
 ## 建物
 
@@ -458,20 +463,27 @@ const weather = createWeather(renderer, glass, look, townFinish);
 
 ## 回る輪の町
 
-宇宙に浮いて回る輪の内側の町です。散歩の地形「[宇宙ステーション](avatar.md#地形宇宙ステーション)」が使います。区画は `lift`・`view`・`homes`・`shops`・`clinic`・`works`・`engine`・`farm`・`water` の9つです。設計と確認の記録は[設計書](../spec/avatar-walk-space-station-2026-12-23.md)にあります。
+宇宙に浮いて回る輪の内側の町です。散歩の地形「[宇宙ステーション](avatar.md#地形宇宙ステーション)」が使います。区画は `lift`・`view`・`homes`・`shops`・`clinic`・`works`・`engine`・`farm`・`water`・`aquaria`・`waterwall`・`woods` の12です。設計と確認の記録は[設計書](../spec/avatar-walk-space-station-2026-12-23.md)にあります。
 
 ```ts
 const road = createRingRoad(seed); // ringtown/kinds.ts。第2引数に区画名を渡すと、その区画だけが続く
-const town = createSceneRingtown(renderer, heaven, await loadProps(), road); // 小物は巨大都市と同じ
+const town = createSceneRingtown(renderer, heaven, await loadProps(), await closeTreeStock(), road); // 小物は巨大都市、木は trees と同じ
 town.light(indoors.street(light), clock, place, forward); // ringtown/hours.ts。屋内の光と天候に直す
 const weather = createWeather(renderer, glass, look, ringFinish);
 ```
 
-- 使い方は[巨大都市の通り](#巨大都市の通り)と同じです。町の本体（`megacity/town.ts`）・店・看板・小物の描き方をそのまま使い、`ringtown/` には、この町に立つ物と、曲げ方と、硝子の向こうの宇宙だけがあります。
+- 使い方は[巨大都市の通り](#巨大都市の通り)と同じです。町の本体（`megacity/town.ts`）・店・看板・小物の描き方をそのまま使い、`ringtown/` には、この町に立つ物と、曲げ方と、硝子の向こうの輪と宇宙だけがあります。
 - **すべて真っすぐで平らな道に沿って置きます。** 円筒の内側へ曲げるのは頂点の式の最後だけです（`bend.ts` の `ringBent`）。光・影・映り込みは曲げる前の位置で計算します。
 - 巨大都市のシェーダーは、文字列の1か所を差し替えて使います（`bentVertex`・`roomLit`・`glazed` と、床の灯りの映り込み）。差し替える行がちょうど1つでなければ例外になるので、`megacity/` 側の行を変えたときは `test/ringtown.test.ts` とブラウザ試験が落ちます。
 - 輪は閉じています。街区は `番号 % 208` で作り、1周ごとに 4,992 m ずらします。
-- 区画を足すときは、`kinds.ts` の `districts`・`ceilings`・`sections`・`accents`、`floor-glsl.ts` の舗装、`block.ts` の `builders` に足し、`roundOf` の一組に混ぜて、一組の数 `ROUND` を合わせます。区画は12種類までです（`sort` が 8.5 に届くと、巨大都市の駅として照らされます）。隔壁は隣の区画の天井に合わせて `frame.ts` の `bulkhead` が置きます。
+- 区画を足すときは、`kinds.ts` の `districts`・`ceilings`・`sections`・`accents`、`floor-glsl.ts` の舗装、`block.ts` の `builders` に足し、一組の並び（毎組出す `always` と、組ごとに替わる `turns`）に混ぜて、一組の数 `ROUND` を合わせます。暗い区画は `dims` に明るさを書きます。**区画は今の12種類が上限です**（`sort` が 8.5 に届くと、巨大都市の駅として照らされます）。これ以上は、どれかと入れ替えます。隔壁は隣の区画の天井に合わせて `frame.ts` の `bulkhead` が置きます。
+- 木は[木](#木)の部品を縮めて使います。どの種類を何 m に仕立てるかは `planting.ts` の `avenues`、曲げて天井の灯りで照らすのは `grove.ts` です。
+- 森の地面は[草と花](#草と花)の部品（`turf.ts`。森の 46 m 手前から描く）、水槽の魚は[魚群](#魚群)の部品（`fishes-three.ts`）です。魚の居場所は `fishes.ts` が時刻から計算するので、覚えておく状態はありません。
+- 作物・シダ・水草は、薄い箱に1株ずつ描く絵です（`Kind.plant`。種類は `Plant`、絵は `plants-glsl.ts` の `plantAt`）。画素より細かくなる葉は、株の山の形へ移してちらつきを防ぎます。
+- 水槽と水の壁の光は `aqua-glsl.ts` です。`tankLight` が水中の明るさ、`through` が水を通した色、`netOf` が光の網です。
+- 天井の硝子は `kinds.ts` の `skylights`（半幅と、開いた側へのずれ）で決まり、床の映り込みも同じ値を使います。区画を足すときはここにも足します。
+- 広場のエレベーターは `lifts.ts` です。かごと扉の行は、看板の番号（`sign`）の欄に `Rides` の番号を持ち、頂点シェーダーが `cabinAt`・`doorsAt` の時刻どおりに動かします。天井より上のかごは、縦穴の絵（`shaftUp`、`wall-glsl.ts`）が同じ時刻で描きます。
+- 硝子の向こうの輪は `outside.ts` が立体の行（1行12数）で並べ、`outside-three.ts` が目の前方 1,440 m と後ろ 192 m だけを描きます。硝子の真上と、展望の窓の前には物を置きません（`test/ringtown.test.ts`）。星・太陽・惑星・月は `space-glsl.ts` の `skyFrom` です。広場の大画面は `buoy.ts` が、同じ輪と軸・港（`outside.ts` の `hubOf`）を別のカメラで 1344×480 の絵に描いた物です。2枚に1度、画面が見える区画にいる間だけ描きます。
 - 落ちる水のずれは `falling.ts` の `aside`（落とす）と `thrown`（上げる）が計算します。
 - 空は描きません。`themes/walk/city-scene.ts` へ `enclosed: indoors` を渡すと、空の描画を省き、天候と人物の光を屋内の値に替えます。
 

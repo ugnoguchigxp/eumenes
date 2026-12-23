@@ -5,6 +5,7 @@ const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.EUMENES_PORT ?? 0),
 	fetch: fixture.app.fetch,
+	idleTimeout: 60,
 });
 console.log(JSON.stringify({ port: server.port }));
 process.on("SIGTERM", () => {

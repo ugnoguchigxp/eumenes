@@ -1,9 +1,11 @@
 /** What every area of the ring has: the bulkhead it begins with, its ceiling, and a few things that stand in most. */
 import type { PropName, Road, Side, Tint } from "../megacity/kinds";
-import { BARE, Sign, inks } from "../megacity/kinds";
+import { BARE, BLOCK, STRIDE, Sign, inks } from "../megacity/kinds";
 import { createDraft, randomOf, scale } from "../megacity/writer";
 import {
 	AREA,
+	RING,
+	roomsTo,
 	GATE,
 	GATE_HALF,
 	HOUSE,
@@ -15,6 +17,7 @@ import {
 	type Area,
 	type District,
 } from "./kinds";
+import type { Planted, RingBlock, Sort } from "./planting";
 
 /** Far off, only what closes the view off; what light falls there comes with the block, not with its lamps. */
 const sorts = {
@@ -23,8 +26,36 @@ const sorts = {
 		kind === Kind.wall || kind === Kind.glass || kind === Kind.shaft,
 	farRound: () => false,
 };
-export const draftOf = (road: Road<District>, index: number, coarse: boolean) =>
-	createDraft<District, PropName>(road, index, coarse, sorts);
+export function draftOf(road: Road<District>, index: number, coarse: boolean) {
+	const draft = createDraft<District, PropName>(road, index, coarse, sorts);
+	const [{ x, z }, trees] = [road.at(index * BLOCK), [] as Planted[]];
+	return {
+		...draft,
+		/** A tree, its foot `h` above the floor. */
+		plant(s: number, u: number, h: number, { species, tall }: Sort) {
+			if (coarse) return;
+			const random = randomOf(road.seed, Math.round(s * 10), 61, u > 0 ? 1 : 0);
+			const at = road.at(s);
+			trees.push({
+				species,
+				tall: tall * (0.94 + 0.12 * random()),
+				at: [at.x - x, at.y + h, at.z + u - z],
+				turn: random() * 2 * Math.PI,
+				seed: Math.floor(random() * 997),
+				shade: 0.94 + 0.12 * random(),
+			});
+		},
+		finish(): RingBlock {
+			const block = draft.finish();
+			const [boxes, panes] = [[] as number[], [] as number[]];
+			for (let i = 0; i < block.boxes.length; i += STRIDE) {
+				const row = block.boxes.slice(i, i + STRIDE);
+				(row[7] === Kind.glass && row[1]! > 0.2 ? panes : boxes).push(...row);
+			}
+			return { ...block, boxes, trees, panes };
+		},
+	};
+}
 export type Draft = ReturnType<typeof draftOf>;
 /** Puts up what of `area` stands from `from` to `to`. */
 export type Builder = (
@@ -69,7 +100,7 @@ export const picking = (draft: Draft, ...keys: number[]) =>
 	randomOf(draft.road.seed, ...keys);
 
 /** How high one passes from one area into the next: no higher than either's ceiling. */
-export const gateHigh = (a: District, b: District) =>
+const gateHigh = (a: District, b: District) =>
 	Math.min(GATE, ceilings[a] - 0.1, ceilings[b] - 0.1);
 
 /**
@@ -84,20 +115,35 @@ export function bulkhead(
 ) {
 	const high = gateHigh(before, next);
 	const half = GATE_HALF;
-	d.box(s, 0, high, [1.4, 46, 90], Kind.wall, tones.hull, bare);
-	for (const side of sides)
+	// (Over it one looks along the ring's outside: it ends right above the higher ceiling.)
+	const top = Math.max(ceilings[before], ceilings[next]) + 1.4;
+	for (const side of sides) {
+		// (As far as the rooms on either side of it; what lies beyond is ./outside.ts.)
+		const across = Math.max(
+			...[s - 1, s + 1].map((at) => roomsTo(d.road.at(at + RING), side) + 1),
+		);
 		d.box(
 			s,
-			side * (half + 22),
-			-4,
-			[1.4, high + 4, 44],
+			(side * across) / 2,
+			high,
+			[1.4, top - high, across],
 			Kind.wall,
 			tones.hull,
 			bare,
 		);
-	for (const [x, district] of [
-		[-1, next],
-		[1, before],
+		d.box(
+			s,
+			(side * (half + across)) / 2,
+			-4,
+			[1.4, high + 4, across - half],
+			Kind.wall,
+			tones.hull,
+			bare,
+		);
+	}
+	for (const [x, district, own] of [
+		[-1, next, before],
+		[1, before, next],
 	] as const) {
 		const line = accents[district];
 		const face = s + x * 0.76;
@@ -147,7 +193,8 @@ export function bulkhead(
 					shear: -side,
 				},
 			);
-			// Which way it is that one goes: high on the right, low on the left.
+			// Which way it is that one goes: high on the right, low on the left. (Between walls of water there is no room for it.)
+			if (own === "aquaria" || own === "waterwall") continue;
 			d.box(
 				s + x * 0.72,
 				side * (half + 1.7),
@@ -227,7 +274,7 @@ export function bulkhead(
 }
 
 /**
- * A ceiling from `from` to `to`, `high` up: glass out to `glass` metres from the middle, with a rib
+ * A ceiling from `from` to `to`, `high` up: glass out to `glass` metres from its middle, with a rib
  * every 6 m, and pale sheets from there to `half`. Two rows of lamps run along it.
  */
 export function ceiling(
@@ -236,13 +283,14 @@ export function ceiling(
 	to: number,
 	high: number,
 	half: number,
-	glass = 0,
+	{ half: glass, aside }: { half: number; aside: number },
 	lamp: Tint = tones.day,
-	middle = 0,
+	open: Side = 1,
 ) {
 	const [s, long] = [(from + to) / 2, to - from];
-	const wide = half - glass;
+	const middle = open * aside;
 	for (const side of sides) {
+		const wide = half - glass;
 		d.box(
 			s,
 			middle + side * (glass + wide / 2),
@@ -262,21 +310,23 @@ export function ceiling(
 			house,
 		);
 	}
-	if (!glass) return;
 	for (let at = from; at < to - 0.1; at += 6) {
+		// (Slender but for every second one: one is to look through.)
+		const stout = Math.round(at / 6) % 2 === 0;
+		const pane = Math.min(6, to - at);
 		d.box(
-			at + 3,
+			at + pane / 2,
 			middle,
 			high + 0.5,
-			[6, 0.08, glass * 2],
+			[pane, 0.08, glass * 2],
 			Kind.glass,
 			tones.dark,
 		);
 		d.box(
 			at,
 			middle,
-			high - 0.25,
-			[0.36, 0.8, glass * 2],
+			high + (stout ? 0 : 0.3),
+			stout ? [0.3, 0.6, glass * 2] : [0.12, 0.24, glass * 2],
 			Kind.metal,
 			tones.grey,
 		);
@@ -341,51 +391,13 @@ export function railing(
 	);
 	if (lamp) d.box(s, u, h + 0.02, [long, 0.05, 0.07], Kind.lamp, lamp);
 }
-/** A tree in its bed: a trunk that forks, and its crown in clumps. */
-export function tree(
-	d: Draft,
-	s: number,
-	u: number,
-	tall: number,
-	tint: Tint = inks.leaf,
-	bed = true,
-) {
-	const random = picking(d, Math.round(s * 10), Math.round(u * 10), 9);
-	if (bed) {
-		d.box(s, u, 0, [2.2, 0.46, 1.9], Kind.metal, tones.pale);
-		d.box(s, u, 0.4, [2.02, 0.28, 1.72], Kind.crop, scale(tint, 0.8));
-		d.hold(s, u, 2.4, 2.1);
-		d.foot(s, u, [2.2, 1.9, 0.5], tones.grey);
-	}
-	const bark: Tint = [0.3, 0.255, 0.21];
-	d.round(s, u, 0.3, [0.24, tall * 0.62, 0.24], Kind.metal, bark);
-	for (let k = 0; k < 3; k++) {
-		const turn = random() * 6.28;
-		d.box(
-			s + Math.cos(turn) * 0.35,
-			u + Math.sin(turn) * 0.35,
-			tall * 0.5,
-			[0.75, 0.1, 0.09],
-			Kind.metal,
-			bark,
-			{ yaw: turn, shear: 1.1 },
-		);
-	}
-	const wide = tall * 0.42;
-	for (let k = 0; k < 8; k++) {
-		const turn = (k / 7) * 6.28 + random();
-		const off = k === 7 ? 0 : wide * (0.42 + 0.22 * random());
-		const size = wide * (k === 7 ? 1.15 : 0.72 + 0.35 * random());
-		const up = k === 7 ? tall * 0.68 : tall * (0.5 + 0.24 * random());
-		d.round(
-			s + Math.cos(turn) * off,
-			u + Math.sin(turn) * off,
-			up,
-			[size, size * (0.72 + 0.15 * random()), size],
-			Kind.leaf,
-			scale(tint, 0.88 + 0.24 * random()),
-		);
-	}
+/** A tree in its bed. */
+export function tree(d: Draft, s: number, u: number, sort: Sort) {
+	d.box(s, u, 0, [2.2, 0.46, 1.9], Kind.metal, tones.pale);
+	d.box(s, u, 0.4, [2.02, 0.28, 1.72], Kind.crop, scale(inks.leaf, 0.8));
+	d.hold(s, u, 2.4, 2.1);
+	d.foot(s, u, [2.2, 1.9, 0.5], tones.grey);
+	d.plant(s, u, 0.6, sort);
 }
 /** A bed of green as wide as `long` and as deep as `deep`, in a rim. */
 export function bed(
@@ -409,13 +421,14 @@ export function bed(
 	);
 	const count = Math.max(2, Math.round(long / 0.8));
 	for (let i = 0; i < count; i++) {
-		const size = Math.min(deep * 0.95, 0.55 + random() * 0.5);
-		d.round(
-			s - long / 2 + ((i + 0.5) / count) * long,
-			u + (random() - 0.5) * 0.2,
-			high - 0.05,
-			[size, size * (0.8 + random() * 0.5), size],
-			Kind.leaf,
+		// (Clipped, but not all to one height.)
+		const wide = (long / count) * (1 + random() * 0.35);
+		d.box(
+			s - long / 2 + ((i + 0.5) / count) * long * 0.94 + long * 0.03,
+			u + (random() - 0.5) * 0.12,
+			high,
+			[wide, 0.24 + random() * 0.42, deep * (0.62 + random() * 0.24)],
+			Kind.crop,
 			scale(tint, 0.85 + 0.35 * random()),
 		);
 	}
@@ -437,12 +450,6 @@ export function bench(d: Draft, s: number, u: number, long = 2) {
 		);
 	d.foot(s, u, [long, 0.5, 0.45], tones.grey);
 }
-/** The crowns of the ring's trees, before the season is in them. */
-export const greens: readonly Tint[] = [
-	inks.leaf,
-	[0.34, 0.42, 0.25],
-	[0.37, 0.46, 0.28],
-];
 /** What grows in its beds. */
 export const flowers: readonly Tint[] = [
 	inks.leaf,

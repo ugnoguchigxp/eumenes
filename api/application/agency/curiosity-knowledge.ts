@@ -41,6 +41,8 @@ import {
 } from "../../domains/dialogue";
 import { overlap, unitsOf } from "./always-on-recall";
 import {
+	describeMethod,
+	describeObservation,
 	fingerprint,
 	shortRef,
 	targetData,
@@ -318,17 +320,7 @@ export function readKnowledge(
 		)
 		.slice(0, 8);
 	const context: DiscoveryContext = {
-		observations: visible.map(
-			({ ref, kind, text, at, origin, worldTargets }) => ({
-				ref,
-				kind,
-				text,
-				at,
-				origin,
-				fresh: !seen.has(ref),
-				...(worldTargets && { worldTargets }),
-			}),
-		),
+		observations: visible.map((o) => describeObservation(o, !seen.has(o.ref))),
 		methods: methods
 			.filter(
 				(m) =>
@@ -343,11 +335,7 @@ export function readKnowledge(
 					m.origins.some((r) => visible.some((o) => o.causes.includes(r))),
 			)
 			.slice(0, 10)
-			.map((m) => ({
-				ref: m.ref,
-				target: targetData(m.target),
-				description: m.description,
-			})),
+			.map(describeMethod),
 		knowledge: nodes.map((n) => describeQuestion(graph, questions, n)),
 		interests: interests.slice(0, 8).map(({ interest: i, exceptions }) => ({
 			id: i.id,

@@ -20,7 +20,6 @@ import { createTimers } from "../domains/timers";
 import type { ToolchainExecutionPort } from "../domains/tool-runtime";
 import type { Config } from "../infrastructure/config";
 import { getLogger } from "../infrastructure/logger";
-import { createServerCuriosity } from "./agency/curiosity-server";
 import { assembleAgency } from "./agency/assembly";
 import {
 	agendaGoalDeps,
@@ -174,7 +173,6 @@ function buildServerAgency(
 		dbPath: string;
 		toolchains: ReturnType<typeof createToolchainRouting> | undefined;
 		steward: ReturnType<typeof assembleCuration>["steward"];
-		world: ReturnType<typeof assembleCuration>["world"];
 		resources: ReturnType<typeof buildResources>;
 		liveBridge: ReturnType<typeof createLiveBridge>;
 		noteDocuments: ReturnType<typeof createNoteDocuments>;
@@ -252,22 +250,8 @@ function buildServerAgency(
 					conversationId,
 					5,
 				),
+			// Curiosity stays disconnected pending performance evaluation. Old receipts still need cancellation.
 			cancelDiscoveryNote: toolchain.webNote.discovery.cancelInTransaction,
-			createCuriosity: (host) =>
-				createServerCuriosity({
-					...core,
-					host,
-					...(ports.world && { world: ports.world }),
-					webNote: toolchain.webNote,
-					memory,
-					continuity,
-					goals: agendaGoalStore,
-					idle: registeredGoals.idle,
-					active: (db) =>
-						ports.dialogue().conversationsWithActiveRunInTransaction(db).size >
-						0,
-					onSpeechStart: liveBridge.onSpeechStart,
-				}),
 			goalResearchNoteInTransaction: registeredGoals.adoptNote,
 			goalWork: registeredGoals.work,
 			agendaGoals: agendaGoalDeps({
@@ -491,7 +475,6 @@ export async function buildServices(
 			continuity,
 			markdown,
 			steward,
-			world,
 			resources,
 			liveBridge,
 			noteDocuments,

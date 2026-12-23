@@ -41,6 +41,28 @@ export const indoors = {
 		night: 1,
 		sunStrength: 0,
 	}),
+	/** For what grows there: the ceilings' lamps right above, and as much light again from the walls and the floor. */
+	grove(light: Atmosphere): Atmosphere {
+		// (By night leaves would be all but black in what is left on: they are given more of it.)
+		const more = 1 + 1.9 * hourOf(light).night;
+		const [r, g, b] = lampsAt(light, "room").map((c) => c * more) as [
+			number,
+			number,
+			number,
+		];
+		return {
+			...light,
+			...still,
+			sun: [0, 1, 0],
+			sunStrength: 0.62,
+			// (A little less green than the lamps: under them leaves would be the brightest thing in there.)
+			sunColour: [r, g * 0.92, b],
+			skyAmbient: [r * 0.6, g * 0.55, b * 0.62],
+			groundAmbient: [r * 0.4, g * 0.36, b * 0.4],
+			// (No haze: it would have the colour of a sky that is not there.)
+			visibility: 1e6,
+		};
+	},
 	/** The ceilings' lamps stand in the sun's place. */
 	figure(light: Atmosphere): Atmosphere {
 		const lamps = lampsAt(light, "house");

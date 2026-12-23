@@ -9,6 +9,7 @@ import {
 	Mesh,
 	NearestFilter,
 	NoBlending,
+	NormalBlending,
 	OrthographicCamera,
 	RGBAFormat,
 	Scene,
@@ -360,6 +361,8 @@ export function createClayPost(): ClayPost {
 			},
 			vertexShader: fullscreenVertex,
 			fragmentShader: compositeFragment,
+			transparent: true,
+			premultipliedAlpha: true,
 			depthTest: false,
 			depthWrite: false,
 			blending: NoBlending,
@@ -446,8 +449,10 @@ export function createClayPost(): ClayPost {
 			renderer.render(blurScene!, postCam!);
 
 			// 4. Composite multi-bounce coloured AO + filmic studio tone into output.
+			// A caller drawing the cockpit first owns the colour buffer.
 			renderer.setRenderTarget(prevTarget);
-			renderer.clear(true, true, false);
+			compositeMat!.blending = prevAutoClear ? NoBlending : NormalBlending;
+			if (prevAutoClear) renderer.clear(true, true, false);
 			renderer.render(compositeScene!, postCam!);
 
 			renderer.autoClear = prevAutoClear;
