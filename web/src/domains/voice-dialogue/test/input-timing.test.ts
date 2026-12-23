@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { createInputLedger } from "../hooks/input-timing";
 
 afterEach(() => vi.restoreAllMocks());

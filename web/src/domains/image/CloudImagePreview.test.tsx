@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { CloudImagePreview } from "./CloudImagePreview";
 
 test("a saved cloud image opens and downloads from the same authenticated content route", () => {

@@ -12,7 +12,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import bundle from "../../../../api/domains/capabilities/bundles/settings-world.bundle.json";
 
 const artifact = bundle.artifacts[0]!;

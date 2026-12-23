@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import type { ShoalPlan } from "../src/parts/shoal/flock";
 import { shoalFish } from "../src/parts/shoal/kinds";
 import { createShoal, FISH_STRIDE } from "../src/parts/shoal/rules";

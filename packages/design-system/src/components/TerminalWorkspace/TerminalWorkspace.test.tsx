@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import type { TerminalOutput } from "./TerminalPane";
 import { TerminalWorkspace } from "./TerminalWorkspace";
 

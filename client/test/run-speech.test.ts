@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { watchRunSpeech } from "../run-speech";
 import type { RunSpeechEvent } from "../../api/domains/voice-dialogue/contracts";
 const base = { runId: "run", sessionId: crypto.randomUUID() };

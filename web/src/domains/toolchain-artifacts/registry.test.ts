@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createLiveScreen } from "./registry";
 
 afterEach(() => vi.useRealTimers());

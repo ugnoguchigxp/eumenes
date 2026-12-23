@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { statusColor, statusLabel, readinessLabels } from "./status";
 import { healthColors, standbyColor } from "./options";
 import type { SpatialState } from "./contracts";

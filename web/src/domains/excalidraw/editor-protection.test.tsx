@@ -1,4 +1,4 @@
-import { test, expect, vi, afterEach } from "vitest";
+import { test, expect, vi, afterEach } from "bun:test";
 import { renderHook, act, waitFor, cleanup } from "@testing-library/react";
 import type { EumenesClient } from "../../../../client";
 import { useDrawingEditor } from "./useDrawingEditor";

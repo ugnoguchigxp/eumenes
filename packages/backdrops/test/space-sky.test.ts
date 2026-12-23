@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Camera, type WebGLRenderer } from "three";
 import type { Vec3 } from "../src/themes/space/camera";
 import { createGrain, planeGeometry } from "../src/themes/space/passes";

@@ -1,5 +1,5 @@
 import { Matrix4, Vector3, type BufferGeometry } from "three";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import { CRUISE } from "../src/themes/submarine/course";
 import { MIDDLE_END, sightKinds } from "../src/themes/submarine/order";
 import type { Dive } from "../src/themes/submarine/dive";

@@ -7,7 +7,7 @@ import {
 	type WebGLProgramParametersWithUniforms,
 	type WebGLRenderer,
 } from "three";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { colonyAt } from "../src/parts/corrosion/colony";
 import { corrosionGlsl, corrosionUniform } from "../src/parts/corrosion/glsl";
 import {

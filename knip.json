@@ -5,7 +5,6 @@
 	"workspaces": {
 		".": {
 			"playwright": false,
-			"vitest": false,
 			"bun": false,
 			"vite": false,
 			"entry": [

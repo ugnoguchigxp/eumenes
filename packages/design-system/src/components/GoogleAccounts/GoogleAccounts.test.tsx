@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "bun:test";
 import { GoogleAccounts } from ".";
 const props = {
 	configured: true,

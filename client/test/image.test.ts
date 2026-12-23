@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { imageClient } from "../image";
 test("image client sends DELETE and rejects invalid IDs before sending", async () => {
 	const call = vi.fn(async () => Response.json({ id: "saved", deleted: true }));

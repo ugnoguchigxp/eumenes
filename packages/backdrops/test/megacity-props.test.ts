@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Box3, type BufferGeometry, type ShaderMaterial } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import {
 	propNames,
 	type Block,

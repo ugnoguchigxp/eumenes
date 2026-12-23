@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import type { Settings } from "../../api/domains/settings/contracts";
 import { contracts, newClient, stubFetch } from "./harness";
 

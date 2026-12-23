@@ -8,7 +8,7 @@ import {
 	Vector3,
 	type BufferGeometry,
 } from "three";
-import { vi } from "vitest";
+import { vi } from "bun:test";
 import { creatures, type CreatureId } from "../src/parts/creatures/kinds";
 import { readCreature, type Rig } from "../src/parts/creatures/load";
 import { bakePoses } from "../src/parts/creatures/poses";

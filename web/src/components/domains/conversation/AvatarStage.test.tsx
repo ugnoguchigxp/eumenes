@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { AvatarStage } from "./AvatarStage";
 import { avatarShaderOptions } from "./avatarShaderRegistry";
 import { defaultAvatarView } from "../../../domains/avatar";

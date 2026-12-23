@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createSpeechClassifier } from "../controller/speech-classifier";
 import type { VadResponse } from "../worklet/vad.worker";
 

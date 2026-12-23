@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi } from "bun:test";
 
 export type FakeWorkletNode = {
 	port: { onmessage: ((event: { data: Float32Array }) => void) | null };

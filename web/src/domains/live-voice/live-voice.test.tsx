@@ -7,7 +7,7 @@ import {
 	fireEvent,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { EumenesClient } from "../../../../client";
@@ -278,7 +278,7 @@ test("waiting PCM is sent in packets within the backend limit", async () => {
 	await waitFor(() => expect(f.methods.liveAudio).toHaveBeenCalledTimes(3));
 	expect(
 		f.methods.liveAudio.mock.calls.slice(1).map((call) => atob(call[2])),
-	).toEqual([frames[0]! + frames[1]!, frames[2]]);
+	).toEqual<unknown>([frames[0]! + frames[1]!, frames[2]]);
 });
 test("a session refused by the provider closes the already granted microphone", async () => {
 	const f = fixture();

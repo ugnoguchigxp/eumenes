@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Kind, STRIDE, type Road } from "../src/parts/megacity/kinds";
 import { createTowers } from "../src/parts/megacity/towers";
 import { createStreet } from "../src/themes/walk/street";

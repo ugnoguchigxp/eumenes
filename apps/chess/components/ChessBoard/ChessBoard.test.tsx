@@ -1,6 +1,6 @@
 import "../../../component-test-env";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { ChessBoard, type ChessBoardProps } from "./ChessBoard";
 
 afterEach(cleanup);

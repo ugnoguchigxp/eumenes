@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import type { SpecialistSession } from "../../../api/domains/dialogue/contracts";
 import { addresseeLabel, addresseeOf } from "./screen-bound-addressee";
 

@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { afterEach, test, expect, vi } from "vitest";
+import { afterEach, test, expect, vi } from "bun:test";
 import { MusicLibraryControls } from "./MusicLibraryControls";
 afterEach(cleanup);
 test("dynamic multiple tags, ordering, favorites and query are submitted together", () => {

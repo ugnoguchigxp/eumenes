@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { VisualAnalysis } from "./VisualAnalysis";
 import type { VisualAnalysisRecord } from "./types";

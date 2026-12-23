@@ -4,7 +4,7 @@ import {
 	Vector3,
 	type WebGLRenderer,
 } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createSunShadows } from "../src/parts/sun-shadows";
 import { defaultTrainChoice } from "../src/themes/train/environment";
 import { trainShadowMap } from "../src/themes/train/shadows";

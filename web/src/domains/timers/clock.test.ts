@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { bindServerClock, displayRemainingSeconds } from "./clock";
 
 const due = "2026-10-09T00:03:00.000Z";

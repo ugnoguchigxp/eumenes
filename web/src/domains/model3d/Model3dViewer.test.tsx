@@ -5,7 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { ApiError } from "../../../../client/transport";
 import { GlbTooLargeError, type Model3dApi } from "./api";
 

@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { EumenesClient } from "../../../client";
 import { canSendChat } from "./chat-send";
 import { useChatAttachments } from "./useChatAttachments";

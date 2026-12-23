@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createClient } from ".";
 afterEach(() => vi.unstubAllGlobals());
 test("messaging enable uses authenticated PUT and does not change the base connection", async () => {

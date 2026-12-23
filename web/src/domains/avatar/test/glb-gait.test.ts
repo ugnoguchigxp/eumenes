@@ -9,7 +9,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { AvatarMotion } from "../../../../../api/domains/delivery/contracts";
 import type { AvatarGait } from "../glb/gait";
 import { createGlbMotion } from "../glb/motion";

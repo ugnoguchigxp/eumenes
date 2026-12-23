@@ -23,7 +23,7 @@
 	],
 	"scripts": {
 		"typecheck": "bun check",
-		"test": "vitest run",
+		"test": "bun test --environment=jsdom --parallel --path-ignore-patterns='browser/**'",
 		"test:browser": "playwright test"
 	},
 	"peerDependencies": {
@@ -40,7 +40,6 @@
 		"jsdom": "29.1.1",
 		"meshoptimizer": "1.3.0",
 		"sharp": "0.35.5",
-		"three": "0.186.1",
-		"vitest": "4.1.12"
+		"three": "0.186.1"
 	}
 }

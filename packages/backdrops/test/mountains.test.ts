@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { MASSIF, erode } from "../src/parts/mountains/erosion";
 import { meet, rangeHeight } from "../src/parts/mountains/height";
 import { mountainKinds, type MountainName } from "../src/parts/mountains/kinds";

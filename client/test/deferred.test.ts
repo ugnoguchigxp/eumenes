@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { deferredClient } from "../deferred";
 
 test("optional methods share their first load and keep the original arguments", async () => {

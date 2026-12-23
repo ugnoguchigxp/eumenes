@@ -1,5 +1,5 @@
 import { renderHook, cleanup, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { requestPlayback } from "@eumenes/design-system";
 import { useMusicAutoplay } from "./use-music-autoplay";
 vi.mock("@eumenes/design-system", () => ({

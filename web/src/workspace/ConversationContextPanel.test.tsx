@@ -8,7 +8,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type {
 	ContextCapture,
 	RunContext,

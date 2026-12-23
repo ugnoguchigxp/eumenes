@@ -2,7 +2,7 @@ import type { BrowserWorkspaceResource } from "@eumenes/artifact-ui/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { ApiError } from "../../../../client/transport";
 import type { AdapterHostContext } from "../toolchain-artifacts/registry";
 

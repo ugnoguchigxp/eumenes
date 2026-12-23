@@ -11,7 +11,7 @@ import {
 	fireEvent,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 const snapshot: Snapshot = {
 	m: {
 		kind: "music",

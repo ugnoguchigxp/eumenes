@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { SkinnedMesh, Vector3, type AnimationClip, type Object3D } from "three";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { parseEmbeddedGlb } from "../../../components/domains/glb-scene";
 import { flightRig, maidInstance } from "../glb/flight-rig";
 import { createFlightStage } from "../glb/flight-stage";

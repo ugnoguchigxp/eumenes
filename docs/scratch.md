@@ -178,7 +178,7 @@ SVG・HTML・実行形式は 415 `scratch_type_unsupported` で断る。
 ```sh
 bun run verify -- --domain scratch
 bun test api/domains/scratch api/application/scratch api/domains/dialogue/test/shared-files.test.ts api/domains/agent-runtime/test/host-tools.test.ts
-bunx vitest run web/src/workspace/ScratchViewer.test.tsx web/src/workspace/ChatImageInput.test.tsx
+bun run test:files web/src/workspace/ScratchViewer.test.tsx web/src/workspace/ChatImageInput.test.tsx
 ```
 
 対象外: 再起動・会話をまたぐ保持、会話エージェント自身の書出し、一時ファイルの画像の画素をサブエージェントへ入れること、PDF の Markdown 化（Docling の既存経路）。

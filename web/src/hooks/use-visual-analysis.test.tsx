@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -74,7 +74,7 @@ it("does not infer on render, and one explicit open creates the default descript
 		});
 	});
 	expect(h.client.analysisCreate).toHaveBeenCalledTimes(1);
-	expect(h.client.analysisCreate.mock.calls[0]).toEqual([
+	expect(h.client.analysisCreate.mock.calls[0]).toEqual<unknown>([
 		"ocr",
 		"source",
 		expect.objectContaining({

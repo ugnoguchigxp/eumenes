@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { renderSafeMarkdown } from "./markdownRenderer";
 
 test("chat markdown keeps formatting while escaping raw HTML and unsafe links", () => {

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { pcm16, resampler } from "./live-pcm";
 test("PCM is little endian and clips to the signed 16-bit range", () => {
 	expect([...pcm16(new Float32Array([-2, -1, 0, 1, 2]))]).toEqual([

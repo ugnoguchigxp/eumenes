@@ -18,7 +18,7 @@ import {
 	Vector2,
 	type WebGLRenderer,
 } from "three";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import {
 	DEFAULT_AVATAR_SHADER_ID,
 	createAvatarShading,

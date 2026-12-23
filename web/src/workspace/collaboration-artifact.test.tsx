@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import bundle from "../../../api/domains/capabilities/bundles/collaboration.bundle.json";
 import { artifactDefinitionV1 } from "../../../api/domains/capabilities/contracts";
 import { createClient } from "../../../client";
@@ -60,7 +60,7 @@ test.each(["interact", "brave"])(
 		fireEvent.click(screen.getByRole("tab", { name: "成果" }));
 		expect(screen.getByText("<script>alert(1)</script>")).toBeTruthy();
 		expect(document.querySelector("script")).toBeNull();
-		expect(client.toolchainArtifactSource.mock.calls[0]).toEqual([
+		expect(client.toolchainArtifactSource.mock.calls[0]).toEqual<unknown>([
 			`artifact:collaboration.${kind}@1`,
 			"collaboration",
 			undefined,

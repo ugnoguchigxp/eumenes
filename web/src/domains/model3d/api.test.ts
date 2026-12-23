@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import type { Transport } from "../../../../client/transport";
 import { GlbTooLargeError, model3dApi } from "./api";
 import { maxGlbBytes } from "./contracts";

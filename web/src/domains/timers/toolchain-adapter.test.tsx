@@ -7,7 +7,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { ApiConnectionError, ApiError } from "../../../../client/transport";
 import { createWebAdapterRegistry } from "../toolchain-artifacts/registry";
 import { ToolchainArtifactHost } from "../toolchain-artifacts/ToolchainArtifactHost";

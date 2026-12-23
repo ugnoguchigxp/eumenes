@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createRandom } from "../src/parts/backdrop-gl";
 import { building } from "../src/parts/buildings/build";
 import { cuts, type District } from "../src/parts/buildings/kinds";

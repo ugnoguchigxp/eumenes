@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import {
 	browserHistoryList,
 	browserSourceData,
@@ -41,9 +41,9 @@ const detail = {
 };
 
 it("reads the history list and the detail with the source", () => {
-	expect(browserHistoryList.parse({ histories: [summary] }).histories).toEqual([
-		summary,
-	]);
+	expect(
+		browserHistoryList.parse({ histories: [summary] }).histories,
+	).toEqual<unknown>([summary]);
 	expect(browserHistoryList.parse({ histories: [] }).histories).toEqual([]);
 	const parsed = browserHistoryResult.parse({ history: detail }).history;
 	expect(parsed.source).toBe(detail.source);
@@ -128,7 +128,7 @@ const sourceBase = {
 it("reads the source's replays and defaults to none when absent", () => {
 	expect(
 		browserSourceData.parse({ ...sourceBase, replays: [replay] }).replays,
-	).toEqual([replay]);
+	).toEqual<unknown>([replay]);
 	expect(
 		browserSourceData.parse({
 			...sourceBase,

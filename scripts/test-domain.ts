@@ -1,13 +1,11 @@
 import { resolve } from "node:path";
 import {
-	groupTests,
 	integrationTestFiles,
 	parseSelection,
+	runTests,
 	selectionPaths,
 	sourceFiles,
-	testCommand,
 	testPattern,
-	type TestRunner,
 } from "./verification-selection";
 
 const root = resolve(import.meta.dir, "..");
@@ -25,17 +23,7 @@ try {
 		);
 		process.exit(3);
 	}
-	const groups = groupTests(tests);
-	for (const runner of Object.keys(groups) as TestRunner[]) {
-		if (!groups[runner].length) continue;
-		const child = Bun.spawn(testCommand(runner, groups[runner]), {
-			cwd: root,
-			stdout: "inherit",
-			stderr: "inherit",
-		});
-		const code = await child.exited;
-		if (code !== 0) process.exit(code);
-	}
+	process.exitCode = await runTests(root, tests);
 } catch (error) {
 	console.error(String(error));
 	process.exitCode = 2;

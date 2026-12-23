@@ -6,7 +6,7 @@ import {
 	Scene,
 	type WebGLRenderer,
 } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { usualBridge, deckOutline } from "../src/themes/space/bridge";
 import { AMBIENT, createFleet } from "../src/themes/space/fleet";
 import { compose, eye } from "../src/themes/space/layout";

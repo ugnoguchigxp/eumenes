@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { Plus } from "lucide-react";
 import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import { useIsMobile } from "../../../src/hooks/useMobile";
 import { ActionButton } from "./ActionButton";
 
@@ -391,7 +391,7 @@ describe("ActionButton Component", () => {
 
 			render(<ActionButton label="Ref Test" icon={Plus} ref={ref} />);
 
-			expect(ref.current).toBe(screen.getByRole("button"));
+			expect(ref.current).toBe<unknown>(screen.getByRole("button"));
 		});
 
 		it("works with null ref", () => {

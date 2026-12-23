@@ -106,12 +106,7 @@ const ANSI = new RegExp(
 export function stepFailures(text: string): string[] {
 	ANSI.lastIndex = 0;
 	const lines = text.replace(ANSI, "").split(/\r?\n/);
-	const matched = lines.filter(
-		(line) =>
-			line.startsWith("(fail) ") ||
-			line.includes("FAIL ") ||
-			line.includes("×"),
-	);
+	const matched = lines.filter((line) => line.startsWith("(fail) "));
 	const chosen = matched.length ? matched : lines.slice(-40);
 	return chosen.slice(0, 50).map((line) => line.slice(0, 300));
 }

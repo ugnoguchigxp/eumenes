@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { Run } from "../../../../../api/domains/dialogue/contracts";
 import { useAutomaticSpeech } from "../hooks/automatic";
 import type { RunSpeechSource } from "../hooks/run-speech-source";

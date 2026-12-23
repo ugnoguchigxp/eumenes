@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { EumenesClient } from "../../../client";
 import { ScratchViewer } from "./ScratchViewer";
 

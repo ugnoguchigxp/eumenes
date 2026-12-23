@@ -1,5 +1,5 @@
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { createRandom } from "../src/parts/backdrop-gl";
 import { rockKinds, type RockName } from "../src/parts/rocks/kinds";
 import { scatter, type Pattern } from "../src/parts/rocks/scatter";

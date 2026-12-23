@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Camera, Scene, type WebGLRenderer } from "three";
 import { compileAhead } from "../src/parts/compile-ahead";
 

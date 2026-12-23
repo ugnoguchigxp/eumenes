@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import type { ReactNode } from "react";
 import type { EumenesClient } from "../../../../client";
 import type { RecognitionRecord } from "../../../../api/domains/object-recognition/contracts";

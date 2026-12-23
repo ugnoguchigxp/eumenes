@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createLand, FOOT, WATER } from "../src/themes/train/land";
 import { setTrainMassif, trainStock } from "../src/themes/train/ranges";
 import { createRoute, landscapes } from "../src/themes/train/route";

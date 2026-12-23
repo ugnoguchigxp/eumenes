@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { StrictMode, type ReactNode } from "react";
 import type { AdapterHostContext } from "../toolchain-artifacts/registry";
 import { changeRoots, queryRoots } from "../../queryKeys";
@@ -122,7 +122,7 @@ test("saved configuration changes refresh the launcher through the existing chan
 		}),
 	);
 	const root = h.cache.getQueryCache().getAll()[0]!.queryKey[0];
-	expect(changeRoots).toContain(root);
+	expect(changeRoots).toContain<unknown>(root);
 	h.client.doclingStatus.mockResolvedValue(status(2, false));
 	await act(async () => {
 		await Promise.all(

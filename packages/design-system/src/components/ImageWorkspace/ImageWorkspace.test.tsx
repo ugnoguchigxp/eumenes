@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ImageWorkspace, type ImageWorkspaceProps } from "./ImageWorkspace";
 afterEach(cleanup);

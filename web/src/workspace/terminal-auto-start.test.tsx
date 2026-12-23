@@ -8,7 +8,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import bundle from "../../../api/domains/capabilities/bundles/terminals-screen.bundle.json";
 import { artifactDefinitionV1 } from "../../../api/domains/capabilities/contracts";
 import { createClient } from "../../../client";

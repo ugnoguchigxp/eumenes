@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi } from "bun:test";
 
 /**
  * Tests drive the microphone with synthetic tones, so the learned model (a Web Worker with

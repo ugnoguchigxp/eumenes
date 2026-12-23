@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createThumbnailQueue } from "./thumbnail-queue";
 const flush = async () => {
 	for (let i = 0; i < 8; i++) await Promise.resolve();

@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LineSegments, Mesh, Points } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { parseLabModel } from "../src/themes/ai-lab/model";
 import { labCamera } from "../src/themes/ai-lab/camera";
 import { createLabView } from "../src/themes/ai-lab/view";

@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createAerial } from "../src/themes/flight";
 import { setIsle, setMassif, stock } from "../src/themes/flight/ground";
 import { isleStock } from "../src/themes/flight/isles";

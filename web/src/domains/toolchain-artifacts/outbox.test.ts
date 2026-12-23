@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createOutbox, OUTBOX_TTL_MS, type OutboxEntry } from "./outbox";
 
 const event = (id: string, extra: object = {}) => ({

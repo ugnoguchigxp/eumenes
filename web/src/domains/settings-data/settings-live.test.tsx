@@ -6,7 +6,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { EumenesClient } from "../../../../client";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";

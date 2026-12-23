@@ -493,15 +493,25 @@ ${different}:
 	expect(testRunPassed([different], result)).toBe(true);
 });
 
-test("a design-system run labels its lines with the project, and the file still counts as passed", () => {
-	const file = "packages/design-system/src/components/Avatar/Avatar.test.tsx";
+test("a package that runs its tests in its own directory names them from there, and they still count as passed", () => {
 	const result = {
 		exitCode: 0,
-		stdout:
-			" ✓  unit  src/components/Avatar/Avatar.test.tsx > Avatar > renders 10ms\n",
-		stderr: "",
+		stdout: "",
+		stderr: `src/components/Avatar/Avatar.test.tsx:
+(pass) Avatar > renders [10.00ms]
+
+test/walk.test.ts:
+(pass) the way goes on
+`,
 	};
-	expect(testRunPassed([file], result)).toBe(true);
+	const avatar = "packages/design-system/src/components/Avatar/Avatar.test.tsx";
+	expect(testRunPassed([avatar], result)).toBe(true);
+	expect(testRunPassed(["packages/backdrops/test/walk.test.ts"], result)).toBe(
+		true,
+	);
+	expect(testRunPassed(["packages/backdrops/test/sky.test.ts"], result)).toBe(
+		false,
+	);
 });
 
 test("an identifier the findings name reaches the test whose path joins the same words", () => {

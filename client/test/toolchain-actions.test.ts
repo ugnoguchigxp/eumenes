@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { ApiError } from "../index";
 import { contracts, newClient, stubFetch } from "./harness";
 
@@ -163,7 +163,7 @@ contracts("toolchain actions client", [
 describe("submitToolchainAction", () => {
 	it("posts the validated event and reports the HTTP status with the view", async () => {
 		const seen = stubFetch(() => Response.json(view, { status: 200 }));
-		expect(await newClient().submitToolchainAction(event)).toEqual({
+		expect(await newClient().submitToolchainAction(event)).toEqual<unknown>({
 			httpStatus: 200,
 			view,
 		});

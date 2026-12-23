@@ -6,7 +6,7 @@ import {
 	Raycaster,
 	Vector3,
 } from "three";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import type { Dive } from "../src/themes/submarine/dive";
 import { floorAt } from "../src/themes/submarine/ground";
 import {
@@ -369,7 +369,7 @@ test("gardens follow one another by the way, each with those who live there", ()
 			const haunts = gardenHaunts(site);
 			expect(haunts.length).toBe(site.gardens.length);
 			haunts.forEach((haunt, i) => {
-				expect(haunt.fish).toBe(fish[site.gardens[i]!.kind]);
+				expect(haunt.fish).toBe<unknown>(fish[site.gardens[i]!.kind]);
 				expect(haunt.at[1]).toBeGreaterThan(
 					floorAt(dive.floor, haunt.at[0], haunt.at[2]) + 1,
 				);

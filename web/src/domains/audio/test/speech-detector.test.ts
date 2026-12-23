@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { SpeechDetector } from "../controller/speech-detector";
 import type { SpeechClassifier } from "../controller/speech-classifier";
 

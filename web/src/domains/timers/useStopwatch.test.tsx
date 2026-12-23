@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { useStopwatch } from "./useStopwatch";
 import { useClockWorkspace, withClockControls } from "./clock-runtime";
 import type { ArtifactRuntime } from "@eumenes/artifact-ui";

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createGlassDropField } from "../src/parts/weather/glass-drops";
 
 test("cruising glass drops race backward under wind and shed wakes", () => {

@@ -13,7 +13,7 @@ import {
 	WebGLRenderer,
 } from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { buildDefaultFootShadow } from "../contracts";
 import { FACE_BLUSH_GLSL, PBR_BLOCK } from "../glsl";
 import {

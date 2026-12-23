@@ -5,7 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { EumenesClient } from "../../../client";
 import { GooglePhotoPicker } from "./GooglePhotoPicker";
@@ -68,7 +68,10 @@ it("imports only an explicitly selected photo, then hands its LARM ID to the com
 			thumbnailUrl: "/api/images/image_imported/content",
 		}),
 	);
-	expect(importGooglePhoto.mock.calls[0]?.slice(1, 3)).toEqual([id, "photo"]);
+	expect(importGooglePhoto.mock.calls[0]?.slice(1, 3)).toEqual<unknown>([
+		id,
+		"photo",
+	]);
 	expect(cancelGooglePhotos).toHaveBeenCalledWith(id);
 	view.unmount();
 	query.clear();

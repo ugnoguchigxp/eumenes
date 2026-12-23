@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { TILE } from "../src/parts/noise";
 import { groundFragment, groundVertex } from "../src/themes/flight/shaders";
 import { waterFragment } from "../src/themes/train/water";
@@ -294,5 +294,5 @@ test("every water of the flight and the train is the one water, and every pictur
 		for (const [, name] of source.matchAll(
 			/uniform sampler2D (uShift\d|uSlope\d|uFroth);/g,
 		))
-			expect(waterUniforms).toContain(name);
+			expect(waterUniforms).toContain<unknown>(name);
 });

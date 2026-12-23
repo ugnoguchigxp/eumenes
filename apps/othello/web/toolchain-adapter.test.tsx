@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { PropsWithChildren } from "react";
 import type { AdapterHostContext } from "../../../web/src/domains/toolchain-artifacts/registry";
 import { othelloWebAdapter } from "./toolchain-adapter";

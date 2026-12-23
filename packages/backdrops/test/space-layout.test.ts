@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { deckOutline, usualBridge } from "../src/themes/space/bridge";
 import {
 	SPACE_FOCAL,

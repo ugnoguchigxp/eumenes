@@ -6,7 +6,7 @@ import {
 	type Snapshot,
 } from "@eumenes/artifact-ui";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 
 afterEach(cleanup);
 const text = (title: string) => ({ view: "text-block", title });

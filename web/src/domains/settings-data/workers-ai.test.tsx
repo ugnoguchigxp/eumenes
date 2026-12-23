@@ -8,7 +8,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 

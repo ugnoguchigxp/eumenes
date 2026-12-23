@@ -121,6 +121,7 @@ bun run cli -- timer list --json
 | `bun run typecheck` | `bun check`による型チェック |
 | `bun run verify -- --domain dialogue` | 静的検査（境界・SystemContext・サイズ・SQL境界・domain表・整形・lint・型）は domain を指定してもリポジトリ全体に実行し、対象domainの違反だけを失敗、範囲外は警告として表示・記録する。試験は対象domainの分 |
 | `bun run test:domain -- conversation` | 指定domainが所有するAPI・Webの試験 |
+| `bun run test:files web/src/domains/browser` | 指定したファイル・フォルダの固定試験。画面の試験に要るDOMの指定も付く |
 | `bun run test:search` | 検索担当・文脈・API結合の固定試験 |
 | `bun run verify:all` | 全体の境界・文書整合・型・単体／API結合試験、DesignSystem、Web build と初期JSのgzipサイズ上限（`bun run bundle:check`。ブラウザE2Eは別実行） |
 | `bunx playwright test tests/browser/excalidraw.spec.ts` | 指定domainのブラウザE2E（例: Excalidraw） |

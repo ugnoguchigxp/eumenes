@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createRandom } from "../src/parts/backdrop-gl";
 import { birdKinds, birdNames, type BirdName } from "../src/parts/birds/kinds";
 import { readBird } from "../src/parts/birds/load";

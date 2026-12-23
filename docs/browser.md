@@ -133,7 +133,7 @@ Braveとの通信（接続・タブの切替など）は書込み transaction �
 ```sh
 bun run toolchain:bundle -- check api/domains/capabilities/bundles/browser.bundle.json
 bun test api/application/browser api/domains/browser/test
-bunx vitest run web/src/domains/browser
+bun run test:files web/src/domains/browser
 bun run verify -- --domain browser --domain capabilities --domain tool-runtime --domain inference
 ```
 

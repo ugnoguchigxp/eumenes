@@ -9,7 +9,7 @@ import {
 import { Document, WebIO } from "@gltf-transform/core";
 import { EXTMeshoptCompression } from "@gltf-transform/extensions";
 import { MeshoptEncoder } from "meshoptimizer";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { disposeObject, parseEmbeddedGlb } from "./glb-scene";
 
 test("disposeObject releases geometries, materials and their textures", () => {

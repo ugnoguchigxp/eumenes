@@ -5,7 +5,7 @@ import {
 	screen,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { ConversationResourcesResponse } from "../../../../api/domains/resources/contracts";
 import { ResourceChips } from "./ResourceChips";
 

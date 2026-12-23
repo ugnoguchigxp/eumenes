@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { notificationSoundOptions } from "../../../../api/domains/settings/contracts";
 import { notificationSoundWav, completionVoiceWav } from "./notification-sound";
 const timerToneWav = () => {

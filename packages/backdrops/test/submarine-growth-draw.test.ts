@@ -11,7 +11,7 @@ import {
 	ShaderMaterial,
 	Vector3,
 } from "three";
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, expect, test, vi } from "bun:test";
 import {
 	FAR,
 	type ModelledShape,

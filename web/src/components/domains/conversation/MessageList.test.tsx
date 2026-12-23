@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { SpeechDelivery } from "../../../../../api/domains/delivery/contracts";
 import { MessageList } from "./MessageList";
 afterEach(cleanup);
@@ -166,7 +166,7 @@ test("what is shown for a hidden input keeps its place between the bubbles", () 
 	const shown = screen.getByText("失敗:notice");
 	const bubbles = container.querySelectorAll("article");
 	expect(bubbles[0]?.nextElementSibling).toBe(shown);
-	expect(shown.nextElementSibling).toBe(bubbles[1]);
+	expect(shown.nextElementSibling).toBe<unknown>(bubbles[1]);
 	expect(screen.queryByText(/task_finished/)).toBeNull();
 });
 test("the agent's thoughts are plain lines placed between the messages by time, not bubbles", () => {
@@ -417,7 +417,7 @@ test("the newest 20 bubbles render first and older bubbles appear 20 at a time",
 	const older = () => screen.getByRole("button", { name: "さらに20件表示" });
 	expect(articles()).toHaveLength(20);
 	expect(articles()[0]?.textContent).toContain("発言25");
-	expect(older().nextElementSibling).toBe(articles()[0]);
+	expect(older().nextElementSibling).toBe<unknown>(articles()[0]);
 	fireEvent.click(older());
 	expect(articles()).toHaveLength(40);
 	expect(articles()[0]?.textContent).toContain("発言5");

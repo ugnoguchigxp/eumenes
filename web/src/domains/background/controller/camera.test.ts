@@ -1,5 +1,5 @@
 import { OrthographicCamera, Vector3, Group } from "three";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { createCameraController } from "./camera";
 import { fitEnvelope } from "./placement";
 import { defaultSpatialOptions } from "../options";
@@ -74,7 +74,8 @@ test("diffusion 0 to 500 never changes the projection in wide or focused views",
 				bounds,
 				true,
 			);
-			if (before) expect(camera.projectionMatrix.elements).toEqual(before);
+			if (before)
+				expect(camera.projectionMatrix.elements).toEqual<unknown>(before);
 			else before = camera.projectionMatrix.elements.slice();
 		}
 	}

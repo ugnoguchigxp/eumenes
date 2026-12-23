@@ -1,6 +1,3 @@
-/// <reference types="vitest/config" />
-/// <reference types="vitest" />
-
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,34 +83,5 @@ export default defineConfig({
 			},
 		},
 		cssCodeSplit: false,
-	},
-	test: {
-		environment: "jsdom",
-		globals: true,
-		setupFiles: ["./setupTests.ts"],
-		projects: [
-			{
-				extends: true,
-				test: {
-					name: "unit",
-					// Math imports KaTeX CSS; transform it through Vite, as the consuming Web app does.
-					server: { deps: { inline: [/@platejs\/math/] } },
-					include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-					environment: "jsdom",
-					globals: true,
-					setupFiles: ["./setupTests.ts"],
-				},
-			},
-		],
-		coverage: {
-			provider: "istanbul",
-			reporter: ["text", "json", "html"],
-			thresholds: {
-				lines: 90,
-				functions: 90,
-				branches: 80,
-				statements: 90,
-			},
-		},
 	},
 });

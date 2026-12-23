@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { vi } from "vitest";
+import { vi } from "bun:test";
 import type { ReactNode } from "react";
 import type { EumenesClient } from "../../../../client";
 import type { ResourceLauncher } from "./present";

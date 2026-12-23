@@ -6,7 +6,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { Modal, ModalFooter } from "@/components/Modal/Modal";
 
 describe("Modal Components", () => {

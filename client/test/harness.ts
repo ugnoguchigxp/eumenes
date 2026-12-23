@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import { ApiError, createClient, type EumenesClient } from "../index";
 
 /** What the stubbed fetch saw. `body` is parsed JSON when the request sent JSON. */

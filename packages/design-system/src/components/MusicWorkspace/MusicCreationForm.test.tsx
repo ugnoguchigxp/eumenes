@@ -5,7 +5,7 @@ import {
 	screen,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { MusicCreationForm } from "./MusicCreationForm";
 import { defaultMusicCreationOptions } from "./music-creation-options";
 afterEach(cleanup);

@@ -11,7 +11,7 @@ import {
 	type Snapshot,
 } from "@eumenes/artifact-ui/contracts";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 
 afterEach(cleanup);
 function initial(): Snapshot {

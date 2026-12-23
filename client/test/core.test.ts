@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 import { dialogueRunClient } from "../dialogue-run";
 import {
 	ApiError,
@@ -92,8 +92,12 @@ describe("standalone dialogue run client", () => {
 		await expect(client.submit({ ...submitInput }, signal)).resolves.toEqual(
 			submitted,
 		);
-		await expect(client.run(submitted.id, signal)).resolves.toEqual(running);
-		await expect(client.cancel(submitted.id)).resolves.toEqual(cancelled);
+		await expect(client.run(submitted.id, signal)).resolves.toEqual<unknown>(
+			running,
+		);
+		await expect(client.cancel(submitted.id)).resolves.toEqual<unknown>(
+			cancelled,
+		);
 		expect(call.mock.calls).toEqual([
 			[
 				"/api/runs",

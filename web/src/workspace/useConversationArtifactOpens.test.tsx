@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { EumenesClient } from "../../../client";
 import { useArtifactWorkspace } from "../domains/artifact";
 import { useToolchainArtifacts } from "../domains/toolchain-artifacts/launcher";

@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 
 afterEach(cleanup);

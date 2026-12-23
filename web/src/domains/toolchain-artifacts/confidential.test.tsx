@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { ApiConnectionError } from "../../../../client/transport";
 import { reviewRows, ruleOf, toWire, type DocumentAccess } from "./documents";

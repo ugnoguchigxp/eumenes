@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Kind, STRIDE } from "../src/parts/buildings/writer";
 import { buildChunk, landOf } from "../src/themes/train/city";
 import {
@@ -254,7 +254,7 @@ test("larch stands on the high ground alone, and every kind planted has its mode
 			for (const tree of trees(land, x, x + 200, 0, 1300)) {
 				kinds.set(tree.species, (kinds.get(tree.species) ?? 0) + 1);
 				if (tree.species === Tree.larch) expect(tree.y).toBeGreaterThan(70);
-				expect(species[modelOf(tree.species, tree.seed)]!.kind).toBe(
+				expect(species[modelOf(tree.species, tree.seed)]!.kind).toBe<unknown>(
 					tree.species,
 				);
 			}

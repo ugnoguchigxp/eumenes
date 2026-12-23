@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import type { Points } from "three";
 import { createParticleModel } from "./particles";
 import { decodeParticles, particleModelIds } from ".";

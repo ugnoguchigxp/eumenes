@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { AgendaActivity } from "./AgendaActivity";
 
 test("the latest silent check is replaced in place, and a full pause supersedes its schedule", () => {

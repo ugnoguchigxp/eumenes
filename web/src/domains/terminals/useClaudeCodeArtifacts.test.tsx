@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import type { EumenesClient } from "../../../../client";
 import { queryRoots } from "../../queryKeys";
 import { useClaudeCodeArtifacts } from "./useClaudeCodeArtifacts";

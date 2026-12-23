@@ -143,7 +143,7 @@ export function runnerFor(path: string): TestRunner | undefined {
 	)
 		return "bun";
 	if (/^web\/src\/.*\.test\.tsx?$/.test(path)) return "web";
-	// An app's screen code runs in the workspace's vitest (jsdom) like the Web's.
+	// An app's screen code runs with a DOM like the Web's.
 	if (/^apps\/[a-z0-9-]+\/(web|components)\/.*\.test\.tsx?$/.test(path))
 		return "web";
 	if (/^client\/.*\.test\.ts$/.test(path)) return "client";
@@ -167,9 +167,14 @@ export function groupTests(files: string[]) {
 	}
 	return groups;
 }
+/** What the screens' tests ask of `bun test`: a DOM, and a global object of its own for each file. */
+const screenTests = [
+	"--environment=jsdom",
+	"--parallel",
+	"--preload",
+	"./web/src/domains/audio/test/speech-classifier.setup.ts",
+];
 export function testCommand(runner: TestRunner, files: string[]) {
-	if (runner === "bun")
-		return [process.execPath, "test", ...files.map((path) => `./${path}`)];
 	if (runner === "design-system" || runner === "backdrops")
 		return [
 			process.execPath,
@@ -177,7 +182,27 @@ export function testCommand(runner: TestRunner, files: string[]) {
 			"--cwd",
 			`packages/${runner}`,
 			"test",
-			...files.map((path) => path.replace(`packages/${runner}/`, "")),
+			...files.map((path) => path.replace(`packages/${runner}/`, "./")),
 		];
-	return [process.execPath, "x", "--no-install", "vitest", "run", ...files];
+	return [
+		process.execPath,
+		"test",
+		...(runner === "bun" ? [] : screenTests),
+		...files.map((path) => `./${path}`),
+	];
+}
+/** Runs each file with its own runner, one runner after another, and stops at the first that fails. */
+export async function runTests(root: string, files: string[]) {
+	const groups = groupTests(files);
+	for (const runner of Object.keys(groups) as TestRunner[]) {
+		if (!groups[runner].length) continue;
+		const child = Bun.spawn(testCommand(runner, groups[runner]), {
+			cwd: root,
+			stdout: "inherit",
+			stderr: "inherit",
+		});
+		const code = await child.exited;
+		if (code !== 0) return code;
+	}
+	return 0;
 }

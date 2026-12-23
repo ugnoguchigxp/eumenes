@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { configuredProjects, testInventory } from "./test-inventory";
+import { testInventory } from "./test-inventory";
 import { verificationRevision } from "./verification-inputs";
 import {
 	createReport,
@@ -153,7 +153,7 @@ describe("verification selection and runner coverage", () => {
 		expect(Object.values(groups).flat().length).toBe(new Set(tests).size);
 		const command = testCommand("design-system", groups["design-system"]);
 		expect(command).toContain("packages/design-system");
-		expect(command.some((arg) => arg.startsWith("src/"))).toBe(true);
+		expect(command.some((arg) => arg.startsWith("./src/"))).toBe(true);
 		expect(() => groupTests(["unknown/new.test.ts"])).toThrow();
 	});
 	test("inventory covers unit DS project and explicit browser exclusions", () => {
@@ -167,14 +167,6 @@ describe("verification selection and runner coverage", () => {
 		expect(runnerFor("scripts/dots-oauth/provider.test.mjs")).toBe("bun");
 		expect(runnerFor("tests/acceptance/nl/driver.test.ts")).toBeUndefined();
 		expect(runnerFor("tests/browser/ocr.spec.ts")).toBeUndefined();
-		expect(
-			configuredProjects(
-				'const config={test:{projects:[{test:{name:"new"}}]}}',
-			),
-		).toEqual(["new"]);
-		expect(() =>
-			configuredProjects("const config={test:{projects:[external]}}"),
-		).toThrow();
 	});
 	test("production plan builds DS before root check/tests and never rebuilds at web build", () => {
 		const report = createReport(root, { all: true, selected: [] });

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { ApiConnectionError, ApiError } from "../../client/transport";
 import { describeConnectionState, describeError } from "./errorMessages";
 

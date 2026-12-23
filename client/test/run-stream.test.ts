@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { watchRun } from "../run-stream";
 import type { RunProgress } from "../../api/domains/dialogue/contracts";
 

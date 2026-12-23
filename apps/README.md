@@ -44,6 +44,5 @@ Eumenes 本体の上で動くアプリ（toolchain＋画面）を、本体とは
 
 ```sh
 bun run verify -- --domain <app>
-bun test ./apps/<app>
-bunx vitest run apps/<app>
+bun run test:files apps/<app>
 ```

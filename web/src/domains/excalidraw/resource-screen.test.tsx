@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { DrawingArtifact } from "./DrawingArtifact";
 import { drawingDefinition } from "./drawing-definition";
 import { drawingScreen } from "./resource-screen";

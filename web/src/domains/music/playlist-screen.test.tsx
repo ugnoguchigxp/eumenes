@@ -1,6 +1,6 @@
 import { cleanup, renderHook } from "@testing-library/react";
 import { requestPlayback } from "@eumenes/design-system";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import {
 	musicPlaylistScreen,
 	useLivePlaylistScreen,

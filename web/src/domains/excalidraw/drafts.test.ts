@@ -1,4 +1,4 @@
-import { test, expect } from "vitest";
+import { test, expect } from "bun:test";
 import { drawingDrafts } from "./drafts";
 test("a failed candidate retains its retry key and also preserves edits made afterwards", () => {
 	const items = new Map<string, string>();

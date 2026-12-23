@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "three";
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, expect, test, vi } from "bun:test";
 import { creatures } from "../src/parts/creatures/kinds";
 import { tryCreature } from "../src/parts/creatures/load";
 import { bakePoses, ROWS } from "../src/parts/creatures/poses";

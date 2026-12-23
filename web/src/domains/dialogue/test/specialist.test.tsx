@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { DialogueClient } from "../../../../../client/dialogue";
 import { useSpecialistCommand, useSpecialistSession, useSubmit } from "..";
 
@@ -35,7 +35,10 @@ test("the session query returns the live session or null", async () => {
 		wrapper: live.wrapper,
 	});
 	await waitFor(() =>
-		expect(hook.result.current.data).toEqual({ id: "s1", revision: 2 }),
+		expect(hook.result.current.data).toEqual<unknown>({
+			id: "s1",
+			revision: 2,
+		}),
 	);
 	expect(live.client.specialistSession).toHaveBeenCalledWith("main");
 	const none = setup(null);

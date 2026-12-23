@@ -1,5 +1,5 @@
 import * as T from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createStudioLighting } from "./studioLighting";
 
 function setup(avatar: boolean) {

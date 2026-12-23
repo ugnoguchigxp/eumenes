@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { MusicPlayer, type MusicPlayerProps } from "./MusicPlayer";
 import { requestPlayback } from "./playbackRequest";
 import { StrictMode, useEffect } from "react";

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "bun:test";
 import { createAerial } from "../src/themes/flight";
 import { createCourse, flying, overSea } from "../src/themes/flight/course";
 import { sunOf } from "../src/themes/flight/sun";

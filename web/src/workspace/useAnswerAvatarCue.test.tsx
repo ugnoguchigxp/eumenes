@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { Message } from "../../../api/domains/conversation/contracts";
 import type { AvatarCue } from "../domains/avatar";
 import { useAnswerAvatarCue, useReplyEmotion } from "./useAnswerAvatarCue";

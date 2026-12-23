@@ -5,7 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 import type { Recipe, Selection } from "./records-presentation";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 

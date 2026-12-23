@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Painter } from "../src/themes/snow-globe/paint";
 import { makeBlocks } from "../src/themes/snow-globe/plan";
 import { particles } from "../src/themes/snow-globe/particles";

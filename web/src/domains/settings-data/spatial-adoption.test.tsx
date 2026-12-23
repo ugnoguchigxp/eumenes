@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { settingsFixture } from "../settings/sections/fixture";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";
 beforeEach(() => vi.stubGlobal("matchMedia", () => ({ matches: false })));
@@ -64,7 +64,7 @@ test.each([
 			screen.getByRole("button", { name: "設定の変更をすべて保存" }),
 		);
 		await screen.findAllByText("変更を適用しました");
-		expect(backend.saved().general.background).toBe(kind);
+		expect(backend.saved().general.background).toBe<unknown>(kind);
 		expect(screen.getByText("アバターの背景色")).toBeTruthy();
 	},
 );

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Kind, STRIDE, walledKinds } from "../src/parts/buildings/writer";
 import { buildChunk } from "../src/themes/train/city";
 import { DECK, EYE } from "../src/themes/train/parts";

@@ -1,5 +1,5 @@
 import { Matrix4, Ray, Vector3 } from "three";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import type { Dive } from "../src/themes/submarine/dive";
 import { floorAt } from "../src/themes/submarine/ground";
 import { growGarden } from "../src/themes/submarine/growth/garden-grow";

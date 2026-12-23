@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { ApiError, ApiConnectionError } from "../../../../client/transport";
 import {
 	createActionDispatcher,
@@ -87,7 +87,7 @@ test("a settled start is recorded before sending, fixes its times once, and leav
 	const { dispatcher, outbox } = setup({ submitToolchainAction: submit });
 	const outcome = await dispatcher.send(draft);
 	expect(during).toBe(1);
-	expect(outcome).toEqual({ kind: "accepted", result });
+	expect(outcome).toEqual<unknown>({ kind: "accepted", result });
 	expect(outbox.list()).toEqual([]);
 	const sent = submit.mock.calls[0]![0] as unknown as Record<string, unknown>;
 	expect(sent).toMatchObject({
@@ -235,7 +235,7 @@ test("an unknown outcome is reconciled a few times with growing gaps, never peri
 	await dispatcher.send(draft);
 	for (let i = 0; i < RECONCILE_DELAYS_MS.length; i++) {
 		const timer = timers.at(-1)!;
-		expect(timer.ms).toBe(RECONCILE_DELAYS_MS[i]);
+		expect(timer.ms).toBe<unknown>(RECONCILE_DELAYS_MS[i]);
 		timer.run();
 		await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(i + 1));
 		await Promise.resolve();

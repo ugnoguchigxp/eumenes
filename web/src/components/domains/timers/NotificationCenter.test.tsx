@@ -6,7 +6,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { TimerNotificationDto } from "../../../../../api/domains/timers/contracts";
 import { NotificationCenter } from "./NotificationCenter";
 

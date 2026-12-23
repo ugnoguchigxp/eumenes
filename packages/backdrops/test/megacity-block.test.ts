@@ -1,5 +1,5 @@
 import { DataUtils } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { buildBlock } from "../src/parts/megacity/block";
 import {
 	BLOCK,

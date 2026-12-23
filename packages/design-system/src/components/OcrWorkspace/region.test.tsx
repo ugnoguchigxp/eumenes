@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { ocrLinesInRegion } from "./region";
 import { OcrPanel } from "./OcrPanel";
 import { OcrPreview } from "./OcrPreview";

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { ApiConnectionError, ApiError } from "../../../../../client/transport";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import {

@@ -9,7 +9,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createClient, type EumenesClient } from "../../../../client";
 import type { computeJobView } from "../../../../client/compute";
 import { ApiError } from "../../../../client/transport";

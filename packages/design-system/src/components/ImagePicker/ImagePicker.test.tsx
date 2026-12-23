@@ -5,7 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { ImagePicker, type ImagePickerUploadResult } from "./ImagePicker";
 afterEach(cleanup);
 const images = [

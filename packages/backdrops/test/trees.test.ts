@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { grow, type Habit } from "../src/parts/trees/grow";
 import type { Species } from "../src/parts/trees/kinds";
 import type { Surface } from "../src/parts/trees/mesh";

@@ -1,4 +1,4 @@
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, expect, test, vi } from "bun:test";
 import { createCourse } from "../src/themes/flight/course";
 import { smallDunes } from "../src/parts/dunes/kinds";
 import { ROCK_CELL, acrossOf } from "../src/parts/dunes/outcrops";

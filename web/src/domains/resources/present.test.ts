@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { presentOnScreen } from "./present";
 import { recordingLauncher } from "./test-support";
 

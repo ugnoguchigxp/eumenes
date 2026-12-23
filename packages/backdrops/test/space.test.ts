@@ -1,5 +1,5 @@
 import { tone } from "../src/parts/colour";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import {
 	DEBRIS_COUNT,
 	DEBRIS_FAR,

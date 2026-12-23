@@ -20,6 +20,7 @@ import {
 	groupTests,
 	testCommand,
 	testPattern,
+	type TestRunner,
 } from "../../../scripts/verification-selection";
 import { domains } from "../../../scripts/domains";
 import type { VerificationReport } from "../../../scripts/verification-run";
@@ -171,37 +172,6 @@ async function snapshot(
 	writeFileSync(join(copy, ".git/refs/heads/main"), head + "\n");
 }
 
-function command(runner: keyof ReturnType<typeof groupTests>, files: string[]) {
-	if (node && (runner === "web" || runner === "client"))
-		return [
-			node,
-			"node_modules/vitest/vitest.mjs",
-			"run",
-			"--configLoader",
-			"runner",
-			"--no-cache",
-			"--reporter=verbose",
-			...files,
-		];
-	// The package's own script bundles its Vite config into node_modules, which the check may not write.
-	if (node && runner === "design-system")
-		return [
-			node,
-			"packages/design-system/node_modules/vitest/vitest.mjs",
-			"run",
-			"--root",
-			"packages/design-system",
-			"--project",
-			"unit",
-			"--configLoader",
-			"runner",
-			"--no-cache",
-			"--reporter=verbose",
-			...files.map((path) => path.replace(/^packages\/design-system\//, "")),
-		];
-	return testCommand(runner, files);
-}
-
 export function testRunPassed(
 	files: readonly string[],
 	result: Awaited<ReturnType<typeof runGoalCheck>>,
@@ -209,22 +179,15 @@ export function testRunPassed(
 	if (result.exitCode !== 0 || files.length === 0) return false;
 	const lines = Bun.stripANSI(result.stdout + "\n" + result.stderr).split("\n");
 	const passed = new Set<string>();
-	let bunFile: string | undefined;
+	let current: string | undefined;
 	for (const line of lines) {
-		const bunHeader = /^(.+\.(?:test|spec)\.[cm]?[jt]sx?):$/u.exec(line);
-		if (bunHeader) bunFile = bunHeader[1];
-		else if (bunFile && line.startsWith("(pass) ")) passed.add(bunFile);
-		const vitest =
-			/^\s*✓ +(?:[^\s/]+ {2})?(.+?\.(?:test|spec)\.[cm]?[jt]sx?)(?: > | \([1-9]\d* tests?\))/u.exec(
-				line,
-			);
-		if (vitest?.[1]) passed.add(vitest[1]);
+		const header = /^(.+\.(?:test|spec)\.[cm]?[jt]sx?):$/u.exec(line);
+		if (header) current = header[1];
+		else if (current && line.startsWith("(pass) ")) passed.add(current);
 	}
-	return files.every(
-		(file) =>
-			passed.has(file) ||
-			(file.startsWith("packages/design-system/") &&
-				passed.has(file.slice("packages/design-system/".length))),
+	// These two packages run their tests in their own directory, and name them from there.
+	return files.every((file) =>
+		passed.has(file.replace(/^packages\/(?:design-system|backdrops)\//u, "")),
 	);
 }
 
@@ -277,10 +240,7 @@ export async function runCheckoutTests(
 		groupTests(criterion.testFiles),
 	)) {
 		if (!tests.length) continue;
-		const [executable, ...args] = command(
-			runner as keyof ReturnType<typeof groupTests>,
-			tests,
-		);
+		const [executable, ...args] = testCommand(runner as TestRunner, tests);
 		const result = await runGoalCheck(
 			root,
 			{ ref: runner, command: executable!, args, cwd: root },

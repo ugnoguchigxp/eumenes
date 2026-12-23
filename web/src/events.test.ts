@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { eventsClient } from "../../client/events";
 import { ApiError } from "../../client/transport";
 test("a synchronous remount shares the existing stream and final unsubscribe releases it", async () => {

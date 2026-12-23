@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { lampOf, moonOf, opened, sunOf } from "../src/themes/flight/sun";
 import { plainAir, type Rgb, type Vec3 } from "../src/parts/sky/air";
 import { skyGlsl } from "../src/parts/sky/dome";

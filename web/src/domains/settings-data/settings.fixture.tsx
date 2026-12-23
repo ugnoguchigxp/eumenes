@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import { vi } from "vitest";
+import { vi } from "bun:test";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import {
 	asrLanguages,

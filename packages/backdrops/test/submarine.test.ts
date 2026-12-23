@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import { CRUISE } from "../src/themes/submarine/course";
 import { AFLOAT, STEP } from "../src/themes/submarine/dive";
 import { floorAt } from "../src/themes/submarine/ground";

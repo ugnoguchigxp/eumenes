@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { WorkResultPanel } from "./WorkResultPanel";
 test("a rejected answer stays editable and a successful answer clears it", async () => {
 	const user = userEvent.setup(),

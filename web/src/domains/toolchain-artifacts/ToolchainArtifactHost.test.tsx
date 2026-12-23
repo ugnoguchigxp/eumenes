@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { artifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { createClient } from "../../../../client";
 import { ApiConnectionError, ApiError } from "../../../../client/transport";

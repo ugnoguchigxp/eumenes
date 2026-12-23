@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { useCacheAutosave } from "./use-cache-autosave";
 import type { MarkdownDraft } from "./types";
 

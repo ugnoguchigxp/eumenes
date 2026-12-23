@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { AUTOMATIC_INPUT_MS, createInputSession } from "../hooks/input-session";
 
 test("short accepted input stays automatic; late input remains a draft even after another utterance", () => {

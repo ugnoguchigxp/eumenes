@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 import type {
 	Run,
 	Submit,
@@ -138,7 +138,7 @@ test("resending after a lost acknowledgement reuses the accepted run; a later se
 	expect(h.accepted.size).toBe(1);
 	const originalId = [...h.accepted.keys()][0];
 	const retried = await h.send("こんにちは");
-	expect(retried.id).toBe(originalId);
+	expect(retried.id).toBe<unknown>(originalId);
 	expect(h.accepted.size).toBe(1);
 	const next = await h.send("こんにちは");
 	expect(next.id).not.toBe(originalId);
@@ -166,7 +166,7 @@ test("a lost acknowledgement for the same host-issued focus keeps the initial re
 		});
 	await expect(send(1)).rejects.toThrow("api_connection_failed");
 	const retried = await send(2);
-	expect(retried.id).toBe([...h.accepted.keys()][0]);
+	expect(retried.id).toBe<unknown>([...h.accepted.keys()][0]);
 	expect(h.accepted.size).toBe(1);
 	expect(h.submitted).toHaveLength(2);
 	expect(h.submitted[1]).toEqual(h.submitted[0]);
@@ -193,7 +193,7 @@ test("a lost receipt for the same automatically captured image keeps its request
 		});
 	await expect(send(1)).rejects.toThrow("api_connection_failed");
 	const retried = await send(2);
-	expect(retried.id).toBe([...h.accepted.keys()][0]);
+	expect(retried.id).toBe<unknown>([...h.accepted.keys()][0]);
 	expect(h.accepted.size).toBe(1);
 });
 test("editing a message after an uncertain send starts a different request", async () => {

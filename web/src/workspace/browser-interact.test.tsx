@@ -1,4 +1,4 @@
-import { expect, test, afterEach, vi } from "vitest";
+import { expect, test, afterEach, vi } from "bun:test";
 import {
 	fireEvent,
 	render,

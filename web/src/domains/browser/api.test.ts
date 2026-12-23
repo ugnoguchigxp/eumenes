@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import type { EumenesClient } from "../../../../client";
 import { ApiError } from "../../../../client/transport";
 import { browserApiFor } from "./api";
@@ -43,7 +43,7 @@ it("reads the history list from /api/browser/histories", async () => {
 		identity: "http://127.0.0.1:3001",
 	} as EumenesClient).histories();
 	expect(urlOf(fetchMock)).toBe("http://127.0.0.1:3001/api/browser/histories");
-	expect(list).toEqual([summary]);
+	expect(list).toEqual<unknown>([summary]);
 });
 
 it("reads one history with its source by an escaped id", async () => {

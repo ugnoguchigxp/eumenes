@@ -8,7 +8,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { ApiConnectionError } from "../../../client/transport";
 import type { VoiceDialogueClient } from "../../../client/voice-dialogue";
 import { createAudioStore, type CreateAudio } from "../domains/audio";

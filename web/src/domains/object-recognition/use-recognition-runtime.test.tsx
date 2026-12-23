@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import type { ReactNode } from "react";
 import type { EumenesClient } from "../../../../client";
 import type { RecognitionRecord } from "../../../../api/domains/object-recognition/contracts";
@@ -441,7 +441,7 @@ test("会話に追加 puts the saved attachment with its detections into the cha
 		});
 		expect(client.recognitionAttach).toHaveBeenCalledWith(record.id, event.id);
 		const queued = useRecognitionChatInbox.getState().take();
-		expect(queued.map((q) => q.attachment)).toEqual([attachment]);
+		expect(queued.map((q) => q.attachment)).toEqual<unknown>([attachment]);
 		expect(queued[0]!.file.type).toBe("image/png");
 	} finally {
 		hook.unmount();

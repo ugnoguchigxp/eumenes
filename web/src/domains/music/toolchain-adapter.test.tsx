@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createWebAdapterRegistry } from "../toolchain-artifacts/registry";
 import { ToolchainArtifactHost } from "../toolchain-artifacts/ToolchainArtifactHost";
 import { musicScreenWebAdapter } from "./toolchain-adapter";

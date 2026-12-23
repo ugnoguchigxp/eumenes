@@ -2,7 +2,7 @@ import { inputClientFixture } from "./input-client.fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import { ApiError } from "../../../../../client";
 import {
@@ -476,7 +476,7 @@ for (const status of ["responding", "ready"] as const)
 			endings[1]?.();
 		});
 		await waitFor(() => expect(starts).toHaveLength(3));
-		expect(hook.result.current.avatarCue).toEqual({
+		expect(hook.result.current.avatarCue).toEqual<unknown>({
 			...newCue,
 			speaking: false,
 		});

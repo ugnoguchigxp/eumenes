@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { compileArtifact } from "@eumenes/artifact-ui";
 import bundle from "../../../../api/domains/capabilities/bundles/docling-desk.bundle.json" with { type: "json" };
 

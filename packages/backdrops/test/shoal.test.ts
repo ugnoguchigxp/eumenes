@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { STEPS } from "../src/parts/creatures/poses";
 import type { ShoalPlan } from "../src/parts/shoal/flock";
 import { finned, looks } from "../src/parts/shoal/kinds";

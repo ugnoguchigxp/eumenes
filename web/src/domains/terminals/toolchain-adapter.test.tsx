@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { ApiError, createClient } from "../../../../client";
 import type { AdapterHostContext } from "../toolchain-artifacts/registry";
 import { terminalsWebAdapter } from "./toolchain-adapter";

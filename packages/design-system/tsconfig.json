@@ -28,13 +28,8 @@
 			"@components/*": ["./src/components/*"],
 			"@lib/*": ["./src/utils/*"]
 		},
-		"types": [
-			"vitest/globals",
-			"@testing-library/jest-dom",
-			"node",
-			"vite/client"
-		]
+		"types": ["node", "vite/client"]
 	},
-	"include": ["src"],
+	"include": ["src", "test-types.d.ts"],
 	"exclude": ["node_modules", "dist", "vite.config.ts", ".storybook"]
 }

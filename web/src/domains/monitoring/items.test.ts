@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import type { MonitoringSnapshot } from "../../../../api/domains/monitoring/contracts";
 import { monitoringItems } from "./items";
 import { STALE_AFTER_MS } from "./freshness";

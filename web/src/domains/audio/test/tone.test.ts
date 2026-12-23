@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { timerTonePcm, timerToneWav } from "../tone";
 
 test("timer tone is a 0.6s 24kHz PCM16 wav with faded ends", () => {

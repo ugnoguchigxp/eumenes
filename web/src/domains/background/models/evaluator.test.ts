@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { evaluateParticle, type AnimationInput } from "./evaluator";
 import { particleModelIds } from "./catalog";
 import { healthColors, standbyColor } from "../options";
@@ -46,7 +46,7 @@ test.each(particleModelIds)(
 								(hex & 255) / 255,
 							]);
 						}
-						expect(sample.size).toBe(data[i * 8 + 6]);
+						expect(sample.size).toBe<unknown>(data[i * 8 + 6]);
 						expect(sample.uplift).toBeGreaterThanOrEqual(0);
 						expect(sample.uplift).toBeLessThanOrEqual(0.1);
 						expect(sample.intensity).toBeLessThanOrEqual(
@@ -136,7 +136,7 @@ test("status hues remain distinct at every time and load, with waiting white and
 				for (let i = 0; i < data.length / 8; i += 31)
 					expect(
 						evaluateParticle(data, i, time, { ...state, utilization }).color,
-					).toEqual(expected);
+					).toEqual<unknown>(expected);
 	}
 });
 test("actual GLSL leaves 40/60 percent unchanged and uses six/four seed deciles", () => {

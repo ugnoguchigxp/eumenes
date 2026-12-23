@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 import { useArtifactWorkspace } from "../domains/artifact";
 import { useOpenPlaylist } from "./open-artifacts";
 afterEach(cleanup);

@@ -10,7 +10,7 @@ import {
 	cleanup,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, test, expect, vi } from "vitest";
+import { afterEach, test, expect, vi } from "bun:test";
 afterEach(cleanup);
 test("drawing controls compose with another registered view; actions stay bound to the source and runtime URL", async () => {
 	const snapshot: Snapshot = {

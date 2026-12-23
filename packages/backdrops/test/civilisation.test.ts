@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { SPACE_FOCAL, type SpaceCamera } from "../src/themes/space/camera";
 import { MIDDLE, compose, eye, shown } from "../src/themes/space/layout";
 import {

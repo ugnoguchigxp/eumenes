@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { Subtitle } from "./Subtitle";
 
 test("renders text with style and size data attributes", () => {

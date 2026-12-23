@@ -6,7 +6,7 @@ import {
 	SRGBColorSpace,
 	Vector3,
 } from "three";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { craftKinds, type CraftKind } from "../src/parts/craft/kinds";
 import { SWARM_INNER, buildCraft } from "../src/parts/craft/three";
 import { SWARM_STAR } from "../src/themes/space/layout";

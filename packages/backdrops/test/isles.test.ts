@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, test } from "bun:test";
 import { createCourse } from "../src/themes/flight/course";
 import { TILE } from "../src/parts/noise";
 import {

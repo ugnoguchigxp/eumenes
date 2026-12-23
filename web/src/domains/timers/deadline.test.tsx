@@ -1,6 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { msUntilNextDeadline } from "./deadline";
 import { useTimerArtifacts } from "./useTimerArtifacts";
 

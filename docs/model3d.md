@@ -48,7 +48,7 @@ snapshot の `images` は、依頼した会話の添付画像（origin `attached
 bun run toolchain:bundle -- check api/domains/capabilities/bundles/model3d.bundle.json
 bun run verify -- --domain model3d
 bun test api/domains/larm/test/mesh-library.test.ts api/application/media/model3d-adapter.test.ts
-bunx vitest run web/src/domains/model3d
+bun run test:files web/src/domains/model3d
 ```
 
 固定試験は LARM のスタブで行う。実 LARM での生成・表示・削除と、会話からの受入は別に記録する。

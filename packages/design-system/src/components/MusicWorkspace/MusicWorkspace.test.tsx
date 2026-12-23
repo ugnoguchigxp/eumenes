@@ -5,7 +5,7 @@ import {
 	screen,
 	within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import { MusicWorkspace } from "./MusicWorkspace";
 import type { PlaylistTrack } from "../MusicPlayer";
 

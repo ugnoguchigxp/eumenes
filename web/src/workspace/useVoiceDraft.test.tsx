@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { useVoiceDraft } from "./useVoiceDraft";
 import type { useVoiceDialogue } from "../domains/voice-dialogue";
 import type { ChatDraft } from "./chat-send";

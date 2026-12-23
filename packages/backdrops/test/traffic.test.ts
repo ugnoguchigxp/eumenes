@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { SPACE_FOCAL, type SpaceCamera } from "../src/themes/space/camera";
 import {
 	MIDDLE,
@@ -129,7 +129,7 @@ test("what is built, and from which number, does not depend on the shape of the 
 				.filter(({ motion }) => motion === "lane")
 				.map(({ kind, design }) => ({ kind, design }));
 		});
-		for (const list of lanes) expect(list).toEqual(lanes[0]);
+		for (const list of lanes) expect(list).toEqual<unknown>(lanes[0]);
 	}
 	expect(several).toBeGreaterThan(100);
 });
@@ -367,7 +367,7 @@ test("successive encounters with the same object have different bearings, height
 			if (!plan.landmark || plan.distance > 40) continue;
 			visits++;
 			const now = at(5)!;
-			expect(now).toEqual(at(5));
+			expect(now).toEqual<unknown>(at(5));
 			const { x, y, span } = spot(now.main!);
 			xs.add(Math.abs(x));
 			ys.add(y);

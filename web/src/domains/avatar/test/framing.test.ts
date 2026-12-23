@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import {
 	GLB_CHEST_UP_ZOOM,
 	GLB_ZOOM_MAX,

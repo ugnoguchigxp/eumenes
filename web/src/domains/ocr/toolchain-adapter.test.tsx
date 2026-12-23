@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { AdapterHostContext } from "../toolchain-artifacts/registry";
 import { ocrSource } from "./source";
 import { OCR_ADAPTER_REF, ocrWebAdapter } from "./toolchain-adapter";

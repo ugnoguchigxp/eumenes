@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "bun:test";
 import type { Settings } from "../../../api/domains/settings/contracts";
 import { useConversationModel } from "../domains/settings";
 import { ReasoningSelect } from "./ReasoningSelect";

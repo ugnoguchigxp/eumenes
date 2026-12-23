@@ -1,5 +1,5 @@
 import { tokenizeJsonLines } from "@eumenes/artifact-ui";
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 
 const kinds = (line: ReturnType<typeof tokenizeJsonLines>[number]) =>
 	line.filter((t) => t.type !== "space").map((t) => [t.type, t.text]);

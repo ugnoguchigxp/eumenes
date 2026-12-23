@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { compileArtifact } from "./compiler";
 test("work menu/result compose with an existing activity view and reject wrong source kinds", () => {
 	const definition = JSON.stringify({

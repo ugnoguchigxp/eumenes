@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { drawingRatio } from "../src/parts/pixels";
 
 afterEach(() => vi.unstubAllGlobals());

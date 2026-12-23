@@ -10,7 +10,7 @@ import {
 	Vector3,
 	VectorKeyframeTrack,
 } from "three";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { creatureIds, creatures } from "../src/parts/creatures/kinds";
 import { readCreature } from "../src/parts/creatures/load";
 import { bakePoses, ROWS, STEPS } from "../src/parts/creatures/poses";

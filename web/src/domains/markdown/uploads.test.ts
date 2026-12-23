@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test, vi } from "bun:test";
 import { markdownUploads } from "./uploads";
 import type { EumenesClient } from "../../../../client";
 function fixture(conversationId: string | undefined = "main") {

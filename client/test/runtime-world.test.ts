@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { contracts, newClient, stubFetch } from "./harness";
 
 const t0 = "2026-10-10T00:00:00.000Z";

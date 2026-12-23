@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { ArtifactDefinitionV1 } from "../../../../api/domains/capabilities/contracts";
 import { notificationSoundOptions } from "../../../../api/domains/settings/contracts";
 import { createSettingsBackend, newCache, Screens } from "./settings.fixture";

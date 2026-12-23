@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ArtifactEvent } from "@eumenes/artifact-ui/contracts";
 import type { PropsWithChildren } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { ApiError } from "../../../../client/transport";
 import type {
 	Model3dAsset,

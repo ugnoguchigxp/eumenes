@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "bun:test";
 import type { EumenesClient } from "../../../../client";
 import { ProjectWorkspace } from "./workspace";
 

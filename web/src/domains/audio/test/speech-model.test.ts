@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-web";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { createSpeechModel, SPEECH_WINDOW } from "../controller/speech-model";
 
 const model = readFileSync(

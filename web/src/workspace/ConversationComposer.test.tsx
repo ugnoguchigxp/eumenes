@@ -5,7 +5,7 @@ import {
 	render,
 	screen,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { SpecialistSession } from "../../../api/domains/dialogue/contracts";
 import { createAudioStore } from "../domains/audio";
 import { ConversationComposer } from "./ConversationComposer";
@@ -325,7 +325,7 @@ test("the badge beside the memory keeper follows the conversation addressee duri
 	expect(screen.getByText("担当 通常")).toBeTruthy();
 	view.rerender(composer(brave));
 	const badge = screen.getByText("担当 Collaboration");
-	expect(badge).toBe(
+	expect(badge).toBe<unknown>(
 		screen.getByText("メモリー整理").parentElement?.nextElementSibling,
 	);
 	expect(badge.getAttribute("title")).toBe("Braveの共同作業");

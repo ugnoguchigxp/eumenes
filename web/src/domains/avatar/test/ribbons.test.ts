@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { deliveryEmotionSchema } from "../../../../../api/domains/delivery/contracts";
 import {
 	RIBBON_LENGTH,

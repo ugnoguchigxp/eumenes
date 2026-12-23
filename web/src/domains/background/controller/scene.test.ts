@@ -1,5 +1,5 @@
 import { Group } from "three";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { createSpatialScene } from "./scene";
 import type { SpatialItem, SpatialModel } from "../contracts";
 

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import type { RunProgress } from "../../../../../api/domains/dialogue/contracts";
 import type { DialogueClient } from "../../../../../client/dialogue";
 import { ApiError } from "../../../../../client/transport";

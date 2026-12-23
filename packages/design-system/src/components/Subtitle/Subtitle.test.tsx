@@ -1,5 +1,5 @@
 import { render, screen, cleanup } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test } from "bun:test";
 import { Subtitle, SubtitlePreview } from ".";
 afterEach(cleanup);
 

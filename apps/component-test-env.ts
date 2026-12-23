@@ -1,8 +1,8 @@
-import { expect } from "vitest";
+import { expect } from "bun:test";
 
 /**
- * The test environment the apps' component tests need under the workspace's vitest (the design-system package's
- * setup is not loaded there): the subset of jest-dom assertions they use, and a ResizeObserver jsdom lacks.
+ * The test environment the apps' component tests need beside the Web's (the design-system package's setup is
+ * not loaded there): the subset of jest-dom assertions they use, and a ResizeObserver jsdom lacks.
  */
 if (typeof globalThis.ResizeObserver === "undefined")
 	globalThis.ResizeObserver = class {
@@ -11,11 +11,13 @@ if (typeof globalThis.ResizeObserver === "undefined")
 		disconnect() {}
 	};
 type Received = Element | null | undefined;
+const element = (received: unknown) => received as Received;
 const describe = (el: Received) =>
 	el ? `<${el.tagName.toLowerCase()}>` : String(el);
 
 expect.extend({
-	toBeInTheDocument(received: Received) {
+	toBeInTheDocument(actual) {
+		const received = element(actual);
 		const pass = !!received && received.ownerDocument.contains(received);
 		return {
 			pass,
@@ -23,8 +25,8 @@ expect.extend({
 				`expected ${describe(received)} ${pass ? "not " : ""}to be in the document`,
 		};
 	},
-	toHaveTextContent(received: Received, expected: string | RegExp) {
-		const text = (received?.textContent ?? "").replace(/\s+/g, " ");
+	toHaveTextContent(actual, expected: string | RegExp) {
+		const text = (element(actual)?.textContent ?? "").replace(/\s+/g, " ");
 		const pass =
 			typeof expected === "string"
 				? text.includes(expected)
@@ -35,16 +37,18 @@ expect.extend({
 				`expected "${text}" ${pass ? "not " : ""}to contain ${String(expected)}`,
 		};
 	},
-	toHaveAttribute(received: Received, name: string, value?: string) {
-		const actual = received?.getAttribute(name) ?? null;
-		const pass = value === undefined ? actual !== null : actual === value;
+	toHaveAttribute(actual, name: string, value?: string) {
+		const received = element(actual);
+		const found = received?.getAttribute(name) ?? null;
+		const pass = value === undefined ? found !== null : found === value;
 		return {
 			pass,
 			message: () =>
-				`expected ${describe(received)} ${pass ? "not " : ""}to have ${name}${value === undefined ? "" : `="${value}"`} (got ${actual})`,
+				`expected ${describe(received)} ${pass ? "not " : ""}to have ${name}${value === undefined ? "" : `="${value}"`} (got ${found})`,
 		};
 	},
-	toBeDisabled(received: Received) {
+	toBeDisabled(actual) {
+		const received = element(actual);
 		const pass =
 			!!received && (received as HTMLButtonElement).disabled === true;
 		return {
@@ -53,7 +57,8 @@ expect.extend({
 				`expected ${describe(received)} ${pass ? "not " : ""}to be disabled`,
 		};
 	},
-	toBeChecked(received: Received) {
+	toBeChecked(actual) {
+		const received = element(actual);
 		const pass =
 			!!received &&
 			((received as HTMLInputElement).checked === true ||
@@ -66,12 +71,14 @@ expect.extend({
 	},
 });
 
-declare module "vitest" {
-	interface Assertion<T> {
-		toBeInTheDocument(): T;
-		toHaveTextContent(expected: string | RegExp): T;
-		toHaveAttribute(name: string, value?: string): T;
-		toBeDisabled(): T;
-		toBeChecked(): T;
+declare module "bun:test" {
+	// The name and its parameter must match Bun's own declaration to be merged with it.
+	// eslint-disable-next-line @typescript-eslint/no-unused-vars
+	interface Matchers<T> {
+		toBeInTheDocument(): void;
+		toHaveTextContent(expected: string | RegExp): void;
+		toHaveAttribute(name: string, value?: string): void;
+		toBeDisabled(): void;
+		toBeChecked(): void;
 	}
 }

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "bun:test";
 import type { EumenesClient } from "../../../client";
 import { ApiError } from "../../../client/transport";
 import { imageUploadMessage, settleImageImport } from "./upload-image";

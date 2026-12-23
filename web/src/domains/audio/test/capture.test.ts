@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { createAudioController, VoiceDetectorError } from "..";
 import { createSpeechClassifier } from "../controller/speech-classifier";
 import { post, stubWorkletNode, workletModule } from "./worklet-fake";

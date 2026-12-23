@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 import type { RunSpeechEvent } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { OutputController } from "../../audio";

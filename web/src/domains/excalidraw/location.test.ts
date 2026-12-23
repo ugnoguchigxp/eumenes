@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { drawingLocation } from "./location";
 test("old links retain main; new links carry an encoded conversation and optional revision", () => {
 	const referenceId = crypto.randomUUID();

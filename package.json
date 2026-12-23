@@ -29,6 +29,7 @@
 		"fixed-input-size": "bun scripts/fixed-input-size.ts",
 		"docs:domains": "bun scripts/domain-docs.ts",
 		"test:domain": "bun scripts/test-domain.ts",
+		"test:files": "bun scripts/test-files.ts",
 		"test:inventory": "bun scripts/test-inventory.ts",
 		"verify:metrics": "bun scripts/verification-metrics.ts",
 		"test:search": "bun test api/domains/dialogue/test/toolchain-tools.test.ts api/domains/agent-runtime/test/context.test.ts",
@@ -108,8 +109,7 @@
 		"meshoptimizer": "1.3.0",
 		"s11tnext-cli": "0.1.2",
 		"typescript": "7.0.2",
-		"vite": "8.4.4",
-		"vitest": "4.1.12"
+		"vite": "8.4.4"
 	},
 	"overrides": {
 		"@modelcontextprotocol/sdk": "1.32.2",
@@ -127,7 +127,6 @@
 		"fast-uri": "3.1.9",
 		"ip-address": "10.7.7",
 		"qs": "6.17.2",
-		"semver": "7.8.6",
-		"@babel/core>semver": "6.3.2"
+		"semver": "7.8.6"
 	}
 }

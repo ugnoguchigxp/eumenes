@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "bun:test";
 import { createSceneryClock } from "../src/parts/climate/clock";
 import { atmosphere, inputsOf } from "../src/parts/climate/atmosphere";
 import { defaultSceneryChoice } from "../src/parts/climate/choice";

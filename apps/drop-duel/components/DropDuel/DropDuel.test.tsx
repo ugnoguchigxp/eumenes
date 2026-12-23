@@ -1,6 +1,6 @@
 import "../../../component-test-env";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "bun:test";
 import { choosePlacement, LEVELS, readyChain } from "./decision";
 import { DropDuel } from "./DropDuel";
 import { TitleAnimation } from "./TitleAnimation";

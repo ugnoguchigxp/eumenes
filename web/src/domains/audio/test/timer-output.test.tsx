@@ -5,7 +5,7 @@ import {
 	renderHook,
 	waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "bun:test";
 import { useTimerTone } from "../useTimerTone";
 
 const fake = vi.hoisted(() => ({
