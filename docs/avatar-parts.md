@@ -1,12 +1,12 @@
 # 背景テーマの部品
 
-会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
 
-場所は `web/src/domains/avatar/` です。
+場所は `packages/backdrops/src/parts/` です。この文書のファイル名は、断りがなければここから数えます。パッケージの構成と、外から読める入口は[パッケージの説明](../packages/backdrops/README.md)にあります。
 
 ## 決まり
 
-- 部品はテーマを知らない。テーマは他のテーマを知らない。`test/parts-boundary.test.ts` が import を読んで確かめる。
+- 部品はテーマを知らない。テーマは他のテーマを知らない。`packages/backdrops/test/parts-boundary.test.ts` が import を読んで確かめる。
 - 1つの部品は「数値の表（`kinds.ts`）→ 形の計算 → 描画の入口（`three.ts`）」に分かれる。形の計算は three.js も画面も使わないので、固定試験や Web Worker、three.js を使わないテーマ（飛行）からも呼べる。
 - 単位はメートル、+y が上。
 - 乱数は使う側が渡す。同じ番号からは同じ形ができる。
@@ -31,8 +31,9 @@
 | 道 | `paths/lay.ts` の `layPath(...)`、`paths/three.ts` の `createScenePaths(...)` | 道筋、舗装の種類、道ばたの地面の色 | [道](#道) |
 | 砂丘 | `dunes/three.ts` の `createSceneDunes(renderer)`、`dunes/index.ts` の GLSL | 見る場所 | [砂丘](#砂丘) |
 | 魚群 | `shoal/three.ts` の `createSceneShoals(...)` | 群れの並び、見る場所、水中の光、いちばん多いときの数 | [魚群](#魚群) |
-| 海の生き物 | `creatures/load.ts` の `tryCreature(id)`、`creatures/poses.ts` の `createPoses(...)`、`creatures/glsl.ts` | 生き物の名前（`creatures/kinds.ts`） | [海の生き物](#海の生き物) |
+| 海の生き物 | `creatures/load.ts` の `tryCreature(id, make)`、`creatures/poses.ts` の `createPoses(...)`、`creatures/glsl.ts` | 生き物の名前（`creatures/kinds.ts`） | [海の生き物](#海の生き物) |
 | 鳥 | `birds/three.ts` の `createSceneBirds(...)`、three.js を使わないテーマは `birds/passing.ts` と `birds/poses.ts` | 来かた（`Passage`）、土地ごとの種類と下にある物の高さ（`Haunt`）、目の場所と動き（`Watcher`） | [鳥](#鳥) |
+| 巨大都市の通り | `megacity/three.ts` の `createSceneMegacity(...)`、`megacity/load.ts` の `loadProps()` | 道（`Road`：場所・向き・勾配・地区）、空（`SceneSky`） | [巨大都市の通り](#巨大都市の通り) |
 | 宇宙船と施設 | `craft/three.ts` の `buildCraft(kind, design)` | 種類と番号 | [宇宙船と施設](#宇宙船と施設) |
 | 錆と付着 | `corrosion/three.ts` の `createCorrosion(...)`・`createBarnacles(...)`、`corrosion/glsl.ts` の `corrosionGlsl(...)` | 機能の入切と量 | [錆と付着](#錆と付着) |
 | 影 | `sun-shadows.ts` の `createSunShadows(renderer, uniforms, map)` | 影の地図の大きさ | 影を落とすものを入れる `casters` |
@@ -301,16 +302,15 @@ Blender で作った動物・サンゴ・海綿・クジラの骨50点（`creatu
 
 | | |
 | --- | --- |
-| `tryCreature(id)` | 1つを読んで検査し、近い形・遠い形・絵・骨を返す。読めなければ警告を1回出して `undefined` |
+| `tryCreature(id, make)` | 1つを読んで検査し、近い形・遠い形・絵・骨を `make` に渡して、その結果を返す。読めない時と `make` が失敗した時は、読んだ物を捨て、警告を1回出して `undefined` |
 | `createPoses(rig, motions, builds)` | 骨の動きを小さな絵に書き写す。`builds` は体の太さや、ひれの長さの違い |
 | `poseGlsl` | 頂点シェーダーに入れる。`poseAt(動き, 体格, 位相)` がその瞬間の行列を返す |
 | `bumpGlsl` | 断片シェーダーに入れる。凹凸の絵で法線を曲げる |
 
 ```ts
-const creature = await tryCreature("dolphin");
-if (creature?.rig) {
-	const poses = createPoses(creature.rig, ["swim"]);
-	const material = new ShaderMaterial({
+const material = await tryCreature("dolphin", (creature) => {
+	const poses = createPoses(creature.rig!, ["swim"]);
+	return new ShaderMaterial({
 		uniforms: { ...poses.uniforms, uSkin: { value: creature.colours } },
 		vertexShader: /* glsl */ `
 ${poseGlsl}
@@ -322,7 +322,7 @@ void main() {
 }`,
 		fragmentShader, // 色は uSkin から読み、光はテーマが当てる
 	});
-}
+});
 ```
 
 - 長さは1で、頭が +x、背が +y です。海底に立つものは足元が y = 0 です。
@@ -374,6 +374,27 @@ birds.update(
 - 1種類を1回の描画で描きます。骨の姿勢は毎コマ計算して小さな絵に書き、頂点シェーダー（`birds/glsl.ts` の `birdPose`）が引きます。同時に48羽までです。
 - ファイルを読めないときは鳥なしで続けます。
 - 使っているテーマの値は `walk/birds.ts`・`train/birds.ts`・`flight/birds.ts` にあります。
+
+## 巨大都市の通り
+
+道なりに歩きながら作り続ける、高い建物に挟まれた通りです。**いまは夜市まで作り込んであり、どのテーマからもまだ使っていません。** ほかの地区（大通り・裏通り・岸壁）は並びだけがあります。設計と確認の記録は[設計書](../spec/avatar-walk-cyberpunk-2026-12-23.md)にあります。
+
+```ts
+const city = createSceneMegacity(renderer, heaven, await loadProps(), road);
+scene.add(city.group);
+// 毎コマ
+city.keep(here, [x, z], whole); // 道のりと目の場所。whole なら周りを一度に作る
+city.light(light, clock, camera.position, forward);
+weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(here) });
+```
+
+- `road`（`megacity/kinds.ts` の `Road`）は使う側が作ります。散歩の道筋は `themes/walk/street.ts` の `createStreet(seed, only?)` で、`only` を渡すと1つの地区だけが続きます。
+- 街は 24 m ごとの街区で、`keep` は1コマに1街区まで作ります。前 190 m は細かい形、480 m までは外形、その先 1,300 m までは塔です。同じ番号からは同じ街になり、戻っても変わりません。
+- 看板・貼り紙・路面の文字は、読めない記号（`marks.ts`）です。車窓の駅名標と同じ画から組みます。
+- 灯りは光源として置かず、左右の壁の光り方を道沿いの絵2枚（`strip.ts`）に書き、壁・床・濡れた床の映り込みがそこから引きます。看板が増えても画素の負荷は増えません。
+- 濡れ・雪・灯り・影は `Atmosphere` の値だけで決まります。晴れの日の床は乾いていて、映り込みはありません。
+- 繰り返す小物8点（室外機・突き出した部屋・街灯・自動販売機・屋台・ごみ箱・配管の束・ケーブル）は Blender で作った `megacity/assets/*.glb` です。1点 40,000 バイトまでで、`test/megacity-props.test.ts` が守ります。作り直すスクリプトは `packages/backdrops/scripts/megacity/` にあります。
+- 描く場所の原点を移したときは `rebase(x, z)`、道を替えるときは `along(road)`、終わりは `dispose()` です。`loadProps()` の形も一緒に消えます。
 
 ## 宇宙船と施設
 
@@ -473,28 +494,28 @@ barnacles.update(); // 量・機能・喫水線・物体の位置を変えたあ
 ### 見本で試す
 
 ```sh
-bun tests/browser/avatar-corrosion-page.ts
+bun packages/backdrops/browser/corrosion-page.ts
 ```
 
 `verification-reports/avatar-corrosion.html` に1つのファイルで書き出します。サーバーは要りません。機能の入切、値、プリセット、見る場所を画面で選べます。
 
 ## 見本
 
-`tests/browser/avatar-parts.fixture.ts` は、部品を地面に1つずつ置いて描くページです。サーバーは要りません。
+`packages/backdrops/browser/parts.fixture.ts` は、部品を地面に1つずつ置いて描くページです。サーバーは要りません。
 
 ```sh
-bunx playwright test tests/browser/avatar-parts.spec.ts
+bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 ```
 
-岩4種類の形と置き方、同じ街区を0°・30°・90°に建てた絵、夜の郊外とオフィス街、土の道のある春と秋の草原、舗装4種類の道（晴れ・雨・雪）と車道、砂丘、魚5種類と泳ぐ群れ、宇宙船と施設9種類を `verification-reports/images/avatar-parts/` に出します。種類や置き方を変えて見るときは、`avatar-parts.spec.ts` の中で `showRocks`・`showTown`・`showMeadow`・`showDunes`・`showShoals`・`showCraft` に渡す値を変えます。
+岩4種類の形と置き方、同じ街区を0°・30°・90°に建てた絵、夜の郊外とオフィス街、土の道のある春と秋の草原、舗装4種類の道（晴れ・雨・雪）と車道、砂丘、魚5種類と泳ぐ群れ、宇宙船と施設9種類を `verification-reports/images/avatar-parts/` に出します。種類や置き方を変えて見るときは、`parts.spec.ts` の中で `showRocks`・`showTown`・`showMeadow`・`showDunes`・`showShoals`・`showCraft` に渡す値を変えます。
 
 ## 検証
 
-`bunx vitest run` に次のファイルを渡します（場所は `web/src/domains/avatar/test/`）。
+`bun run --cwd packages/backdrops test` に次のファイルを渡します（場所は `packages/backdrops/test/`）。
 
 | ファイル | 確かめること |
 | --- | --- |
-| `parts-boundary.test.ts` | 部品とテーマの境界、three.js を使うファイル、形の計算が乱数と時刻に頼らないこと |
+| `parts-boundary.test.ts` | 部品とテーマの境界、パッケージの外を読まないこと、公開した入口があること、three.js を使うファイル、形の計算が乱数と時刻に頼らないこと |
 | `rocks.test.ts` | 穴・裏返りがない、同じ番号で同じ形、底が地面より下、`topAt` と描いた面の一致 |
 | `buildings.test.ts` | 敷地が重ならない、建物が自分の敷地に収まる、回した街が元の街と同じ形 |
 | `grass.test.ts` | 草の高さと枯れ方、月ごとの花、日ごとの変化に飛びがないこと |
@@ -502,6 +523,9 @@ bunx playwright test tests/browser/avatar-parts.spec.ts
 | `dunes.test.ts` | 砂丘の形、つなぎ目、計算側の高さ |
 | `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、個体ごとのモデルと細かさの振り分け、尾の波の向き |
 | `creatures.test.ts` | 海の生き物のモデルが上限に収まること、動きの間も形が崩れないこと、骨の絵が three.js の骨と同じ位置になること、合わないファイルを断ること |
+| `megacity-street.test.ts`・`megacity-block.test.ts` | 道の曲がりと勾配、建物が道へ食い込まないこと、すき間、歩く線の空き、街区の境をまたぐ屋根と光、渡り廊下の数、同じ番号から同じ街 |
+| `megacity-props.test.ts` | 小物8点の大きさ・容量・粗い形、置いた数と後始末 |
+| `browser/megacity.spec.ts`（`cd packages/backdrops && bunx playwright test browser/megacity.spec.ts`） | 小雨・昼・夜・雪の夜市が描けて GPU の誤りがないこと、歩いても捨てても残り物がないこと、原点を移しても同じ絵になること |
 | `birds.test.ts` | 鳥のファイルの大きさと羽ばたき、近づきすぎないこと、画面の外から入って跳ばないこと、下の物を越えること、夜と雨、土地ごとの種類 |
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |
