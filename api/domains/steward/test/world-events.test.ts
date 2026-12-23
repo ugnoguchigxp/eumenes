@@ -1,8 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { instructions as worldInstructions } from "../service/prompts/curate-world";
 import { curateWorldSchema } from "../service/schemas";
 import { setupSteward, type StewardHarness } from "./steward.fixture";
 import { createFakeWorld, type FakeWorld } from "./world.fake";
+import type { StewardWorldCuration } from "../service/types";
 import { JOB_DEADLINE_MS } from "../contracts";
 
 const harnesses: StewardHarness[] = [];
@@ -11,17 +12,19 @@ afterEach(async () => {
 });
 async function setup(localWorldRoute?: () => string | null) {
 	let fake!: FakeWorld;
+	let curation!: StewardWorldCuration;
 	const h = await setupSteward({
 		goals: true,
 		...(localWorldRoute ? { localWorldRoute } : {}),
 		async world({ store, conversation, kick }) {
 			const made = await createFakeWorld(store, conversation, kick);
 			fake = made.fake;
+			curation = made.world.curation;
 			return made.world;
 		},
 	});
 	harnesses.push(h);
-	return { h, fake };
+	return { h, fake, curation };
 }
 const claim = {
 	op: "assert",
@@ -42,6 +45,19 @@ const answerWith = (claims: unknown[]) => ({
 });
 const worldUnits = (h: StewardHarness) =>
 	h.units().filter((u) => u.step === "curate-world");
+
+test("a full kick reads World events only for the pending conversations, while a single kick checks again", async () => {
+	const { h, fake, curation } = await setup();
+	await h.exchange("待機", "了解", { conversationId: "other" });
+	const recent = await h.exchange("新着", "確認", { conversationId: "recent" });
+	await fake.receive(recent.inputMessageId);
+	const reads = spyOn(curation, "pendingEventsInTransaction");
+	await h.kick();
+	expect(reads.mock.calls.map((args) => args[3])).toEqual(["recent"]);
+	await h.kick("other");
+	expect(reads.mock.calls.map((args) => args[3])).toEqual(["recent", "other"]);
+	reads.mockRestore();
+});
 
 test("a burst of events in a conversation that is still active cannot hide another World backlog", async () => {
 	const { h, fake } = await setup(() => "local-route");

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import {
 	agencyRecords,
@@ -138,6 +138,10 @@ test("a review follows its saved report and preview, and one user answer reserve
 			),
 		);
 		expect(read()?.view.name).toBe("色見本");
+		const catalog = spyOn(deps.state!, "catalogInTransaction");
+		expect(developmentOperations(deps, c)[0]?.project).toBe("色見本");
+		expect(catalog).toHaveBeenCalledTimes(1);
+		catalog.mockRestore();
 		revision = "v2";
 		expect(read()).toBeNull();
 		revision = "v1";
@@ -357,8 +361,11 @@ test("resuming repository supervision uses the new message once and keeps old pe
 				sources: [...captured.sources],
 			}),
 		);
+		const catalog = spyOn(deps.state!, "catalogInTransaction");
 		expect(developmentOperations(deps, c)[0]?.work).toContain("終端の確認待ち");
 		expect(developmentOperations(deps, { ...c, id: "other" })).toEqual([]);
+		expect(catalog).not.toHaveBeenCalled();
+		catalog.mockRestore();
 		let count = 0;
 		const resume = () =>
 			controlDevelopment({

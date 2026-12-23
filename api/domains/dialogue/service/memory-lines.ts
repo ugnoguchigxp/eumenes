@@ -6,6 +6,7 @@ import {
 	reviewCitationRefs,
 	type MemoryInputBudget,
 	type ProfileItem,
+	type ReferenceInput,
 	type ReviewSelection,
 	type ReviewSelectionInput,
 	type WindowSnapshot,
@@ -168,8 +169,8 @@ export function profileLinesInTransaction(
 }
 
 /**
- * A published item may be withdrawn while a reply is using its window. Validate the whole profile together,
- * and check each item only when a source or a revision has changed.
+ * Revalidate published versions in the same transaction that builds the prompt.
+ * A missing version need not turn a single batch into one read per profile item.
  */
 export function currentProfileItems(
 	deps: DialogueDeps,
@@ -178,18 +179,35 @@ export function currentProfileItems(
 	items: readonly ProfileItem[],
 ): readonly ProfileItem[] {
 	if (!items.length || !deps.memory) return items;
-	const current = (list: readonly ProfileItem[]) => {
-		const refs = deps.memory!.referenceInputs.captureInTransaction(tx, {
+	const { referenceInputs } = deps.memory;
+	const capture = (list: readonly ProfileItem[]) =>
+		referenceInputs.captureInTransaction(tx, {
 			itemIds: list.map((item) => item.id),
 			itemRevisions: Object.fromEntries(
 				list.map((item) => [item.id, item.revision]),
 			),
 		});
-		return (
-			refs.complete &&
-			deps.agency?.isCurrentInputInTransaction?.(tx, refs, conversationId) !==
-				false
-		);
-	};
-	return current(items) ? items : items.filter((item) => current([item]));
+	const current = (refs: ReferenceInput) =>
+		refs.complete &&
+		deps.agency?.isCurrentInputInTransaction?.(tx, refs, conversationId) !==
+			false;
+	const individually = (entry: ProfileItem) => current(capture([entry]));
+	// A revision map cannot express different versions of the same item.
+	if (new Set(items.map((item) => item.id)).size !== items.length)
+		return items.filter(individually);
+	const batch = capture(items);
+	if (current(batch)) return items;
+	if (batch.complete) return items.filter(individually);
+
+	// Only a version that passed memory's status, time and revision checks
+	// has a state stamp. Never treat a bare ID or a message as one.
+	const present = new Set<string>();
+	for (const ref of batch.sources) {
+		const target = referenceInputs.targetOf(ref);
+		if (target?.kind === "state") present.add(target.id);
+	}
+	const remaining = items.filter((item) => present.has(item.id));
+	// Obtain complete provenance for the reduced set before host validation.
+	if (!remaining.length || current(capture(remaining))) return remaining;
+	return remaining.filter(individually);
 }

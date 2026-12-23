@@ -501,12 +501,17 @@ export function createKick(
 	}
 
 	/** What one conversation needs: its new events and explicit requests, and its World events. */
-	function kickConversation(db: Database, conversationId: string) {
+	function kickConversation(
+		db: Database,
+		conversationId: string,
+		worldPending = true,
+	) {
 		try {
 			const env: StepEnv = { db, deps, conversationId };
 			if (deps.memory.readyInTransaction(db)) {
 				kickReflect(env);
-				if (!deps.localWorldRoute?.(conversationId)) worldUnit(env, false);
+				if (worldPending && !deps.localWorldRoute?.(conversationId))
+					worldUnit(env, false);
 			}
 		} catch (error) {
 			log.warn("steward.kick_failed", { reason: "kick_failed" }, error);
@@ -548,12 +553,14 @@ export function createKick(
 		// The receipt notification is not durable. Each pending conversation remains discoverable after restart.
 		const worldConversations =
 			world?.curation.pendingConversationsInTransaction(db, world.scope) ?? [];
+		// The pending list and the events share this transaction. A single-conversation kick has no such list.
+		const pendingWorld = new Set(worldConversations);
 		const ids = new Set([
 			...conversationsWithWork(db),
 			...deps.continuity.events.conversationsWithUncuratedInTransaction(db),
-			...worldConversations,
+			...pendingWorld,
 		]);
-		for (const id of ids) kickConversation(db, id);
+		for (const id of ids) kickConversation(db, id, pendingWorld.has(id));
 		kickLocal(db, worldConversations, pendingReview);
 		// What the library holds excluded that no request names (a restored database) is closed too.
 		closure.kick(db, { orphans: true });

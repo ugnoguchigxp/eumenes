@@ -496,3 +496,62 @@ test("the window's sources are captured once, and only a window with something s
 		items,
 	);
 });
+
+test("one missing profile version does not force a separate read for every other item", () => {
+	const items = Array.from({ length: 92 }, (_, i) =>
+		item("m" + i, "preference", "項目" + i),
+	);
+	const captures: string[][] = [];
+	const checks: string[][] = [];
+	const deps = {
+		memory: {
+			referenceInputs: {
+				captureInTransaction(
+					_db: unknown,
+					{
+						itemIds,
+						itemRevisions,
+					}: { itemIds: string[]; itemRevisions: Record<string, number> },
+				) {
+					captures.push(itemIds);
+					const valid = itemIds.filter(
+						(id) => itemRevisions[id] === (id === "m3" ? 2 : 1),
+					);
+					return {
+						complete: valid.length === itemIds.length,
+						sources: valid.flatMap((id) => ["state/" + id, "message/m3"]),
+					};
+				},
+				targetOf(ref: string) {
+					const [kind, id] = ref.split("/");
+					return { kind, id };
+				},
+			},
+		},
+		agency: {
+			isCurrentInputInTransaction(
+				_db: unknown,
+				refs: { sources: string[]; complete: boolean },
+			) {
+				checks.push(refs.sources);
+				return refs.complete;
+			},
+		},
+	} as unknown as Parameters<typeof currentProfileItems>[0];
+	const expected = items.filter((i) => i.id !== "m3");
+	expect(currentProfileItems(deps, {} as never, "c1", items)).toEqual(expected);
+	expect(captures.map((ids) => ids.length)).toEqual([92, 91]);
+	expect(checks).toHaveLength(1);
+	expect(checks[0]).not.toContain("state/m3");
+	// The survivor set must still pass the agency check, including all the source references.
+	deps.agency!.isCurrentInputInTransaction = (_db, refs) =>
+		!refs.sources.includes("state/m7");
+	expect(currentProfileItems(deps, {} as never, "c1", items)).toEqual(
+		expected.filter((i) => i.id !== "m7"),
+	);
+	// A duplicate ID cannot use the newer entry's revision to admit the older one.
+	const newer = { ...items[3]!, revision: 2 };
+	expect(
+		currentProfileItems(deps, {} as never, "c1", [items[3]!, newer]),
+	).toEqual([newer]);
+});

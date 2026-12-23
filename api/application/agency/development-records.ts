@@ -173,10 +173,7 @@ export function developmentContext(deps: AgencyHostDeps, c: AgendaScope) {
 
 export function developmentOperations(deps: AgencyHostDeps, c: AgendaScope) {
 	return deps.store.readSnapshot((db) => {
-		const assignees = worksAssignees(deps, db).map(({ id, title }) => ({
-			id,
-			title,
-		}));
+		let assignees: { id: string; title: string }[] | undefined;
 		const views = new Map<string, ReturnType<typeof preview>>();
 		return developmentRecords(db, c.id)
 			.flatMap((row) => {
@@ -197,6 +194,10 @@ export function developmentOperations(deps: AgencyHostDeps, c: AgendaScope) {
 				if (!views.has(key)) views.set(key, preview(deps, row));
 				const view = views.get(key);
 				if (!view) return [];
+				assignees ??= worksAssignees(deps, db).map(({ id, title }) => ({
+					id,
+					title,
+				}));
 				const review =
 					row.review?.deliveredBy &&
 					(row.review.state === "pending" || row.review.state === "held")
