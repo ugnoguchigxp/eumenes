@@ -146,12 +146,13 @@ export function arcadeFront(
 				board.mean,
 				0.8,
 			);
-			for (const end of [-1, 1])
+			// (A post between two rooms is one of the first.)
+			for (const end of bay.col ? [1] : [-1, 1])
 				draft.box(
-					at + end * (reach + 0.1),
+					at + end * (reach + 0.2),
 					out(0.1),
 					y,
-					[0.2, high + 1, 0.3],
+					[0.4, high + 1, 0.3],
 					Kind.metal,
 					inks.concrete,
 				);
@@ -176,15 +177,7 @@ function blades(
 			sign: Sign.head,
 			flag: board.flag,
 		});
-		for (const end of [-0.35, 0.35])
-			draft.box(
-				s,
-				out(1.2 + end),
-				3.94,
-				[0.03, 0.2, 0.03],
-				Kind.metal,
-				inks.dark,
-			);
+		draft.box(s, out(1.2), 3.94, [0.05, 0.2, 0.05], Kind.metal, inks.dark);
 		draft.glow(side, s - 0.6, s + 0.6, 3.1, 3.9, board.mean, 0.7);
 	}
 }

@@ -131,6 +131,7 @@ test("the other districts are drawn by night and by day, their lamps bright in a
 }) => {
 	test.setTimeout(120_000);
 	const complaints = await show(page);
+	const grounds: Record<string, number> = {};
 	for (const only of [
 		"avenue",
 		"backstreet",
@@ -157,6 +158,19 @@ test("the other districts are drawn by night and by day, their lamps bright in a
 			const picture = pixels(shown.url);
 			writeFileSync(evidencePath(`megacity/${only}-${name}.png`), picture);
 			const light = await lightOf(picture);
+			if (only === "arcade" || only === "station") {
+				// The ground before one, on which no snow falls there.
+				const ground = await lightOf(
+					await sharp(picture)
+						.extract({ left: 320, top: 520, width: 640, height: 200 })
+						.toBuffer(),
+				);
+				grounds[`${only} ${name}`] = ground.mean;
+				if (name === "snow")
+					expect(
+						Math.abs(ground.mean - grounds[`${only} drizzle`]!),
+					).toBeLessThan(0.04);
+			}
 			if (name === "day") expect(light.mean).toBeGreaterThan(0.24);
 			if (name !== "night") continue;
 			if (only === "arcade" || only === "station") {

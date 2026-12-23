@@ -116,6 +116,10 @@ float indoorsAt(float s, float h) {
 	vec2 under = step(0.5, roofs) * step(vec2(h), roofs);
 	return mix(under.x, under.y, s - 0.5 - i);
 }
+/** The place just before a face: a hall's own front stands where it begins, and looks out. */
+float before(float s, vec3 face) {
+	return s + 0.6 * dot(face.xz, wayAt(s));
+}
 /** How far beyond the eye, whatever the lap. */
 float aheadOf(float s) {
 	float d = s - uHere;

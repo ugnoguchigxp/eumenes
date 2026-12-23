@@ -489,12 +489,14 @@ void main() {
 	float ragged = 2.2 * (fbm2(vPath * 0.8) - 0.5) + 0.7 * (noise2(vPath * 3.7) - 0.5);
 	float trodden = 1.0 - smoothstep(broad * 0.5, broad * 1.2, abs(u + 0.2) + ragged);
 	if (road) trodden = 1.0 - smoothstep(0.2, 0.42, rutAt(inward) + 0.05 * ragged);
-	float lies = water ? 0.0 : (1.0 - roofed) * uCover;
-	light = min(light, vec3(mix(9.0, 1.12, uCover)));
-	float snow = lies * (1.0 - 0.85 * trodden) * smoothstep(0.05, 0.3, uCover - 0.25 * noise2(vPath * 1.7));
+	// (None comes into a hall.)
+	float cover = uCover * (1.0 - indoors);
+	float lies = water ? 0.0 : (1.0 - roofed) * cover;
+	light = min(light, vec3(mix(9.0, 1.12, cover)));
+	float snow = lies * (1.0 - 0.85 * trodden) * smoothstep(0.05, 0.3, cover - 0.25 * noise2(vPath * 1.7));
 	vec3 base = mix(ground.colour, vec3(0.3, 0.3, 0.32), lies * 2.4 * trodden * (1.0 - trodden));
 	base = mix(base, vec3(0.74, 0.755, 0.79) * (0.88 + 0.16 * noise2(vPath * 6.0)), snow);
-	float film = mix(max(ground.wet, water ? 1.0 : uCover * trodden * 0.7), 0.0, snow);
+	float film = mix(max(ground.wet, water ? 1.0 : cover * trodden * 0.7), 0.0, snow);
 
 	vec3 colour = base * light * mix(1.0, 0.36, film);
 	// The ground's own slope, then the roughness of its face.

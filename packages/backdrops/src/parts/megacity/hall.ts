@@ -167,7 +167,11 @@ export function portal(
 	part(-0.5, centre, lintel - 0.12, [0.16, 0.12, mouth - 4.8], Kind.lamp, tube);
 	// Outside a large advertisement; within, over the way out, one as high as there is room for.
 	const board = gateTone(seed, b);
-	const across = Math.min(into > 0 ? mouth - 0.6 : wide - 4, 10);
+	// (A station's roof comes down slanted at its side.)
+	const across = Math.min(
+		into > 0 ? mouth - 0.6 : wide - 4,
+		into < 0 && district === "station" ? 8 : 10,
+	);
 	const [x, low, tall] =
 		into > 0
 			? [-0.9, lintel + 0.7, across * 0.42]

@@ -425,6 +425,7 @@ const weather = createWeather(renderer, glass, look, townFinish);
 - 丸屋根・塔・街灯・煙突・軒・日よけは、箱か筒に輪郭を与えて作ります。輪郭は `moulds.ts` の表（高さと張り出しの組、最大12片）です。遠くでは片を2つずつまとめるので、平らな蓋の前には片を1対そろえます。そろえないと、遠くで円錐に見えます（`test/steamtown.test.ts` が確かめます）。
 - 窓・石積み・手すり・歯車・時計・蔦は、絵を使わず画素ごとの式で描きます（`house-glsl.ts`・`works-glsl.ts`・`wall-glsl.ts`）。1階の柱間が何かは、`house.ts` が1つの数に詰めて渡します（`BAY_KINDS`・`PER_BAY`・`TIMBER`）。
 - 坂では、1階の扉と店の足元だけを柱間ごとに路面へ合わせ、上の階は水平のままです。壁は地面の下へ `FOOTING`（0.6 m）伸びています。
+- 家の壁・軒・屋根は `house.ts`、家に付く物と店先の物は `front.ts`、通りに立つ物と頭上の物は `street.ts` です。家は、街灯・門の脚・長椅子などの場所を先に押さえてから置きます（`block.ts` の `fixed`）。
 - 突き当たりの塔は `vista.ts`、遠い町は `far.ts`、広場は `square.ts`、運河は `quay.ts`、広場と運河の端を閉じる家は `ends.ts`、飛行船2隻は `airship.ts` です。
 - 灯りのまわりの光の玉は `orbs.ts` です。見通しが悪いほど濃くなります。
 - 小物13点（樽・木箱・鉢植え・花台・長椅子・カフェの机と椅子・水栓・投函箱・手押しポンプ・石の欄干・扉・係留の腕木）は Blender で作った `steamtown/assets/*.glb` です。作り直すのは `bun packages/backdrops/scripts/steamtown/make.ts [名前…]` です。1点 40,000 バイトまでで、`test/steamtown-props.test.ts` が守ります。
@@ -586,11 +587,11 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | `megacity-ground.test.ts` | 地面に立つ物どうしが重ならないこと、地区の境の看板が壁の表に出ること、運河の端がふさがること、路地の床、家の間の暗い通路が奥まで通ること、水の上に店が無く、車道の向こうの店の前に歩道があること、車道・運河・線路が行き止まりにならずトンネルに入ること |
 | `megacity-landmark.test.ts` | 門の上の広告が1枚ずつあって頭より高いこと、突き当たりの広告が曲がりの外側に出ること、灯りの列と布が歩く人に掛からないこと、ネオン街の壁際の物と湯気が歩く線から離れていること、同じ番号で同じ街 |
 | `megacity-bridge.test.ts` | 橋が岸壁の隣に出て、上がって同じ高さに下りること、橋の下も水が続くこと、対岸が岸の高さのままなこと、2種類の橋が出ること |
-| `megacity-halls.test.ts` | 屋内の繁華街と駅の出る割合、まっすぐで平らなこと、端から端まで雨が入らないこと、歩く線に物がないこと、両側の壁にすき間がないこと |
+| `megacity-halls.test.ts` | 屋内の繁華街と駅の出る割合、まっすぐで平らなこと、端から端まで雨が入らないこと、歩く線に物がないこと、壁・屋根・向かいのホームにすき間がないこと、1街区の箱の数 |
 | `megacity-boats.test.ts` | 運河の荷船が岸・柱・岸壁の端に当たらず、飛ばずに行き来すること |
 | `megacity-props.test.ts` | 小物21点の大きさ・容量・3段の形、距離ごとに置いた数と後始末 |
 | `browser/megacity.spec.ts`（`cd packages/backdrops && bunx playwright test browser/megacity.spec.ts`） | 夜市の小雨・昼・夜・雪と、ほかの7地区の小雨・夜・昼・雪が描けて GPU の誤りがないこと、夜の明暗の幅、歩いても捨てても残り物がないこと、原点を移しても同じ絵になること |
-| `walk-way.test.ts`・`browser/walk-city.spec.ts` | 街を歩く位置と見る先、壁の光がアバターへ移ること。散歩で街と自然を行き来しても、1つの画面のまま残り物が出ないこと |
+| `walk-way.test.ts`・`browser/walk-city.spec.ts` | 街を歩く位置と見る先、見回してもアバターが手すりの内側にいること、壁の光がアバターへ移ること。散歩で街と自然を行き来しても、1つの画面のまま残り物が出ないこと |
 | `birds.test.ts` | 鳥のファイルの大きさと羽ばたき、近づきすぎないこと、画面の外から入って跳ばないこと、下の物を越えること、夜と雨、土地ごとの種類 |
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |

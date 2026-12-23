@@ -96,6 +96,7 @@ test("nothing stands where one walks, or hangs into the way there", () => {
 			...rows(b.boxes),
 			...rows(b.rounds),
 			...rows(b.signs),
+			...rows(b.shops),
 		])) {
 			const [s, u] = [row[12]!, row[13]!];
 			// (What is made of slanted parts across the way hangs high over it.)
@@ -108,45 +109,106 @@ test("nothing stands where one walks, or hangs into the way there", () => {
 			if (Math.abs(u) - half < CLEAR)
 				found.push(`seed ${seed} ${seg.district}: ${row[7]} at ${s}, ${u}`);
 		}
+	for (const { seed, road, blocks } of halls)
+		for (const block of blocks)
+			for (const { name, s, u, at } of block.props)
+				if (
+					sections[road.at(s).district].roof &&
+					at[1] - road.at(s).y < HEAD &&
+					Math.abs(u) < CLEAR + 1
+				)
+					found.push(`seed ${seed}: a ${name} at ${s}, ${u}`);
 	expect(found).toEqual([]);
 	expect(low).toBeGreaterThan(500);
 });
 
-test("its walls and its roof leave no gap from end to end", () => {
-	for (const { seed, seg, blocks } of halls) {
-		const all = blocks.flatMap((b) => rows(b.boxes));
+/** Metres from `from` to `to` along which none of the `list` stands: each where it begins and ends. */
+function gaps(list: (readonly [number, number])[], from: number, to: number) {
+	let [at, open] = [from, 0];
+	for (const [a, b] of list.sort((a, b) => a[0] - b[0])) {
+		open += Math.max(0, Math.min(a, to) - at);
+		at = Math.max(at, b);
+	}
+	return open + Math.max(0, to - at);
+}
+
+test("its walls, its roof and the platform over there leave no gap from end to end", () => {
+	for (const { seed, road, seg, blocks } of halls) {
 		const { right, closed, far, roof } = sections[seg.district];
-		/** Metres along it with none of those. */
-		const gaps = (
-			of: (row: number[]) => boolean,
-			along: (r: number[]) => number,
-		) => {
-			const list = all
-				.filter(of)
-				.map((r) => [r[12]! - along(r) / 2, r[12]! + along(r) / 2] as const)
-				.sort((a, b) => a[0] - b[0]);
-			let [at, open] = [seg.from + 9, 0];
-			for (const [from, to] of list) {
-				open += Math.max(0, Math.min(from, seg.to - 9) - at);
-				at = Math.max(at, to);
-			}
-			return open + Math.max(0, seg.to - 9 - at);
-		};
+		const boxes = blocks
+			.flatMap((b) => rows(b.boxes))
+			.map((r) => {
+				const across = Math.abs(Math.sin(r[18]!)) > 0.7;
+				const long = across ? r[6]! : r[4]!;
+				const foot = r[1]! - road.at(r[12]!).y;
+				return {
+					kind: r[7]!,
+					along: [r[12]! - long / 2, r[12]! + long / 2] as const,
+					u: r[13]!,
+					half: (across ? r[4]! : r[6]!) / 2,
+					foot,
+					top: foot + r[5]!,
+				};
+			});
 		const where = `seed ${seed} ${seg.district} at ${seg.from}`;
-		const [near, over] = [-seg.open * closed, seg.open * (far || right)];
-		for (const u of [near, over])
+		const bare = (holds: (box: (typeof boxes)[number]) => boolean) =>
+			gaps(
+				boxes.filter(holds).map(({ along }) => along),
+				seg.from,
+				seg.to,
+			);
+		const covers = (box: (typeof boxes)[number], u: number) =>
+			Math.abs(box.u - u) < box.half;
+		for (const u of [
+			-seg.open * (closed + 0.3),
+			seg.open * ((far || right) + 0.3),
+		])
 			expect(
-				gaps(
-					(r) =>
-						r[7] === Kind.wall &&
-						r[5]! > 4 &&
-						Math.abs(r[13]!) - r[6]! / 2 < Math.abs(u) + 0.6 &&
-						Math.abs(r[13]!) + r[6]! / 2 > Math.abs(u) &&
-						Math.sign(r[13]!) === Math.sign(u),
-					(r) => r[4]!,
-				),
+				bare((b) => b.top - b.foot > 4 && b.foot < 0.1 && covers(b, u)),
 				`${where}, the wall at ${u}`,
 			).toBeLessThan(0.1);
-		expect(roof).toBeGreaterThan(8);
+		// Glass and concrete alike, or at either end the floors over the way in.
+		for (const u of [-3, 0.05, 3])
+			expect(
+				bare(
+					(b) =>
+						(b.kind === Kind.glass || b.kind === Kind.wall) &&
+						b.foot > 6 &&
+						b.foot < roof! &&
+						covers(b, u),
+				),
+				`${where}, the roof over ${u}`,
+			).toBeLessThan(0.1);
+		if (seg.district === "station")
+			expect(
+				bare((b) => Math.abs(b.top) < 0.01 && covers(b, seg.open * 15)),
+				`${where}, the other platform`,
+			).toBeLessThan(0.1);
+	}
+});
+
+test("where one hall follows another, either has its way in below its upper floors", () => {
+	const road = createStreet(3, "arcade");
+	const [, second] = road.stretches(0, 400).filter((g, i) => !i || g.begins);
+	const at = second!.from;
+	const over = [-1, 0]
+		.map((off) => buildBlock(road, Math.floor(at / BLOCK) + off, false))
+		.flatMap((b) => rows(b.boxes))
+		.filter((r) => r[7] === Kind.wall && r[4] === 8 && r[5]! > 25)
+		.map((r) => r[12]! - at);
+	expect(over.sort((a, b) => a - b)).toEqual([-4, 4]);
+});
+
+test("even its fullest blocks keep within their share", () => {
+	for (const [seed, index] of [
+		[228, 150],
+		[351, 208],
+		[439, 90],
+	] as const) {
+		const block = buildBlock(createStreet(seed), index, false);
+		const made = [block.boxes, block.rounds, block.signs, block.shops];
+		expect(
+			made.reduce((sum, list) => sum + list.length, 0) / STRIDE,
+		).toBeLessThanOrEqual(450);
 	}
 });

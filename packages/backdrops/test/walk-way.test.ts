@@ -77,6 +77,29 @@ test("walking in the city, the eyes go on evenly and keep a person's height", ()
 	expect(walker.walked).toBeGreaterThan(200);
 });
 
+test("one looks out over the water or the tracks, but not so far that the companion leaves the walk", () => {
+	/** Metres ahead at which the companion's feet show. */
+	const AHEAD = 7.6;
+	for (const only of ["bridge", "station", "quay"] as const) {
+		const road = createStreet(3, only);
+		const way = cityWay(road);
+		const walker = createWalker(way);
+		const { right, closed } = sections[only];
+		let most = 0;
+		for (let i = 0; i < 24 * 400; i++) {
+			walker.step(1 / 24);
+			const { yaw } = walker.pose(1 / 24, false);
+			const { heading, bend, open } = road.at(walker.walked);
+			if (bend || road.at(walker.walked + 17).bend) continue;
+			const u = way.keepAt(walker.walked, 0) + Math.sin(yaw - heading) * AHEAD;
+			most = Math.max(most, Math.abs(u));
+			expect(u * open, only).toBeLessThan(right - 0.1);
+			expect(-u * open, only).toBeLessThan(closed - 0.1);
+		}
+		expect(most, only).toBeGreaterThan(1.5);
+	}
+});
+
 test("the walls light a walker from the side they are on, evenly along the way", () => {
 	const road = createStreet(1, "market");
 	const strip = createStrip();

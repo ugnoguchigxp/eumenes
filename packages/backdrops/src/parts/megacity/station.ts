@@ -101,6 +101,7 @@ export function station(draft: Draft, seg: Stretch, from: number, to: number) {
 	] as const)
 		if (start >= from && start < to) {
 			walls(place, start, end);
+			platform(place, (start + end) / 2, ENTRY);
 			bill(place, (start + end) / 2, -WALL + 0.14, 1.1, [2.9, 1.9], start);
 		}
 	if (seg.from === from) trackEnd(place, from, 1);
@@ -444,20 +445,24 @@ function kiosk({ draft, seg }: Place, i: number, s: number) {
 	shop(front, { col: 0, cols, as: "shop", stall: false }, s, wide, seen);
 }
 
-/** The other platform, with benches, its name on boards and advertisements all along the wall. */
-function beyond(place: Place, i: number, s: number) {
-	const { draft, seg, line, at, box } = place;
+/** `long` metres of the platform over there, about `s`. */
+function platform({ box }: Place, s: number, long: number) {
 	const deep = FAR - OTHER;
 	box(
 		s,
 		OTHER + deep / 2 + 0.1,
 		-DOWN - 0.4,
-		[BAY + 0.02, DOWN + 0.4, deep + 0.2],
+		[long + 0.02, DOWN + 0.4, deep + 0.2],
 		Kind.wall,
 		stone,
 		bare,
 	);
-	box(s, OTHER + 0.5, 0, [BAY, 0.02, 0.36], Kind.metal, inks.rail);
+	box(s, OTHER + 0.5, 0, [long, 0.02, 0.36], Kind.metal, inks.rail);
+}
+/** The other platform, with benches, its name on boards and advertisements all along the wall. */
+function beyond(place: Place, i: number, s: number) {
+	const { draft, seg, line, at, box } = place;
+	platform(place, s, BAY);
 	for (const off of [-3, 3])
 		bill(place, s + off, FAR - 0.14, 1.2, [4.6, 2.6], Math.round(s + off) + 41);
 	bench(draft, s, at(FAR - 1.1), 2.6);

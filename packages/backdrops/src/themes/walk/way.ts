@@ -25,6 +25,8 @@ export type Way = {
 	aimAt(s: number): number;
 	/** Radians that the eyes are lifted above what they rest on. */
 	lift: number;
+	/** Radians that one turns at most to look at a view. */
+	turn: number;
 	/** 0 to 1: how open the view is from `eye` towards `angle` (from +x towards +z). */
 	opennessAt(
 		s: number,
@@ -46,6 +48,7 @@ export function countryWay(road: Road): Way {
 		aheadAt: (_, usual) => usual,
 		aimAt: () => 0.8,
 		lift: 0,
+		turn: 0.55,
 		/** The ground falling away, or water. */
 		opennessAt(_, eye, angle) {
 			let open = 0;
@@ -95,6 +98,8 @@ export function cityWay(road: TownRoad<string>): Way {
 		},
 		aimAt: keepAt,
 		lift: 0.16,
+		// (The companion goes along in the middle of the view: turned further, over a railing 3 m off.)
+		turn: 0.35,
 		/** Over the water, the roadway or a square, where the houses stand far off. */
 		opennessAt(s, _, angle) {
 			const p = road.at(s);

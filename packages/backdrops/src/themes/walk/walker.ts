@@ -128,7 +128,7 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 		const best = Math.max(left, right);
 		// Only a view that is wider to one side than ahead is worth turning for.
 		if (best < 0.3 || best < ahead + 0.05) return;
-		glanceAim = (right > left ? 1 : -1) * Math.min(0.55, 0.28 + best * 0.4);
+		glanceAim = (right > left ? 1 : -1) * Math.min(way.turn, 0.28 + best * 0.4);
 	}
 
 	return {

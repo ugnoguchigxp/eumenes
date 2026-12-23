@@ -370,12 +370,14 @@ export function gate(
 			);
 		}
 	}
-	for (const [hall, into] of [
-		[before, -1],
-		[seg, 1],
-	] as const)
-		if (sections[hall.district].roof)
-			return portal(draft, hall, b, into, [left, right]);
+	const halls = (
+		[
+			[before, -1],
+			[seg, 1],
+		] as const
+	).filter(([{ district }]) => sections[district].roof);
+	for (const [hall, into] of halls) portal(draft, hall, b, into, [left, right]);
+	if (halls.length) return;
 	const middle = (right - left) / 2;
 	draft.box(
 		b,

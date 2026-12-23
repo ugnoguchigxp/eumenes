@@ -287,7 +287,7 @@ void main() {
 		return;
 	}
 	float up = vWorld.y - groundAt(s, u);
-	indoors = indoorsAt(s, up);
+	indoors = indoorsAt(before(s, face), up);
 	vec3 view = (vWorld - cameraPosition) / dist;
 	if (${is("tunnel")}) {
 		vec3 mouth = tunnelIn(m, size, face, view, dist, int(vBend.y + 0.5));

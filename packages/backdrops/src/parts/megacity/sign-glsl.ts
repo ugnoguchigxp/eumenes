@@ -403,7 +403,7 @@ vec3 face(vec2 q, vec2 size, float sort, float seed, vec3 lit) {
 	col = mix(col, vec3(0.36, 0.34, 0.34), fine * (1.0 - smoothstep(0.014, 0.014 + gPx, screw)));
 	float glow = painted ? 1.0 : (1.0 + 0.05 * sin(uClock * 0.7 + seed));
 	col *= painted ? lit : vec3(glow);
-	float snow = uCover * smoothstep(size.y - 0.1, size.y - 0.04, q.y + 0.08 * (grime.r - 0.5));
+	float snow = uCover * (1.0 - indoors) * smoothstep(size.y - 0.1, size.y - 0.04, q.y + 0.08 * (grime.r - 0.5));
 	return mix(col, vec3(0.78, 0.8, 0.85) * (painted ? lit : vec3(0.9)), snow);
 }
 
@@ -488,7 +488,7 @@ void main() {
 	float u = vPath.y;
 	float dist = length(cameraPosition - vWorld);
 	float up = vWorld.y - groundAt(s, u);
-	indoors = indoorsAt(s, up);
+	indoors = indoorsAt(before(s, vFace), up);
 	vec3 n = vNormal;
 	bool front = vRoad.y < 0.0 ? n.z > 0.5 : n.z < -0.5;
 	// The face's own place: across as the reader sees it, and up.
