@@ -77,6 +77,25 @@ export const moulds: Partial<Record<KindName, Mould>> = {
 			]),
 		],
 	},
+	/** Flat above, and rolled where its side goes over into its crown. */
+	holder: {
+		like: 1.4,
+		points: [
+			[0, 1],
+			[0.45, 1],
+			[0.8, 1],
+			[0.8, 1.02],
+			[0.83, 1.02],
+			[0.83, 1],
+			[0.86, 0.985],
+			[0.9, 0.9],
+			[0.94, 0.74],
+			[0.98, 0.45],
+			[1, 0.12],
+			[1, 0.06],
+			[1, 0],
+		],
+	},
 	spire: {
 		like: 4,
 		points: [
@@ -159,6 +178,15 @@ export const moulds: Partial<Record<KindName, Mould>> = {
 			[0.975, 1],
 			[0.975, 1.24],
 			[1, 1.24],
+		],
+	},
+	/** A shaft, the same from end to end. */
+	rod: {
+		like: 40,
+		points: [
+			[0, 1],
+			[0.5, 1],
+			[1, 1],
 		],
 	},
 	/** From the wall outwards: what is 1 stands furthest over the street. */

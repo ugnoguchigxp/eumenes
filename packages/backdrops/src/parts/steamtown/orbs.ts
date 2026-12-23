@@ -69,7 +69,7 @@ export function createOrbs(
 		light({ visibility }) {
 			strength.value =
 				(uniforms.uLamps!.value as number) *
-				Math.min(1, 0.12 + Math.max(0, 1 - visibility / 900) * 0.6);
+				Math.min(1, 0.12 + Math.max(0, 1 - visibility / 900) * 1.25);
 			mesh.visible = strength.value > 0.004 && geometry.instanceCount > 0;
 		},
 		dispose() {

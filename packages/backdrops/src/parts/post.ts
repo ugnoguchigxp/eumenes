@@ -40,17 +40,15 @@ export type Finish = {
 	glow: number;
 	/** Glow about as faint as this is halved, fainter glow all but gone: it stays round the lights, and the dark dark. */
 	veil: number;
-	/** What is built is outlined as with a pen; not in a vision, which has lines of its own. */
-	ink?: Ink;
+	/** Where one thing meets another it is dark: under ledges, in corners, round what stands on the ground; not in a vision. */
+	shade?: Shade;
 };
-export type Ink = {
+export type Shade = {
 	/** 0 to 1. */
 	strength: number;
-	/** Picture elements from the middle of a line to where it looks for an edge. */
+	/** Metres that it reaches out from where they meet. */
 	wide: number;
-	/** How slight an edge it finds. */
-	keen: number;
-	/** Metres after which the lines have thinned to a third. */
+	/** Metres from the eye after which it has thinned to a third. */
 	reach: number;
 };
 const calm: Finish = { knee: 0.58, peak: 0.91, halvings: 2, glow: 1, veil: 0 };
@@ -127,6 +125,50 @@ void main() {
 }
 `;
 
+/**
+ * How much each place sees of what is round it, from the picture's depth alone. One over the distance
+ * is even over any flat face, so of two places on either side the mean is what a flat face would have
+ * here: how far the place lies behind it is how deep in a corner it is.
+ */
+const shadeFragment = /* glsl */ `
+uniform highp sampler2D uDepth;
+/** The camera's nearest and farthest. */
+uniform vec2 uRange;
+/** Its strength, its metres and its reach, and the picture's heights to a metre a metre away. */
+uniform vec4 uShade;
+/** The picture's height to its width. */
+uniform float uAspect;
+varying vec2 vUv;
+const int PAIRS = 6;
+float nearness(vec2 uv) {
+	return (uRange.y - texture2D(uDepth, uv).r * (uRange.y - uRange.x)) / (uRange.x * uRange.y);
+}
+void main() {
+	float k = nearness(vUv);
+	float dist = 1.0 / max(k, 1e-5);
+	float much = uShade.x * exp(-dist / uShade.z);
+	if (much < 0.02) {
+		gl_FragColor = vec4(1.0);
+		return;
+	}
+	ivec2 g = ivec2(gl_FragCoord.xy) & 3;
+	// (Sixteen turns, no two alike among four by four.)
+	float turn = float(((g.x * 5 + g.y * 3) & 3) * 4 + ((g.x + g.y * 2 + (g.y >> 1)) & 3)) / 16.0;
+	float wide = min(uShade.y * uShade.w * k, 0.12);
+	float hidden = 0.0;
+	for (int i = 0; i < PAIRS; i++) {
+		float share = (float(i) + 0.35 + 0.65 * turn) / float(PAIRS);
+		float a = (float(i) * 0.618 + turn) * 3.14159;
+		vec2 o = vec2(cos(a) * uAspect, sin(a)) * wide * share;
+		float back = (0.5 * (nearness(vUv + o) + nearness(vUv - o)) - k) * dist * dist;
+		float deep = back / (wide * share / (uShade.w * k));
+		// What stands far before a place throws no shade on it.
+		hidden += smoothstep(0.015, 0.42, deep) * (1.0 - smoothstep(1.2, 3.0, deep));
+	}
+	gl_FragColor = vec4(vec3(1.0 - much * min(1.35 * hidden / float(PAIRS), 1.0)), 1.0);
+}
+`;
+
 const compositeFragment = /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
@@ -134,37 +176,10 @@ uniform float uBloomStrength;
 /** Finish: its knee, its peak and its veil. */
 uniform vec3 uTone;
 varying vec2 vUv;
-#ifdef INK
-uniform highp sampler2D uDepth;
-/** The camera's nearest and farthest. */
-uniform vec2 uRange;
-/** Ink: its strength, its width, how keen it is and its reach. */
-uniform vec4 uInk;
-/** One over the metres to what is seen there: even over any flat face, however it is turned. */
-float nearness(vec2 uv) {
-	return (uRange.y - texture2D(uDepth, uv).r * (uRange.y - uRange.x)) / (uRange.x * uRange.y);
-}
-float inkNoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)), dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + 1.0, vec2(127.1, 311.7)))) * 43758.5);
-	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
-}
-/** How much of a pen's line is here: where the nearness breaks or bends. The hand is not quite steady. */
-float inkAt(vec2 uv) {
-	vec2 step_ = 1.0 / vec2(textureSize(uDepth, 0));
-	vec2 g = gl_FragCoord.xy;
-	uv += (vec2(inkNoise(g / 23.0), inkNoise(g / 19.0 + 7.0)) - 0.5) * 1.6 * step_;
-	step_ *= uInk.y;
-	float k = nearness(uv);
-	vec2 x = vec2(step_.x, 0.0);
-	vec2 y = vec2(0.0, step_.y);
-	float bent = abs(nearness(uv + x) + nearness(uv - x) - 2.0 * k) + abs(nearness(uv + y) + nearness(uv - y) - 2.0 * k);
-	bent += 0.7 * (abs(nearness(uv + x + y) + nearness(uv - x - y) - 2.0 * k) + abs(nearness(uv + x - y) + nearness(uv - x + y) - 2.0 * k));
-	float dist = 1.0 / max(k, 1e-5);
-	return clamp(bent / k * uInk.z - 0.12, 0.0, 1.0) * exp(-dist / uInk.w) * (0.75 + 0.35 * inkNoise(g / 41.0));
-}
+#ifdef SHADE
+/** How much of its surroundings each place sees (shadeFragment), at half the size. */
+uniform sampler2D uShade;
+uniform vec2 uShadeTexel;
 #endif
 
 vec3 filmTone(vec3 x) {
@@ -188,8 +203,12 @@ float ign(vec2 p) {
 
 void main() {
 	vec3 base = texture2D(uScene, vUv).rgb;
-#ifdef INK
-	if (uInk.x > 0.0) base *= mix(vec3(1.0), vec3(0.2, 0.16, 0.15), inkAt(vUv) * uInk.x);
+#ifdef SHADE
+	// (Four by four of its elements together hold every one of its turns.)
+	vec4 off = vec4(-1.0, -1.0, 1.0, 1.0) * uShadeTexel.xyxy;
+	float open_ = 0.25 * (texture2D(uShade, vUv + off.xy).r + texture2D(uShade, vUv + off.zy).r + texture2D(uShade, vUv + off.xw).r + texture2D(uShade, vUv + off.zw).r);
+	// What shines by itself stays as it is.
+	base *= mix(open_, 1.0, smoothstep(0.5, 1.1, max(max(base.r, base.g), base.b)));
 #endif
 	vec3 bloom = uBloomStrength > 0.004 ? texture2D(uBloom, vUv).rgb : vec3(0.0);
 	if (uTone.z > 0.0) {
@@ -304,15 +323,26 @@ export function createBackdropPost(
 		...commonOpts,
 		vertexShader: quadVertex,
 		fragmentShader: compositeFragment,
-		defines: finish.ink ? { INK: 1 } : {},
+		defines: finish.shade ? { SHADE: 1 } : {},
 		uniforms: {
-			uDepth: { value: null },
-			uRange: { value: new Vector2(1, 2) },
-			uInk: { value: new Vector4() },
+			uShade: { value: null },
+			uShadeTexel: { value: new Vector2(1, 1) },
 			uScene: { value: null },
 			uBloom: { value: null },
 			uBloomStrength: { value: 0 },
 			uTone: { value: new Vector3(calm.knee, calm.peak, calm.veil) },
+		},
+	});
+
+	const shadeMat = new ShaderMaterial({
+		...commonOpts,
+		vertexShader: quadVertex,
+		fragmentShader: shadeFragment,
+		uniforms: {
+			uDepth: { value: null },
+			uRange: { value: new Vector2(1, 2) },
+			uShade: { value: new Vector4() },
+			uAspect: { value: 1 },
 		},
 	});
 
@@ -325,6 +355,8 @@ export function createBackdropPost(
 	let downs: WebGLRenderTarget[] = [];
 	/** The same with all the smaller ones laid over it, but for the smallest. */
 	let ups: WebGLRenderTarget[] = [];
+	/** How much each place sees of what is round it; only with a `finish.shade`. */
+	let shades: WebGLRenderTarget | null = null;
 	let curW = 0;
 	let curH = 0;
 	/** Its pixels to one of the page's. */
@@ -337,6 +369,8 @@ export function createBackdropPost(
 		sceneTarget?.depthTexture?.dispose();
 		sceneTarget?.dispose();
 		for (const target of [...downs, ...ups]) target.dispose();
+		shades?.dispose();
+		shades = null;
 		sceneTarget = null;
 		downs = [];
 		ups = [];
@@ -368,6 +402,14 @@ export function createBackdropPost(
 				sceneTarget = st;
 				downs = bright.slice(0, finish.halvings);
 				ups = bright.slice(finish.halvings);
+				if (finish.shade)
+					shades = makeTarget(
+						Math.ceil(pw / 2),
+						Math.ceil(ph / 2),
+						false,
+						0,
+						false,
+					);
 				curW = pw;
 				curH = ph;
 				usable = true;
@@ -387,7 +429,7 @@ export function createBackdropPost(
 		renderer.render(passScene, camera);
 	}
 
-	/** The vision to draw now, with the scene's depth kept for it or for the ink, and else not. */
+	/** The vision to draw now, with the scene's depth kept for it or for the shade, and else not. */
 	function turn(
 		target: WebGLRenderTarget,
 		{ view, still = false }: BackdropPostOptions,
@@ -398,7 +440,7 @@ export function createBackdropPost(
 			visions ??= createVisionPass(renderer);
 			vision = visions.turnTo(look.vision, still, target, view);
 		}
-		const deep = vision !== "none" || !!finish.ink;
+		const deep = vision !== "none" || !!finish.shade;
 		if (deep !== !!target.depthTexture) {
 			// The target is made again by itself, with the depth or without it.
 			target.depthTexture?.dispose();
@@ -471,23 +513,27 @@ export function createBackdropPost(
 			// (A vision has its own light.)
 			const { knee, peak, glow, veil } = shown === "none" ? finish : calm;
 			compMat.uniforms.uTone!.value.set(knee, peak, veil);
-			const { ink } = finish;
-			if (ink) {
-				const drawn = shown === "none" && options.view;
-				compMat.uniforms.uDepth!.value = drawn
+			if (finish.shade && shades) {
+				const { strength, wide, reach } = finish.shade;
+				const camera = shown === "none" ? options.view?.camera : undefined;
+				shadeMat.uniforms.uDepth!.value = camera
 					? sceneTarget.depthTexture
 					: null;
-				compMat.uniforms.uInk!.value.set(
-					drawn ? ink.strength : 0,
-					ink.wide,
-					ink.keen,
-					ink.reach,
+				shadeMat.uniforms.uShade!.value.set(
+					camera ? strength : 0,
+					wide,
+					reach,
+					(camera?.projectionMatrix.elements[5] ?? 1) / 2,
 				);
-				if (drawn)
-					compMat.uniforms.uRange!.value.set(
-						drawn.camera.near,
-						drawn.camera.far,
-					);
+				if (camera)
+					shadeMat.uniforms.uRange!.value.set(camera.near, camera.far);
+				shadeMat.uniforms.uAspect!.value = curH / curW;
+				drawPass(shadeMat, shades);
+				compMat.uniforms.uShade!.value = shades.texture;
+				compMat.uniforms.uShadeTexel!.value.set(
+					1 / shades.width,
+					1 / shades.height,
+				);
 			}
 			compMat.uniforms.uBloomStrength!.value = useBloom
 				? bloomStrength * glow
@@ -500,6 +546,7 @@ export function createBackdropPost(
 			quad.dispose();
 			downMat.dispose();
 			upMat.dispose();
+			shadeMat.dispose();
 			compMat.dispose();
 		},
 	};

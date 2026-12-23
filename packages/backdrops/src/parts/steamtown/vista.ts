@@ -1,7 +1,13 @@
 /** A tower at the end of every straight street, over the houses of the bend beyond it. */
 import { liesOpen, sectionOf } from "../megacity/kinds";
 import { randomOf, scale } from "../megacity/writer";
-import { Kind, inks, type Town, type TownStretch } from "./kinds";
+import {
+	Kind,
+	inks,
+	type Town,
+	type TownRoad,
+	type TownStretch,
+} from "./kinds";
 import { fan } from "./square";
 
 /** Metres from the end of the street to where it may stand. */
@@ -16,9 +22,9 @@ const CLEAR = 5.8 + BESIDE;
 const LOOKED = 200;
 const STEP = 4;
 
-export function vista(draft: Town, seg: TownStretch) {
+/** Where the tower at the end of `seg` stands: metres beyond that end, and in the world. */
+export function placeOf(road: TownRoad, seg: TownStretch) {
 	if (seg.bend) return;
-	const { road } = draft;
 	const { to } = seg;
 	const end = road.at(to);
 	const [c, t] = [Math.cos(end.heading), Math.sin(end.heading)];
@@ -47,7 +53,15 @@ export function vista(draft: Town, seg: TownStretch) {
 	let away = NEAREST;
 	while (away < FARTHEST && blocked(away)) away += 2;
 	if (away >= FARTHEST) return;
+	return { away, x: end.x + c * away, z: end.z + t * away };
+}
 
+export function vista(draft: Town, seg: TownStretch) {
+	const { road } = draft;
+	const place = placeOf(road, seg);
+	if (!place) return;
+	const { to } = seg;
+	const { away } = place;
 	const random = randomOf(road.seed, to, 77);
 	const wide = 12 + random() * 4;
 	const high = 34 + random() * 10;

@@ -148,6 +148,13 @@ export type Stretch<D extends string = District> = {
 	district: D;
 	open: Side;
 	begins: boolean;
+	/**
+	 * Which of its district's dressings it has (`Plan.sets`): the same from where the district begins
+	 * to where it ends, and never the one it had the last time.
+	 */
+	set?: number;
+	/** The district has one of the town's rare sights this time (`Plan.rare`). */
+	rare?: true;
 };
 /** What a town needs of the road it is built along. It goes on for as far as it is asked for. */
 export type Road<D extends string = District> = {
@@ -182,6 +189,16 @@ export type Plan<D extends string = District> = {
 		district: D,
 		random: () => number,
 	): { long: number; rise: number } | undefined;
+	/** The ways a district can be dressed that is come to from `before`: always one that it did not have the last time. */
+	sets?(
+		district: D,
+		before?: Pick<Stretch<D>, "district" | "set">,
+	): readonly number[];
+	/** Something rare: where it can be, the first time at once, and metres from one to the next, at the least and at the most. */
+	rare?: {
+		every: readonly [number, number];
+		in(district: D): boolean;
+	};
 };
 
 /** The city is made in blocks of this many metres along the road. */

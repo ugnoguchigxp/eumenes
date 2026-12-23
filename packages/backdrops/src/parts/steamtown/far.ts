@@ -2,6 +2,7 @@
 import type { Tint } from "../megacity/kinds";
 import { randomOf, scale } from "../megacity/writer";
 import { Kind, inks, sections, type TownRoad } from "./kinds";
+import { wheelsWithin } from "./wheel";
 
 /** Metres of a square of the world. */
 const CELL = 46;
@@ -46,6 +47,7 @@ export function farTown(road: TownRoad, here: number) {
 			0,
 			yaw,
 		);
+	const wheels = wheelsWithin(road, here - CELL, here + SEEN);
 	const [ci, cj] = [Math.round(eye.x / CELL), Math.round(eye.z / CELL)];
 	for (let i = ci - 2; i < ci + AHEAD; i++)
 		for (let j = cj - ASIDE; j <= cj + ASIDE; j++) {
@@ -54,6 +56,9 @@ export function farTown(road: TownRoad, here: number) {
 			const z = (j + random() * 0.6 - 0.3) * CELL;
 			if (Math.hypot(x - eye.x, z - eye.z) > SEEN) continue;
 			if (road.near(x, z, CLEAR) < CLEAR) continue;
+			// (No tower stands within the great wheel.)
+			if (wheels.some((w) => Math.hypot(x - w.x, z - w.z) < w.half + 14))
+				continue;
 			const stone = scale(inks.stones[Math.floor(random() * 5)]!, 0.8);
 			const seed = Math.floor(random() * 997);
 			const wide = 13 + random() * 13;
@@ -107,10 +112,10 @@ export function farTown(road: TownRoad, here: number) {
 				for (let k = 0; k < 3; k++)
 					put(
 						rounds,
-						[x + (k - 1) * 6, -30, z + random() * 6],
-						[3 + random() * 1.5, high + 45 + random() * 20],
+						[x + (k - 1) * 5, -30, z + random() * 6],
+						[2.2 + random() * 0.9, high + 45 + random() * 20],
 						Kind.chimney,
-						scale(inks.copper, 0.8),
+						inks.brick,
 						seed,
 					);
 		}

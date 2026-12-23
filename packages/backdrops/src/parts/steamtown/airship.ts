@@ -90,15 +90,11 @@ export function createAirships(
 	) => {
 		const seg = road
 			.stretches(Math.max(0, here - SEEN[1]), here + SEEN[0])
-			.find(
-				({ district, bend, from, to }) =>
-					district === "place" &&
-					!bend &&
-					engineOf({ from, to }) > here - SEEN[1],
-			);
-		moored.visible = !!seg;
-		if (!seg) return;
-		const nose = road.at(engineOf(seg));
+			.find((one) => (engineOf(one) ?? 0) > here - SEEN[1]);
+		const tower = seg && engineOf(seg);
+		moored.visible = tower !== undefined;
+		if (!seg || tower === undefined) return;
+		const nose = road.at(tower);
 		// The wind turns it a little about its nose.
 		const heading =
 			nose.heading + seg.open * ASIDE + Math.PI + 0.03 * Math.sin(clock * 0.07);

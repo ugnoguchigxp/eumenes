@@ -1,7 +1,8 @@
-/** The square: a viaduct over its far side, a glasshouse, and the engine tower that the town's wheels are driven from. */
+/** The square: a viaduct over its far side, a glasshouse, and the engine tower that the town's wheels are driven from. Or, instead of tower and viaduct, a gas holder (./sights.ts). */
 import type { Side } from "../megacity/kinds";
 import { scale } from "../megacity/writer";
 import { Kind, inks, type Town, type TownStretch } from "./kinds";
+import { dressOf } from "./sights";
 
 /** Metres of the viaduct to each of its arches. */
 const ARCH = 12;
@@ -44,9 +45,15 @@ function glasshouse(draft: Town, s: number, u: number) {
 		draft.prop("balustrade", s + off, edge, 0, { tint: inks.stones[0] });
 	for (const off of [-1.7, 1.7]) draft.prop("topiary", s + off, edge, 0);
 }
-/** Where on a straight part of the square the engine tower is, and how high the airship that is tied to it: its nose is over the road's middle. */
-export const engineOf = (seg: { from: number; to: number }) =>
-	Math.round((seg.from + seg.to) / 2) + 14;
+/** Metres that the great thing on a straight part of the square stands beyond its middle. */
+const HEAD = 14;
+const headOf = ({ from, to }: TownStretch) =>
+	Math.round((from + to) / 2) + HEAD;
+/** Where the engine tower is, if there is one, and how high the airship that is tied to it: its nose is over the road's middle. */
+export const engineOf = (seg: TownStretch) =>
+	seg.district === "place" && !seg.bend && dressOf(seg).square === "engine"
+		? headOf(seg)
+		: undefined;
 export const MOORED = 37;
 /** The rails of a tram that needs no wire, on the open side of the way, and between them what lights it; a plate at either end. */
 function rails(draft: Town, seg: TownStretch, from: number, to: number) {
@@ -120,6 +127,63 @@ function engine(draft: Town, s: number, open: Side) {
 	});
 }
 
+/** Of the gas holder: metres from its middle to its columns, their height, and how many there are: one before every corner that its lid has when it is seen from afar (./three.ts). */
+const RING = 9.7;
+const COLUMNS_HIGH = 24;
+const COLUMNS = 9;
+/** Metres from the road's middle to its own. There is no viaduct where it stands. */
+const HOLDER = 16.5;
+/** A ring of iron columns, and in it a lid that has risen over them by day, and by night has sunk to a third of that (`Kind.holder`). */
+function holder(draft: Town, s: number, open: Side) {
+	const u = open * HOLDER;
+	const paint = scale(inks.slate, 1.3);
+	draft.round(s, u, -0.2, [20.4, 1.5, 20.4], Kind.stone, inks.stones[3]);
+	draft.round(s, u, 0.4, [17.6, 12, 17.6], Kind.holder, scale(paint, 0.92), {
+		flag: 11.4,
+	});
+	draft.round(s, u, 9.4, [16.8, 17.8, 16.8], Kind.holder, paint, {
+		flag: 17.6,
+	});
+	for (let i = 0; i < COLUMNS; i++) {
+		const turn = (i / COLUMNS) * 2 * Math.PI;
+		const at = (reach: number, by = 0) =>
+			[
+				s + reach * Math.cos(turn + by),
+				u + reach * Math.sin(turn + by),
+			] as const;
+		draft.round(
+			...at(RING),
+			1.2,
+			[0.62, COLUMNS_HIGH - 1.2, 0.62],
+			Kind.iron,
+			inks.cast,
+		);
+		draft.round(
+			...at(RING),
+			COLUMNS_HIGH,
+			[0.56, 1, 0.56],
+			i % 2 ? Kind.spire : Kind.lantern,
+			i % 2 ? inks.brass : inks.amber,
+		);
+		const half = Math.PI / COLUMNS;
+		for (const h of [8, 15.8, COLUMNS_HIGH - 1])
+			draft.box(
+				...at(RING * Math.cos(half), half),
+				h,
+				[2 * RING * Math.sin(half), 0.95, 0.24],
+				Kind.truss,
+				inks.cast,
+				{ yaw: turn + half + Math.PI / 2 },
+			);
+	}
+	// What fills it: a pipe over the wall, with its wheel.
+	const [on, side] = [s - 11.4, u - open * 3];
+	draft.round(on, side, 0, [0.42, 1.9, 0.42], Kind.brass, inks.cast);
+	draft.round(on, side, 1.9, [0.8, 0.12, 0.8], Kind.brass, inks.brass);
+	draft.vent(on, side, 2, 1.6);
+	draft.foot(s, u, [18, 18, 12], paint);
+}
+
 /** A fan on an arm that reaches out sideways from a tower's wall at `u`, 9 metres across. */
 export function fan(
 	draft: Town,
@@ -159,11 +223,12 @@ export function square(
 	if (seg.district !== "place") return;
 	rails(draft, seg, from, to);
 	if (seg.bend) return;
-	viaduct(draft, seg, from, to);
+	const { square: head } = dressOf(seg);
+	if (head === "engine") viaduct(draft, seg, from, to);
 	const middle = Math.round((seg.from + seg.to) / 2);
 	// (Each belongs to the block its middle stands in.)
 	const within = (s: number) => s >= from && s < to;
 	if (within(middle - 10)) glasshouse(draft, middle - 10, seg.open * 12);
-	const tower = engineOf(seg);
-	if (within(tower)) engine(draft, tower, seg.open);
+	if (within(headOf(seg)))
+		(head === "engine" ? engine : holder)(draft, headOf(seg), seg.open);
 }

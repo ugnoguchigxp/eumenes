@@ -6,6 +6,7 @@
 import type { Plan, Road, Section, Stretch, Tint } from "../megacity/kinds";
 import type { Draft } from "../megacity/writer";
 import type { PropName } from "./props";
+import { setsOf } from "./sights";
 
 /** Those that can be walked. One still being built is not named here, and so never comes. */
 export const districts = [
@@ -96,6 +97,12 @@ export const plan: Plan<District> = {
 	},
 	steep: (district, random) =>
 		district === "ruelle" ? 0.03 + random() * 0.03 : 0,
+	sets: setsOf,
+	/** The great wheel (./wheel.ts): on the first canal, and then after every quarter of an hour or so of going. */
+	rare: {
+		every: [450, 1000],
+		in: (district) => district === "quai",
+	},
 };
 
 /** What a box or a round is, the eighth of its numbers. */
@@ -143,21 +150,50 @@ export const Kind = {
 	groove: 29,
 	/** Boxes of flowers on the balconies. */
 	flowers: 30,
+	/** Lying along the road, as a tube does: a shaft of brass. */
+	rod: 31,
+	/** The wall of a hall or a covered way over the street: posts, panels and a row of windows. */
+	gallery: 32,
+	/** The lid of a gas holder: it stands high by day and sinks by its flag's metres as the lamps come on. */
+	holder: 33,
+	/** A great ring with cabins on it, which nothing holds in the middle. */
+	wheel: 34,
 } as const;
 export type KindName = keyof typeof Kind;
+/**
+ * Those that have holes, or an outline that is not a box's. They are written into a list of their own
+ * and drawn apart from the rest (`CUT`, ./wall-glsl.ts): a shader that leaves out some of a face makes
+ * the card work out all that lies behind it too.
+ */
+export const cut: ReadonlySet<number> = new Set([
+	Kind.railing,
+	Kind.truss,
+	Kind.gear,
+	Kind.vane,
+	Kind.flowers,
+	Kind.clock,
+	Kind.gate,
+	Kind.viaduct,
+	Kind.dormer,
+	Kind.wheel,
+]);
 
 /** Calm colours, as they are to be seen; about four tenths of grey in each. */
 export const inks = {
 	stones: [
-		[0.4, 0.385, 0.3],
-		[0.36, 0.35, 0.29],
-		[0.43, 0.37, 0.27],
-		[0.32, 0.34, 0.3],
-		[0.4, 0.31, 0.24],
+		[0.41, 0.385, 0.33],
+		[0.37, 0.355, 0.32],
+		[0.43, 0.37, 0.29],
+		[0.33, 0.335, 0.32],
+		[0.4, 0.32, 0.265],
 	],
-	iron: [0.13, 0.115, 0.1],
+	iron: [0.075, 0.075, 0.07],
+	/** Cast iron under green-black paint: the posts in the street. */
+	cast: [0.085, 0.105, 0.09],
 	brass: [0.44, 0.33, 0.2],
-	copper: [0.31, 0.205, 0.15],
+	copper: [0.3, 0.18, 0.12],
+	/** The bricks of tall chimneys, sooty. */
+	brick: [0.27, 0.2, 0.17],
 	/** Copper gone green. */
 	verdigris: [0.25, 0.335, 0.305],
 	slate: [0.17, 0.2, 0.2],
@@ -189,6 +225,11 @@ export const BAYS = 7;
 /** A facade's flag: its storeys, this many times its bays, and `TIMBER` more if it is of timber. */
 export const PER_BAY = 8;
 export const TIMBER = 64;
+/** And this many times where a lantern hangs higher up: the joint of two bays from its left foot, and 8 times the storey. */
+export const UPPER_LANTERN = 128;
+/** Where the flame of a lantern on the ground floor is, over the house's level and before its wall. */
+export const LANTERN_HIGH = 2.95;
+export const LANTERN_OUT = 0.5;
 /** Metres that a facade goes down into the ground, which may fall away along it. */
 export const FOOTING = 0.6;
 

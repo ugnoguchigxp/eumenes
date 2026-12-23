@@ -6,10 +6,12 @@ import { ends } from "./ends";
 import { house, townSorts } from "./house";
 import type { District, Town, TownRoad } from "./kinds";
 import type { PropName } from "./props";
-import { banks, crossing } from "./quay";
+import { barges, banks, crossing, hanging } from "./quay";
 import { square } from "./square";
-import { lamps, mail, spans, strings, threshold, wares } from "./street";
+import { spans, threshold } from "./spans";
+import { lamps, mail, strings, wares } from "./street";
 import { vista } from "./vista";
+import { wheel } from "./wheel";
 
 /** Metres before and after a block whose stretches may put something into it. */
 const AROUND = 40;
@@ -58,6 +60,9 @@ export function buildTown(road: TownRoad, index: number, coarse: boolean) {
 		mail(draft, seg, from, to);
 		square(draft, seg, from, to);
 		banks(draft, seg, from, to);
+		hanging(draft, seg, from, to);
+		barges(draft, seg, from, to);
+		wheel(draft, seg, from, to);
 		if (seg.to <= s1) vista(draft, seg);
 	}
 	strings(draft, s0, s1);

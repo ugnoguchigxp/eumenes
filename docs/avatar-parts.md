@@ -422,12 +422,12 @@ weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(
 
 ## 石造りの古い町
 
-1900年ごろにも、もっと後にも見えるヨーロッパの町です。散歩の地形「[スチームパンク](avatar.md#地形スチームパンク)」が使います。通りは、石の商店街 `galerie`・門の続く通り `portes`・坂の路地 `ruelle`・機械の広場 `place`・運河岸 `quai` の5つです。設計と確認の記録は[設計書](../spec/avatar-walk-steampunk-2026-12-23.md)にあります。
+1900年ごろにも、もっと後にも見えるヨーロッパの町です。散歩の地形「[スチームパンク](avatar.md#地形スチームパンク)」が使います。通りは、石の商店街 `galerie`・門の続く通り `portes`・坂の路地 `ruelle`・機械の広場 `place`・運河岸 `quai` の5つです。設計と確認の記録は[設計書](../spec/avatar-walk-steampunk-2026-12-23.md)と[見どころと仕掛け](../spec/avatar-walk-steampunk-sights-2026-12-23.md)にあります。
 
 ```ts
 const road = createTownStreet(plan, seed); // plan は steamtown/kinds.ts
 const town = createSceneSteamtown(renderer, heaven, await loadTownProps(), road);
-// 雨と後処理。townFinish が墨の線を持つ
+// 雨と後処理。townFinish が、物の接する所の影を持つ
 const weather = createWeather(renderer, glass, look, townFinish);
 ```
 
@@ -437,13 +437,20 @@ const weather = createWeather(renderer, glass, look, townFinish);
 - 町に出る通りは `kinds.ts` の `districts` に名前のあるものだけです。作りかけの通りは、ここに足すまで歩く道に現れません。
 - 家の高さは勘で決めず、道幅から決まります（`heights.ts`。パリの1784〜1884年の規則）。軒の高さは `Section.eaves` にも書き、日と空の光の式が読みます。
 - 丸屋根・塔・街灯・煙突・軒・日よけは、箱か筒に輪郭を与えて作ります。輪郭は `moulds.ts` の表（高さと張り出しの組、最大12片）です。遠くでは片を2つずつまとめるので、平らな蓋の前には片を1対そろえます。そろえないと、遠くで円錐に見えます（`test/steamtown.test.ts` が確かめます）。
-- 窓・石積み・手すり・歯車・時計・蔦は、絵を使わず画素ごとの式で描きます（`house-glsl.ts`・`works-glsl.ts`・`wall-glsl.ts`）。1階の柱間が何かは、`house.ts` が1つの数に詰めて渡します（`BAY_KINDS`・`PER_BAY`・`TIMBER`）。
+- 窓・石積み・手すり・歯車・時計・蔦は、画素ごとの式で描きます（`house-glsl.ts`・`works-glsl.ts`・`wall-glsl.ts`）。1階の柱間が何かは、`house.ts` が1つの数に詰めて渡します（`BAY_KINDS`・`PER_BAY`・`TIMBER`）。
 - 坂では、1階の扉と店の足元だけを柱間ごとに路面へ合わせ、上の階は水平のままです。壁は地面の下へ `FOOTING`（0.6 m）伸びています。
-- 家の壁・軒・屋根は `house.ts`、家に付く物と店先の物は `front.ts`、通りに立つ物と頭上の物は `street.ts` です。家は、街灯・門の脚・長椅子などの場所を先に押さえてから置きます（`block.ts` の `fixed`）。
+- 家の壁・軒・屋根は `house.ts`、家に付く物と店先の物は `front.ts`、通りに立つ物は `street.ts`、門と橋は `spans.ts` です。家は、街灯・門の脚・長椅子などの場所を先に押さえてから置きます（`block.ts` の `fixed`）。
 - 突き当たりの塔は `vista.ts`、遠い町は `far.ts`、広場は `square.ts`、運河は `quay.ts`、広場と運河の端を閉じる家は `ends.ts`、飛行船2隻は `airship.ts` です。
+- 通りの1回ごとの形（装い）は `sights.ts` です。形を足すときは `wardrobe` のその通りの列に名前を加え、置く側（門と橋は `spans.ts`、広場は `square.ts`、運河は `quay.ts`）が `dressOf(seg)` で分けます。どれにするかは道（`themes/walk/street.ts`）が通りの始まりの位置から決め、同じ通りの前の回とは必ず変えます。直前の通りと同じ形の門も選びません（`setsOf`）。道の乱数を使わないので、形を足しても道の曲がりは変わりません。
+- 珍しい物を出す通りは `plan.rare`（次までの m・出す通り）で決まります。最初の1つは、最初に来た「出す通り」に出ます。いまは運河の向こうの大きな輪（`wheel.ts`）だけです。その運河では、輪が見えるよう対岸の家を低くします。
+- 町のいっせいの動きは `works-glsl.ts` の `runs()` です。`uClock` から進み具合を返すので、回る物の式はこれを足すだけでそろいます。
 - 灯りのまわりの光の玉は `orbs.ts` です。見通しが悪いほど濃くなります。
 - 小物13点（樽・木箱・鉢植え・花台・長椅子・カフェの机と椅子・水栓・投函箱・手押しポンプ・石の欄干・扉・係留の腕木）は Blender で作った `steamtown/assets/*.glb` です。作り直すのは `bun packages/backdrops/scripts/steamtown/make.ts [名前…]` です。1点 40,000 バイトまでで、`test/steamtown-props.test.ts` が守ります。
-- 墨の線は `Finish.ink`（`post.ts`）です。奥行きの折れ目に線を引きます。渡さないテーマでは、奥行きも計算も増えません。
+- 壁の式は、まず面（色・傾き・くぼみ・照り）を `Face` に作り、最後に1度だけ光を当てます。石・煉瓦・板・枠の凹凸は `stone-glsl.ts`、当たる光（空・日・街灯・近いランタン2つ）は `light-glsl.ts`、窓の中の部屋と店は `room-glsl.ts` です。新しい壁を描くときは `face_` を埋めて `faced = true` にします。
+- 店の棚と品物の絵は `shop-pictures.ts` が起動時に1枚に描きます。店の種類は `trades` に足します。石の粒の傾きは、汚れの絵から `grain.ts` が作ります。
+- くり抜きのある種類（手すり・歯車・門など）は、`kinds.ts` の `cut` に入れます。街区の別の列（`Block.signs`）に書かれ、別に描かれます。`discard` を壁の側に書くと、隠れた壁まで計算されて遅くなります。
+- 物の接する所の影は `Finish.shade`（`post.ts`）です。奥行きだけから、軒の下・隅・物の足元を暗くします。渡さないテーマでは、奥行きも計算も増えません。ビジョンの間は掛かりません。
+- 置く場所が空いているかだけを見るときは `draft.free(...)` です（`claim` と違い、場所を取りません）。
 
 ## ビジョン
 

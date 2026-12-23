@@ -1,6 +1,6 @@
-/** What stands in the streets and hangs over them: lamps, gauges, bridges, clock gates, the mail's tube and lines of bulbs. */
+/** What stands in the streets and hangs over them: lamps, gauges, benches, the mail's tube and lines of bulbs. What spans them is in ./spans.ts. */
 import { across, LAMPS, sectionOf, type Side } from "../megacity/kinds";
-import { randomOf, scale } from "../megacity/writer";
+import { randomOf } from "../megacity/writer";
 import {
 	Kind,
 	inks,
@@ -12,19 +12,15 @@ import {
 import { stand } from "./wares";
 
 /** The multiples of `step` from `from` to before `to`, moved on by `off`. */
-function* every(step: number, from: number, to: number, off = 0) {
+export function* every(step: number, from: number, to: number, off = 0) {
 	for (let s = Math.ceil((from - off) / step) * step + off; s < to; s += step)
 		yield s;
 }
-/** Metres between two things that span the street; they stand clear of the lamps by the rest. */
-const SPANS = 36;
-const SPAN_OFF = 9;
 /** Metres from the closed side's houses to the mail's tube. */
 const MAIL = 0.62;
-/** Half as long as a gate is, and a little: a street must be straight there. */
-const GATE = 4;
 
-const wallsAt = (road: TownRoad, s: number) => {
+/** What lies across the road at `s`, and where the houses are on either side. */
+export const wallsAt = (road: TownRoad, s: number) => {
 	const here = road.at(s);
 	const section = sectionOf(road, here);
 	return {
@@ -56,15 +52,15 @@ export function lamps(draft: Town, from: number, to: number) {
 			draft.round(s, u, 3.8, [0.1, 1.3, 0.1], Kind.brass, inks.copper);
 		}
 		draft.claim(s, u, 0.6, 0.6);
-		draft.round(s, u, 0, [0.42, 3.9, 0.42], Kind.post, inks.copper);
-		draft.box(s, u, 3.55, [0.9, 0.05, 0.05], Kind.iron, inks.copper);
+		draft.round(s, u, 0, [0.42, 3.9, 0.42], Kind.post, inks.cast);
+		draft.box(s, u, 3.55, [0.9, 0.05, 0.05], Kind.iron, inks.cast);
 		draft.foot(s, u, [0.42, 0.42, 4.8], inks.iron);
 	}
 	for (const s of every(54, from, to, 27)) {
 		const { open } = road.at(s);
 		const u = -open * 3.5;
 		draft.claim(s, u, 1, 1.2);
-		draft.round(s, u, 0, [0.5, 2.5, 0.5], Kind.post, inks.brass);
+		draft.round(s, u, 0, [0.5, 2.5, 0.5], Kind.post, inks.cast);
 		draft.round(s, u, 2.4, [0.6, 1.5, 0.6], Kind.brass, inks.copper);
 		draft.box(s, u, 2.6, [0.72, 1.05, 1.05], Kind.clock, inks.brass);
 		draft.round(s, u, 3.88, [0.72, 0.45, 0.72], Kind.dome, inks.verdigris);
@@ -106,92 +102,6 @@ export function wares(draft: Town, from: number, to: number) {
 		const pipe = side * (wall - MAIL);
 		draft.round(s, pipe, 1.45, [0.14, 6.1, 0.14], Kind.brass, inks.brass);
 		draft.round(s, pipe, 7.3, [0.24, 0.24, 0.24], Kind.brass, inks.copper);
-	}
-}
-
-/** Sets aside what the two piers of an arch take, `deep` metres along the road and `thick` out from the walls. */
-export function piers(
-	draft: Town,
-	s: number,
-	[left, right]: readonly [number, number],
-	deep: number,
-	thick: number,
-) {
-	draft.hold(s, left + thick / 2, deep, thick);
-	draft.hold(s, right - thick / 2, deep, thick);
-}
-/** An iron footbridge from house to house. */
-function bridge(draft: Town, s: number, mid: number, span: number) {
-	draft.box(s, mid, 8.3, [2.4, 0.22, span], Kind.iron, inks.copper);
-	for (const off of [-1.2, 1.2]) {
-		draft.box(s + off, mid, 8.52, [0.04, 1.05, span], Kind.railing, inks.iron);
-		draft.box(s + off, mid, 5.3, [0.16, 3, span], Kind.truss, inks.copper);
-	}
-	for (const k of [-0.25, 0.25]) {
-		draft.box(s, mid + k * span, 7.6, [0.03, 0.72, 0.03], Kind.iron, inks.iron);
-		draft.round(
-			s,
-			mid + k * span,
-			6.85,
-			[0.4, 0.8, 0.4],
-			Kind.lantern,
-			inks.amber,
-		);
-	}
-	draft.cover(s - 1.2, s + 1.2, 0.8);
-}
-/** An arch over the street with a round clock tower on it. */
-function gate(draft: Town, s: number, mid: number, span: number) {
-	const stone = inks.stones[1];
-	piers(draft, s, [mid - span / 2, mid + span / 2], 2.6, 1.5);
-	draft.box(s, mid, 0, [2.6, 12.6, span], Kind.gate, stone);
-	draft.box(s, mid, 12.6, [3.2, 0.4, span], Kind.stone, scale(stone, 1.2));
-	for (const off of [-1.5, 1.5])
-		draft.box(s + off, mid, 13, [0.04, 1, span], Kind.railing, inks.iron);
-	draft.round(s, mid, 13, [4.4, 4.2, 4.4], Kind.turret, scale(stone, 1.1));
-	draft.round(s, mid, 17.2, [5, 3.1, 5], Kind.dome, inks.verdigris);
-	draft.round(s, mid, 20.2, [0.9, 2.6, 0.9], Kind.spire, inks.brass);
-	draft.box(s, mid, 10, [2.94, 2.2, 2.2], Kind.clock, inks.brass);
-	draft.box(s, mid, 8.4, [0.03, 1.1, 0.03], Kind.iron, inks.iron);
-	draft.round(s, mid, 7.35, [0.62, 1.1, 0.62], Kind.lantern, inks.amber);
-	draft.cover(s - 1.3, s + 1.3, 1);
-}
-/** Where the way comes into a closed street from another one: a low gate, unless something spans it there anyhow. */
-export function threshold(draft: Town, seg: TownStretch) {
-	const { road } = draft;
-	const s = seg.from + 2;
-	const { section, left, right } = wallsAt(road, s);
-	const spanned = Math.abs(((s - SPAN_OFF + SPANS / 2) % SPANS) - SPANS / 2);
-	if (!seg.begins || seg.from <= 0 || section.beyond !== "wall") return;
-	if (seg.bend || spanned < 12) return;
-	const [mid, span] = [(left + right) / 2, right - left];
-	const stone = inks.stones[3];
-	piers(draft, s, [left, right], 1.8, 1.5);
-	draft.box(s, mid, 0, [1.8, 9.4, span], Kind.gate, stone);
-	draft.box(s, mid, 9.4, [2.3, 0.35, span], Kind.stone, scale(stone, 1.2));
-	for (const off of [-1, 1])
-		draft.box(s + off, mid, 9.75, [0.04, 1, span], Kind.railing, inks.iron);
-	draft.box(s, mid, 7.9, [0.03, 1.1, 0.03], Kind.iron, inks.iron);
-	draft.round(s, mid, 6.85, [0.62, 1.1, 0.62], Kind.lantern, inks.amber);
-	draft.cover(s - 0.9, s + 0.9, 1);
-}
-/** A bridge and a gate by turns, where the street is straight between two walls; in a lane only bridges, and in `portes` only gates. */
-export function spans(draft: Town, from: number, to: number) {
-	const { road } = draft;
-	for (const s of every(SPANS, from, to, SPAN_OFF)) {
-		const { section, left, right } = wallsAt(road, s);
-		const straight = road
-			.stretches(Math.max(0, s - GATE), s + GATE)
-			.every(
-				({ bend, district }) =>
-					!bend && sectionOf(road, { district }) === section,
-			);
-		if (section.beyond !== "wall" || !straight) continue;
-		const { district } = road.at(s);
-		const gated =
-			district === "portes" ||
-			(district !== "ruelle" && !(Math.round((s - SPAN_OFF) / SPANS) & 1));
-		(gated ? gate : bridge)(draft, s, (left + right) / 2, right - left);
 	}
 }
 

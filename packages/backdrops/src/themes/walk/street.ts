@@ -92,6 +92,28 @@ export function createTownStreet<D extends string>(
 	let left = 20 + random() * 50;
 	let climb = random() < 0.5 ? 1 : -1;
 	let begins = false;
+	/** How the districts were dressed the last time, and from where on another rare sight is due. */
+	const worn = new Map<D, number>();
+	let due = 0;
+	/** What the district has this time. It is drawn apart from the way, which stays as it is without. */
+	let dress: Pick<Stretch<D>, "district" | "set" | "rare"> | undefined;
+	const dressFrom = (s: number) => {
+		const own = randomOf(seed, s, 311);
+		const { rare } = plan;
+		if (rare && dress?.rare) {
+			const [least, most] = rare.every;
+			due = s + least + own() * (most - least);
+		}
+		const sets = plan.sets?.(district, dress);
+		dress = { district };
+		if (sets) {
+			const others = sets.filter((set) => set !== worn.get(district));
+			dress.set = others[Math.floor(own() * others.length)]!;
+			worn.set(district, dress.set);
+		}
+		if (rare?.in(district) && s >= due) dress.rare = true;
+	};
+	dressFrom(0);
 	/** One point a metre; the first of them is at `s` = `base`. */
 	let points: RoadPoint<D>[] = [
 		{
@@ -122,6 +144,7 @@ export function createTownStreet<D extends string>(
 			district,
 			open,
 			begins,
+			...dress,
 		});
 		begins = false;
 		Object.assign(first, { bend, district, open });
@@ -153,6 +176,7 @@ export function createTownStreet<D extends string>(
 			left = 40 + random() * 70;
 			climb = random() < 0.5 ? 1 : -1;
 			begins = true;
+			dressFrom(last().s);
 		}
 		const section = plan.sections[district];
 		const p = last();

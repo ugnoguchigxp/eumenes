@@ -12,8 +12,8 @@ void main() {
 }
 `;
 
-/** What every ground is, and the water. */
-const ground = /* glsl */ `
+/** What every ground is, and the water; `calm`: far off its waves are only a blur, not each drawn. */
+const groundOf = (calm: boolean) => /* glsl */ `
 struct Ground {
 	vec3 colour;
 	vec3 n;
@@ -29,8 +29,17 @@ Ground waterAt(vec2 p, vec2 fw, vec2 ahead) {
 	float ripple = noise2(p * vec2(2.6, 3.4) + vec2(t, -t * 0.7)) + noise2(p * vec2(5.9, 7.3) + vec2(-t * 1.3, t)) - 1.0;
 	float swell = noise2(p * 0.55 + t * 0.4) + noise2(p * 1.2 + vec2(9.0 - t * 0.5, 4.0)) - 1.0;
 	float near = 1.0 - smoothstep(0.1, 0.6, max(fw.x, fw.y));
-	vec2 slope = ahead * (0.17 * ripple * mix(0.45, 1.0, near) + 0.05 * swell) + vec2(-ahead.y, ahead.x) * 0.018 * swell;
-	return Ground(vec3(0.03, 0.045, 0.055), normalize(vec3(slope.x, 1.0, slope.y)), 1.0, 0.06);
+${
+	calm
+		? /* glsl */ `	// (A wave no wider than a picture element or two would tear what the water mirrors into threads.)
+	float e = max(fw.x, fw.y);
+	near = 1.0 - smoothstep(0.03, 0.22, e);
+	swell *= 1.0 - smoothstep(0.15, 0.7, e);
+	vec2 slope = ahead * (0.17 * ripple * near + 0.05 * swell) + vec2(-ahead.y, ahead.x) * 0.018 * swell;
+	return Ground(vec3(0.03, 0.045, 0.055), normalize(vec3(slope.x, 1.0, slope.y)), 1.0, mix(0.2, 0.06, near));`
+		: /* glsl */ `	vec2 slope = ahead * (0.17 * ripple * mix(0.45, 1.0, near) + 0.05 * swell) + vec2(-ahead.y, ahead.x) * 0.018 * swell;
+	return Ground(vec3(0.03, 0.045, 0.055), normalize(vec3(slope.x, 1.0, slope.y)), 1.0, 0.06);`
+}
 }
 /** Metres to the nearest track of wheels, two to a lane. */
 float rutAt(float inward) {
@@ -292,7 +301,7 @@ Ground trackAt(vec2 p, vec2 fw, float fine, float inward) {
  * the walls, and takes that wall's light there, spread upwards as wet ground spreads it. Where the
  * houses stand back or come nearer on its way, it is followed to those.
  */
-const mirroredFrom = (lampHigh: number) => /* glsl */ `
+const mirroredFrom = (lampHigh: number, calm: boolean) => /* glsl */ `
 /** A wall's light about h, drawn out upwards. */
 vec3 spread(float side, float s, float h, float lod) {
 	return wallLight(side, s, h, lod) * 0.36 + wallLight(side, s, h * 0.7, lod) * 0.26 + wallLight(side, s, h * 1.38, lod) * 0.18
@@ -386,7 +395,7 @@ vec3 mirrored(vec3 ray, vec2 way, float s, float u, float y, float rough) {
 	// (Lights in it keep their colour better than what they light.)
 	light = max(mix(vec3(dot(light, vec3(0.33))), light, 1.3), 0.0);
 	light = light * exp(-t / 120.0) * 1.3 * up * (1.0 - 0.8 * shut) * mix(0.2, 1.0, clear_) * mix(1.0 - 0.7 * parted, 1.0, lampsOn()) + body;
-	light *= mix(1.0, 0.2 + 1.5 * smoothstep(0.3, 0.75, noise2(vec2(s1 * 0.8, side * 9.0 + 3.0))), parted * smoothstep(6.0, 14.0, t));
+	light *= mix(1.0, 0.2 + 1.5 * smoothstep(0.3, 0.75, noise2(vec2(s1 * 0.8, side * 9.0 + 3.0))), parted * smoothstep(6.0, 14.0, t)${calm ? " * lampsOn()" : ""});
 	if (parted < 0.5) {
 		// Where the wall breaks off, at a district's end, its light fades over the last metres: in rough ground nothing ends in a line.
 		float on = sign(along);
@@ -434,18 +443,19 @@ vec3 lampsIn(vec3 ray, vec2 way, float s, float u, vec4 section) {
 
 /**
  * The ground with `paving` on it, GLSL that has `pavingAt` as the city's does, under street lamps
- * whose light is `lampHigh` metres up.
+ * whose light is `lampHigh` metres up. `calm`: see `groundOf`.
  */
 export const floorFragmentOf = (
 	paving: string,
 	lampHigh: number,
+	calm = false,
 ) => /* glsl */ `
 ${streetLight}
 varying vec2 vPath;
-${ground}
+${groundOf(calm)}
 ${trackBed}
 ${paving}
-${mirroredFrom(lampHigh)}
+${mirroredFrom(lampHigh, calm)}
 void main() {
 	float s = vPath.x;
 	float u = vPath.y;

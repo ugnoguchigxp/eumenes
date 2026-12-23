@@ -9,16 +9,17 @@ const declares = /* glsl */ `
 #define SHAPE_MOULDED ${Shape.moulded}
 /** A row to a kind, a column to a corner: its height, its reach, and its normal outward and up (./moulds.ts). */
 uniform highp sampler2D uMoulds;
+uniform float uNight;
 `;
 /** Makes p and n. A corner's height in the unit shape is the column of its outline. */
 const shape = /* glsl */ `
 	vec3 p;
 	vec3 n;
+	int kind = int(aSize.w + 0.5);
 #if SHAPE == SHAPE_PLAIN
 	p = position * aSize.xyz;
 	n = normalize(normal / aSize.xyz);
 #else
-	int kind = int(aSize.w + 0.5);
 	vec4 mould = texelFetch(uMoulds, ivec2(int(position.y + 0.5), kind), 0);
 #if SHAPE == SHAPE_MOULDED
 	// Only the side towards the street is moulded: a roof by its height, all else by its depth.
@@ -30,7 +31,7 @@ const shape = /* glsl */ `
 #else
 	vec2 rim = position.xz * mould.y;
 	vec2 out_ = normal.xz * mould.z;
-	if (kind == ${Kind.tube}) {
+	if (kind == ${Kind.tube} || kind == ${Kind.rod}) {
 		// It lies along the road.
 		p = vec3((mould.x - 0.5) * aSize.x, (0.5 - rim.x) * aSize.y, rim.y * aSize.z);
 		n = normalize(vec3(mould.w * aSize.y * 0.5, vec2(-out_.x, out_.y) * aSize.x));
@@ -41,7 +42,11 @@ const shape = /* glsl */ `
 #endif
 #endif
 `;
-export const townVertex = boxVertexOf({ declares, shape });
+/** A gas holder's lid sinks as the lamps come on: by day there is more in it than anyone needs. */
+const moves = /* glsl */ `
+	if (kind == ${Kind.holder}) p.y -= aBend.y * uNight;
+`;
+export const townVertex = boxVertexOf({ declares, shape, moves });
 
 /** Those that light goes through throw no shadow. */
 const open = [
@@ -54,6 +59,7 @@ const open = [
 	Kind.lantern,
 	Kind.bulb,
 	Kind.glasshouse,
+	Kind.wheel,
 ];
 export const townCaster = /* glsl */ `
 varying vec4 vSize;

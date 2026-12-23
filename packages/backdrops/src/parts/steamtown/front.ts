@@ -3,7 +3,15 @@ import type { Side, Tint } from "../megacity/kinds";
 import type { Lot } from "../megacity/shops";
 import { scale } from "../megacity/writer";
 import { heightOf } from "./heights";
-import { Bay, Kind, inks, type BayKind, type Town } from "./kinds";
+import {
+	Bay,
+	Kind,
+	LANTERN_HIGH,
+	LANTERN_OUT,
+	inks,
+	type BayKind,
+	type Town,
+} from "./kinds";
 import { cafe, stand } from "./wares";
 
 /** A house as it stands. */
@@ -31,7 +39,13 @@ export type House = {
 	bays: readonly BayKind[];
 	stone: Tint;
 	random: () => number;
-	has: { works: boolean; turret: boolean; pipes: boolean };
+	has: {
+		works: boolean;
+		turret: boolean;
+		pipes: boolean;
+		/** The one higher up: at which joint, over which storey; 0 if there is none. */
+		lantern: { joint: number; floor: number };
+	};
 };
 /** What doors are painted with. */
 const doors: readonly Tint[] = [
@@ -219,20 +233,14 @@ function lantern(
 	);
 }
 
-/** Between every other two bays, where the wall is lit by them (./house-glsl.ts); and a few higher up. */
+/** Between every other two bays, and one higher up: there the wall is lit by them (./house-glsl.ts). */
 function lanterns(house: House) {
-	const { floors, count, cell, bayAt, jointAt, random } = house;
-	for (let i = 1; i < count; i += 2) lantern(house, jointAt(i), 2.72, 0.5, 0.3);
-	for (let floor = 1; floor < floors; floor++)
-		for (let i = 1; i < count; i++)
-			if (random() < 0.18)
-				lantern(
-					house,
-					bayAt(i) - cell / 2,
-					heightOf(floor) + 1.5 + random() * 0.8,
-					0.45 + random() * 0.35,
-					0.27,
-				);
+	const { count, jointAt, has } = house;
+	for (let i = 1; i < count; i += 2)
+		lantern(house, jointAt(i), LANTERN_HIGH - 0.23, LANTERN_OUT, 0.3);
+	const { joint, floor } = has.lantern;
+	if (floor)
+		lantern(house, jointAt(joint), heightOf(floor) + 1.9, LANTERN_OUT, 0.27);
 }
 
 /** Metres from a bay's middle that its opening and what frames it take of the wall; a shop's front takes it all. */
@@ -283,9 +291,8 @@ function pipes(house: House) {
 
 /** An opening in the first floor, framed in stone, and in it what drives the house: two wheels, their axles and a rod between them. */
 function works(house: House) {
-	const { draft, at, out, count, jointAt, stone, random } = house;
-	// The big wheel over a joint of two bays, for its shaft to pass between doors and windows; the
-	// lanterns hang at the others.
+	const { draft, at, out, long, count, jointAt, stone, random } = house;
+	// (Over a joint of two bays: the lanterns hang at the others.)
 	const over = jointAt(2 * Math.round(count / 4 + 0.01));
 	const lean = (over || random() - 0.5) < 0 ? 1 : -1;
 	const x = over + lean * 0.75;
@@ -345,15 +352,47 @@ function works(house: House) {
 			inks.iron,
 		);
 	}
-	// The shaft that drives them comes up from the cellar.
-	draft.box(
-		at(wheels[0].x),
-		out(0.29),
-		0.3,
-		[0.09, wheels[0].h + big / 2 - 0.3, 0.09],
+	// One shaft along the wall drives them, the same for all the houses of a street: it goes on into
+	// the next one at either end. An upright one brings its turning up to the great wheel.
+	const [line, axis] = [foot + 0.2, out(0.47)];
+	draft.round(
+		at(0),
+		axis,
+		line,
+		[long - 0.3, 0.09, 0.09],
+		Kind.rod,
+		inks.brass,
+	);
+	const up = at(wheels[0].x);
+	draft.round(
+		up,
+		out(0.36),
+		line,
+		[0.08, wheels[0].h + big / 2 - line, 0.08],
 		Kind.brass,
 		inks.brass,
 	);
+	draft.round(
+		up,
+		out(0.36),
+		line - 0.06,
+		[0.3, 0.2, 0.3],
+		Kind.brass,
+		inks.cast,
+	);
+	// It turns in bearings that the wall holds, and leaves the house through a box at each end.
+	for (let k = 0; k <= count; k++) {
+		const end = k === 0 || k === count;
+		const x = (k / count - 0.5) * (long - 0.36);
+		draft.box(
+			at(x),
+			out(0.27),
+			line - (end ? 0.14 : 0.05),
+			end ? [0.36, 0.38, 0.56] : [0.12, 0.19, 0.56],
+			Kind.brass,
+			inks.cast,
+		);
+	}
 }
 
 function shopfronts(house: House) {
@@ -375,7 +414,13 @@ function shopfronts(house: House) {
 			inks.brass,
 			{ bend },
 		);
-		if (!bend && !has.works && random() < 0.42)
+		// (None where a lamp or a clock would stand through it.)
+		if (
+			!bend &&
+			!has.works &&
+			random() < 0.42 &&
+			draft.free(at(x), out(0.8), span - 0.4, 1.6)
+		)
 			draft.shop(
 				at(x),
 				out(0.75),
@@ -398,7 +443,8 @@ function before(house: House) {
 		const bay = bays[i]!;
 		const x = bayAt(i);
 		if (bay === Bay.entry)
-			draft.prop("entrance", at(x), out(0), 0, { tint: paint });
+			// (Clear of the wall, which bends where the road does.)
+			draft.prop("entrance", at(x), out(0.06), 0, { tint: paint });
 		if (isDoor(bay)) {
 			// (A bush on either side of it, now and then.)
 			if (random() < 0.16)

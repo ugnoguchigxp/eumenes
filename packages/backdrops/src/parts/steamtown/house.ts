@@ -12,6 +12,8 @@ import {
 	Kind,
 	PER_BAY,
 	TIMBER,
+	UPPER_LANTERN,
+	cut,
 	inks,
 	type BayKind,
 	type Town,
@@ -22,6 +24,9 @@ import {
 const BAY = 2.15;
 /** Metres a house goes back from its front. */
 const DEEP = 9;
+/** Storeys of the warehouses over the canal where the great wheel stands behind them (./wheel.ts), and the most their roofs rise: it is to be seen. */
+const LOW = 3;
+const LOW_ROOF = 3.6;
 /** What a town's kinds are built far off. */
 const farKinds: ReadonlySet<number> = new Set([
 	Kind.facade,
@@ -30,15 +35,18 @@ const farKinds: ReadonlySet<number> = new Set([
 	Kind.stone,
 	Kind.gate,
 	Kind.vane,
+	Kind.gallery,
+	Kind.wheel,
 ]);
 const farRounds: ReadonlySet<number> = new Set([
 	Kind.turret,
 	Kind.dome,
 	Kind.spire,
 	Kind.glasshouse,
+	Kind.holder,
 ]);
 export const townSorts = {
-	board: () => false,
+	board: (kind: number) => cut.has(kind),
 	far: (kind: number) => farKinds.has(kind),
 	farRound: (kind: number) => farRounds.has(kind),
 };
@@ -114,7 +122,9 @@ export function house(street: Town, seg: TownStretch, side: Side, lot: Lot) {
 	const rule = ruleFor(
 		across(section, seg.open, 1) + across(section, seg.open, -1),
 	);
-	const floors = storeysWithin(rule.wall) - (random() < 0.35 ? 1 : 0);
+	const low = over && !!seg.rare;
+	const usual = storeysWithin(rule.wall) - (random() < 0.35 ? 1 : 0);
+	const floors = low ? LOW : usual;
 	const tall = heightOf(floors);
 	// (In a bend the backs of the houses must not cross.)
 	const deep =
@@ -137,6 +147,19 @@ export function house(street: Town, seg: TownStretch, side: Side, lot: Lot) {
 		(sum, bay) => sum * BAY_KINDS + bay,
 		0,
 	);
+	const has = {
+		// (Not where there is a rare sight: that is enough to wonder at.)
+		works: !bend && count > 3 && random() < 0.24 && !seg.rare,
+		turret: !bend && !timber && random() < 0.4 && !low,
+		pipes: random() < 0.75,
+		lantern:
+			random() < 0.8
+				? {
+						joint: 1 + Math.floor(random() * (count - 1)),
+						floor: 1 + Math.floor(random() * (floors - 1)),
+					}
+				: { joint: 0, floor: 0 },
+	};
 	const back = u + (side * deep) / 2;
 	draft.box(
 		middle,
@@ -147,7 +170,11 @@ export function house(street: Town, seg: TownStretch, side: Side, lot: Lot) {
 		stone,
 		{
 			bend,
-			flag: floors + count * PER_BAY + (timber ? TIMBER : 0),
+			flag:
+				floors +
+				count * PER_BAY +
+				(timber ? TIMBER : 0) +
+				(has.lantern.joint + 8 * has.lantern.floor) * UPPER_LANTERN,
 			sign: code,
 		},
 	);
@@ -169,18 +196,13 @@ export function house(street: Town, seg: TownStretch, side: Side, lot: Lot) {
 		tall,
 		[
 			wide(long, back) + 0.02,
-			Math.min(rule.arc, 6) * (0.85 + random() * 0.15),
+			Math.min(rule.arc, low ? LOW_ROOF : 6) * (0.85 + random() * 0.15),
 			deep,
 		],
 		Kind.roof,
 		random() < 0.35 ? inks.verdigris : inks.slate,
 		{ bend },
 	);
-	const has = {
-		works: !bend && count > 3 && random() < 0.24,
-		turret: !bend && !timber && random() < 0.4,
-		pipes: random() < 0.75,
-	};
 	const whole: House = {
 		draft,
 		side,

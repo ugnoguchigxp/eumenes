@@ -175,6 +175,12 @@ export function createDraft<
 	};
 	/** What is set down on the ground. */
 	const taken: ReturnType<typeof extent>[] = [];
+	const free = (s: number, u: number, wide: number, deep: number) => {
+		const [from, to, near, far] = extent(s, u, wide, deep);
+		return !taken.some(
+			(t) => from < t[1] && to > t[0] && near < t[3] && far > t[2],
+		);
+	};
 	const write = (
 		list: number[],
 		s: number,
@@ -293,18 +299,15 @@ export function createDraft<
 		hold(s: number, u: number, wide: number, deep: number) {
 			taken.push(extent(s, u, wide, deep));
 		},
+		/** Whether nothing stands there yet; nothing is set aside. */
+		free,
 		/**
 		 * Sets a place on the ground aside for something `wide` along the road and `deep` across it.
 		 * False when something stands there already: the thing is then left out.
 		 */
 		claim(s: number, u: number, wide: number, deep: number) {
-			const place = extent(s, u, wide, deep);
-			const [from, to, near, far] = place;
-			if (
-				taken.some((t) => from < t[1] && to > t[0] && near < t[3] && far > t[2])
-			)
-				return false;
-			taken.push(place);
+			if (!free(s, u, wide, deep)) return false;
+			taken.push(extent(s, u, wide, deep));
 			return true;
 		},
 		/** Says that something of boxes stands on the ground here, for its shade and its mirroring. */

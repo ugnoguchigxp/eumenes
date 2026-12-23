@@ -1,5 +1,7 @@
 import { floorFragmentOf } from "../megacity/floor-glsl";
 import { pavingGlsl, surfaceGlsl } from "../paths/surfaces";
+import { GRIME } from "../megacity/grime";
+import { LAID } from "./grain";
 import { LAMP_HIGH } from "./kinds";
 
 /** Half the width of the carriageway; beyond it a kerb, and a walk to the houses. */
@@ -11,6 +13,8 @@ const KERB = 4.05;
  * kerb and a walk of slabs before the houses.
  */
 const square = /* glsl */ `
+/** How the grain of stone leans, along and across, its grit and its pits (./grain.ts). */
+uniform sampler2D uGrain;
 Ground squareAt(vec2 p, vec2 fw, float inward, float wall, float wet) {
 	vec4 dirt = texture2D(uGrime, p / 3.3);
 	vec4 broad = texture2D(uGrime, p / 17.0 + 0.31);
@@ -31,13 +35,20 @@ Ground squareAt(vec2 p, vec2 fw, float inward, float wall, float wet) {
 	vec2 id = floor(q);
 	vec2 at = fract(q) - 0.5;
 	float tone = hash(vec3(id, 3.0));
-	float keep = 1.0 - smoothstep(0.35, 1.0, e / min(cell.x, cell.y) * 1.6);
+	// Each stone's own tone goes into the whole before the stones do, or from afar they would glitter.
+	float small = e / min(cell.x, cell.y);
+	float keep = 1.0 - smoothstep(0.2, 0.62, small);
+	float own = (tone - 0.5) * (1.0 - smoothstep(0.1, 0.45, small));
+	float near = 1.0 - smoothstep(0.003, 0.014, e);
+	vec4 grit = near > 0.0 ? textureLod(uGrain, p / ${LAID.toFixed(2)}, log2(max(e * ${(GRIME / LAID).toFixed(1)}, 1.0))) : vec4(0.5, 0.5, 0.5, 0.0);
 	vec2 to = (0.5 - abs(at)) * cell;
-	float seam = (1.0 - smoothstep(0.008, 0.014 + e, min(to.x, to.y))) * keep;
+	// Worn round at the corners, and sand in the joints.
+	float edge_ = arcs ? min(min(to.x, to.y), 0.6 * (to.x + to.y) - 0.012) : min(to.x, to.y);
+	float seam = (1.0 - smoothstep(0.004, 0.012 + e, edge_)) * keep;
 
-	vec3 colour = walk ? vec3(0.33, 0.315, 0.26) : kerb ? vec3(0.36, 0.34, 0.28) : mix(vec3(0.235, 0.225, 0.19), vec3(0.32, 0.28, 0.225), tone);
-	colour *= (0.78 + 0.36 * tone) * (0.62 + 0.5 * dirt.r + 0.55 * (broad.r - 0.3));
-	colour *= 1.0 + 1.1 * uLamps;
+	vec3 colour = walk ? vec3(0.33, 0.315, 0.26) : kerb ? vec3(0.36, 0.34, 0.28) : mix(vec3(0.255, 0.25, 0.225), vec3(0.3, 0.268, 0.22), 0.5 + own);
+	colour *= (0.96 + (arcs ? 0.5 : 0.36) * own) * (1.0 + ((grit.b - 0.5) * 0.5 - 0.35 * grit.a) * near) * (0.62 + 0.5 * dirt.r + 0.55 * (broad.r - 0.3));
+	colour *= 1.0 + 0.55 * uLamps;
 	float pool = poolAt(p, broad.b, wet);
 	float film = min(mix(0.55 + 0.3 * tone, 1.0, pool) * smoothstep(0.0, 0.55, wet), 1.0);
 	float rough = mix(mix(0.5, 0.07 + 0.05 * tone, smoothstep(0.0, 0.6, wet)), 0.02, pool);
@@ -45,7 +56,15 @@ Ground squareAt(vec2 p, vec2 fw, float inward, float wall, float wet) {
 	vec2 dome = arcs ? at * vec2(0.55, 0.5) * (1.0 - 0.75 * pool) : vec2(0.0);
 	vec2 lean = (vec2(tone, hash(vec3(id, 8.0))) - 0.5) * 0.035;
 	vec2 slope = (dome + lean) * keep + (dirt.gr - 0.5) * 0.05;
-	colour *= 1.0 - 0.6 * seam;
+	colour = mix(colour, vec3(0.105, 0.098, 0.08) * (0.7 + 0.6 * dirt.r) * (1.0 + 0.55 * uLamps), 0.72 * seam);
+	slope += (grit.rg - 0.5) * 0.3 * near * (1.0 - pool);
+	if (arcs) {
+		// Rounded by the wheels: each has its light and its shade in the sun, and is darker towards its joints.
+		vec2 way = wayAt(p.x);
+		float sunward = dot(slope.x * way + slope.y * vec2(-way.y, way.x), uSunDir.xz) / max(uSunDir.y, 0.3);
+		colour *= 1.0 + clamp(1.5 * sunward, -0.4, 0.35) * min(uSunlight.r, 1.0);
+		colour *= mix(0.97, 1.1 - 0.75 * dot(at, at), keep);
+	}
 	film *= 1.0 - 0.5 * seam;
 	if (kerb) colour *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.03 + e, side - ${ROAD}));
 	colour *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.7, wall));
@@ -93,14 +112,14 @@ Ground pavingAt(vec2 p, vec2 fw, float near, float inward, float shut, float wal
 	colour = mix(vec3(dot(colour, vec3(0.33))), colour, 0.6) * vec3(0.192, 0.184, 0.162) * (0.66 + 0.42 * dirt.r + 0.5 * (broad.r - 0.3));
 	colour *= (walk ? 1.1 : 1.0) * (1.0 - 0.22 * gutter) * (1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.7, wall)));
 	// (By lamplight the stone gives back more than by day, or it would be a black hole between the houses.)
-	colour *= 1.0 + 1.1 * uLamps;
+	colour *= 1.0 + 0.55 * uLamps;
 	float pool = poolAt(p, broad.b, wet);
 	// The joints drink the rain; the gutter is the last to dry, and the pools lie over it all.
 	float film = min(mix(0.45 + 0.6 * stone.mirror * (0.7 + 0.5 * dirt.g), 1.0, pool) * smoothstep(0.0, 0.55, wet), 1.0);
 	film = max(film, wet * gutter);
 	float rough = mix(mix(0.5, 0.035 + 0.04 * dirt.b, smoothstep(0.0, 0.6, wet)), 0.02, pool);
 	// In the sun every edge has its light and its shade.
-	vec2 slope = -stone.tilt * mix(1.0, 0.7, smoothstep(0.0, 0.5, wet)) * (1.0 - 0.75 * pool) + (dirt.gr - 0.5) * 0.04 * (1.0 - 0.6 * wet);
+	vec2 slope = -stone.tilt * mix(1.0, 0.7, smoothstep(0.0, 0.5, wet)) * (1.0 - 0.75 * pool) + (dirt.gr - 0.5) * 0.014;
 	vec2 way = wayAt(p.x);
 	float sunward = dot(slope.x * way + slope.y * vec2(-way.y, way.x), uSunDir.xz) / max(uSunDir.y, 0.3);
 	colour *= 1.0 + clamp(1.6 * sunward, -0.45, 0.45) * min(uSunlight.r, 1.0);
@@ -110,4 +129,5 @@ Ground pavingAt(vec2 p, vec2 fw, float near, float inward, float shut, float wal
 export const pavingFragment = floorFragmentOf(
 	`${surfaceGlsl}${pavingGlsl.stones}${hewn}`,
 	LAMP_HIGH,
+	true,
 );

@@ -8,6 +8,7 @@ import {
 	sectionOf,
 } from "../src/parts/megacity/kinds";
 import type { Atmosphere } from "../src/parts/climate/atmosphere";
+import { GRIME } from "../src/parts/megacity/grime";
 import { createAirships } from "../src/parts/steamtown/airship";
 import { buildTown } from "../src/parts/steamtown/block";
 import { farTown } from "../src/parts/steamtown/far";
@@ -17,6 +18,7 @@ import {
 	storeysWithin,
 } from "../src/parts/steamtown/heights";
 import { isDoor } from "../src/parts/steamtown/front";
+import { grainOf } from "../src/parts/steamtown/grain";
 import { baysOf } from "../src/parts/steamtown/house";
 import {
 	BAYS,
@@ -25,6 +27,8 @@ import {
 	Kind,
 	PER_BAY,
 	TIMBER,
+	UPPER_LANTERN,
+	cut,
 	districts,
 	lampAt,
 	plan,
@@ -148,12 +152,18 @@ test.each(seeds)(
 			const block = buildTown(road, index, false);
 			met.add(road.at((index + 0.5) * BLOCK).district);
 			expect(buildTown(road, index, false)).toEqual(block);
-			for (const list of [block.boxes, block.rounds, block.shops]) {
+			for (const list of [
+				block.boxes,
+				block.signs,
+				block.rounds,
+				block.shops,
+			]) {
 				expect(list.length % STRIDE).toBe(0);
 				expect(list.every(Number.isFinite)).toBe(true);
 			}
 			const rows = [
 				...rowsOf(block.boxes),
+				...rowsOf(block.signs),
 				...rowsOf(block.rounds),
 				...rowsOf(block.shops),
 			];
@@ -178,7 +188,7 @@ test.each(seeds)(
 				const reach = kind === Kind.facade ? deep / 2 : Math.max(deep, 0) / 2;
 				expect(near - reach).toBeGreaterThan(1.6);
 			}
-			for (const row of rowsOf(block.boxes))
+			for (const row of [...rowsOf(block.boxes), ...rowsOf(block.signs)])
 				if (row[7] === Kind.facade) {
 					const coded = row[17]! % TIMBER;
 					const floors = coded % PER_BAY;
@@ -234,13 +244,16 @@ test("a street of gates has one every 36 metres", () => {
 	const { road, blocks } = blocksOf("portes", 6);
 	expect(road.stretches(0, 1)[0]).toMatchObject({ from: 0, to: 144, bend: 0 });
 	const gates = blocks
-		.flatMap(({ boxes }) => rowsOf(boxes))
+		.flatMap(({ signs }) => rowsOf(signs))
 		.filter((row) => row[7] === Kind.gate);
 	expect(gates.map((row) => row[12])).toEqual([9, 45, 81, 117]);
 });
 test("nobody keeps a shop over the canal, and one can walk under what crosses it", () => {
 	const { road, blocks } = blocksOf("quai", 12);
-	const rows = blocks.flatMap(({ boxes }) => rowsOf(boxes));
+	const rows = blocks.flatMap(({ boxes, signs }) => [
+		...rowsOf(boxes),
+		...rowsOf(signs),
+	]);
 	const over = rows.filter(
 		(row) => row[7] === Kind.facade && Math.abs(row[13]!) > 20,
 	);
@@ -288,6 +301,74 @@ test("the lanterns hang where the wall is lit by them: at every other joint of t
 		}
 	}
 	expect(met).toBeGreaterThan(100);
+});
+
+test("a house says where its lantern higher up hangs, for its wall to be lit from there", () => {
+	let met = 0;
+	const road = createTownStreet(plan, 3);
+	for (let index = 0; index < 60; index++) {
+		const block = buildTown(road, index, false);
+		const high = rowsOf(block.rounds).filter(
+			(row) => row[7] === Kind.lantern && Math.abs(row[4]! - 0.27) < 1e-6,
+		);
+		for (const house of rowsOf(block.boxes)) {
+			if (house[7] !== Kind.facade || house[16] || house[18]) continue;
+			if (Math.abs(house[13]!) > 20) continue;
+			const [side, long] = [Math.sign(house[13]!), house[4]! - 0.02];
+			const hung = Math.floor(house[17]! / UPPER_LANTERN);
+			const cell = long / Math.floor((house[17]! % TIMBER) / PER_BAY);
+			const own = high.filter(
+				(row) =>
+					Math.sign(row[13]!) === side &&
+					Math.abs(row[12]! - house[12]!) < long / 2 - 0.1,
+			);
+			expect(own.length).toBe(hung ? 1 : 0);
+			if (!hung) continue;
+			const [joint, floor] = [hung % 8, Math.floor(hung / 8)];
+			expect(own[0]![12]! - house[12]!).toBeCloseTo(
+				side * (long / 2 - joint * cell),
+				1,
+			);
+			expect(floor).toBeGreaterThan(0);
+			expect(floor).toBeLessThan(house[17]! % PER_BAY);
+			met++;
+		}
+	}
+	expect(met).toBeGreaterThan(20);
+});
+
+test("no awning hangs where a clock stands", () => {
+	let met = 0;
+	for (const seed of seeds) {
+		const road = createTownStreet(plan, seed);
+		for (let index = 0; index < 60; index++) {
+			const block = buildTown(road, index, false);
+			const clocks = rowsOf(block.signs).filter(
+				(row) => row[7] === Kind.clock && row[4] === 0.72,
+			);
+			for (const awning of rowsOf(block.shops)) {
+				if (awning[7] !== Kind.awning) continue;
+				met++;
+				for (const clock of clocks)
+					expect(
+						Math.abs(clock[12]! - awning[12]!) > awning[4]! / 2 ||
+							Math.abs(clock[13]! - awning[13]!) > awning[6]! / 2,
+					).toBe(true);
+			}
+		}
+	}
+	expect(met).toBeGreaterThan(30);
+});
+
+test("the grain of stone is even where the dirt is, and leans where that rises", () => {
+	const flat = new Uint8Array(GRIME * GRIME * 4).fill(128);
+	expect(Array.from(grainOf(flat).subarray(0, 4))).toEqual([128, 128, 128, 0]);
+	const rising = flat.slice();
+	rising[4] = 168;
+	const leans = grainOf(rising);
+	// (The place before it looks back along the wall, and up it nothing changes.)
+	expect(leans[0]).toBeLessThan(120);
+	expect(leans[1]).toBe(128);
 });
 
 test("no pipe comes down to the ground before a shop, a door or a window", () => {
@@ -418,8 +499,8 @@ test("nothing stands within the piers of a gate", () => {
 	for (const seed of seeds) {
 		const road = createTownStreet(plan, seed);
 		for (let index = 0; index < 60; index++) {
-			const { boxes, props } = buildTown(road, index, false);
-			const gates = rowsOf(boxes).filter((row) => row[7] === Kind.gate);
+			const { signs, props } = buildTown(road, index, false);
+			const gates = rowsOf(signs).filter((row) => row[7] === Kind.gate);
 			for (const gate of gates)
 				for (const { at, name } of props) {
 					if (name === "entrance") continue;
@@ -430,6 +511,43 @@ test("nothing stands within the piers of a gate", () => {
 				}
 		}
 	}
+});
+
+test("what has holes is drawn apart from the rest, near and far", () => {
+	const road = createTownStreet(plan, 7);
+	let met = 0;
+	for (let index = 0; index < 20; index++)
+		for (const coarse of [false, true]) {
+			const { boxes, signs } = buildTown(road, index, coarse);
+			expect(rowsOf(boxes).some((row) => cut.has(row[7]!))).toBe(false);
+			expect(rowsOf(signs).every((row) => cut.has(row[7]!))).toBe(true);
+			met += rowsOf(signs).length;
+		}
+	expect(met).toBeGreaterThan(200);
+});
+
+test("the shaft that drives a house's wheels goes over its shops' boards, and on into the next house", () => {
+	const road = createTownStreet(plan, 5);
+	let met = 0;
+	for (let index = 0; index < 120; index++) {
+		const block = buildTown(road, index, false);
+		const boards = rowsOf(block.boxes).filter((row) => row[7] === Kind.board);
+		const houses = rowsOf(block.boxes).filter((row) => row[7] === Kind.facade);
+		const high = (row: number[]) => row[1]! - road.at(row[12]!).y;
+		for (const rod of rowsOf(block.rounds)) {
+			if (rod[7] !== Kind.rod) continue;
+			const house = houses.find(
+				(row) =>
+					Math.abs(row[12]! - rod[12]!) < 0.01 && row[13]! * rod[13]! > 0,
+			)!;
+			expect(house[4]! - rod[4]!).toBeLessThan(0.4);
+			for (const board of boards)
+				if (Math.abs(board[12]! - rod[12]!) < house[4]! / 2)
+					expect(high(rod)).toBeGreaterThan(high(board) + board[5]!);
+			met++;
+		}
+	}
+	expect(met).toBeGreaterThan(5);
 });
 
 test("far off a block is built in outline: its houses and towers, nothing on the ground", () => {
