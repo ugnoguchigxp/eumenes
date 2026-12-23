@@ -22,7 +22,7 @@ import {
 	type Stage,
 	type Start,
 } from "./dive-plan";
-import { eyeAlong } from "./gaze";
+import { eyeAlong, turnToAnimals } from "./gaze";
 import { floorAt, hillsAt, type Floor } from "./ground";
 import { meet } from "./meetings";
 import type { Layout } from "../mountains";
@@ -306,7 +306,7 @@ export function makeDive(
 		const off = from.y - y[0]!;
 		for (let i = 0; i < 16; i++) y[i]! += off * (1 - smooth(i / 14));
 	}
-	const { path, look, pitch } = eyeAlong(
+	const path = eyeAlong(
 		from,
 		track,
 		at,
@@ -344,6 +344,7 @@ export function makeDive(
 			);
 		},
 	);
+	const { look, pitch } = turnToAnimals(path, from.start, encounters);
 	const last = along(track, at.at(-1)!);
 	return {
 		index,

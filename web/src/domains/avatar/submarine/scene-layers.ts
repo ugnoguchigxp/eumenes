@@ -7,9 +7,7 @@ import {
 	DynamicDrawUsage,
 	InstancedBufferAttribute,
 	InstancedBufferGeometry,
-	InstancedInterleavedBuffer,
 	InstancedMesh,
-	InterleavedBufferAttribute,
 	Matrix4,
 	Mesh,
 	OneFactor,
@@ -23,17 +21,12 @@ import {
 	type DepthTexture,
 	type WebGLRenderer,
 } from "three";
-import { createBodies } from "./bodies";
-import { bodied, capacity, LIFE_STRIDE, type Bodied } from "./life";
 import { mixSeed, random } from "./noise";
-import type { ShapeName } from "./parts";
 import type { SkyState } from "../sky/lamps";
 import { createSceneSky, createSceneStars, type SceneSky } from "../sky/three";
 import { LAMPS } from "./optics/lamps";
 import { backgroundShaders } from "./shaders/backdrop";
 import { glassShaders } from "./shaders/glass";
-import { lifeShaders } from "./shaders/life";
-import { depthOnly } from "./shaders/parts";
 import { speckShaders } from "./shaders/specks";
 import type { Build } from "./sights";
 
@@ -143,10 +136,10 @@ export function backgroundLayer(scene: Scene, shared: Lit, heaven: SceneSky) {
 /** Cars and work boats moving through the sight. */
 export function moverLayer(
 	scene: Scene,
-	shapes: Record<ShapeName, BufferGeometry>,
+	{ ball }: { ball: BufferGeometry },
 	solid: ShaderMaterial,
 ) {
-	const moverGeometry = shapes.ball.clone();
+	const moverGeometry = ball.clone();
 	moverGeometry.setAttribute(
 		"aGlow",
 		new InstancedBufferAttribute(new Float32Array(MOVERS * 4), 4),
@@ -166,101 +159,6 @@ export function moverLayer(
 	movers.setColorAt(0, new Color());
 	scene.add(movers);
 	return { movers, moverGeometry };
-}
-
-/** The animals, one instanced draw a kind. */
-export function lifeLayer(scene: Scene, casters: Scene, shared: Lit) {
-	const bodies = createBodies();
-	const lifeMeshes = {} as Record<
-		Bodied,
-		{
-			mesh: Mesh;
-			geometry: InstancedBufferGeometry;
-			buffer: InstancedInterleavedBuffer;
-			/** The same animals as the shadows' maps see them; the glassy ones throw none. */
-			shadow: Mesh<InstancedBufferGeometry, ShaderMaterial> | undefined;
-		}
-	>;
-	const glowColours: Record<Bodied, [number, number, number]> = {
-		dolphin: [0, 0, 0],
-		humpback: [0, 0, 0],
-		sperm: [0, 0, 0],
-		jelly: [0.32, 0.5, 0.62],
-		angler: [0.55, 0.85, 0.82],
-		gulper: [0.7, 0.4, 0.5],
-		turtle: [0, 0, 0],
-		manta: [0, 0, 0],
-		whaleshark: [0, 0, 0],
-		hammerhead: [0, 0, 0],
-		squid: [0, 0, 0],
-		giantsquid: [0, 0, 0],
-		sunfish: [0, 0, 0],
-		siphonophore: [0.46, 0.6, 0.78],
-		oarfish: [0, 0, 0],
-	};
-	for (const kind of bodied) {
-		const geometry = new InstancedBufferGeometry();
-		const base = bodies[kind];
-		geometry.setIndex(base.index);
-		for (const name of ["position", "normal", "aAlong", "aMark"])
-			geometry.setAttribute(name, base.getAttribute(name));
-		const buffer = new InstancedInterleavedBuffer(
-			new Float32Array(capacity[kind] * LIFE_STRIDE),
-			LIFE_STRIDE,
-		);
-		buffer.setUsage(DynamicDrawUsage);
-		geometry.setAttribute("aAt", new InterleavedBufferAttribute(buffer, 4, 0));
-		geometry.setAttribute("aDir", new InterleavedBufferAttribute(buffer, 4, 4));
-		geometry.setAttribute(
-			"aTint",
-			new InterleavedBufferAttribute(buffer, 4, 8),
-		);
-		geometry.instanceCount = 0;
-		const defines: Record<string, string> = {};
-		if (kind === "dolphin" || kind === "humpback" || kind === "sperm")
-			defines.SWIM_UP = "1";
-		if (kind === "jelly") defines.JELLY = "1";
-		// Wings flap from the body's edge; a turtle's shell stays still between its flippers.
-		if (kind === "manta") defines.FLAP_ROOT = "0.06";
-		if (kind === "turtle") defines.FLAP_ROOT = "0.22";
-		if (defines.FLAP_ROOT) defines.FLAP = "1";
-		const uniforms = {
-			...shared,
-			uGlowColour: { value: new Color(...glowColours[kind]) },
-		};
-		const material = new ShaderMaterial({
-			uniforms,
-			defines,
-			vertexShader: lifeShaders.vertex,
-			fragmentShader: lifeShaders.fragment,
-			side: DoubleSide,
-			transparent: kind === "jelly",
-			depthWrite: kind !== "jelly",
-		});
-		const mesh = new Mesh(geometry, material);
-		mesh.frustumCulled = false;
-		if (kind === "jelly") mesh.renderOrder = 3;
-		scene.add(mesh);
-		const shadow =
-			kind === "jelly"
-				? undefined
-				: new Mesh(
-						geometry,
-						new ShaderMaterial({
-							uniforms,
-							defines,
-							vertexShader: lifeShaders.vertex,
-							fragmentShader: depthOnly,
-							side: DoubleSide,
-						}),
-					);
-		if (shadow) {
-			shadow.frustumCulled = false;
-			casters.add(shadow);
-		}
-		lifeMeshes[kind] = { mesh, geometry, buffer, shadow };
-	}
-	return { lifeMeshes, bodies };
 }
 
 /** Specks: snow, glow, plankton and smoke. */

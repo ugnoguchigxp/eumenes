@@ -189,8 +189,10 @@ test("the boat swings, nods and leans gently, straight on past the sight and lev
 			);
 			expect(Math.abs(pose.look - last.look) / 0.5).toBeLessThan(6.2 * degrees);
 			expect(Math.abs(pose.roll)).toBeLessThanOrEqual(8.1 * degrees);
-			// The eye looks the way the boat goes, or a little to the sight beside it.
-			expect(Math.abs(pose.look)).toBeLessThan(26 * degrees);
+			// The eye looks the way the boat goes, or a little to the sight beside it; farther to
+			// an animal that swims there, and back again in the seconds after.
+			const met = dive.encounters.some((e) => t >= e.start && t < e.end + 8);
+			expect(Math.abs(pose.look)).toBeLessThan((met ? 40.5 : 26) * degrees);
 			if (stage === "floor" || stage === "surface") {
 				expect(Math.abs(turn)).toBeLessThan(1e-6);
 				if (t > stageAt(dive, t).start + 2)

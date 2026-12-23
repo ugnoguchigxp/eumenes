@@ -5,28 +5,22 @@ import type { Rgb } from "../optics/kinds";
 import { between } from "../sight-kit";
 import type { Garden, GrowthShape, Site, Tile } from "./kinds";
 import { outcropHeight, type OutcropShape } from "./outcrop";
-import { growthProportions } from "./forms";
 import {
-	bambooIvory,
-	barrelColours,
 	BESIDE,
 	boxOf,
 	corals,
 	fans,
-	glassWhite,
 	headOf,
-	lilies,
+	OWN,
 	pick,
 	plateColours,
 	Planting,
 	rockSkin,
-	shellGrey,
 	sizeOf,
-	sponges,
 	sponging,
 	tallBox,
+	thickets,
 	tipped,
-	urchinColour,
 	type Boulder,
 	onBoulder,
 } from "./tile-kit";
@@ -117,7 +111,7 @@ class Plot {
 	 * the way, of the sight and of too much of the other outcrops.
 	 */
 	outcrop(shape: OutcropShape, wide: number, high: number, share = 0.8) {
-		const size = [wide, high, wide * growthProportions[shape][1]] as const;
+		const size = [wide, high, wide] as const;
 		for (let attempt = 0; attempt < 24; attempt++) {
 			const [x, z] = this.place(share);
 			if (this.site.way.near(x, z).off - wide / 2 < BESIDE) continue;
@@ -187,7 +181,7 @@ class Plot {
 
 	/** A colony or creature with its foot on whatever is at (x, z). */
 	stand(
-		shape: GrowthShape | "fan" | "tube" | "glass" | "lily" | "urchin",
+		shape: GrowthShape | "fan",
 		[x, z]: readonly [number, number],
 		size: readonly [number, number, number],
 		colour: Rgb,
@@ -238,13 +232,7 @@ class Plot {
 	/** Glass sponges from one hold, or one alone. */
 	glass([x, z]: readonly [number, number]) {
 		for (const { shape, dx, dz, size, lean } of sponging(this.next))
-			this.stand(
-				shape,
-				[x + dx, z + dz],
-				size,
-				shape === "glass" ? glassWhite : pick(sponges, this.next),
-				{ tip: lean },
-			);
+			this.stand(shape, [x + dx, z + dz], size, OWN, { tip: lean });
 	}
 
 	/** Small stones about the garden. */
@@ -306,15 +294,15 @@ function coral(plot: Plot) {
 		const crown = plot.face(outcrop, 0.45, 1);
 		if (crown) {
 			const across = Math.min(wide * 0.6, between(next, 1.4, 2.4));
-			const old = next() < 0.5 ? head(across) : any("table")();
+			const old = next() < 0.5 ? head(across) : any("coral-table")();
 			const box = boxOf(old.shape, across);
 			plot.room(crown[0], crown[1], box[0]);
 			plot.stand(old.shape, crown, box, old.colour, { lean: 0.15 });
 		}
-		grow(0.55, 1, Math.min(3, 1 + next() * 2), any("table"), () =>
+		grow(0.55, 1, Math.min(3, 1 + next() * 2), any("coral-table"), () =>
 			Math.min(wide * 0.55, sizeOf(next, 1.2, 3)),
 		);
-		grow(0.4, 1, 7, any("thicketA", "thicketB", "thicketC", "sprigs"), () =>
+		grow(0.4, 1, 7, any(...thickets, "coral-sprig"), () =>
 			sizeOf(next, 0.4, 1.4),
 		);
 		grow(0.18, 0.7, 4, head, () => sizeOf(next, 0.3, 1.6));
@@ -322,16 +310,32 @@ function coral(plot: Plot) {
 			0.18,
 			0.75,
 			3.5,
-			() => ({ shape: "plates", colour: pick(plateColours, next) }),
+			() => ({ shape: "coral-plate", colour: pick(plateColours, next) }),
 			() => sizeOf(next, 0.5, 1.5),
 		);
-		grow(0.25, 0.8, 1.5, any("pillar"), () => sizeOf(next, 0.4, 1.1), tallBox);
-		grow(0.02, 0.35, 2, any("polyp"), () => sizeOf(next, 0.2, 0.5), boxOf, 0.5);
+		grow(
+			0.25,
+			0.8,
+			1.5,
+			any("coral-pillar"),
+			() => sizeOf(next, 0.4, 1.1),
+			tallBox,
+		);
+		const own = (shape: GrowthShape) => () => ({ shape, colour: OWN });
+		grow(
+			0.02,
+			0.35,
+			2,
+			own("anemone"),
+			() => sizeOf(next, 0.2, 0.5),
+			boxOf,
+			0.5,
+		);
 		grow(
 			0.02,
 			0.35,
 			1.5,
-			() => ({ shape: "barrel", colour: pick(barrelColours, next) }),
+			own("sponge-barrel"),
 			() => sizeOf(next, 0.5, 1.4),
 			tallBox,
 		);
@@ -339,7 +343,7 @@ function coral(plot: Plot) {
 			const at = plot.face(outcrop, 0.02, 0.4);
 			if (!at) continue;
 			const h = sizeOf(next, 0.5, 1.3);
-			plot.stand("tube", at, [h * 0.45, h, h * 0.45], pick(sponges, next));
+			plot.stand("sponge-tube", at, tallBox("sponge-tube", h), OWN);
 		}
 		for (let n = Math.round(2 * k); n > 0; n--) {
 			const at = plot.face(outcrop, 0.02, 0.45);
@@ -355,7 +359,7 @@ function coral(plot: Plot) {
 		const { shape, colour } =
 			next() < 0.4
 				? headOf(next, wide)
-				: { shape: "sprigs" as const, colour: pick(corals, next) };
+				: { shape: "coral-sprig" as const, colour: pick(corals, next) };
 		plot.stand(shape, plot.place(1), boxOf(shape, wide), colour);
 	}
 	plot.rubble(plot.count(15, 30), [0.58, 0.55, 0.47]);
@@ -410,20 +414,20 @@ function kelp(plot: Plot) {
 		const box = boxOf("barnacles", between(next, 0.3, 0.5));
 		plot.plant.put("barnacles", [on[0], on[1] - 0.04, on[2]], box, {
 			turn: [next() * 6, 0, 0],
-			colour: vary(shellGrey, next),
+			colour: vary(OWN, next),
 		});
 		if (next() < 0.8) {
 			const d = between(next, 0.35, 0.6);
 			const x = rock.at[0] + (next() - 0.5) * 2 + rock.size[0] * 0.6;
 			const z = rock.at[2] + (next() - 0.5) * 2;
-			plot.stand("urchin", [x, z], [d, d, d], urchinColour);
+			plot.stand("urchin", [x, z], boxOf("urchin", d), OWN);
 		}
 	}
 	for (let n = plot.count(40, 80); n > 0; n--)
 		plot.tufted("ribbon", plot.place(1), sizeOf(next, 0.8, 2));
 	for (let n = plot.count(4, 8); n > 0; n--) {
 		const d = between(next, 0.35, 0.65);
-		plot.stand("urchin", plot.place(0.9), [d, d, d], urchinColour);
+		plot.stand("urchin", plot.place(0.9), boxOf("urchin", d), OWN);
 	}
 	plot.rubble(plot.count(25, 40), [0.5, 0.48, 0.4], 1);
 }
@@ -446,9 +450,9 @@ function grove(plot: Plot) {
 	const main = pick(plateColours, next);
 	for (let n = plates; n > 0; n--)
 		plot.stand(
-			"plates",
+			"coral-plate",
 			about(plot, 1),
-			boxOf("plates", sizeOf(next, 0.6, 1.7)),
+			boxOf("coral-plate", sizeOf(next, 0.6, 1.7)),
 			next() < 0.7 ? main : pick(plateColours, next),
 		);
 	for (let n = plot.count(8, 14) + (plates ? 0 : 5); n > 0; n--)
@@ -457,26 +461,18 @@ function grove(plot: Plot) {
 		plot.tufted("whips", about(plot, 1), sizeOf(next, 0.6, 1.8));
 	for (let n = plot.count(3, 6); n > 0; n--)
 		plot.stand(
-			"barrel",
+			"sponge-barrel",
 			about(plot, 0.5),
-			tallBox("barrel", sizeOf(next, 0.5, 1.6)),
-			pick(barrelColours, next),
+			tallBox("sponge-barrel", sizeOf(next, 0.5, 1.6)),
+			OWN,
 		);
 	for (let n = plot.count(2, 5); n > 0; n--) {
 		const h = sizeOf(next, 0.6, 1.5);
-		plot.stand(
-			"tube",
-			about(plot, 0.6),
-			[h * 0.45, h, h * 0.45],
-			pick(sponges, next),
-		);
+		plot.stand("sponge-tube", about(plot, 0.6), tallBox("sponge-tube", h), OWN);
 	}
 	for (let n = plot.count(2, 4); n > 0; n--) {
 		const h = sizeOf(next, 0.8, 1.6);
-		plot.stand("lily", about(plot, 1), [h, h, h], pick(lilies, next), {
-			sway: 0.01,
-			swayTop: 0.15,
-		});
+		plot.stand("sea-lily", about(plot, 1), tallBox("sea-lily", h), OWN);
 	}
 	plot.rubble(plot.count(20, 30), [0.5, 0.48, 0.42]);
 }
@@ -486,7 +482,7 @@ function cold(plot: Plot) {
 	for (let n = plot.count(1, 2); n > 0; n--)
 		plot.outcrop("mound", between(next, 4, 7), between(next, 0.5, 1.1), 0.5);
 	for (let n = plot.count(20, 35); n > 0; n--) {
-		const shape = pick(["thicketA", "thicketB", "thicketC"] as const, next);
+		const shape = pick(thickets, next);
 		const box = boxOf(shape, sizeOf(next, 0.4, 1.2));
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const at = about(plot, 1);
@@ -498,10 +494,7 @@ function cold(plot: Plot) {
 	for (let n = plot.count(3, 5); n > 0; n--) plot.glass(about(plot, 0.4));
 	for (let n = plot.count(3, 6); n > 0; n--) {
 		const h = sizeOf(next, 0.8, 1.7);
-		plot.stand("lily", about(plot, 1), [h, h, h], pick(lilies, next), {
-			sway: 0.01,
-			swayTop: 0.15,
-		});
+		plot.stand("sea-lily", about(plot, 1), tallBox("sea-lily", h), OWN);
 	}
 	plot.rubble(plot.count(40, 60), [0.62, 0.59, 0.52]);
 }
@@ -512,20 +505,20 @@ function sponge(plot: Plot) {
 		plot.outcrop("stack", between(next, 2, 3.5), between(next, 1, 2.2), 0.6);
 	for (let n = plot.count(8, 14); n > 0; n--)
 		plot.stand(
-			"bamboo",
+			"bamboo-coral",
 			about(plot, 1),
-			tallBox("bamboo", sizeOf(next, 0.6, 2)),
-			bambooIvory,
-			{ lean: 0.15, sway: 0.005, swayTop: 0.08 },
+			tallBox("bamboo-coral", sizeOf(next, 0.6, 2)),
+			OWN,
+			{ lean: 0.15 },
 		);
 	for (let n = plot.count(4, 6); n > 0; n--) plot.glass(about(plot, 0.8));
 	for (let n = plot.count(4, 8); n > 0; n--)
 		plot.stand(
-			"polyp",
+			"anemone",
 			about(plot, 0.6),
-			boxOf("polyp", sizeOf(next, 0.2, 0.5)),
-			pick(sponges, next),
-			{ lean: 0.6, swayTop: 0.1 },
+			boxOf("anemone", sizeOf(next, 0.2, 0.5)),
+			OWN,
+			{ lean: 0.6 },
 		);
 	// Sea pens in the mud to one side, all facing the one way.
 	const a = next() * Math.PI * 2;

@@ -48,7 +48,7 @@ vec4 fishLit(Fish fish, vec3 fromEye) {
 	float far = length(fromEye);
 	vec3 way = fromEye / max(far, 1e-3);
 	vec3 n = fish.normal;
-	vec3 albedo = fromScreen(fish.colour);
+	vec3 albedo = fish.colour;
 	float up = 0.5 + 0.5 * n.y;
 	vec3 day = vDay * (max(dot(n, uSunWater), 0.0) * 0.75 + 0.04 + 0.25 * up * up)
 		+ uFloorLight * 0.318 * (1.0 - up) * (1.0 - up) * exp(-uSees * far);
@@ -64,7 +64,7 @@ vec4 fishLit(Fish fish, vec3 fromEye) {
 		light += fish.silver * vLamp * (0.05 + 0.9 * pow(flash, 30.0));
 	}
 	light += vDay * 0.1 * pow(max(dot(n, normalize(uSunWater - way)), 0.0), 24.0);
-	light += fromScreen(fish.glow) * 2.0 * glowLeft(far);
+	light += fish.glow * 2.0 * glowLeft(far);
 	return vec4(seaOut(light + vWater), 1.0);
 }
 `,

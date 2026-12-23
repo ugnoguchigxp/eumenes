@@ -7,26 +7,17 @@ import { onLava } from "./garden";
 import { meadowAt } from "./habitat";
 import type { Tuft } from "./kinds";
 import {
-	bambooIvory,
-	barrelColours,
 	boxOf,
 	fans,
-	glassWhite,
 	headOf,
-	lilies,
-	musselBlue,
 	onBoulder,
+	OWN,
 	pick,
 	Planting,
-	shellGrey,
 	sizeOf,
-	slugPink,
-	sponges,
 	sponging,
-	starfish,
 	tallBox,
 	tipped,
-	urchinColour,
 	type Boulder,
 } from "./tile-kit";
 import type { readTile } from "./tile-ground";
@@ -127,7 +118,7 @@ function survey(it: Open) {
 		Math.max(floorAt(floor, x, z), on ?? Number.NEGATIVE_INFINITY);
 
 	type Options = Parameters<Planting["put"]>[3];
-	/** Stands a part with its foot on the floor, leaning out from a steep face. */
+	/** Stands a part with its foot on the floor, `down` metres into it, leaning out from a steep face. */
 	const stand = (
 		shape: Parameters<Planting["put"]>[0],
 		[x, z, on]: Spot,
@@ -135,25 +126,27 @@ function survey(it: Open) {
 		colour: Rgb,
 		{
 			lean = 0.4,
+			down = 0.05,
 			yaw = next() * Math.PI * 2,
 			tip = [0, 0],
 			...options
 		}: Options & {
 			lean?: number;
+			down?: number;
 			yaw?: number;
 			tip?: readonly [number, number];
 		} = {},
 	) => {
 		if (!open(x, z, box[0] * 0.3)) return;
 		const { gx, gz } = ground.at(x, z);
-		plant.put(shape, [x, under(x, z, on) - 0.05, z], box, {
+		plant.put(shape, [x, under(x, z, on) - down, z], box, {
 			turn: tipped(yaw, [-gx * lean + tip[0], 1, -gz * lean + tip[1]]),
 			colour: vary(colour, next),
 			...options,
 		});
 	};
 	const tuft = (
-		form: "turf" | "ribbon" | "whips" | "pen" | "brittle",
+		form: "turf" | "ribbon" | "whips" | "pen",
 		x: number,
 		z: number,
 		height: number,
@@ -236,20 +229,11 @@ function survey(it: Open) {
 	};
 	const lily = (spot: Spot) => {
 		const h = sizeOf(next, 0.8, 1.6);
-		stand("lily", spot, [h, h, h], pick(lilies, next), {
-			sway: 0.01,
-			swayTop: 0.15,
-		});
+		stand("sea-lily", spot, tallBox("sea-lily", h), OWN);
 	};
 	const glass = (spot: Spot) => {
 		for (const { shape, dx, dz, size: box, lean: tip } of sponging(next))
-			stand(
-				shape,
-				beside(spot, dx, dz),
-				box,
-				shape === "glass" ? glassWhite : pick(sponges, next),
-				{ lean: 0.2, tip },
-			);
+			stand(shape, beside(spot, dx, dz), box, OWN, { lean: 0.2, tip });
 	};
 	return {
 		...it,
@@ -297,13 +281,13 @@ function shallows(tile: Survey) {
 		// The more, the more stone there is: a heap bears what each of its boulders would.
 		const more = Math.max(1, rock.size[0] / 1.2);
 		for (let n = Math.round((2 + next() * 2) * more); n > 0; n--) {
-			const mussels = next() < 0.35;
-			const shape = mussels ? "mussels" : "barnacles";
+			const shape = next() < 0.35 ? "mussels" : "barnacles";
+			const wide = between(next, 0.3, 0.55);
 			atop(
 				rock,
 				shape,
-				boxOf(shape, between(next, 0.3, 0.55)),
-				mussels ? musselBlue : shellGrey,
+				boxOf(shape, wide * (shape === "mussels" ? 0.7 : 1)),
+				OWN,
 			);
 		}
 		for (let n = Math.round((4 + next() * 5) * more); n > 0; n--) {
@@ -362,12 +346,16 @@ function shallows(tile: Survey) {
 	for (let n = 3; n > 0; n--) {
 		const spot = at("shallow", false);
 		const d = between(next, 0.3, 0.6);
-		if (spot) stand("star", spot, [d, d, d], pick(starfish, next), { lean: 1 });
+		if (spot)
+			stand("starfish", spot, boxOf("starfish", d), OWN, {
+				lean: 1,
+				down: 0.01,
+			});
 	}
 	for (let n = 4; n > 0; n--) {
 		const spot = next() < 0.7 ? hard("shallow") : at("shallow", false);
 		const d = between(next, 0.35, 0.7);
-		if (spot) stand("urchin", spot, [d, d, d], urchinColour, { lean: 1 });
+		if (spot) stand("urchin", spot, boxOf("urchin", d), OWN, { lean: 1 });
 	}
 	grass(tile);
 }
@@ -418,19 +406,19 @@ function dusk(tile: Survey) {
 		const spot = hard("middle");
 		if (!spot) continue;
 		stand(
-			"barrel",
+			"sponge-barrel",
 			spot,
-			tallBox("barrel", sizeOf(next, 0.5, 1.6)),
-			pick(barrelColours, next),
+			tallBox("sponge-barrel", sizeOf(next, 0.5, 1.6)),
+			OWN,
 			{ lean: 0.2 },
 		);
 		if (next() < 0.5) {
 			const h = sizeOf(next, 0.5, 1.2);
 			stand(
-				"tube",
+				"sponge-tube",
 				beside(spot, (next() - 0.5) * 1.5, (next() - 0.5) * 1.5),
-				[h * 0.45, h, h * 0.45],
-				pick(sponges, next),
+				tallBox("sponge-tube", h),
+				OWN,
 			);
 		}
 	}
@@ -441,21 +429,15 @@ function dusk(tile: Survey) {
 	// A steep face of rock is grown over all the way up.
 	faces("middle", 0.025, fan);
 	faces("middle", 0.02, (spot) => whips(spot, 2 + Math.floor(next() * 3)));
-	faces("middle", 0.012, (spot) =>
-		stand(
-			"barrel",
-			spot,
-			tallBox("barrel", sizeOf(next, 0.4, 1.2)),
-			pick(barrelColours, next),
-			{ lean: 0.6 },
-		),
-	);
-	faces("middle", 0.012, (spot) => {
-		const h = sizeOf(next, 0.4, 1.1);
-		stand("tube", spot, [h * 0.45, h, h * 0.45], pick(sponges, next), {
-			lean: 0.6,
-		});
-	});
+	for (const [shape, tallest] of [
+		["sponge-barrel", 1.2],
+		["sponge-tube", 1.1],
+	] as const)
+		faces("middle", 0.012, (spot) =>
+			stand(shape, spot, tallBox(shape, sizeOf(next, 0.4, tallest)), OWN, {
+				lean: 0.6,
+			}),
+		);
 }
 
 /** The deep floor: what lives on the ooze, and what on rock. */
@@ -472,25 +454,23 @@ function abyss(tile: Survey) {
 	soft(3, glass);
 	soft(10, (spot) =>
 		stand(
-			"plates",
+			"coral-plate",
 			spot,
-			boxOf("plates", between(next, 0.15, 0.3)),
+			boxOf("coral-plate", between(next, 0.15, 0.3)),
 			[0.56, 0.5, 0.42],
 		),
 	);
 	soft(5, (spot) =>
-		stand("slug", spot, boxOf("slug", between(next, 0.2, 0.4)), slugPink, {
-			lean: 1,
-		}),
+		stand(
+			"sea-cucumber",
+			spot,
+			boxOf("sea-cucumber", between(next, 0.2, 0.4)),
+			OWN,
+			{ lean: 1 },
+		),
 	);
 	soft(4, (spot) =>
-		stand(
-			"polyp",
-			spot,
-			boxOf("polyp", between(next, 0.2, 0.4)),
-			pick(sponges, next),
-			{ swayTop: 0.1 },
-		),
+		stand("anemone", spot, boxOf("anemone", between(next, 0.2, 0.4)), OWN),
 	);
 	// Brittle stars lie many together.
 	for (let made = 0; made < 36;) {
@@ -502,11 +482,12 @@ function abyss(tile: Survey) {
 		for (let k = 0; k < knot; k++) {
 			const a = next() * Math.PI * 2;
 			const r = wide * next() ** 0.8;
-			tuft(
-				"brittle",
-				middle[0] + Math.cos(a) * r,
-				middle[1] + Math.sin(a) * r,
-				between(next, 0.2, 0.3),
+			stand(
+				"brittle-star",
+				[middle[0] + Math.cos(a) * r, middle[1] + Math.sin(a) * r],
+				boxOf("brittle-star", between(next, 0.2, 0.3)),
+				OWN,
+				{ lean: 1, down: 0.01 },
 			);
 		}
 	}
@@ -519,20 +500,16 @@ function abyss(tile: Survey) {
 	};
 	const bamboo = (spot: Spot) =>
 		stand(
-			"bamboo",
+			"bamboo-coral",
 			spot,
-			tallBox("bamboo", sizeOf(next, 0.6, 2)),
-			bambooIvory,
-			{ lean: 0.2, sway: 0.005, swayTop: 0.08 },
+			tallBox("bamboo-coral", sizeOf(next, 0.6, 2)),
+			OWN,
+			{ lean: 0.2 },
 		);
 	const anemone = (spot: Spot) =>
-		stand(
-			"polyp",
-			spot,
-			boxOf("polyp", between(next, 0.2, 0.5)),
-			pick(sponges, next),
-			{ lean: 0.8, swayTop: 0.1 },
-		);
+		stand("anemone", spot, boxOf("anemone", between(next, 0.2, 0.5)), OWN, {
+			lean: 0.8,
+		});
 	rocky(6, bamboo);
 	rocky(5, glass);
 	rocky(4, lily);

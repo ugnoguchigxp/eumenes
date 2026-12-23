@@ -24,9 +24,15 @@ import { moveMovers, moverLayer, type Lit } from "./scene-layers";
 import { groundShaders } from "./shaders/ground";
 import { depthOnly, partShaders } from "./shaders/parts";
 import { finerGeometries } from "./shapes";
-import { growingShapes } from "./growth/forms";
-import type { PictureStock } from "./growth/cards";
-import { TILE, type GrowthShape, type Site, type Tile } from "./growth/kinds";
+import { rockShapes } from "./growth/forms";
+import {
+	TILE,
+	type ModelledShape,
+	type RockShape,
+	type Site,
+	type Tile,
+} from "./growth/kinds";
+import { loadModelled } from "./growth/modelled";
 import {
 	createPartLayer,
 	packParts,
@@ -34,9 +40,11 @@ import {
 } from "./growth/parts-layer";
 import { growGarden } from "./growth/garden-grow";
 import { gardenHaunts, siteOf } from "./growth/site";
+import { readPictures } from "./growth/pictures";
 import { buildTile } from "./growth/tile";
 import { createTufts, type TuftChunk, type Tufts } from "./growth/tufts-layer";
 import { buildSight, type Build } from "./sights";
+import { inTurns } from "./turns";
 
 /** The floor's coarse grid: metres a side of a cell, and how many a side. The fine one lies in a hole in it. */
 const STEP = 1.6;
@@ -218,8 +226,8 @@ function gridGeometries() {
 }
 
 /**
- * `shapes`, each with what the parts' shader reads of every corner: how it is shaded (what grows)
- * and how open it lies (stones). Nothing for the shapes that have no say.
+ * `shapes`, each with what the parts' shader reads of every corner: how it is shaded (outcrops,
+ * chimneys) and how open it lies (stones). Nothing for the shapes that have no say.
  */
 function whole<T extends Record<string, BufferGeometry>>(shapes: T) {
 	for (const shape of Object.values(shapes))
@@ -238,9 +246,9 @@ function whole<T extends Record<string, BufferGeometry>>(shapes: T) {
 	return shapes;
 }
 
-/** The unit shapes of what is built, all at once: what grows takes longer and is made after. */
+/** The unit shapes of what is built, all at once: stone takes longer and is made after. */
 function builtShapes(): Record<
-	Exclude<ShapeName, GrowthShape>,
+	Exclude<ShapeName, RockShape | ModelledShape>,
 	BufferGeometry
 > {
 	const lens: Vector2[] = [];
@@ -346,8 +354,11 @@ export function createSeaFloor(
 	shared: Lit,
 	hills: SceneRange,
 ) {
-	// What grows joins them in `grow`.
-	const shapes = builtShapes() as Record<ShapeName, BufferGeometry>;
+	// Stone joins them in `load`.
+	const shapes = builtShapes() as Record<
+		Exclude<ShapeName, ModelledShape>,
+		BufferGeometry
+	>;
 	const ground = createGround(scene, shared, hills);
 
 	const partUniforms = (glass: boolean) => ({
@@ -384,7 +395,7 @@ export function createSeaFloor(
 
 	const { movers, moverGeometry } = moverLayer(scene, shapes, solid);
 
-	/** The cards of soft growth, once their pictures are drawn. */
+	/** The cards of soft growth, once their pictures are read. */
 	let tufts: Tufts | undefined;
 	const chunkOf = (grown: Tile, ofSight: boolean): Chunk => ({
 		parts: packParts(grown.parts, ofSight),
@@ -521,13 +532,16 @@ export function createSeaFloor(
 	}
 
 	return {
-		/** Makes the shapes of what grows, a step at a time: before the floor is first shown. */
-		*grow() {
-			Object.assign(shapes, whole(yield* growingShapes()));
-		},
-		/** Takes the pictures of the soft growth: before the first picture of the scene. */
-		plant(pictures: PictureStock) {
-			tufts = createTufts(scene, shared, pictures);
+		/** Makes the shapes of stone and reads what was modelled and the pictures of the soft growth: before the floor is first shown. */
+		async load() {
+			const [rocks, modelled, pictures] = await Promise.all([
+				inTurns(rockShapes()),
+				loadModelled(shared),
+				readPictures(),
+			]);
+			Object.assign(shapes, whole(rocks));
+			layer.add(modelled);
+			tufts = pictures && createTufts(scene, shared, pictures);
 		},
 		/** The sight of the dive, built when it is first asked for. */
 		use: (dive: Dive) => use(dive).build,

@@ -15,8 +15,8 @@ uniform float uVeil;
 uniform vec2 uSilhouette;
 /** 1: aCard's reaches are metres; 0: shares of the tuft's size. */
 uniform float uMetres;
-/** 1 for those that lie on the floor. */
-uniform float uFlat;
+/** Which picture the form has. */
+uniform float uLayer;
 /** Metres from the eye between which a tuft sinks into the floor, too far off to be seen. */
 uniform vec2 uSinking;
 /** How far it bends: metres for each metre of height, about. */
@@ -26,7 +26,7 @@ uniform vec3 uColours[2];
 attribute vec4 aCard;
 /** Its foot, and its size. */
 attribute vec4 aAt;
-/** Its turn, its picture's layer, which of its colours, and where it is in its sway. */
+/** Its turn, 1 where its picture is the other way round, which of its colours, and where it is in its sway. */
 attribute vec4 aLook;
 varying vec3 vPicture;
 varying float vFar;
@@ -42,12 +42,12 @@ void main() {
 	float angle = aCard.z + aLook.x;
 	vec3 out_ = vec3(cos(angle), 0.0, sin(angle));
 	float height = position.y * aAt.w;
-	vec3 world = aAt.xyz + (vec3(0.0, height + aCard.y * k + 0.03 * uFlat, 0.0) + out_ * aCard.x * k) * kept;
+	vec3 world = aAt.xyz + (vec3(0.0, height + aCard.y * k, 0.0) + out_ * aCard.x * k) * kept;
 	// The swell takes the tops farther, and they follow later.
 	float bend = uBends * height * height / (1.0 + 0.25 * height);
 	float phase = uTime * 0.8 + aLook.w - height * 0.35;
 	world.xz += bend * vec2(sin(phase + aAt.x * 0.21), 0.6 * cos(phase * 0.77 + aAt.z * 0.17)) * kept;
-	vec3 n = uFlat > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(-out_.z, 0.0, out_.x);
+	vec3 n = vec3(-out_.z, 0.0, out_.x);
 	// What would stand out of the water lies along its surface with the stream, leaf over leaf.
 	float over = world.y + 0.3;
 	if (over > 0.0) {
@@ -65,7 +65,7 @@ void main() {
 	float face = mix(abs(dot(n, uSunWater)), uSunWater.y, 0.45);
 	float through = aCard.w * (1.0 + max(dot(way, uSunWater), 0.0));
 	// Low down among the others it is darker.
-	float open = mix(0.45, 1.0, max(smoothstep(0.0, 0.7, position.y), uFlat));
+	float open = mix(0.45, 1.0, smoothstep(0.0, 0.7, position.y));
 	vec3 light = sun * (face * web * 0.75 + 0.2 + through * 0.6 * web) * open
 		* (1.0 - 0.6 * smoothstep(uSilhouette.x, uSilhouette.y, far)) * exp(-uSees * far);
 	if (uLamps > 0.02)
@@ -86,7 +86,7 @@ void main() {
 	vColour = uColours[int(aLook.z + 0.5)];
 	vWater = waterLight(way, far, 0.0);
 	vShafts = waterLight(way, far, 1.0) - vWater;
-	vPicture = vec3(position.x, position.z, aLook.y);
+	vPicture = vec3(mix(position.x, 1.0 - position.x, aLook.y), position.z, uLayer);
 	vFar = far;
 	vOffset = off;
 	gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);

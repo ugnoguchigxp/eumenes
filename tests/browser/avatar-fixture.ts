@@ -1,6 +1,6 @@
 import { test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -35,8 +35,20 @@ export function buildAvatarFixture() {
 	return directory;
 }
 
-/** The workers of the themes, asked for beside the page's own script: what to answer. */
+/** Where the files of the creatures and the birds lie. */
+const models = ["creatures", "birds"].map(
+	(part) => `web/src/domains/avatar/${part}/assets`,
+);
+
+/** The workers of the themes and the files of the creatures and the birds, asked for beside the page's own script: what to answer. */
 export function workerAt(directory: string, path: string) {
+	const [, model] = /^\/assets\/([a-z0-9-]+\.(?:glb|webp))$/.exec(path) ?? [];
+	const folder = model && models.find((at) => existsSync(join(at, model)));
+	if (folder)
+		return {
+			contentType: model.endsWith(".glb") ? "model/gltf-binary" : "image/webp",
+			path: join(folder, model),
+		};
 	if (!/^\/[a-z]+-worker\.ts$/.test(path)) return;
 	return {
 		contentType: "text/javascript",

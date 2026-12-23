@@ -1,6 +1,6 @@
 import type { Sight } from "./dive";
-import { growthProportions } from "./growth/forms";
-import { Skin, type GrowthShape, type Tuft } from "./growth/kinds";
+import type { GrowthShape, Tuft } from "./growth/kinds";
+import { boxOf, OWN, tallBox } from "./growth/sizes";
 import { mixSeed, random } from "./noise";
 import { vary, type Options, type Part, type Parts } from "./parts";
 import type { Rgb } from "./optics/kinds";
@@ -45,7 +45,6 @@ export type Build = {
 };
 
 export const stone: Rgb = [0.6, 0.57, 0.5];
-export const bone: Rgb = [0.78, 0.76, 0.68];
 export const wood: Rgb = [0.4, 0.31, 0.22];
 export const iron: Rgb = [0.24, 0.23, 0.22];
 export const steel: Rgb = [0.42, 0.37, 0.33];
@@ -200,25 +199,36 @@ export const reefColours: Rgb[] = [
 	[0.44, 0.48, 0.36],
 	[0.6, 0.41, 0.28],
 ];
-/** The corals that grow as one rounded body. */
-export type HeadShape = "brain" | "starCoral" | "knobs" | "massive";
+/** The corals that grow as one rounded body: of winding valleys, plain or in several swellings, and of close cups. */
+export type HeadShape = "coral-massive-1" | "coral-massive-2" | "coral-head";
+type Head = { shape: HeadShape; colours: readonly Rgb[] };
 /** The browns, ochres and olives these are found in: of any brighter colour they are taken for painted stones. */
-const headColours: Record<HeadShape, readonly Rgb[]> = {
-	brain: [
+const brain: Head = {
+	shape: "coral-massive-1",
+	colours: [
 		[0.54, 0.45, 0.3],
 		[0.44, 0.42, 0.28],
 		[0.47, 0.38, 0.27],
 	],
-	starCoral: [
+};
+const starCoral: Head = {
+	shape: "coral-head",
+	colours: [
 		[0.5, 0.39, 0.28],
 		[0.45, 0.41, 0.29],
 		[0.55, 0.45, 0.33],
 	],
-	knobs: [
+};
+const knobs: Head = {
+	shape: "coral-massive-2",
+	colours: [
 		[0.55, 0.47, 0.29],
 		[0.48, 0.42, 0.31],
 	],
-	massive: [
+};
+const boulder: Head = {
+	shape: "coral-massive-2",
+	colours: [
 		[0.5, 0.41, 0.28],
 		[0.45, 0.4, 0.28],
 		[0.52, 0.43, 0.33],
@@ -232,79 +242,34 @@ export function headOf(
 	width: number,
 ): { shape: HeadShape; colour: Rgb } {
 	const roll = next();
-	const shape =
+	const { shape, colours } =
 		width >= OLD
 			? roll < 0.35
-				? "brain"
-				: "massive"
+				? brain
+				: boulder
 			: roll < 0.42
-				? "brain"
+				? brain
 				: roll < 0.84
-					? "starCoral"
-					: "knobs";
-	return { shape, colour: pick(headColours[shape], next) };
+					? starCoral
+					: knobs;
+	return { shape, colour: pick(colours, next) };
 }
+/** The branching ones. */
+export const thickets = [
+	"coral-branch-1",
+	"coral-branch-2",
+	"coral-branch-3",
+] as const;
 /** Of the plates, brown and olive: in rose they look like flowers. */
 export const plateColours: Rgb[] = [
 	[0.5, 0.42, 0.28],
 	[0.44, 0.44, 0.31],
 	[0.54, 0.44, 0.34],
 ];
-/** Barrel sponges, brown and red-brown. */
-export const barrelColours: Rgb[] = [
-	[0.47, 0.35, 0.29],
-	[0.5, 0.41, 0.34],
-	[0.43, 0.35, 0.33],
-];
-export const spongeColours: Rgb[] = [
-	[0.62, 0.5, 0.33],
-	[0.5, 0.42, 0.52],
-	[0.58, 0.41, 0.32],
-];
-export const anemoneColours: Rgb[] = [
-	[0.74, 0.6, 0.48],
-	[0.62, 0.52, 0.66],
-	[0.58, 0.68, 0.54],
-];
-const barnacleColour: Rgb = [0.64, 0.61, 0.53];
-const musselColour: Rgb = [0.2, 0.2, 0.24];
-/** The pale glass of the deep's sponges, and the sea lilies' cream, straw, rust and rose. */
-export const glassColour: Rgb = [0.78, 0.76, 0.68];
-export const lilyColours: Rgb[] = [
-	[0.8, 0.76, 0.66],
-	[0.8, 0.7, 0.5],
-	[0.76, 0.56, 0.44],
-	[0.72, 0.5, 0.52],
-];
-
 export const pick = <T>(list: readonly T[], next: () => number) =>
 	list[Math.floor(next() * list.length)]!;
 
-/** What the surface of a colony is made of: a brain's valleys, cups, polyps, pores. */
-export const skins: Partial<Record<GrowthShape | "tube", number>> = {
-	brain: Skin.maze,
-	starCoral: Skin.cups,
-	knobs: Skin.polyps,
-	massive: Skin.cups,
-	sprigs: Skin.polyps,
-	thicketA: Skin.polyps,
-	thicketB: Skin.polyps,
-	thicketC: Skin.polyps,
-	thicketFar: Skin.polyps,
-	table: Skin.polyps,
-	plates: Skin.polyps,
-	pillar: Skin.polyps,
-	barrel: Skin.pores,
-	tube: Skin.pores,
-};
-
-/** A colony's or a sponge's own surface, for the parts that have one. */
-export const skinned = (shape: GrowthShape | "tube"): Options => {
-	const skin = skins[shape];
-	return skin ? { skin, crust: 1 } : {};
-};
-
-/** Puts down one whole colony or creature `width` across, as high and deep as its shape is. */
+/** Puts down one whole colony, creature or stone `width` across, as high and deep as its shape is. */
 export function colony(
 	out: Parts,
 	shape: GrowthShape,
@@ -312,53 +277,49 @@ export function colony(
 	width: number,
 	options: Options,
 ) {
-	const [high, deep] = growthProportions[shape];
-	out.put(shape, at, [width, width * high, width * deep], {
-		...skinned(shape),
-		...options,
-	});
+	out.put(shape, at, boxOf(shape, width), options);
 }
 
 /** The kinds that settle on stone and wrecks, one by one. */
 export type Settler =
 	| "barnacles"
 	| "mussels"
-	| "polyp"
-	| "massive"
-	| "thicketC"
-	| "barrel"
-	| "bamboo"
-	| "tube"
+	| "anemone"
+	| "head"
+	| "coral-branch-3"
+	| "sponge-barrel"
+	| "bamboo-coral"
+	| "sponge-tube"
 	| "fan"
-	| "glass"
-	| "lily";
+	| "sponge-glass"
+	| "sea-lily";
 
 /** Who settles how often in the bright water, in the dusk and in the deep. */
 const settlers: readonly (readonly [Settler, number])[][] = [
 	[
 		["barnacles", 0.3],
 		["mussels", 0.2],
-		["polyp", 0.12],
-		["massive", 0.14],
-		["thicketC", 0.06],
-		["tube", 0.12],
+		["anemone", 0.12],
+		["head", 0.14],
+		["coral-branch-3", 0.06],
+		["sponge-tube", 0.12],
 		["fan", 0.06],
 	],
 	[
-		["tube", 0.22],
-		["polyp", 0.28],
-		["barrel", 0.12],
+		["sponge-tube", 0.22],
+		["anemone", 0.28],
+		["sponge-barrel", 0.12],
 		["fan", 0.14],
 		["barnacles", 0.16],
 		["mussels", 0.08],
 	],
 	[
-		["polyp", 0.28],
+		["anemone", 0.28],
 		["barnacles", 0.26],
 		["mussels", 0.16],
-		["glass", 0.12],
-		["lily", 0.1],
-		["bamboo", 0.08],
+		["sponge-glass", 0.12],
+		["sea-lily", 0.1],
+		["bamboo-coral", 0.08],
 	],
 ];
 
@@ -372,8 +333,21 @@ export function settlerFor(band: number, next: () => number): Settler {
 		roll -= share;
 		if (roll < 0) return kind;
 	}
-	return "polyp";
+	return "anemone";
 }
+
+/** The smallest and largest of those that are as their files have them, in metres: how wide, or for the upright how high. */
+const settled = {
+	barnacles: [0.3, 0.75],
+	mussels: [0.25, 0.55],
+	anemone: [0.3, 0.65],
+	"sponge-barrel": [0.35, 0.8],
+	"bamboo-coral": [0.5, 1],
+	"sponge-tube": [0.4, 1],
+	"sponge-glass": [0.5, 1.4],
+	"sea-lily": [0.7, 1.6],
+} as const satisfies Partial<Record<Settler, readonly [number, number]>>;
+const upright = new Set<Settler>(["sponge-tube", "sponge-glass", "sea-lily"]);
 
 /**
  * One creature standing upright with its foot at `at`; `scale` makes it smaller where there is
@@ -391,53 +365,16 @@ export function plant(
 	// Larger in the dark, where only the lamps pick them out from the craft.
 	const grown = band === 2 ? 1.35 * scale : scale;
 	const size = (a: number, b: number) => between(next, a, b) * grown;
-	if (kind === "barnacles")
-		colony(out, kind, at, size(0.3, 0.75), {
-			turn,
-			colour: vary(barnacleColour, next),
-		});
-	else if (kind === "mussels")
-		colony(out, kind, at, size(0.35, 0.85), {
-			turn,
-			colour: vary(musselColour, next),
-		});
-	else if (kind === "polyp")
-		colony(out, kind, at, size(0.3, 0.65), {
-			turn,
-			colour: vary(
-				band === 2 ? [0.72, 0.56, 0.5] : pick(anemoneColours, next),
-				next,
-			),
-			swayTop: 0.12,
-		});
-	else if (kind === "massive") {
+	if (kind === "head") {
 		const width = size(0.35, 0.85);
 		const { shape, colour } = headOf(next, width);
 		colony(out, shape, at, width, { turn, colour: vary(colour, next) });
-	} else if (kind === "thicketC")
+	} else if (kind === "coral-branch-3")
 		colony(out, kind, at, size(0.35, 0.85), {
 			turn,
 			colour: vary(pick(reefColours, next), next),
 		});
-	else if (kind === "barrel")
-		colony(out, kind, at, size(0.35, 0.8), {
-			turn,
-			colour: vary(pick(barrelColours, next), next),
-		});
-	else if (kind === "bamboo")
-		colony(out, kind, at, size(0.5, 1), {
-			turn,
-			colour: vary([0.76, 0.7, 0.6], next),
-			swayTop: 0.08,
-		});
-	else if (kind === "tube") {
-		const h = size(0.4, 1);
-		out.put("tube", at, [h * 0.4, h, h * 0.4], {
-			...skinned("tube"),
-			turn,
-			colour: vary(pick(spongeColours, next), next),
-		});
-	} else if (kind === "fan") {
+	else if (kind === "fan") {
 		const s = size(0.8, 1.7);
 		out.put("fan", at, [s, s, s], {
 			turn,
@@ -454,19 +391,12 @@ export function plant(
 			sway: 0.01,
 			swayTop: 0.12,
 		});
-	} else if (kind === "glass") {
-		const h = size(0.5, 1.4);
-		out.put("glass", at, [h * 0.7, h, h * 0.7], {
-			turn,
-			colour: vary(glassColour, next, 0.04),
-		});
 	} else {
-		const h = size(0.7, 1.6);
-		out.put("lily", at, [h, h, h], {
+		const [small, large] = settled[kind];
+		const box = upright.has(kind) ? tallBox : boxOf;
+		out.put(kind, at, box(kind, size(small, large)), {
 			turn,
-			colour: vary(pick(lilyColours, next), next),
-			sway: 0.01,
-			swayTop: 0.15,
+			colour: vary(OWN, next),
 		});
 	}
 }

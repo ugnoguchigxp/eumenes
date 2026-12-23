@@ -1,9 +1,9 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
 
 /**
- * The triangles of one unit shape as it is being made: rings, bands and tapering rods, in whatever
- * units suit the creature, then fitted to the unit box and given normals that stay smooth over a
- * rounded body and sharp at an edge.
+ * The triangles of one unit shape as it is being made: rings and bands, in whatever units suit it,
+ * then fitted to the unit box and given normals that stay smooth over a rounded body and sharp at
+ * an edge.
  */
 
 export type V3 = readonly [number, number, number];
@@ -13,13 +13,8 @@ export type V3 = readonly [number, number, number];
  */
 export type Shade = number | V3;
 
-/**
- * Faces that turn further from one another than `crease` radians keep an edge between them: the
- * first of these for bodies and stone, `ROUND` for thin rods and soft bodies, which are to look
- * round with few faces.
- */
+/** Faces that turn further from one another than so many radians keep an edge between them. */
 const CREASE = 0.9;
-export const ROUND = 2.3;
 
 export class Mesh {
 	private readonly points: number[] = [];
@@ -31,20 +26,6 @@ export class Mesh {
 		if (typeof shade === "number") this.shades.push(shade, shade, shade);
 		else this.shades.push(...shade);
 		return this.points.length / 3 - 1;
-	}
-
-	/** Adds what each corner's place calls for to its shade, going no darker than `floor`. */
-	darken(at: (x: number, y: number, z: number) => number, floor: number) {
-		for (let v = 0; v < this.points.length / 3; v++) {
-			const [x, y, z] = this.points.slice(v * 3, v * 3 + 3) as [
-				number,
-				number,
-				number,
-			];
-			const add = at(x, y, z);
-			for (let k = v * 3; k < v * 3 + 3; k++)
-				this.shades[k] = Math.max(floor, this.shades[k]! + add);
-		}
 	}
 
 	face(a: number, b: number, c: number) {
@@ -84,66 +65,6 @@ export class Mesh {
 	fan(loop: readonly number[], apex: number) {
 		for (let k = 0; k < loop.length; k++)
 			this.face(loop[k]!, apex, loop[(k + 1) % loop.length]!);
-	}
-
-	/**
-	 * A rod through `path`, `radii` thick at its points, `sides` faces round, ending in a blunt
-	 * point `tip` radii past its last one (open at its foot, which stands in something). `shades`
-	 * are those of the path's points, and one more for the point at its end.
-	 */
-	rod(
-		path: readonly V3[],
-		radii: readonly number[],
-		sides: number,
-		tip: number,
-		shades: readonly Shade[] = [],
-	) {
-		const loops: number[][] = [];
-		let side: V3 = [1, 0, 0];
-		let along: V3 = [0, 1, 0];
-		for (let i = 0; i < path.length; i++) {
-			const from = path[Math.max(0, i - 1)]!;
-			const to = path[Math.min(path.length - 1, i + 1)]!;
-			along = unit([to[0] - from[0], to[1] - from[1], to[2] - from[2]]);
-			// Carried on from the last loop, so the rod does not twist.
-			const lean = side[0] * along[0] + side[1] * along[1] + side[2] * along[2];
-			side =
-				Math.abs(lean) > 0.95
-					? unit(cross(along, [0, 0, 1]))
-					: unit([
-							side[0] - along[0] * lean,
-							side[1] - along[1] * lean,
-							side[2] - along[2] * lean,
-						]);
-			const other = cross(along, side);
-			const at = path[i]!;
-			const r = radii[i]!;
-			loops.push(
-				Array.from({ length: sides }, (_, k) => {
-					const a = (k / sides) * Math.PI * 2;
-					const c = Math.cos(a) * r;
-					const s = Math.sin(a) * r;
-					return this.point(
-						at[0] + side[0] * c + other[0] * s,
-						at[1] + side[1] * c + other[1] * s,
-						at[2] + side[2] * c + other[2] * s,
-						shades[i],
-					);
-				}),
-			);
-			if (i > 0) this.band(loops[i - 1]!, loops[i]!);
-		}
-		const end = path.at(-1)!;
-		const reach = radii.at(-1)! * tip;
-		this.fan(
-			loops.at(-1)!,
-			this.point(
-				end[0] + along[0] * reach,
-				end[1] + along[1] * reach,
-				end[2] + along[2] * reach,
-				shades[path.length] ?? shades.at(-1),
-			),
-		);
 	}
 
 	/**
@@ -229,7 +150,7 @@ function fitted(points: readonly number[]) {
 	);
 }
 
-export function cross(a: V3, b: V3): V3 {
+function cross(a: V3, b: V3): V3 {
 	return [
 		a[1] * b[2] - a[2] * b[1],
 		a[2] * b[0] - a[0] * b[2],
@@ -237,7 +158,7 @@ export function cross(a: V3, b: V3): V3 {
 	];
 }
 
-export function unit(v: V3): V3 {
+function unit(v: V3): V3 {
 	const long = Math.hypot(v[0], v[1], v[2]);
 	return long > 1e-12 ? [v[0] / long, v[1] / long, v[2] / long] : [0, 1, 0];
 }

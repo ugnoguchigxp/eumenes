@@ -8,12 +8,12 @@ import {
 import { done, drawAhead, pause } from "../compile-ahead";
 import { createSceneRange } from "../mountains/three";
 import { createBackdropPost } from "../post";
+import { createAnimals } from "./animals/layer";
 import { bubbleLayer, bubblesAbout } from "./bubbles";
 import { floorAt } from "./ground";
 import type { Dive, Leg } from "./dive";
-import { drawPictures } from "./growth/cards";
 import { FOV, poseAt, type Pose } from "./journey";
-import { bodied, createLife, LIFE_STRIDE } from "./life";
+import { createLife } from "./life";
 import type { Optics } from "./optics/optics";
 import { seaStock, setSeaMassif } from "./relief";
 import { createSeaFloor } from "./scene-floor";
@@ -22,16 +22,14 @@ import {
 	backgroundLayer,
 	glassPane,
 	heavenLayer,
-	lifeLayer,
 	sharedUniforms,
 	speckLayer,
 } from "./scene-layers";
 import { createSeaLight } from "./scene-light";
 import { createShoals } from "./shoal/layer";
 import { surfaceLayer } from "./surface";
+import { inTurns } from "./turns";
 
-/** Milliseconds of making pictures and shapes before the page gets its turn. */
-const MAKING = 8;
 /** One frame of the voyage, as the scene draws it. */
 export type SeaFrame = {
 	time: number;
@@ -83,22 +81,6 @@ function highestNear(dive: Dive, eye: Vector3, forward: Vector3) {
 	return most;
 }
 
-/** Runs `work` to its end, the page getting its turn every few milliseconds. */
-async function inTurns<T>(work: Generator<unknown, T>) {
-	// Its first step comes after a turn too, so that nothing before adds to it.
-	await pause();
-	let since = performance.now();
-	let step = work.next();
-	while (!step.done) {
-		if (performance.now() - since > MAKING) {
-			await pause();
-			since = performance.now();
-		}
-		step = work.next();
-	}
-	return step.value;
-}
-
 function buildSea(renderer: WebGLRenderer, seed: number) {
 	const post = createBackdropPost(renderer);
 	const scene = new Scene();
@@ -124,7 +106,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 	);
 
 	const life = createLife(seed);
-	const { lifeMeshes, bodies } = lifeLayer(scene, light.casters, shared);
+	const animals = createAnimals(scene, light.casters, shared);
 	const shoals = createShoals(scene, shared);
 	const { specks, speckGeometry, speckUniforms } = speckLayer(
 		scene,
@@ -180,12 +162,11 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 		/** Has the floor's hills made off the page's thread: nothing is drawn, nor any dive worked out, before. */
 		raise: hills.make,
 		/**
-		 * Draws the pictures of the soft growth and makes its shapes, then the waves seen and those
-		 * that bend the light, the page going on meanwhile.
+		 * Reads the files of all that lives here and makes the shapes of the rest, then the waves
+		 * seen and those that bend the light, the page going on meanwhile.
 		 */
 		async fill() {
-			floor.plant(await inTurns(drawPictures()));
-			await inTurns(floor.grow());
+			await Promise.all([floor.load(), shoals.load(), animals.load()]);
 			await pause();
 			for (const { make } of [surface, light]) {
 				make();
@@ -271,19 +252,11 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 				dive,
 				near && above < seen + 20,
 			);
-			for (const kind of bodied) {
-				const { mesh, geometry, buffer, shadow: cast } = lifeMeshes[kind];
-				const herd = herds[kind];
-				mesh.visible = !air && herd.count > 0;
-				if (cast) cast.visible = mesh.visible;
-				geometry.instanceCount = herd.count;
-				if (herd.count) {
-					(buffer.array as Float32Array).set(
-						herd.data.subarray(0, herd.count * LIFE_STRIDE),
-					);
-					buffer.needsUpdate = true;
-				}
-			}
+			animals.show(
+				air ? undefined : herds,
+				eye,
+				2 * Math.tan((FOV * Math.PI) / 360) * camera.aspect,
+			);
 
 			if (air) shoals.hide();
 			else {
@@ -356,12 +329,7 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 			hills.dispose();
 			floor.dispose();
 			light.dispose();
-			for (const kind of bodied) {
-				lifeMeshes[kind].geometry.dispose();
-				(lifeMeshes[kind].mesh.material as ShaderMaterial).dispose();
-				lifeMeshes[kind].shadow?.material.dispose();
-				bodies[kind].dispose();
-			}
+			animals.dispose();
 			shoals.dispose();
 			speckGeometry.dispose();
 			(specks.material as ShaderMaterial).dispose();

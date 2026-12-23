@@ -1,18 +1,30 @@
 import {
+	BufferGeometry,
 	DynamicDrawUsage,
 	InstancedBufferAttribute,
 	InstancedMesh,
-	type BufferGeometry,
 	type Scene,
 	type ShaderMaterial,
 } from "three";
 import { shapeNames, type Part, type ShapeName } from "../parts";
-import { castsShadow, FAR, farShape, growthShapeNames } from "./kinds";
+import { creatures } from "../../creatures/kinds";
+import {
+	castsShadow,
+	FAR,
+	farShape,
+	growthShapeNames,
+	isModelled,
+	type ModelledShape,
+	plainUnder,
+} from "./kinds";
+import type { Modelled, ModelledShapes } from "./modelled";
+import { modelledBoxes } from "./sizes";
 
 /**
- * The parts of the sight and of the tiles round the eye, drawn as one instanced mesh a shape (and
- * a glass). The meshes stay: each set of parts is packed once into numbers, and only those are
- * copied over when the sets change or the eye has gone on far enough for what is near to be far.
+ * The parts of the sight and of the tiles round the eye, drawn as one instanced mesh a shape, and a
+ * second for its glass, or for its far shape where it was modelled with one. The meshes stay: each
+ * set of parts is packed once into numbers, and only those are copied over when the sets change or
+ * the eye has gone on far enough for what is near to be far.
  * Near, a part has its own shape and throws what shadows it may; far off, a plainer shape stands
  * for it, or none.
  */
@@ -45,8 +57,21 @@ export type PartChunk = {
 };
 
 const growth = new Set<ShapeName>(growthShapeNames);
-const meshOf = (shape: ShapeName, glass: boolean) =>
-	shapeNames.indexOf(shape) * 2 + (glass ? 1 : 0);
+const meshOf = (shape: ShapeName, second: boolean) =>
+	shapeNames.indexOf(shape) * 2 + (second ? 1 : 0);
+
+/** The mesh a part is drawn in near by, and the one far off (-1: none). */
+export function meshesOf({ shape, glass }: Part, size: number, keeps: boolean) {
+	const stand = keeps ? undefined : farShape[shape];
+	if (!isModelled(shape)) {
+		const near = meshOf(shape, glass);
+		if (stand === null) return [near, -1] as const;
+		return [near, stand ? meshOf(stand, glass) : near] as const;
+	}
+	const far = meshOf(shape, creatures[shape].far > 0 && !keeps);
+	const near = size < (plainUnder[shape] ?? 0) ? far : meshOf(shape, false);
+	return [near, stand === null ? -1 : far] as const;
+}
 
 /**
  * Packs `parts`. What a sight is built of (`sight`) keeps its shape at any distance and always
@@ -61,6 +86,12 @@ export function packParts(parts: readonly Part[], sight: boolean): PartChunk {
 		const at = i * FLOATS;
 		const m = part.matrix;
 		data.set(m, at + MATRIX);
+		// (The files hold their shapes in true proportions, not filling the box.)
+		if (isModelled(part.shape))
+			modelledBoxes[part.shape].forEach((span, axis) => {
+				for (let k = axis * 4; k < axis * 4 + 3; k++)
+					data[at + MATRIX + k]! /= span;
+			});
 		data.set(part.colour, at + COLOUR);
 		data.set([part.glow, part.pattern, part.pulse, part.wear], at + GLOW);
 		data.set(part.emit, at + EMIT);
@@ -70,16 +101,10 @@ export function packParts(parts: readonly Part[], sight: boolean): PartChunk {
 			Math.hypot(m[4]!, m[5]!, m[6]!),
 			Math.hypot(m[8]!, m[9]!, m[10]!),
 		);
-		const near = meshOf(part.shape, part.glass);
 		const structural = sight && !growth.has(part.shape);
-		const stand = structural ? undefined : farShape[part.shape];
+		const [near, far] = meshesOf(part, size, structural);
 		kinds[i * 3] = near;
-		kinds[i * 3 + 1] =
-			stand === undefined
-				? near
-				: stand === null
-					? -1
-					: meshOf(stand, part.glass);
+		kinds[i * 3 + 1] = far;
 		kinds[i * 3 + 2] = part.glass
 			? Shade.never
 			: structural
@@ -92,26 +117,39 @@ export function packParts(parts: readonly Part[], sight: boolean): PartChunk {
 	return { count, data, kinds, spheres };
 }
 
-type Mesh = {
-	mesh: InstancedMesh;
-	shadow: InstancedMesh | undefined;
-	room: number;
-};
-
-/** The instance attributes beside the matrices, by name: where each lies in a packed part. */
-const extras = [
+/** The instance attributes beside the matrices and colours, by name: where each lies in a packed part. What was modelled has none. */
+type Extras = readonly (readonly [name: string, from: number, width: number])[];
+const extras: Extras = [
 	["aGlow", GLOW, 4],
 	["aEmit", EMIT, 3],
 	["aSway", SWAY, 4],
-] as const;
+];
+
+type Mesh = {
+	mesh: InstancedMesh;
+	shadow: InstancedMesh | undefined;
+	extras: Extras;
+	room: number;
+};
+
+/** The same corners in a geometry of its own, which the instances' numbers can join. */
+function sharing(from: BufferGeometry) {
+	const geometry = new BufferGeometry();
+	geometry.setIndex(from.getIndex());
+	for (const [name, attribute] of Object.entries(from.attributes))
+		geometry.setAttribute(name, attribute);
+	return geometry;
+}
 
 export function createPartLayer(
 	scene: Scene,
 	casters: Scene,
-	shapes: Record<ShapeName, BufferGeometry>,
+	shapes: Record<Exclude<ShapeName, ModelledShape>, BufferGeometry>,
 	materials: Record<"solid" | "glass" | "shadow", ShaderMaterial>,
 ) {
 	const meshes: (Mesh | undefined)[] = [];
+	/** What was modelled, once it has been read. */
+	let modelled: ModelledShapes = {};
 	const kindsCount = shapeNames.length * 2;
 	/** Of each mesh, how many parts throw shadows and how many do not; then where the next goes. */
 	const casting = new Int32Array(kindsCount);
@@ -136,28 +174,52 @@ export function createPartLayer(
 	}
 
 	function make(kind: number, room: number): Mesh {
-		const glass = kind % 2 === 1;
-		const geometry = shapes[shapeNames[kind >> 1]!].clone();
+		const shape = shapeNames[kind >> 1]!;
+		const second = kind % 2 === 1;
+		return isModelled(shape)
+			? makeModelled(modelled[shape]!, second, room)
+			: makeBuilt(shapes[shape], second, room);
+	}
+
+	function makeModelled(from: Modelled, far: boolean, room: number): Mesh {
+		const geometry = sharing(far ? from.far! : from.near);
+		const mesh = placed(new InstancedMesh(geometry, from.material, room));
+		scene.add(mesh);
+		return { mesh, shadow: shadowOf(mesh, from.shadow), extras: [], room };
+	}
+
+	function makeBuilt(from: BufferGeometry, glass: boolean, room: number): Mesh {
+		const geometry = from.clone();
 		for (const [name, , width] of extras)
 			geometry.setAttribute(name, attribute(room, width));
-		const mesh = new InstancedMesh(
-			geometry,
-			glass ? materials.glass : materials.solid,
-			room,
+		const mesh = placed(
+			new InstancedMesh(
+				geometry,
+				glass ? materials.glass : materials.solid,
+				room,
+			),
 		);
-		mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-		mesh.instanceColor = attribute(room, 3);
-		mesh.frustumCulled = false;
 		if (glass) mesh.renderOrder = 2;
 		scene.add(mesh);
-		if (glass) return { mesh, shadow: undefined, room };
-		// The same instances, of which only the first ones: those that throw shadows.
-		const shadow = new InstancedMesh(geometry, materials.shadow, room);
+		const shadow = glass ? undefined : shadowOf(mesh, materials.shadow);
+		return { mesh, shadow, extras, room };
+	}
+
+	function placed(mesh: InstancedMesh) {
+		mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+		mesh.instanceColor = attribute(mesh.count, 3);
+		mesh.frustumCulled = false;
+		return mesh;
+	}
+
+	/** The same instances, of which only the first ones: those that throw shadows. */
+	function shadowOf(mesh: InstancedMesh, material: ShaderMaterial) {
+		const shadow = new InstancedMesh(mesh.geometry, material, mesh.count);
 		shadow.instanceMatrix = mesh.instanceMatrix;
 		shadow.instanceColor = mesh.instanceColor;
 		shadow.frustumCulled = false;
 		casters.add(shadow);
-		return { mesh, shadow, room };
+		return shadow;
 	}
 
 	function show() {
@@ -168,16 +230,22 @@ export function createPartLayer(
 		}
 	}
 
-	// A mesh of each material from the start, empty: its program is then made before the first
-	// picture, not when a sight with glass first comes by.
-	for (const glass of [false, true]) {
-		const kind = meshOf("dome", glass);
+	/** Has a mesh from the start, empty: its program is then made before the first picture, not when the first of its kind comes by. */
+	function ready(kind: number) {
 		const made = make(kind, ROOM);
 		made.mesh.count = 0;
 		if (made.shadow) made.shadow.count = 0;
 		meshes[kind] = made;
 	}
+	for (const glass of [false, true]) ready(meshOf("dome", glass));
 	show();
+
+	/** Whether a mesh's shape could not be read: nothing is drawn of it. */
+	const lost = (kind: number) => {
+		const shape = shapeNames[kind >> 1]!;
+		return isModelled(shape) && !modelled[shape];
+	};
+	let missing = Array.from({ length: kindsCount }, (_, kind) => lost(kind));
 
 	/** Decides how each part is shown from `eye`, and counts them by mesh. */
 	function choose(
@@ -198,7 +266,7 @@ export function createPartLayer(
 				const near = x * x + y * y + z * z <= reach * reach;
 				const kind = kinds[i * 3 + (near ? 0 : 1)]!;
 				const shade = kinds[i * 3 + 2]!;
-				if (kind < 0) {
+				if (kind < 0 || missing[kind]) {
 					chosen[n] = -1;
 					continue;
 				}
@@ -231,7 +299,7 @@ export function createPartLayer(
 				if (code < 0) continue;
 				const kind = code >> 1;
 				const slot = code & 1 ? next[kind]!++ : after[kind]!++;
-				const { mesh } = meshes[kind]!;
+				const { mesh, extras: own } = meshes[kind]!;
 				const at = i * FLOATS;
 				const matrices = mesh.instanceMatrix.array as Float32Array;
 				copy(data, at + MATRIX, matrices, slot, 16);
@@ -242,7 +310,7 @@ export function createPartLayer(
 					slot,
 					3,
 				);
-				for (const [name, offset, width] of extras)
+				for (const [name, offset, width] of own)
 					copy(
 						data,
 						at + offset,
@@ -262,6 +330,18 @@ export function createPartLayer(
 	}
 
 	return {
+		/** Takes in what was modelled, once it has been read. */
+		add(read: ModelledShapes) {
+			modelled = read;
+			missing = missing.map((_, kind) => lost(kind));
+			for (const shape of shapeNames) {
+				const from = isModelled(shape) && modelled[shape];
+				if (!from) continue;
+				ready(meshOf(shape, false));
+				if (from.far) ready(meshOf(shape, true));
+			}
+			show();
+		},
 		/** Fills the meshes with the parts of `chunks` as they are seen from `eye`. */
 		fill(
 			chunks: readonly PartChunk[],
@@ -288,10 +368,10 @@ export function createPartLayer(
 			write(chunks);
 			for (const made of meshes) {
 				if (!made) continue;
-				const { mesh } = made;
+				const { mesh, extras: own } = made;
 				send(mesh.instanceMatrix, mesh.count);
 				send(mesh.instanceColor!, mesh.count);
-				for (const [name] of extras)
+				for (const [name] of own)
 					send(
 						mesh.geometry.getAttribute(name) as InstancedBufferAttribute,
 						mesh.count,
@@ -324,6 +404,7 @@ export function createPartLayer(
 		dispose() {
 			for (const made of meshes) if (made) drop(made);
 			meshes.length = 0;
+			for (const each of Object.values(modelled)) each.dispose();
 		},
 	};
 }

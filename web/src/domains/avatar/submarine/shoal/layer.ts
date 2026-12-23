@@ -1,11 +1,11 @@
-import { Vector3, type Scene } from "three";
+import { Vector3, type Scene, type Vector2 } from "three";
 import type { ShoalPlan } from "../../shoal/flock";
 import type { Finned } from "../../shoal/kinds";
 import { FISH_STRIDE } from "../../shoal/rules";
 import { createSceneShoals } from "../../shoal/three";
 import type { Dive } from "../dive";
 import { LIFE_STRIDE, type Herd } from "../herd";
-import { goesOn, poseAt } from "../journey";
+import { FOV, goesOn, poseAt } from "../journey";
 import type { Lit } from "../scene-layers";
 import { shoalLight } from "../shaders/shoal";
 import type { Build } from "../sight-kit";
@@ -36,7 +36,8 @@ export function createShoals(scene: Scene, shared: Lit) {
 		light: shoalLight,
 		room: ROOM,
 	});
-	scene.add(...shoals.meshes);
+	scene.add(shoals.group);
+	const picture = shared.uPicture!.value as Vector2;
 	const swimmers = new Float32Array(ROOM.tuna * FISH_STRIDE);
 	/** Draws the tuna; gives the place of each. */
 	function hunt({ data, count }: Herd) {
@@ -79,6 +80,8 @@ export function createShoals(scene: Scene, shared: Lit) {
 	let left: ShoalPlan[] = [];
 	const speed = new Vector3();
 	return {
+		/** Reads the fishes' files: before the first picture. */
+		load: shoals.load,
 		/**
 		 * For one picture, `step` seconds after the last (0: a still one). `near`: the sight's own
 		 * fish may be in view; `tuna`: the fish that hunt them.
@@ -129,6 +132,12 @@ export function createShoals(scene: Scene, shared: Lit) {
 					vz: speed.z,
 				},
 				hunters,
+				view: {
+					x: eye.x,
+					y: eye.y,
+					z: eye.z,
+					wide: (Math.tan((FOV * Math.PI) / 360) * picture.x) / picture.y,
+				},
 				time,
 				step,
 			});

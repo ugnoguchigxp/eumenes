@@ -4,13 +4,7 @@ import type { Rgb } from "../optics/kinds";
 import { between, iron, rust, stone, wood } from "../sight-kit";
 import { gravelAt } from "./gravel";
 import { layStone, PEBBLE, SMALL } from "./lay-stone";
-import {
-	boxOf,
-	rockSkin,
-	shellGrey,
-	type Boulder,
-	type Planting,
-} from "./tile-kit";
+import { boxOf, OWN, rockSkin, type Boulder, type Planting } from "./tile-kit";
 
 /** What lies on the floor of one tile that does not live: boulders, fields of stones, and remains. */
 
@@ -122,7 +116,7 @@ function remains(plant: Planting, x: number, z: number) {
 	const crusted = (at: readonly [number, number, number]) =>
 		plant.put("barnacles", at, boxOf("barnacles", between(next, 0.25, 0.45)), {
 			turn: [next() * 6, 0, 0],
-			colour: vary(shellGrey, next),
+			colour: vary(OWN, next),
 		});
 	const what = Math.floor(next() * 4);
 	if (what === 0) {

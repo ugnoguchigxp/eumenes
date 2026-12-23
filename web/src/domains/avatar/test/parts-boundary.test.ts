@@ -18,11 +18,13 @@ const themes = [
 	"walk",
 ];
 const parts = [
+	"birds",
 	"buildings",
 	"climate",
 	"clouds",
 	"corrosion",
 	"craft",
+	"creatures",
 	"dunes",
 	"grass",
 	"mountains",
@@ -48,6 +50,8 @@ const parts = [
 ];
 /** The parts' files that draw with three.js. All others work without it. */
 const drawing = [
+	"birds/load.ts",
+	"birds/three.ts",
 	"buildings/three.ts",
 	"climate/three.ts",
 	"clouds/sky.ts",
@@ -63,6 +67,8 @@ const drawing = [
 	"craft/ships.ts",
 	"craft/station.ts",
 	"craft/swarm.ts",
+	"creatures/load.ts",
+	"creatures/poses.ts",
 	"dunes/three.ts",
 	"grass/atlas.ts",
 	"grass/mat.ts",

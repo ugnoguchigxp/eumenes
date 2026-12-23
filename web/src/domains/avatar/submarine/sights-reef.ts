@@ -1,13 +1,11 @@
-import { growthProportions } from "./growth/forms";
 import type { GrowthShape, TuftForm } from "./growth/kinds";
 import { boulders, PEBBLE, pebbles } from "./growth/lay-stone";
 import { outcropHeight } from "./growth/outcrop";
+import { boxOf, OWN, sizeAcross, tallBox } from "./growth/sizes";
 import { FOOT, stoneProportions } from "./growth/stones";
 import { vary } from "./parts";
 import type { Rgb } from "./optics/kinds";
 import {
-	anemoneColours,
-	barrelColours,
 	between,
 	colony,
 	dwell,
@@ -15,8 +13,7 @@ import {
 	pick,
 	plateColours,
 	reefColours,
-	skinned,
-	spongeColours,
+	thickets,
 	type Context,
 	type Point,
 } from "./sight-kit";
@@ -220,18 +217,12 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 	};
 	// Smaller right under the way, well below the craft.
 	const small = Math.abs(rock.z * -c.sight.side - 14) < 4 ? 0.7 : 1;
-	const put = (
-		shape: GrowthShape,
-		width: number,
-		colour: Rgb,
-		surface: { skin?: number; crust?: number; swayTop?: number } = {},
-	) => {
+	const put = (shape: GrowthShape, width: number, colour: Rgb) => {
 		const at = spot();
 		if (at)
 			colony(out, shape, [at[0], at[1] - width * 0.08, at[2]], width, {
 				turn: [next() * 6.3, 0, 0],
 				colour,
-				...surface,
 			});
 	};
 	// Rounded heads in knots of one kind, each let into the rock and leaning on the next.
@@ -240,7 +231,7 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		if (!at) continue;
 		let width = sized(next, 0.5, 1.05) * small;
 		const { shape, colour } = headOf(next, width);
-		const [high] = growthProportions[shape];
+		const [, high] = sizeAcross(shape);
 		let [x, z] = [at[0], at[2]];
 		for (let i = 1 + Math.floor(next() * 3); i > 0; i--) {
 			const y = faceAt(rock, x, z);
@@ -258,34 +249,20 @@ function carpet(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		}
 	}
 	for (let i = 0; i < 2; i++)
-		put("sprigs", sized(next, 0.35, 0.8) * small, hue());
-	if (next() < 0.1) put("table", between(next, 0.8, 1.4) * small, hue());
+		put("coral-sprig", sized(next, 0.35, 0.8) * small, hue());
+	if (next() < 0.1) put("coral-table", between(next, 0.8, 1.4) * small, hue());
 	if (next() < 0.12)
-		put(
-			"polyp",
-			between(next, 0.35, 0.55) * small,
-			vary(pick(anemoneColours, next), next),
-			{ swayTop: 0.1 },
-		);
+		put("anemone", between(next, 0.35, 0.55) * small, vary(OWN, next));
 	if (next() < 0.2)
-		put(
-			"barrel",
-			between(next, 0.35, 0.6) * small,
-			vary(pick(barrelColours, next), next),
-		);
+		put("sponge-barrel", between(next, 0.35, 0.6) * small, vary(OWN, next));
 	const tube = next() < 0.1 ? spot() : undefined;
-	if (tube) {
-		const tint = vary(pick(spongeColours, next), next);
-		for (let i = 0; i < 2; i++) {
-			const h = between(next, 0.3, 0.55) * small;
-			out.put(
-				"tube",
-				[tube[0] + i * 0.18, tube[1] - 0.06, tube[2] + i * 0.1],
-				[h * 0.35, h, h * 0.35],
-				{ ...skinned("tube"), colour: vary(tint, next, 0.05) },
-			);
-		}
-	}
+	if (tube)
+		out.put(
+			"sponge-tube",
+			[tube[0], tube[1] - 0.06, tube[2]],
+			tallBox("sponge-tube", between(next, 0.3, 0.55) * small),
+			{ turn: [next() * 6.3, 0, 0], colour: vary(OWN, next) },
+		);
 	for (let i = 0; i < 24; i++) {
 		const at = spot();
 		if (at)
@@ -385,18 +362,16 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		width: number,
 		colour: Rgb,
 		turn: readonly [number, number, number] = [next() * 6.3, 0, 0],
-		sway = 0,
 	) => {
 		const at = seat(c, rock, rocks, taken, band, width);
-		if (at) colony(out, shape, at, width, { turn, colour, swayTop: sway });
+		if (at) colony(out, shape, at, width, { turn, colour });
 	};
 	const head = (band: Band, width: number) => {
 		const { shape, colour } = headOf(next, width);
 		put(shape, band, width, vary(colour, next, 0.06));
 	};
-	const thickets = ["thicketA", "thicketB", "thicketC"] as const;
 	const thicket = (band: Band, width: number) =>
-		put(width < 1 ? "sprigs" : pick(thickets, next), band, width, hue());
+		put(width < 1 ? "coral-sprig" : pick(thickets, next), band, width, hue());
 	// One old colony on a head, grown far larger than the rest.
 	if (tall || next() < 0.4) {
 		const width = between(next, 1.3, 1.6) * 1.6 * grown;
@@ -404,7 +379,7 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		else thicket("shoulder", width);
 	}
 	for (let i = some(1, tall ? 1 : 0); i > 0; i--)
-		put("table", "crown", sized(next, 1.4, 3) * grown, hue(), [
+		put("coral-table", "crown", sized(next, 1.4, 3) * grown, hue(), [
 			next() * 6.3,
 			(next() - 0.5) * 0.16,
 			(next() - 0.5) * 0.16,
@@ -415,13 +390,13 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		head("shoulder", sized(next, 0.6, 1.8) * grown);
 	for (let i = tall ? some(1, 1) : some(0, 1); i > 0; i--)
 		put(
-			"plates",
+			"coral-plate",
 			"shoulder",
 			sized(next, 0.9, 2) * grown,
 			vary(pick(plateColours, next), next),
 		);
 	if (tall && next() < 0.5)
-		put("pillar", "shoulder", sized(next, 0.4, 0.9), hue());
+		put("coral-pillar", "shoulder", sized(next, 0.4, 0.9), hue());
 	// Small ones crowding crown and shoulders, so that little bare rock shows between.
 	for (let i = 0; i < (tall ? 9 : 6); i++) {
 		const width = sized(next, 0.4, 1) * grown;
@@ -429,7 +404,7 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 		const { shape, colour } =
 			next() < 0.55
 				? headOf(next, width)
-				: { shape: "sprigs" as const, colour: hue() };
+				: { shape: "coral-sprig" as const, colour: hue() };
 		if (at)
 			colony(out, shape, [at[0], at[1] - width * 0.06, at[2]], width, {
 				turn: [next() * 6.3, 0, 0],
@@ -437,44 +412,24 @@ function overgrown(c: Context, rock: Outcrop, rocks: readonly Outcrop[]) {
 			});
 	}
 	if (tall || next() < 0.6)
-		put(
-			"polyp",
-			"foot",
-			sized(next, 0.4, 0.9),
-			vary(pick(anemoneColours, next), next),
-			undefined,
-			0.12,
-		);
+		put("anemone", "foot", sized(next, 0.4, 0.9), vary(OWN, next));
 	if (next() < (tall ? 0.6 : 0.35))
-		put(
-			"barrel",
-			"foot",
-			sized(next, 0.5, 1.1),
-			vary(pick(barrelColours, next), next),
-		);
-	// Tube sponges stand several together.
-	const tint = vary(pick(spongeColours, next), next);
+		put("sponge-barrel", "foot", sized(next, 0.5, 1.1), vary(OWN, next));
+	// Tube sponges, several from one foot.
 	const beside =
 		next() < (tall ? 0.55 : 0.35)
 			? seat(c, rock, rocks, taken, "foot", 0.8)
 			: undefined;
 	if (beside)
-		for (let i = 2; i > 0; i--) {
-			const x = beside[0] + (next() - 0.5) * 0.7;
-			const z = beside[2] + (next() - 0.5) * 0.7;
-			const h = between(next, 0.5, 1.5);
-			const w = between(next, 0.22, 0.45);
-			out.put(
-				"tube",
-				[x, (faceAt(rock, x, z) ?? beside[1]) - 0.08, z],
-				[w, h, w],
-				{
-					...skinned("tube"),
-					turn: [0, (next() - 0.5) * 0.3, (next() - 0.5) * 0.3],
-					colour: vary(tint, next, 0.05),
-				},
-			);
-		}
+		out.put(
+			"sponge-tube",
+			[beside[0], beside[1] - 0.04, beside[2]],
+			tallBox("sponge-tube", between(next, 0.5, 1.5)),
+			{
+				turn: [next() * 6.3, (next() - 0.5) * 0.3, (next() - 0.5) * 0.3],
+				colour: vary(OWN, next),
+			},
+		);
 	// A sea fan, its face turned across the current, toward the way and away from it.
 	if (next() < (tall ? 0.5 : 0.25)) {
 		const size = sized(next, 1, 2.4) * grown;
@@ -537,12 +492,6 @@ function tuft(
 	};
 }
 
-const starColours: Rgb[] = [
-	[0.72, 0.48, 0.36],
-	[0.66, 0.42, 0.44],
-	[0.72, 0.62, 0.42],
-];
-
 /** Fallen rubble, young colonies, starfish and urchins on the sand about the rocks. */
 function strewn(
 	c: Context,
@@ -587,7 +536,7 @@ function strewn(
 		});
 	}
 	// Young colonies by the rocks, and a few low ones out in the channels.
-	const young = ["head", "sprigs", "sprigs", "polyp"] as const;
+	const young = ["head", "coral-sprig", "coral-sprig", "anemone"] as const;
 	for (let i = 0; i < 20; i++) {
 		const place = i < 14 ? byFoot(4) : inChannel();
 		const kind = pick(young, next);
@@ -597,11 +546,11 @@ function strewn(
 				? headOf(next, w)
 				: {
 						shape: kind,
-						colour: pick(kind === "polyp" ? anemoneColours : reefColours, next),
+						colour: kind === "anemone" ? OWN : pick(reefColours, next),
 					};
 		if (!place) continue;
 		const [x, z] = place;
-		const y = floor(x, z) - growthProportions[shape][0] * w * 0.1 - 0.02;
+		const y = floor(x, z) - sizeAcross(shape)[1] * w * 0.1 - 0.02;
 		colony(out, shape, [x, y, z], w, {
 			turn: [next() * 6.3, 0, 0],
 			colour: vary(colour, next),
@@ -614,15 +563,15 @@ function strewn(
 		const y = floor(x, z);
 		if (i % 2) {
 			const s = between(next, 0.3, 0.6);
-			out.put("star", [x, y + 0.01, z], [s, s, s], {
+			out.put("starfish", [x, y - 0.01, z], boxOf("starfish", s), {
 				turn: [next() * 6, (next() - 0.5) * 0.15, (next() - 0.5) * 0.15],
-				colour: vary(pick(starColours, next), next),
+				colour: vary(OWN, next),
 			});
 		} else {
 			const s = between(next, 0.35, 0.7);
-			out.put("urchin", [x, y - 0.03, z], [s, s, s], {
+			out.put("urchin", [x, y - 0.03, z], boxOf("urchin", s), {
 				turn: [next() * 6, 0, 0],
-				colour: vary([0.3, 0.23, 0.3], next),
+				colour: vary(OWN, next),
 			});
 		}
 	}
@@ -674,9 +623,9 @@ function forest(c: Context, toward: number) {
 	for (let i = 0; i < 2; i++) {
 		const [x, z] = place();
 		const s = between(next, 0.35, 0.65);
-		out.put("urchin", [x, floor(x, z) - 0.03, z], [s, s, s], {
+		out.put("urchin", [x, floor(x, z) - 0.03, z], boxOf("urchin", s), {
 			turn: [next() * 6, 0, 0],
-			colour: vary([0.3, 0.23, 0.3], next),
+			colour: vary(OWN, next),
 		});
 	}
 	for (let i = 0; i < 24; i++) {

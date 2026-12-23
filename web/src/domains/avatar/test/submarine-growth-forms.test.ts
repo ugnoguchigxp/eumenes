@@ -1,56 +1,44 @@
-import { expect, test } from "vitest";
+import { Vector3 } from "three";
+import { expect, test, vi } from "vitest";
+import { creatures } from "../creatures/kinds";
+import { bakePoses } from "../creatures/poses";
+import { tuftColours, tuftGeometry } from "../submarine/growth/cards";
+import { rockGeometries } from "../submarine/growth/forms";
 import {
-	drawPictures,
-	tuftColours,
-	tuftGeometry,
-} from "../submarine/growth/cards";
-import { growthGeometries, growthProportions } from "../submarine/growth/forms";
-import {
-	growthShapeNames,
-	stoneShapeNames,
+	modelledShapeNames,
 	tuftForms,
-	type GrowthShape,
+	type RockShape,
 	type StoneShape,
 	type TuftForm,
 } from "../submarine/growth/kinds";
+import { loadModelled } from "../submarine/growth/modelled";
 import { outcropHeight } from "../submarine/growth/outcrop";
-import { Brush, HEIGHT, pictures, WIDTH } from "../submarine/growth/pictures";
+import { breadthOf, layerOf, places } from "../submarine/growth/pictures";
+import {
+	boxOf,
+	coralMeans,
+	modelledBoxes,
+	sizeAcross,
+} from "../submarine/growth/sizes";
+import { cornersIn, creatureOf } from "./creature-files";
 
-type Shape = Exclude<GrowthShape, StoneShape>;
-/** The shapes made here: the stones of the sea floor have their own. */
-const own = growthShapeNames.filter(
-	(name): name is Shape =>
-		!(stoneShapeNames as readonly string[]).includes(name),
-);
+vi.mock("../creatures/load", async (original) => ({
+	...(await original<typeof import("../creatures/load")>()),
+	tryCreature: (id: Parameters<typeof creatureOf>[0]) =>
+		id === missing ? Promise.resolve(undefined) : creatureOf(id),
+}));
+const missing = "starfish";
 
-/** The most triangles each shape may have. */
-const MOST: Record<Shape, number> = {
+/** The most triangles each shape made here may have: the stones of the sea floor have their own. */
+const MOST: Record<Exclude<RockShape, StoneShape>, number> = {
 	mound: 1200,
 	stack: 900,
 	lump: 48,
-	brain: 96,
-	starCoral: 96,
-	knobs: 210,
-	massive: 640,
-	sprigs: 192,
-	thicketA: 900,
-	thicketB: 900,
-	thicketC: 900,
-	thicketFar: 120,
-	table: 560,
-	plates: 640,
-	pillar: 560,
-	barrel: 560,
-	polyp: 600,
-	bamboo: 288,
-	slug: 200,
-	worms: 300,
-	barnacles: 360,
-	mussels: 360,
 	chimney: 900,
 };
+const own = Object.keys(MOST) as (keyof typeof MOST)[];
 
-const shapes = growthGeometries();
+const shapes = rockGeometries();
 
 test("every shape keeps to its triangles, stands on the floor in the unit box, with unit normals", () => {
 	for (const name of own) {
@@ -100,13 +88,13 @@ test("every corner says how much darker or paler than its part it is", () => {
 });
 
 test("the same shapes are made every time, and each has its proportions", () => {
-	const again = growthGeometries();
+	const again = rockGeometries();
 	for (const name of own) {
 		for (const attribute of ["position", "normal", "aShade"])
 			expect(again[name].getAttribute(attribute).array, name).toEqual(
 				shapes[name].getAttribute(attribute).array,
 			);
-		const [height, depth] = growthProportions[name];
+		const [, height, depth] = sizeAcross(name);
 		expect(height > 0 && depth > 0, name).toBe(true);
 	}
 });
@@ -139,7 +127,6 @@ test("each tuft's cards keep to their triangles and hold what the shader reads",
 		ribbon: 16,
 		whips: 12,
 		pen: 8,
-		brittle: 2,
 		kelp: 240,
 		kelpFar: 96,
 	};
@@ -166,60 +153,94 @@ test("each tuft's cards keep to their triangles and hold what the shader reads",
 	expect(tuftColours.kelpFar).toEqual(tuftColours.kelp);
 });
 
-const paint = () => {
-	const drawing = drawPictures();
-	let slices = 1;
-	let step = drawing.next();
-	for (; !step.done; step = drawing.next()) slices++;
-	return { stock: step.value, slices };
-};
-
-test("the sixteen pictures are each partly covered, and the same every time", () => {
-	const { stock, slices } = paint();
-	expect(slices).toBeGreaterThan(1);
-	expect(stock.layers).toBe(16);
-	expect(stock.data.length).toBe(stock.width * stock.height * 4 * 16);
-	for (let layer = 0; layer < stock.layers; layer++) {
-		const pixels = stock.width * stock.height;
-		let covered = 0;
-		for (let i = 0; i < pixels; i++)
-			if (stock.data[(layer * pixels + i) * 4 + 3]! > 127) covered++;
-		expect(covered / pixels, `layer ${layer}`).toBeGreaterThan(0.08);
-		expect(covered / pixels, `layer ${layer}`).toBeLessThan(0.6);
+test("each picture of the soft growth is a place of its own in the file, and its form is as broad", () => {
+	const all = Object.entries(places);
+	for (const [form, [left, top, right, bottom]] of all) {
+		expect(left >= 0 && top >= 0 && right <= 1024 && bottom <= 512, form).toBe(
+			true,
+		);
+		expect(right - left > 100 && bottom - top > 100, form).toBe(true);
+		for (const [other, [l, t, r, b]] of all)
+			// Room between them, or one would run into the other.
+			if (other !== form)
+				expect(
+					left >= r + 4 || l >= right + 4 || top >= b + 4 || t >= bottom + 4,
+					`${form} ${other}`,
+				).toBe(true);
 	}
-	for (const form of tuftForms) {
-		expect(stock.layerOf[form].length, form).toBeGreaterThan(0);
-		for (const layer of stock.layerOf[form])
-			expect(layer).toBeLessThan(stock.layers);
-	}
-	// (Byte by byte: a deep comparison of eight million values takes many seconds.)
-	expect(Buffer.from(paint().stock.data).equals(Buffer.from(stock.data))).toBe(
-		true,
+	for (const form of tuftForms)
+		expect(layerOf[form], form).toBe(
+			Object.keys(places).indexOf(form === "kelpFar" ? "kelp" : form),
+		);
+	const card = tuftGeometry("blades").getAttribute("aCard");
+	expect(Math.max(...Array.from(card.array)) * 2).toBeCloseTo(
+		Math.max(breadthOf("blades"), 2 * 0.35 + (4 / 3) * Math.PI),
+		1,
 	);
-}, 60_000);
+});
 
-/**
- * The painting stops between ribbons once it has gone on 3 ms, so no one spell is longer than 8 ms
- * while no one ribbon takes 5. Each is timed at its quickest of several goes, which a busy machine
- * does not stretch.
- */
-test("no ribbon of a picture takes so long that a spell of painting could pass 8 ms", () => {
-	const brush = new Brush();
-	const data = new Uint8Array(WIDTH * HEIGHT * 4);
-	const drawn = Object.values(pictures).flatMap((looks) =>
-		looks.map((look) => look()),
-	);
-	const quickest: number[] = [];
-	for (let go = 0; go < 5; go++) {
-		let k = 0;
-		for (const { card, strokes } of drawn)
-			for (const stroke of strokes) {
-				const from = performance.now();
-				brush.paint(data, 0, card, stroke);
-				const took = performance.now() - from;
-				quickest[k] = Math.min(quickest[k] ?? Infinity, took);
-				k++;
-			}
+test("the boxes and the mean colours told of the modelled shapes are those of their files", async () => {
+	for (const shape of modelledShapeNames) {
+		const { near, far, rig, colours } = await creatureOf(shape);
+		const position = near.getAttribute("position");
+		// What has bones is as large as the first pose of its motion on the spot makes it.
+		const { clips } = creatures[shape];
+		const motion = clips.includes("idle") ? "idle" : clips[0]!;
+		const corners = rig
+			? cornersIn(near, bakePoses(rig, [motion]), 0)
+			: Array.from({ length: position.count }, (_, i) =>
+					new Vector3().fromBufferAttribute(position, i),
+				);
+		const reach = [0, 0, 0];
+		for (const corner of corners)
+			corner.toArray().forEach((v, k) => {
+				reach[k] = Math.max(reach[k]!, Math.abs(v) * (k === 1 ? 1 : 2));
+			});
+		modelledBoxes[shape].forEach((span, k) =>
+			expect(Math.abs(span - reach[k]!), `${shape} ${k}`).toBeLessThan(0.02),
+		);
+		// In the proportions of the file however large it is put down.
+		const [wide, high, deep] = boxOf(shape, 3);
+		expect(Math.max(wide, deep), shape).toBeCloseTo(3, 6);
+		expect(high / wide, shape).toBeCloseTo(
+			modelledBoxes[shape][1] / modelledBoxes[shape][0],
+			6,
+		);
+		expect(Boolean(far), shape).toBe(creatures[shape].far > 0);
+		const mean = coralMeans[shape];
+		expect(Boolean(mean), shape).toBe(shape.startsWith("coral-"));
+		const colour = near.getAttribute("color");
+		expect(Boolean(colour), shape).toBe(!colours);
+		if (!mean || !colour) continue;
+		// By how much of the shape each colour covers.
+		const index = near.getIndex()!;
+		const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+		const sum = [0, 0, 0];
+		let area = 0;
+		for (let f = 0; f < index.count; f += 3) {
+			const at = [0, 1, 2].map((k) => index.getX(f + k));
+			[a, b, c].forEach((v, k) => v.fromBufferAttribute(position, at[k]!));
+			const face = b.sub(a).cross(c.sub(a)).length();
+			area += face;
+			for (const i of at)
+				for (let k = 0; k < 3; k++)
+					sum[k]! += (face * colour.getComponent(i, k)) / 3;
+		}
+		mean.forEach((v, k) =>
+			expect(Math.abs(v - sum[k]! / area), `${shape} ${k}`).toBeLessThan(0.01),
+		);
 	}
-	expect(Math.max(...quickest)).toBeLessThan(5);
-}, 60_000);
+}, 30_000);
+
+test("all that was modelled is made ready, what moves with its poses; a file amiss leaves out its shape alone", async () => {
+	const ready = await loadModelled({} as never);
+	expect(Object.keys(ready).toSorted()).toEqual(
+		modelledShapeNames.filter((shape) => shape !== missing).toSorted(),
+	);
+	for (const [shape, { material, shadow }] of Object.entries(ready)) {
+		const { clips } = creatures[shape as keyof typeof creatures];
+		for (const { defines } of [material, shadow])
+			expect("MOVES" in defines, shape).toBe(clips.length > 0);
+	}
+	for (const modelled of Object.values(ready)) modelled.dispose();
+}, 30_000);

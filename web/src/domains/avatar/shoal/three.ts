@@ -1,27 +1,73 @@
 import {
 	DoubleSide,
 	DynamicDrawUsage,
-	Float32BufferAttribute,
+	Group,
 	InstancedBufferGeometry,
 	InstancedInterleavedBuffer,
 	InterleavedBufferAttribute,
+	Matrix4,
 	Mesh,
 	ShaderMaterial,
+	type BufferGeometry,
 	type IUniform,
 } from "three";
-import { shoalBody } from "./body";
+import { tryCreature, type Creature, type Rig } from "../creatures/load";
+import { createPoses } from "../creatures/poses";
 import type { Craft, ShoalFloor, ShoalPlan } from "./flock";
 import { shoalFragment, shoalVertex, type ShoalLight } from "./glsl";
-import { finned, shoalFish, type Finned } from "./kinds";
+import { finned, looks, shoalFish, type Finned } from "./kinds";
 import { createShoal, FISH_STRIDE } from "./rules";
 import type { Shown, Tide } from "./shoal-worker";
+import { sortFish, type View } from "./sort";
 
 const openWorker = () =>
 	new Worker(new URL("./shoal-worker.ts", import.meta.url), { type: "module" });
 
+/** What a corner of the body is unpacked by while no bone has moved: the same for every bone. */
+const straight = ({ skeleton: { bones, boneInverses } }: Rig) =>
+	new Matrix4().multiplyMatrices(bones[0]!.matrixWorld, boneInverses[0]!);
+
+/** One shape of a fish, drawn as many times as there are of them. */
+function createDraw(
+	shape: BufferGeometry,
+	material: ShaderMaterial,
+	room: number,
+) {
+	const geometry = new InstancedBufferGeometry();
+	geometry.setIndex(shape.getIndex());
+	for (const name of ["position", "normal", "uv", "skinIndex", "skinWeight"])
+		geometry.setAttribute(name, shape.getAttribute(name));
+	const numbers = new Float32Array(room * FISH_STRIDE);
+	const buffer = new InstancedInterleavedBuffer(numbers, FISH_STRIDE);
+	buffer.setUsage(DynamicDrawUsage);
+	["aAt", "aWay", "aSwim"].forEach((name, k) =>
+		geometry.setAttribute(
+			name,
+			new InterleavedBufferAttribute(buffer, 4, k * 4),
+		),
+	);
+	geometry.instanceCount = 0;
+	const mesh = new Mesh(geometry, material);
+	mesh.frustumCulled = false;
+	mesh.visible = false;
+	return {
+		mesh,
+		numbers,
+		/** Shows the first `count` of its numbers. */
+		show(count: number) {
+			buffer.clearUpdateRanges();
+			buffer.addUpdateRange(0, count * FISH_STRIDE);
+			buffer.needsUpdate = true;
+			geometry.instanceCount = count;
+			mesh.visible = count > 0;
+		},
+		dispose: () => geometry.dispose(),
+	};
+}
+
 /**
  * Shoals of fish for a three.js scene, moved on a thread of their own: the page takes each picture's
- * fish as they come. The scene takes `meshes`, one for each kind.
+ * fish as they come. The scene takes `group`, which is empty until `load` has read the fishes' files.
  */
 export function createSceneShoals({
 	uniforms,
@@ -37,56 +83,70 @@ export function createSceneShoals({
 	const clock = { value: 0 };
 	const vertexShader = shoalVertex(light.vertex);
 	const fragmentShader = shoalFragment(light.fragment);
-	const drawn = finned.map((fish) => {
-		const body = shoalBody(fish);
-		const geometry = new InstancedBufferGeometry();
-		geometry.setIndex(body.index);
-		for (const [name, values] of [
-			["position", body.positions],
-			["normal", body.normals],
-			["aBody", body.marks],
-		] as const)
-			geometry.setAttribute(name, new Float32BufferAttribute(values, 3));
-		const buffer = new InstancedInterleavedBuffer(
-			new Float32Array(room[fish] * FISH_STRIDE),
-			FISH_STRIDE,
-		);
-		buffer.setUsage(DynamicDrawUsage);
-		["aAt", "aWay", "aSwim"].forEach((name, k) =>
-			geometry.setAttribute(
-				name,
-				new InterleavedBufferAttribute(buffer, 4, k * 4),
-			),
-		);
-		geometry.instanceCount = 0;
-		const mesh = new Mesh(
-			geometry,
-			new ShaderMaterial({
-				uniforms: { ...uniforms, uFishClock: clock },
-				// (By name, for its own skin and stroke.)
-				defines: { [fish.toUpperCase()]: "" },
-				vertexShader,
-				fragmentShader,
-				side: DoubleSide,
-			}),
-		);
-		mesh.frustumCulled = false;
-		mesh.visible = false;
-		return { mesh, geometry, buffer };
-	});
+	/** The fish of one file, near and far off. */
+	function draws(fish: Finned, creature: Creature) {
+		const rig = creature.rig!;
+		const { silver, tone = 1, pale = 0 } = looks[fish];
+		const rest = straight(rig);
+		const poses = createPoses(rig, ["swim"]);
+		const material = new ShaderMaterial({
+			uniforms: {
+				...uniforms,
+				...poses.uniforms,
+				uFishClock: clock,
+				uStraight: { value: rest },
+				uSkin: { value: creature.colours },
+				uShine: { value: creature.shine },
+				uSilver: { value: silver },
+				uTone: { value: tone },
+				uPale: { value: pale },
+			},
+			defines: { INFLUENCES: 2, ...(creature.shine && { SHINES: "" }) },
+			vertexShader,
+			fragmentShader,
+			// (The fins are thin sheets.)
+			side: DoubleSide,
+		});
+		const near = createDraw(creature.near, material, room[fish]);
+		const far = createDraw(creature.far!, material, room[fish]);
+		group.add(near.mesh, far.mesh);
+		return {
+			near,
+			far,
+			room: { near: near.numbers, far: far.numbers },
+			dispose() {
+				near.dispose();
+				far.dispose();
+				material.dispose();
+				poses.dispose();
+				creature.dispose();
+			},
+		};
+	}
+	const group = new Group();
+	/** What is drawn of each kind, one for each of its files that could be read. */
+	const drawn = Object.fromEntries(
+		finned.map((fish) => [fish, looks[fish].files.map(() => undefined)]),
+	) as Record<Finned, (ReturnType<typeof draws> | undefined)[]>;
+	const all = () => finned.flatMap((fish) => drawn[fish]);
+	let disposed = false;
+	let view: View | undefined;
 	/** Draws `many` fish of one kind, FISH_STRIDE numbers each (./rules.ts), wherever they come from: as many as there is room for. */
 	function put(fish: Finned, data: Float32Array, many: number) {
-		const count = Math.min(many, room[fish]);
-		const { geometry, buffer, mesh } = drawn[finned.indexOf(fish)]!;
-		(buffer.array as Float32Array).set(data.subarray(0, count * FISH_STRIDE));
-		buffer.clearUpdateRanges();
-		buffer.addUpdateRange(0, count * FISH_STRIDE);
-		buffer.needsUpdate = true;
-		geometry.instanceCount = count;
-		mesh.visible = count > 0;
+		const files = drawn[fish];
+		const counts = sortFish(
+			data,
+			Math.min(many, room[fish]),
+			files.map((file) => file?.room),
+			view,
+		);
+		files.forEach((file, i) => {
+			file?.near.show(counts[i]!.near);
+			file?.far.show(counts[i]!.far);
+		});
 	}
 	const hide = () => {
-		for (const { mesh } of drawn) mesh.visible = false;
+		for (const mesh of group.children) mesh.visible = false;
 	};
 	let worker: Worker | undefined;
 	/** Memory the thread is not using. */
@@ -122,23 +182,40 @@ export function createSceneShoals({
 		return worker;
 	};
 	return {
-		meshes: drawn.map(({ mesh }) => mesh),
+		group,
+		/** Reads the files of the kinds there is room for. One that cannot be read is left out. */
+		async load() {
+			await Promise.all(
+				finned
+					.filter((fish) => room[fish])
+					.flatMap((fish) =>
+						looks[fish].files.map(async (id, i) => {
+							const creature = await tryCreature(id);
+							if (disposed) creature?.dispose();
+							else if (creature) drawn[fish][i] = draws(fish, creature);
+						}),
+					),
+			);
+		},
 		put,
 		/**
 		 * For one picture, `step` seconds after the last (0: a still one): the shoals that are `here`
 		 * now, each with the floor under it when it comes. They make way for the craft, which is where
-		 * it will be when these are shown, and flee the `hunters` (x, y, z of each).
+		 * it will be when these are shown, and flee the `hunters` (x, y, z of each). From the `view`
+		 * the nearest are drawn in a finer shape.
 		 */
 		update(at: {
 			here: readonly ShoalPlan[];
 			floorUnder(plan: ShoalPlan): ShoalFloor | undefined;
 			craft: Craft;
 			hunters: Float32Array;
+			view: View;
 			time: number;
 			step: number;
 		}) {
 			const { here, floorUnder, craft, hunters, time, step } = at;
 			clock.value = time;
+			view = at.view;
 			const keys = here.map(({ key }) => key);
 			if (step <= 0) {
 				// A picture that stays still shows them as they are first laid out.
@@ -189,18 +266,20 @@ export function createSceneShoals({
 		hide,
 		/** How many fish are drawn. */
 		get fish() {
-			return drawn.reduce(
-				(sum, { mesh, geometry }) =>
-					sum + (mesh.visible ? geometry.instanceCount : 0),
+			return all().reduce(
+				(sum, file) =>
+					[file?.near, file?.far].reduce(
+						(sum, draw) =>
+							sum + (draw?.mesh.visible ? draw.mesh.geometry.instanceCount : 0),
+						sum,
+					),
 				0,
 			);
 		},
 		dispose() {
+			disposed = true;
 			worker?.terminate();
-			for (const { mesh, geometry } of drawn) {
-				geometry.dispose();
-				mesh.material.dispose();
-			}
+			for (const file of all()) file?.dispose();
 		},
 	};
 }

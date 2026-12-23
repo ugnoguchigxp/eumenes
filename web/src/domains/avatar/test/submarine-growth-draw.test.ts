@@ -1,32 +1,55 @@
 import {
+	Box3,
 	BoxGeometry,
+	type BufferAttribute,
+	type BufferGeometry,
 	InstancedBufferGeometry,
 	InstancedMesh,
+	Matrix4,
 	Mesh,
 	Scene,
 	ShaderMaterial,
 	Vector3,
 } from "three";
-import { beforeAll, expect, test } from "vitest";
-import { drawPictures, type PictureStock } from "../submarine/growth/cards";
-import { FAR, type TuftForm, TILE } from "../submarine/growth/kinds";
+import { beforeAll, expect, test, vi } from "vitest";
+import {
+	FAR,
+	type ModelledShape,
+	type TuftForm,
+	TILE,
+} from "../submarine/growth/kinds";
+import { loadModelled } from "../submarine/growth/modelled";
 import { createPartLayer, packParts } from "../submarine/growth/parts-layer";
+import type { PictureStock } from "../submarine/growth/pictures";
+import { tallBox } from "../submarine/growth/sizes";
 import { createTufts } from "../submarine/growth/tufts-layer";
 import { gardenHaunts, siteOf } from "../submarine/growth/site";
 import { createJourney, nextOf, poseAt, type Pose } from "../submarine/journey";
 import { Parts, shapeNames, type ShapeName } from "../submarine/parts";
 import { createSeaFloor } from "../submarine/scene-floor";
 import { buildSight } from "../submarine/sights";
+import { creatureOf } from "./creature-files";
 import { dives, raiseSea } from "./submarine-voyage";
 
-let pictures: PictureStock;
-beforeAll(async () => {
-	const drawing = drawPictures();
-	let step = drawing.next();
-	while (!step.done) step = drawing.next();
-	pictures = step.value;
-	await raiseSea();
-}, 30_000);
+const pictures: PictureStock = {
+	data: new Uint8Array(2 * 2 * 4 * 6),
+	width: 2,
+	height: 2,
+	layers: 6,
+};
+/** The files that cannot be read. */
+const missing = new Set<string>();
+vi.mock("../creatures/load", async (original) => ({
+	...(await original<typeof import("../creatures/load")>()),
+	tryCreature: (id: Parameters<typeof creatureOf>[0]) =>
+		missing.has(id) ? Promise.resolve(undefined) : creatureOf(id),
+}));
+vi.mock("../submarine/growth/pictures", async (original) => ({
+	...(await original<typeof import("../submarine/growth/pictures")>()),
+	readPictures: () =>
+		Promise.resolve(missing.has("plants") ? undefined : pictures),
+}));
+beforeAll(raiseSea, 30_000);
 
 /** The instances each visible mesh of a scene draws, in all. */
 const instances = (scene: Scene) =>
@@ -36,7 +59,7 @@ const instances = (scene: Scene) =>
 		0,
 	);
 
-function partLayer() {
+async function partLayer() {
 	const shapes = Object.fromEntries(
 		shapeNames.map((name, i) => [name, new BoxGeometry(1, 1, 1, 1, 1, i + 1)]),
 	) as unknown as Record<ShapeName, BoxGeometry>;
@@ -48,49 +71,102 @@ function partLayer() {
 		glass: material(),
 		shadow: material(),
 	});
-	/** The drawn meshes of one shape, by its geometry. */
-	const drawn = (shape: ShapeName) => {
-		const faces = shapes[shape].index!.count;
-		return scene.children.reduce(
+	const modelled = await loadModelled({} as never);
+	layer.add(modelled);
+	const count = (geometry: BufferGeometry) =>
+		scene.children.reduce(
 			(sum, child) =>
 				sum +
 				(child instanceof InstancedMesh &&
 				child.visible &&
-				child.geometry.index!.count === faces
+				child.geometry.index!.count === geometry.index!.count
 					? child.count
 					: 0),
 			0,
 		);
-	};
-	return { layer, scene, casters, drawn };
+	/** How many of one shape are drawn, by its geometry: as it is, and as its far shape. */
+	const drawn = (shape: ShapeName) =>
+		count(modelled[shape as ModelledShape]?.near ?? shapes[shape]);
+	const plain = (shape: ModelledShape) => count(modelled[shape]!.far!);
+	return { layer, scene, casters, drawn, plain };
 }
 
-test("far off a plainer shape stands in or none, and only wide growth near casts shadows", () => {
-	const { layer, casters, drawn } = partLayer();
+test("far off a plainer shape stands in or none, and only wide growth near casts shadows", async () => {
+	const { layer, casters, drawn, plain } = await partLayer();
 	const out = new Parts();
 	const near = 10;
 	const far = FAR + 20;
-	out.put("massive", [near, 0, 0], [1, 1, 1]);
-	out.put("massive", [near, 0, 0], [0.5, 0.4, 0.5]);
-	out.put("massive", [far, 0, 0], [2, 2, 2]);
-	out.put("polyp", [near, 0, 0], [1, 1, 1]);
-	out.put("polyp", [far, 0, 0], [1, 1, 1]);
+	out.put("coral-table", [near, 0, 0], [1, 0.5, 1]);
+	out.put("coral-table", [near, 0, 0], [0.5, 0.2, 0.5]);
+	out.put("coral-table", [far, 0, 0], [2, 1, 2]);
+	out.put("mound", [far, 0, 0], [9, 2, 9]);
+	out.put("anemone", [near, 0, 0], [1, 1, 1]);
+	out.put("anemone", [far, 0, 0], [1, 1, 1]);
 	out.put("boulderA", [far, 0, 0], [2, 1, 2]);
 	out.put("pebbleA", [near, 0, 0], [1, 1, 1]);
 	layer.fill([packParts(out.list, false)], new Vector3());
-	expect(drawn("massive")).toBe(2);
+	expect(drawn("coral-table")).toBe(2);
+	expect(plain("coral-table")).toBe(1);
 	expect(drawn("lump")).toBe(1);
-	expect(drawn("polyp")).toBe(1);
+	expect(drawn("anemone")).toBe(1);
 	// A stone is its own shape at any distance.
 	expect(drawn("boulderA")).toBe(1);
 	expect(drawn("pebbleA")).toBe(1);
 	// The one near colony a metre wide: not the small one, the pebble, or anything far.
 	expect(instances(casters)).toBe(1);
-	expect(layer.counts).toMatchObject({ parts: 6, shades: 1, remade: 0 });
+	expect(layer.counts).toMatchObject({ parts: 7, shades: 1, remade: 0 });
 });
 
-test("what a sight is built of keeps its shape and its shadow however far; glass throws none", () => {
-	const { layer, casters, drawn } = partLayer();
+test("a rounded coral shows its valleys where it is large, and is plain where it is small", async () => {
+	const { layer, drawn, plain } = await partLayer();
+	const out = new Parts();
+	out.put("coral-massive-2", [10, 0, 0], [2, 1.1, 2]);
+	out.put("coral-massive-2", [10, 0, 0], [0.6, 0.3, 0.6]);
+	layer.fill([packParts(out.list, false)], new Vector3());
+	expect(drawn("coral-massive-2")).toBe(1);
+	expect(plain("coral-massive-2")).toBe(1);
+});
+
+test("a creature stands as large as its part says, whatever the size in its file", async () => {
+	const { layer, scene } = await partLayer();
+	const out = new Parts();
+	const size = tallBox("whale-rib", 2);
+	out.put("whale-rib", [3, 1, 2], size);
+	layer.fill([packParts(out.list, true)], new Vector3());
+	const mesh = scene.children.find(
+		(child): child is InstancedMesh =>
+			child instanceof InstancedMesh && child.visible && child.count > 0,
+	)!;
+	const box = new Box3().setFromBufferAttribute(
+		mesh.geometry.getAttribute("position") as BufferAttribute,
+	);
+	const matrix = new Matrix4();
+	mesh.getMatrixAt(0, matrix);
+	box.applyMatrix4(matrix);
+	expect(box.min.y).toBeCloseTo(1, 1);
+	expect(box.max.y).toBeCloseTo(3, 1);
+	expect(box.max.x - box.min.x).toBeLessThan(size[0] * 1.02);
+	expect(box.max.z - box.min.z).toBeLessThan(size[2] * 1.02);
+});
+
+test("a kind whose file cannot be read is not drawn, and all else as before", async () => {
+	const out = new Parts();
+	out.put("crab", [5, 0, 0], [1, 1, 1]);
+	out.put("anemone", [5, 0, 0], [1, 1, 1]);
+	out.put("boulderA", [5, 0, 0], [1, 1, 1]);
+	missing.add("crab");
+	try {
+		const { layer, scene, drawn } = await partLayer();
+		layer.fill([packParts(out.list, false)], new Vector3());
+		expect(instances(scene)).toBe(2);
+		expect([drawn("anemone"), drawn("boulderA")]).toEqual([1, 1]);
+	} finally {
+		missing.clear();
+	}
+});
+
+test("what a sight is built of keeps its shape and its shadow however far; glass throws none", async () => {
+	const { layer, casters, drawn } = await partLayer();
 	const out = new Parts();
 	out.put("cylinder", [200, 0, 0], [0.4, 0.4, 0.4]);
 	out.put("box", [200, 0, 0], [1, 1, 1]);
@@ -130,14 +206,12 @@ test("a kelp far off is drawn plainer, sea grass there not at all", () => {
 	expect(tufts.counts.tufts).toBe(3);
 });
 
-test("over the floor one tile is made a picture, no mesh made anew; after a jump all at once", () => {
+test("over the floor one tile is made a picture, no mesh made anew; after a jump all at once", async () => {
 	const scene = new Scene();
 	const casters = new Scene();
 	const hills = { uniforms: {}, aim: () => {} };
 	const floor = createSeaFloor(scene, casters, {} as never, hills as never);
-	floor.plant(pictures);
-	// What grows has its shapes made a step at a time, before anything is shown.
-	for (const making = floor.grow(); !making.next().done;);
+	await floor.load();
 	const dive = dives(7, 4)[3]!;
 	// The fish of the gardens come with the sight's, in the one list made for the dive.
 	const own = buildSight(dive.sight);
@@ -216,7 +290,7 @@ function ahead(scene: Scene, eye: Pose) {
 	return seen;
 }
 
-test("where one dive gives way to the next over the one floor, what is seen ahead stays", () => {
+test("where one dive gives way to the next over the one floor, what is seen ahead stays", async () => {
 	let switches = 0;
 	let things = 0;
 	for (const seed of [7, 11, 23]) {
@@ -229,8 +303,7 @@ test("where one dive gives way to the next over the one floor, what is seen ahea
 			{} as never,
 			hills as never,
 		);
-		floor.plant(pictures);
-		for (const making = floor.grow(); !making.next().done;);
+		await floor.load();
 		let dive = journey.diveAt(0);
 		for (let i = 0; i < 8; i++) {
 			const eye = new Vector3();

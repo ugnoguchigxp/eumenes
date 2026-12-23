@@ -449,10 +449,14 @@ function showCraft(asked: CraftAsked) {
 	return { ...shot(), styles };
 }
 
-/** Shoals in plain water, as they are laid out or once they have swum for `seconds`. */
-export type ShoalsAsked = View & { shoals: ShoalPlan[]; seconds: number };
+/** Shoals in plain water, as they are laid out or once they have swum for `seconds`; and a `tuna`, that the caller moves itself. */
+export type ShoalsAsked = View & {
+	shoals: ShoalPlan[];
+	seconds: number;
+	tuna?: { at: [number, number, number]; size: number };
+};
 async function showShoals(asked: ShoalsAsked) {
-	const { scene, shot } = studio(asked);
+	const { scene, camera, shot } = studio(asked);
 	const water = [0.1, 0.27, 0.36] as const;
 	const all = asked.shoals.reduce((sum, { count }) => sum + count, 0);
 	const shoals = createSceneShoals({
@@ -471,24 +475,35 @@ async function showShoals(asked: ShoalsAsked) {
 vec4 fishLit(Fish fish, vec3 fromEye) {
 	vec3 water = vec3(${water.join(", ")});
 	vec3 light = mix(vec3(0.35, 0.5, 0.58), vec3(1.05), 0.5 + 0.5 * fish.normal.y);
-	vec3 colour = mix(fish.colour, vec3(0.62, 0.74, 0.78), 0.6 * fish.silver) * light + fish.glow;
+	vec3 colour = mix(pow(fish.colour, vec3(1.0 / 2.2)), vec3(0.62, 0.74, 0.78), 0.6 * fish.silver) * light + pow(fish.glow, vec3(1.0 / 2.2));
 	return vec4(mix(water, colour, exp(-0.05 * length(fromEye))), 1.0);
 }`,
 		},
 	});
 	// (The colour is written as it is, by its own shader: three.js would take it for linear light.)
 	scene.background = new Color().setRGB(...water, "srgb");
-	scene.add(...shoals.meshes);
+	scene.add(shoals.group);
+	await shoals.load();
+	const wide = Math.tan(((camera.fov / 2) * Math.PI) / 180) * camera.aspect;
 	const picture = (time: number, step: number) =>
 		shoals.update({
 			here: asked.shoals,
 			floorUnder: () => undefined,
 			craft: { x: 1e4, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
 			hunters: new Float32Array(0),
+			view: { ...camera.position, wide },
 			time,
 			step,
 		});
 	if (!asked.seconds) picture(0, 0);
+	if (asked.tuna) {
+		const { at, size } = asked.tuna;
+		shoals.put(
+			"tuna",
+			new Float32Array([...at, size, 1, 0, 0, 0, 0, 0, 1, 0.5]),
+			1,
+		);
+	}
 	const step = 1 / 30;
 	for (let time = step; time < asked.seconds; time += step) {
 		picture(time, step);

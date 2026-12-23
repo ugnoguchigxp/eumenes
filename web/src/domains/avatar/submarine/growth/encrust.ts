@@ -11,7 +11,13 @@ import {
 	type Build,
 	type Settler,
 } from "../sight-kit";
-import { Skin, stoneShapeNames, type StoneShape, type TuftForm } from "./kinds";
+import {
+	modelledShapeNames,
+	Skin,
+	stoneShapeNames,
+	type StoneShape,
+	type TuftForm,
+} from "./kinds";
 import { stoneTop } from "./stones";
 
 /**
@@ -44,34 +50,8 @@ const thickness = {
 const CARVED = 0.7;
 const skinOf = [Skin.shallow, Skin.sponge, Skin.deep] as const;
 const rocks = new Set<ShapeName>([...stoneShapeNames, "mound", "stack"]);
-/** Living things themselves: nothing grows a skin over them, and nothing settles on them. */
-const living = new Set<ShapeName>([
-	"glass",
-	"lily",
-	"fan",
-	"tube",
-	"urchin",
-	"star",
-	"brain",
-	"starCoral",
-	"knobs",
-	"massive",
-	"sprigs",
-	"thicketA",
-	"thicketB",
-	"thicketC",
-	"thicketFar",
-	"table",
-	"plates",
-	"pillar",
-	"barrel",
-	"polyp",
-	"bamboo",
-	"slug",
-	"worms",
-	"barnacles",
-	"mussels",
-]);
+/** Living things themselves, and bones: nothing grows a skin over them, and nothing settles on them. */
+const living = new Set<ShapeName>(["fan", ...modelledShapeNames]);
 /** A lamp or a lit window stays clean; carved stone that only glows along its lines does not. */
 const lamp = ({ glow, pattern }: Part) => glow > 0 && pattern !== Glow.carvings;
 /** A hole or a dark opening, which stays dark. */
@@ -127,31 +107,31 @@ function cover(parts: readonly Part[], sight: Sight, band: number) {
 const settlers = new Set<ShapeName>([
 	"barnacles",
 	"mussels",
-	"polyp",
-	"brain",
-	"starCoral",
-	"knobs",
-	"massive",
-	"thicketC",
-	"barrel",
-	"bamboo",
-	"tube",
+	"anemone",
+	"coral-massive-1",
+	"coral-massive-2",
+	"coral-head",
+	"coral-branch-3",
+	"sponge-barrel",
+	"bamboo-coral",
+	"sponge-tube",
 	"fan",
-	"glass",
-	"lily",
+	"sponge-glass",
+	"sea-lily",
+	"tube-worms",
 ]);
 const most = (down: number) => (down < 60 ? 320 : down <= 200 ? 160 : 60);
 /** Those that sit close together in beds. */
-const gregarious = new Set<Settler>(["barnacles", "mussels", "polyp"]);
-const onTips: readonly Settler[] = ["barnacles", "mussels", "polyp"];
+const gregarious = new Set<Settler>(["barnacles", "mussels", "anemone"]);
+const onTips: readonly Settler[] = ["barnacles", "mussels", "anemone"];
 /** What stands round the foot of a column or a wall in the bright water. */
 const atFeet: readonly Settler[] = [
 	"barnacles",
 	"mussels",
 	"mussels",
-	"tube",
-	"massive",
-	"barrel",
+	"sponge-tube",
+	"head",
+	"sponge-barrel",
 	"fan",
 ];
 

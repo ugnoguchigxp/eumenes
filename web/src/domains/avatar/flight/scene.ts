@@ -1,5 +1,6 @@
 import { ICE_HIGH, PATCH, createIceMesh } from "./ice-mesh";
 import { finish, start, type Program, type Started } from "../backdrop-gl";
+import { birdStock } from "../birds/load";
 import { cloudUniforms, createClouds } from "../clouds/march";
 import { fullVertex, type CloudLayer } from "../clouds/volume";
 import {
@@ -13,6 +14,12 @@ import type { Air } from "../sky/air";
 import { createDome, setSky, skyUniforms } from "../sky/dome";
 import { skyOf, type SkyState } from "../sky/lamps";
 import { createStars } from "../sky/stars";
+import {
+	birdFragment,
+	birdUniforms,
+	birdVertex,
+	createFlightBirds,
+} from "./birds";
 import { cloudLayers } from "./cloud-layers";
 import type { FlightPose } from "./course";
 import { flightCountries, type FlightCountry } from "./environment";
@@ -328,7 +335,7 @@ export type FlightScene = ReturnType<typeof createFlightScene>;
  * pixel, and the sky behind, into a multisampled picture in linear light; then the clouds, marched
  * through at half the size; then both put together and brought to the screen's range.
  */
-export function createFlightScene(canvas: HTMLCanvasElement) {
+export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 	const context = canvas.getContext("webgl2", {
 		antialias: false,
 		alpha: false,
@@ -355,6 +362,17 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 	started.set("palms", start(gl, palmVertex, palmFragment));
 	started.set("palms' shade", start(gl, shadeVertex, shadeFragment));
 	const palms = createPalms(gl);
+	started.set("birds", start(gl, birdVertex, birdFragment));
+	const birds = createFlightBirds(gl, seed);
+	let disposed = false;
+	// They come once their files are read; the flight goes on without them if they cannot be.
+	void birdStock()
+		.then((stock) => {
+			if (!disposed && !gl.isContextLost()) birds.take(stock);
+		})
+		.catch(() => {});
+	/** When the last picture was drawn, on the flight's clock. */
+	let drawnAt: number | undefined;
 	const programs = new Map<string, Program>();
 	const programOf = (name: string, uniforms: readonly string[]) => {
 		let program = programs.get(name);
@@ -772,6 +790,14 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 					palms.shadow(shade.program, shade.at.uSunDir!, sunDir);
 				}
 			}
+			birds.update(
+				land,
+				pose,
+				light,
+				Math.atan(tanX),
+				still ? 0 : Math.min(0.25, Math.max(0, seconds - (drawnAt ?? seconds))),
+			);
+			drawnAt = seconds;
 			const ground = groundOf(land);
 			const at = ground.at;
 			/** The ground and the sky; mirrored, as seen in the water, coarser and smaller. */
@@ -908,6 +934,12 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 					gl.uniform2f(palm.at.uGroveAt!, oasis.x - from[0], oasis.z - from[1]);
 					palms.draw(toOasis);
 				}
+				if (birds.about && !mirror) {
+					const bird = programOf("birds", [...groundUniforms, ...birdUniforms]);
+					gl.useProgram(bird.program);
+					place(bird.at);
+					birds.draw(bird.at);
+				}
 				// The sky only where no ground was drawn.
 				gl.depthMask(false);
 				gl.useProgram(sky.program);
@@ -1038,14 +1070,20 @@ export function createFlightScene(canvas: HTMLCanvasElement) {
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
 			gl.bindVertexArray(null);
 		},
+		/** Metres to the nearest bird in the picture, for tests. */
+		get nearestBird() {
+			return birds.nearest;
+		},
 		loseContext() {
 			gl.getExtension("WEBGL_lose_context")?.loseContext();
 		},
 		dispose() {
+			disposed = true;
 			for (const ground of [range, drowned, dunes]) ground.stop();
 			if (gl.isContextLost()) return;
 			for (const ground of [range, drowned, dunes]) ground.dispose();
 			palms.dispose();
+			birds.dispose();
 			iceMesh.dispose();
 			for (const program of programs.values())
 				gl.deleteProgram(program.program);

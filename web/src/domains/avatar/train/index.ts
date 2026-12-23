@@ -98,6 +98,10 @@ export function createTrain(
 		get lost() {
 			return lost;
 		},
+		/** Metres to the nearest bird in the picture, for tests; Infinity with none. */
+		get nearestBird() {
+			return scene?.nearestBird ?? Number.POSITIVE_INFINITY;
+		},
 		/** `seconds`: a running clock. With `still` one picture stays. Returns whether it is moving. */
 		render(seconds: number, still: boolean) {
 			// The stage gives 24 frames a second. Standing at a platform only clouds move

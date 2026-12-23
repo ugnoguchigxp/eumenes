@@ -101,7 +101,7 @@ function rough(
  * The faces of a disc of rings, the middle point first and then ring i with `sectors` × i points,
  * wound so that they look up: `sectors` × `count`² of them.
  */
-export function ringFaces(count: number, sectors: number) {
+function ringFaces(count: number, sectors: number) {
 	const faces: number[] = [];
 	const first = (i: number) => (i ? 1 + (sectors / 2) * i * (i - 1) : 0);
 	const point = (i: number, k: number) =>

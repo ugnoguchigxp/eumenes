@@ -1,6 +1,6 @@
 # 背景テーマの部品
 
-会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
 
 場所は `web/src/domains/avatar/` です。
 
@@ -30,7 +30,9 @@
 | 草と花 | `grass/uniforms.ts` の `createMeadowUniforms()`、`grass/three.ts` の `createGrass(...)`、`grass/glsl.ts` の `meadowGround(verge)` | 季節、道の端の位置、地面の高さ | [草と花](#草と花) |
 | 道 | `paths/lay.ts` の `layPath(...)`、`paths/three.ts` の `createScenePaths(...)` | 道筋、舗装の種類、道ばたの地面の色 | [道](#道) |
 | 砂丘 | `dunes/three.ts` の `createSceneDunes(renderer)`、`dunes/index.ts` の GLSL | 見る場所 | [砂丘](#砂丘) |
-| 魚群 | `shoal/three.ts` の `createSceneShoals(...)` | 群れの並び、水中の光、いちばん多いときの数 | [魚群](#魚群) |
+| 魚群 | `shoal/three.ts` の `createSceneShoals(...)` | 群れの並び、見る場所、水中の光、いちばん多いときの数 | [魚群](#魚群) |
+| 海の生き物 | `creatures/load.ts` の `tryCreature(id)`、`creatures/poses.ts` の `createPoses(...)`、`creatures/glsl.ts` | 生き物の名前（`creatures/kinds.ts`） | [海の生き物](#海の生き物) |
+| 鳥 | `birds/three.ts` の `createSceneBirds(...)`、three.js を使わないテーマは `birds/passing.ts` と `birds/poses.ts` | 来かた（`Passage`）、土地ごとの種類と下にある物の高さ（`Haunt`）、目の場所と動き（`Watcher`） | [鳥](#鳥) |
 | 宇宙船と施設 | `craft/three.ts` の `buildCraft(kind, design)` | 種類と番号 | [宇宙船と施設](#宇宙船と施設) |
 | 錆と付着 | `corrosion/three.ts` の `createCorrosion(...)`・`createBarnacles(...)`、`corrosion/glsl.ts` の `corrosionGlsl(...)` | 機能の入切と量 | [錆と付着](#錆と付着) |
 | 影 | `sun-shadows.ts` の `createSunShadows(renderer, uniforms, map)` | 影の地図の大きさ | 影を落とすものを入れる `casters` |
@@ -245,15 +247,15 @@ Sand sand = sandSkin(vec3(q.x, vWorld.y, q.y), land, bare, dunes, dx, dy, footpr
 
 ## 魚群
 
-群れは1匹ずつ周りを見て泳ぎます。動きは別スレッドで計算し、画面は届いた並びを描くだけです。
+群れは1匹ずつ周りを見て泳ぎます。動きは別スレッドで計算し、画面は届いた並びを描くだけです。魚の形・色・尾の動きは[海の生き物](#海の生き物)のモデルです。
 
 | 魚 `fish` | 見え方 | ふつうの長さ |
 | --- | --- | --- |
 | `sardine` | 銀色の細い魚 | 0.2 m |
 | `lantern` | 暗い体に青い光の点が並ぶ深海魚 | 0.12 m |
-| `reef` | 5色の礁の魚。縞があるものもいる | 0.17 m |
-| `bream` | 体高のある縞の魚 | 0.34 m |
-| `rattail` | 尾が細く伸びた深海魚 | 0.62 m |
+| `reef` | 礁の魚3種。青い縞、黄色の斜め縞、緑に赤い筋 | 0.17 m |
+| `bream` | 体高のある赤い魚 | 0.34 m |
+| `rattail` | 尾が細く伸びた深海魚。0.38 m より短いものは淡い色 | 0.62 m |
 
 | 動き `mood` | |
 | --- | --- |
@@ -268,12 +270,13 @@ const shoals = createSceneShoals({
 	light: {
 		// 体の頂点ごとに計算する分。varying で下へ渡す
 		vertex: "void fishLight(vec3 world, vec3 fromEye) { ... }",
-		// fish.colour・normal・silver（鏡のように映す度合い）・glow（自分の光）に水中の光を当てる
+		// fish.colour（本当の色）・normal・silver（鏡のように映す度合い）・glow（自分の光）に水中の光を当てる
 		fragment: "vec4 fishLit(Fish fish, vec3 fromEye) { ... }",
 	},
 	room: { sardine: 1100, lantern: 0, reef: 0, bream: 0, rattail: 0, tuna: 0 },
 });
-scene.add(...shoals.meshes);
+scene.add(shoals.group);
+await shoals.load(); // room が 0 でない魚のモデルを読む
 
 // 毎コマ
 shoals.update({
@@ -281,14 +284,96 @@ shoals.update({
 	floorUnder: (plan) => undefined, // 群れの下の床の高さ。なければ床を気にしない
 	craft: { x, y, z, vx, vy, vz }, // よけて通る相手
 	hunters: new Float32Array(0), // 逃げる相手の x, y, z
+	view: { x, y, z, wide }, // 目の場所と、1 m 先での画面の半分の幅。近い魚を細かい形で描く
 	time,
 	step, // 前のコマからの秒。0 なら止まった絵で、別スレッドを使わない
 });
 ```
 
 - 水面は y = 0 です。魚は −0.5 m より上へ出ません。
-- `room` を超えた分は描きません。
-- `put("tuna", data, count)` は、自分で動かした魚を同じ体で描きます。`"tuna"` は `put` だけで使う種類です。海中のまぐろがこれです。
+- `room` を超えた分は描きません。読めなかったモデルの魚も描かず、警告を1回出します。
+- 体長が画面の幅の4%より大きく見える魚だけを細かい形（198〜574三角形）で、ほかは粗い形（44〜84三角形）で描きます。
+- `put("tuna", data, count)` は、自分で動かした魚を描きます。`"tuna"` は `put` だけで使う種類です。海中のまぐろがこれです。
+
+## 海の生き物
+
+Blender で作った動物・サンゴ・海綿・クジラの骨50点（`creatures/assets/*.glb`）を読み、1回の描画でたくさん描くための部品です。名前・頂点と大きさの上限・動きの一覧は `creatures/kinds.ts`、作り方と決まりは[設計書](../spec/avatar-undersea-animals-2026-12-23.md)にあります。
+
+| | |
+| --- | --- |
+| `tryCreature(id)` | 1つを読んで検査し、近い形・遠い形・絵・骨を返す。読めなければ警告を1回出して `undefined` |
+| `createPoses(rig, motions, builds)` | 骨の動きを小さな絵に書き写す。`builds` は体の太さや、ひれの長さの違い |
+| `poseGlsl` | 頂点シェーダーに入れる。`poseAt(動き, 体格, 位相)` がその瞬間の行列を返す |
+| `bumpGlsl` | 断片シェーダーに入れる。凹凸の絵で法線を曲げる |
+
+```ts
+const creature = await tryCreature("dolphin");
+if (creature?.rig) {
+	const poses = createPoses(creature.rig, ["swim"]);
+	const material = new ShaderMaterial({
+		uniforms: { ...poses.uniforms, uSkin: { value: creature.colours } },
+		vertexShader: /* glsl */ `
+${poseGlsl}
+attribute vec4 aAt; // 場所と長さ
+attribute float aPhase; // 動きのどこか。0〜1
+void main() {
+	vec4 at = poseAt(0.0, 0.0, aPhase) * vec4(position, 1.0);
+	gl_Position = projectionMatrix * viewMatrix * vec4(aAt.xyz + at.xyz * aAt.w, 1.0);
+}`,
+		fragmentShader, // 色は uSkin から読み、光はテーマが当てる
+	});
+}
+```
+
+- 長さは1で、頭が +x、背が +y です。海底に立つものは足元が y = 0 です。
+- 骨のあるものの `position` は詰めた数なので、`poseAt` の行列を掛けて初めて正しい場所になります。
+- 使い終わったら `creature.dispose()` と `poses.dispose()` を呼びます。
+
+## 鳥
+
+背景の空をときどき通る鳥です。Blender で実物大に作った5種（`birds/assets/*.glb`、1羽24〜27 KB）で、遠くから見るための粗い形です。設計と確認の記録は[設計書](../spec/avatar-birds-2026-12-23.md)にあります。
+
+| 種類 | 飛び方 | 目からの距離（いちばん近い所） |
+| --- | --- | --- |
+| `kite` トビ | 1〜2羽。めったに羽ばたかず、輪を描く | 55 m |
+| `crow` カラス | 1〜4羽。羽ばたき続けてまっすぐ | 38 m |
+| `sparrow` スズメ | 5〜12羽。翼をたたむたびに沈む波のような飛び方 | 14 m |
+| `gull` カモメ（冬羽） | 2〜6羽。羽ばたきと滑空を半々、ときどき輪を描く | 42 m |
+| `blacktail` ウミネコ | 2〜7羽。同じ | 42 m |
+
+```ts
+const birds = createSceneBirds({
+	uniforms, // 陸の光（climate/three.ts）と空の地図
+	passage: {
+		gap: [22, 60], // 次の群れまでの秒
+		most: 2, // 同時に何群れまで
+		reach: 210, // これより遠いと見えない（近づくと小さくなって消える）
+		distance: 1, // 種類ごとの距離に掛ける
+		crowd: 1, // 群れの大きさに掛ける
+		slope: [0.05, 0.32], // 画面の中の高さ（目からの高さ ÷ 距離）
+		along: 0, // 目と一緒に運ぶ割合。速い乗り物だけ0より大きくする
+	},
+	seed,
+});
+scene.add(birds.group);
+
+// 毎コマ
+birds.update(
+	{ eye, forward: [1, 0], half, velocity: [vx, vz] }, // half は画面の横幅の半分の角度
+	{
+		birds: { crow: 1, sparrow: 2 }, // 来る割合。書かない種類は来ない
+		lively: aboutIn(light), // 0〜1。夜・雨・雪・霧で減る
+		top: (x, z) => heightThere, // そこに立つ物の、いちばん高い所
+	},
+	dt, // 0 なら止まった絵
+);
+```
+
+- 通り道は来る前に決めます。画面の外か見えない遠さから入り、下の物を越え、`near × distance` より近くへは来ません。よい道がなければ来るのを見送ります。
+- 目が向きを変えて近づきそうになると、8秒前から道を譲ります。`along` が0より大きいときは、目と一緒に向きも変わります。
+- 1種類を1回の描画で描きます。骨の姿勢は毎コマ計算して小さな絵に書き、頂点シェーダー（`birds/glsl.ts` の `birdPose`）が引きます。同時に48羽までです。
+- ファイルを読めないときは鳥なしで続けます。
+- 使っているテーマの値は `walk/birds.ts`・`train/birds.ts`・`flight/birds.ts` にあります。
 
 ## 宇宙船と施設
 
@@ -415,7 +500,9 @@ bunx playwright test tests/browser/avatar-parts.spec.ts
 | `grass.test.ts` | 草の高さと枯れ方、月ごとの花、日ごとの変化に飛びがないこと |
 | `paths.test.ts` | 断面のつながり、歩道の高さ、道筋、道の下の地面、頼んだ舗装だけがシェーダーに入ること |
 | `dunes.test.ts` | 砂丘の形、つなぎ目、計算側の高さ |
-| `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、体の形 |
+| `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、個体ごとのモデルと細かさの振り分け、尾の波の向き |
+| `creatures.test.ts` | 海の生き物のモデルが上限に収まること、動きの間も形が崩れないこと、骨の絵が three.js の骨と同じ位置になること、合わないファイルを断ること |
+| `birds.test.ts` | 鳥のファイルの大きさと羽ばたき、近づきすぎないこと、画面の外から入って跳ばないこと、下の物を越えること、夜と雨、土地ごとの種類 |
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |
 | `climate.test.ts` | 時刻・天候の切り替え |

@@ -101,6 +101,7 @@ async function ribbonFixture(reduced = false) {
 	const train = {
 		resize: vi.fn(),
 		lost: false,
+		nearestBird: Number.POSITIVE_INFINITY,
 		light: new Float32Array(4),
 		render: vi.fn(() => false),
 		environment: vi.fn(),

@@ -10,6 +10,7 @@ import {
 	Vector2,
 	WebGLRenderer,
 } from "three";
+import { createSceneBirds } from "../birds/three";
 import {
 	createSceneBuildings,
 	sorted,
@@ -26,6 +27,7 @@ import { createHalfSky } from "../sky/half";
 import { createSceneSky } from "../sky/three";
 import type { TreeStock } from "../trees/stock";
 import { createWeather } from "../weather/three";
+import { trainHaunt, trainPassage } from "./birds";
 import { createBreakwaters } from "./breakwater";
 import { buildChunk, landOf } from "./city";
 import { createForest } from "./forest";
@@ -257,6 +259,12 @@ export function createTrainScene(
 		rocks,
 	);
 	const { chunks } = store;
+	const birds = createSceneBirds({
+		uniforms: shared,
+		passage: trainPassage,
+		seed: route.seed,
+	});
+	scene.add(birds.group);
 
 	let width = 1;
 	let height = 1;
@@ -378,6 +386,21 @@ export function createTrainScene(
 				clock,
 				still,
 			});
+			birds.update(
+				{
+					eye: [distance, EYE + sway, 0],
+					forward: [0, -1],
+					half: Math.atan(tan * camera.aspect * CROP),
+					velocity: [speed, 0],
+				},
+				trainHaunt(
+					landOf(route),
+					(index) => chunks.get(index)?.data,
+					distance,
+					light,
+				),
+				still ? 0 : dt,
+			);
 			weather.render(scene, camera, light, clock, {
 				origin: [distance, EYE + sway, 0],
 				velocity: [speed, 0, 0],
@@ -391,11 +414,13 @@ export function createTrainScene(
 			route = nextRoute;
 			store.restart(nextRoute);
 			ground.restart(landOf(nextRoute));
+			birds.clear(nextRoute.seed);
 		},
 		dispose() {
 			for (const index of chunks.keys()) store.drop(index);
 			buildings.dispose();
 			breakwaters.dispose();
+			birds.dispose();
 			rocks.dispose();
 			stationSignMaterial.dispose();
 			stationSignAtlas.dispose();
@@ -413,6 +438,10 @@ export function createTrainScene(
 			return weather.activeDrops;
 		},
 		renderer,
+		/** Metres to the nearest bird in the picture, for tests. */
+		get nearestBird() {
+			return birds.nearest;
+		},
 		/** How many chunks are being drawn, for tests. */
 		get chunks() {
 			return chunks.size;

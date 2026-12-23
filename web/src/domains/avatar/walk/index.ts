@@ -102,6 +102,10 @@ export function createWalk(
 		get lost() {
 			return lost;
 		},
+		/** Metres to the nearest bird in the picture, for tests; Infinity with none. */
+		get nearestBird() {
+			return scene?.nearestBird ?? Number.POSITIVE_INFINITY;
+		},
 		/** Metres walked, for tests. */
 		get walked() {
 			return walker.walked;

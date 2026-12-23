@@ -1,3 +1,4 @@
+import type { CreatureId } from "../../creatures/kinds";
 import type { Dive } from "../dive";
 import type { Part, ShapeName } from "../parts";
 import type { Point } from "../sight-kit";
@@ -7,6 +8,48 @@ import type { Point } from "../sight-kit";
  * those who choose where it grows (./tile.ts, ./site.ts), who shape it (./forms.ts, ./cards.ts)
  * and who draw it (../scene-floor.ts, ./tufts-layer.ts) hand to one another.
  */
+
+/** What lives on the floor and was modelled (../../creatures): one whole colony or creature each. */
+export const livingShapeNames = [
+	"coral-massive-1",
+	"coral-massive-2",
+	"coral-head",
+	"coral-sprig",
+	"coral-branch-1",
+	"coral-branch-2",
+	"coral-branch-3",
+	"coral-table",
+	"coral-plate",
+	"coral-pillar",
+	"bamboo-coral",
+	"sponge-barrel",
+	"sponge-tube",
+	"sponge-glass",
+	"anemone",
+	"sea-cucumber",
+	"crab",
+	"tube-worms",
+	"barnacles",
+	"mussels",
+	"urchin",
+	"starfish",
+	"brittle-star",
+	"sea-lily",
+] as const satisfies readonly CreatureId[];
+/** The bones of a whale, modelled too. */
+export const boneShapeNames = [
+	"whale-skull",
+	"whale-vertebra",
+	"whale-rib",
+] as const satisfies readonly CreatureId[];
+export const modelledShapeNames = [
+	...livingShapeNames,
+	...boneShapeNames,
+] as const;
+export type ModelledShape = (typeof modelledShapeNames)[number];
+const modelled: ReadonlySet<string> = new Set(modelledShapeNames);
+export const isModelled = (shape: ShapeName): shape is ModelledShape =>
+	modelled.has(shape);
 
 /** Stones, made with as few corners as they can be (./stones.ts); a heap is several boulders in one. */
 export const stoneShapeNames = [
@@ -27,32 +70,19 @@ export const stoneShapeNames = [
 ] as const;
 export type StoneShape = (typeof stoneShapeNames)[number];
 
-/** Shapes of one whole colony or creature each, or of stone, put down as parts. */
-export const growthShapeNames = [
+/** Stone and the chimneys of vents, made here (./forms.ts). */
+const rockShapeNames = [
 	...stoneShapeNames,
 	"mound",
 	"stack",
 	"lump",
-	"brain",
-	"starCoral",
-	"knobs",
-	"massive",
-	"sprigs",
-	"thicketA",
-	"thicketB",
-	"thicketC",
-	"thicketFar",
-	"table",
-	"plates",
-	"pillar",
-	"barrel",
-	"polyp",
-	"bamboo",
-	"slug",
-	"worms",
-	"barnacles",
-	"mussels",
 	"chimney",
+] as const;
+export type RockShape = (typeof rockShapeNames)[number];
+/** All that grows or lies along the way, put down as parts. */
+export const growthShapeNames = [
+	...rockShapeNames,
+	...livingShapeNames,
 ] as const;
 export type GrowthShape = (typeof growthShapeNames)[number];
 
@@ -63,30 +93,21 @@ export const tuftForms = [
 	"ribbon",
 	"whips",
 	"pen",
-	"brittle",
 	"kelp",
 	"kelpFar",
 ] as const;
 export type TuftForm = (typeof tuftForms)[number];
 
-/**
- * What a part's surface is covered with, or made of: growth of the bright water, of the dusk, of
- * the deep and about hot vents; then a brain coral's valleys, a coral's polyps, a sponge's pores and
- * a star coral's cups.
- */
+/** What a part's surface is covered with: growth of the bright water, of the dusk, of the deep and about hot vents. */
 export const Skin = {
 	plain: 0,
 	shallow: 1,
 	sponge: 2,
 	deep: 3,
 	vent: 4,
-	maze: 5,
-	polyps: 6,
-	pores: 7,
-	cups: 8,
 } as const;
 
-/** One tuft: `size` its height in metres (for `brittle`, how wide), `look` which picture, 0 to 3, `tint` the row of its colours, 0 or 1. */
+/** One tuft: `size` its height in metres, `look` which way round its picture is by whether it is odd, `tint` the row of its colours, 0 or 1. */
 export type Tuft = {
 	form: TuftForm;
 	at: Point;
@@ -127,50 +148,48 @@ export const TILE = 32;
 
 /** Metres from the eye beyond which a part is drawn as its far shape. */
 export const FAR = 48;
-/** The shape that stands for another far off; null: it is not drawn there. One not named stays as it is, as the larger stones do. */
+/**
+ * The shape that stands for another far off; null: it is not drawn there. One not named has the
+ * far shape it was modelled with, or stays as it is, as the larger stones do.
+ */
 export const farShape: Partial<Record<ShapeName, ShapeName | null>> = {
 	mound: "lump",
 	stack: "lump",
-	brain: "lump",
-	starCoral: "lump",
-	knobs: "lump",
-	massive: "lump",
-	sprigs: "thicketFar",
-	plates: "lump",
-	pillar: "lump",
-	barrel: "lump",
-	thicketA: "thicketFar",
-	thicketB: "thicketFar",
-	thicketC: "thicketFar",
 	pebbleA: null,
 	pebbleB: null,
-	polyp: null,
-	slug: null,
-	worms: null,
+	"sponge-tube": null,
+	"sponge-glass": null,
+	anemone: null,
+	"sea-cucumber": null,
+	crab: null,
+	"tube-worms": null,
 	barnacles: null,
 	mussels: null,
-	tube: null,
-	glass: null,
-	lily: null,
 	urchin: null,
-	star: null,
+	starfish: null,
+	"brittle-star": null,
+	"sea-lily": null,
+};
+/** Narrower than so many metres, a rounded coral is its far shape near by too: what that lacks is not seen on it. */
+export const plainUnder: Partial<Record<ShapeName, number>> = {
+	"coral-massive-1": 1.1,
+	"coral-massive-2": 1.1,
 };
 /** Of what grows or lies along the way, the shapes that throw shadows. */
 export const castsShadow: ReadonlySet<ShapeName> = new Set<ShapeName>([
 	...stoneShapeNames.filter((shape) => !shape.startsWith("pebble")),
 	"mound",
 	"stack",
-	"brain",
-	"starCoral",
-	"knobs",
-	"massive",
-	"sprigs",
-	"thicketA",
-	"thicketB",
-	"thicketC",
-	"table",
-	"pillar",
-	"barrel",
-	"bamboo",
+	"coral-massive-1",
+	"coral-massive-2",
+	"coral-head",
+	"coral-sprig",
+	"coral-branch-1",
+	"coral-branch-2",
+	"coral-branch-3",
+	"coral-table",
+	"coral-pillar",
+	"sponge-barrel",
+	"bamboo-coral",
 	"cylinder",
 ]);

@@ -123,7 +123,7 @@ export function createAerial(
 		.then(({ createFlightScene }) => {
 			if (disposed || lost) return;
 			try {
-				scene = createFlightScene(canvas);
+				scene = createFlightScene(canvas, seed);
 			} catch {
 				// What was made before the failure goes with the context.
 				canvas
@@ -144,6 +144,10 @@ export function createAerial(
 		resize: size,
 		get lost() {
 			return lost;
+		},
+		/** Metres to the nearest bird in the picture, for tests; Infinity with none. */
+		get nearestBird() {
+			return scene?.nearestBird ?? Number.POSITIVE_INFINITY;
 		},
 		/** The country flown over now. */
 		get country() {

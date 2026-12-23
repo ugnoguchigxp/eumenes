@@ -41,11 +41,6 @@ const bare = new Set<string>([
 const creatures = new Set<string>([
 	...growthShapeNames.filter((name) => !bare.has(name)),
 	"fan",
-	"tube",
-	"glass",
-	"lily",
-	"urchin",
-	"star",
 ]);
 
 /** A dive with its site, and its tiles made as they are asked for. */
@@ -207,7 +202,7 @@ test("nothing that keeps still by the way stands up into it", () => {
 				const height = lowest(at[0], at[2], 0);
 				if (height === Number.POSITIVE_INFINITY) continue;
 				tufted++;
-				const top = at[1] + (form === "brittle" ? 0 : size);
+				const top = at[1] + size;
 				if (top > height - 2.4)
 					hits.push(
 						`${dive.index} ${key} ${form} ${(height - top).toFixed(1)}`,

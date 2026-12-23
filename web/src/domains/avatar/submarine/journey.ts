@@ -183,7 +183,7 @@ export type Pose = {
 };
 
 /** The boat's place at `time` within `dive`, between its samples. */
-export function poseAt(dive: Dive, time: number): Pose {
+export function poseAt(dive: Pick<Dive, "path" | "start">, time: number): Pose {
 	const count = dive.path.length / SAMPLE;
 	const at = Math.min(count - 1, Math.max(0, (time - dive.start) / STEP));
 	const i = Math.min(count - 2, Math.floor(at));

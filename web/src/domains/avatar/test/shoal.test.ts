@@ -1,9 +1,12 @@
+import { Vector3 } from "three";
 import { expect, test } from "vitest";
-import { shoalBody } from "../shoal/body";
+import { STEPS } from "../creatures/poses";
 import type { ShoalPlan } from "../shoal/flock";
-import { shoalFish } from "../shoal/kinds";
+import { finned, looks } from "../shoal/kinds";
 import { createShoal, FISH_STRIDE } from "../shoal/rules";
+import { sortFish } from "../shoal/sort";
 import { TOP } from "../shoal/steer";
+import { cornersIn, creatureOf, posesOf } from "./creature-files";
 import { away, none, plan, STEP } from "./shoals";
 
 test("a travelling shoal swims one way, a ball circles, and the fish of a reef go each their own", () => {
@@ -83,21 +86,84 @@ test("the same number gives the same shoal, and none leaves the water, however n
 		expect(fish[i]!).toBeLessThanOrEqual(TOP + 1e-5);
 });
 
-test("a fish's body is whole: unit length, normals of length one, no corner missing", () => {
-	for (const fish of shoalFish) {
-		const { positions, normals, marks, index } = shoalBody(fish);
-		const corners = positions.length / 3;
-		expect(marks.length / 3).toBe(corners);
-		const xs = positions.filter((_, i) => i % 3 === 0);
-		expect(Math.max(...xs)).toBeCloseTo(0.5, 5);
-		expect(Math.min(...xs)).toBeCloseTo(-0.5, 5);
-		for (let i = 0; i < corners; i++)
-			expect(Math.hypot(...normals.slice(i * 3, i * 3 + 3))).toBeCloseTo(1, 5);
-		expect(Math.max(...index)).toBeLessThan(corners);
-		expect(index.length % 3).toBe(0);
-		// Few enough that thousands of them are drawn at once; those that live by the way fewer.
-		expect(index.length / 3).toBeLessThanOrEqual(
-			fish === "bream" || fish === "rattail" ? 160 : 260,
-		);
-	}
+/** Fish of one kind in a row away from the eye, a metre between them. */
+function row(count: number) {
+	const data = new Float32Array(count * FISH_STRIDE);
+	for (let i = 0; i < count; i++)
+		data.set([0, 0, -i, 0.2, 1, 0, 0, i, 0, 0, 1, i / count], i * FISH_STRIDE);
+	return data;
+}
+const room = (count: number) => ({
+	near: new Float32Array(count * FISH_STRIDE),
+	far: new Float32Array(count * FISH_STRIDE),
 });
+
+test("each fish goes to the file its own number says, in the finer shape while it looks large", () => {
+	const files = [room(9), room(9), room(9)];
+	const view = { x: 0, y: 0, z: 0, wide: 1 };
+	const counts = sortFish(row(9), 9, files, view);
+	expect(counts).toEqual([
+		// 0.2 m of a picture two metres wide a metre away: a tenth of it, and less farther off.
+		{ near: 3, far: 0 },
+		{ near: 0, far: 3 },
+		{ near: 0, far: 3 },
+	]);
+	const whose = (numbers: Float32Array, many: number) =>
+		Array.from({ length: many }, (_, i) => numbers[i * FISH_STRIDE + 7]);
+	expect(whose(files[0]!.near, 3)).toEqual([0, 1, 2]);
+	expect(whose(files[2]!.far, 3)).toEqual([6, 7, 8]);
+	// Its numbers go with it, whole.
+	expect([...files[1]!.far.subarray(FISH_STRIDE, FISH_STRIDE * 2)]).toEqual([
+		...row(9).subarray(4 * FISH_STRIDE, 5 * FISH_STRIDE),
+	]);
+});
+
+test("with one file of three missing its fish are left out, and the others stay as they are", () => {
+	const files = [room(9), undefined, room(9)];
+	const counts = sortFish(row(9), 9, files, undefined);
+	expect(counts.map(({ near, far }) => near + far)).toEqual([3, 0, 3]);
+});
+
+test("every kind has its files, and in each the tail beats in a wave that runs back along a fish lying straight", async () => {
+	for (const fish of finned)
+		for (const id of looks[fish].files) {
+			const { near, far, rig } = await creatureOf(id);
+			const { bones, boneInverses } = rig!.skeleton;
+			const [first, ...others] = bones.map((bone, i) =>
+				bone.matrixWorld.clone().multiply(boneInverses[i]!),
+			);
+			// One matrix lays it straight, whichever bone a corner hangs on (shoal/three.ts).
+			for (const other of others)
+				other.elements.forEach((value, k) =>
+					expect(value, id).toBeCloseTo(first!.elements[k]!, 5),
+				);
+			for (const shape of [near, far!]) {
+				const weights = shape.getAttribute("skinWeight");
+				for (let i = 0; i < weights.count; i++)
+					expect(weights.getX(i) + weights.getY(i), id).toBeCloseTo(1, 1);
+			}
+			const poses = posesOf(id, rig!);
+			const lying = Array.from(
+				{ length: near.getAttribute("position").count },
+				(_, i) =>
+					new Vector3()
+						.fromBufferAttribute(near.getAttribute("position"), i)
+						.applyMatrix4(first!).x,
+			);
+			/** When in its beat (0 to 1) the body at `x` is farthest out to one side. */
+			const crest = (x: number) => {
+				let [best, when] = [-Infinity, 0];
+				for (let step = 0; step < STEPS; step++) {
+					const there = cornersIn(near, poses, step).filter(
+						(_, i) => Math.abs(lying[i]! - x) < 0.06,
+					);
+					const side = there.reduce((sum, { z }) => sum + z, 0) / there.length;
+					if (side > best) [best, when] = [side, step / STEPS];
+				}
+				return when;
+			};
+			const lag = (crest(-0.46) - crest(-0.22) + 1) % 1;
+			expect(lag, id).toBeGreaterThan(0.03);
+			expect(lag, id).toBeLessThan(0.5);
+		}
+}, 20_000);

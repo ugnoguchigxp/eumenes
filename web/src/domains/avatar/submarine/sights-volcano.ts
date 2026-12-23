@@ -1,6 +1,6 @@
 import { VOLCANO } from "./ground";
-import { growthProportions } from "./growth/forms";
 import { boulders, lying } from "./growth/lay-stone";
+import { boxOf, OWN, sizeAcross } from "./growth/sizes";
 import { Glow, vary } from "./parts";
 import type { Rgb } from "./optics/kinds";
 import {
@@ -104,7 +104,7 @@ function chimney(
 	living: number,
 ) {
 	const { out, next, floor, build, world } = c;
-	const [rise] = growthProportions.chimney;
+	const [, rise] = sizeAcross("chimney");
 	const spires: { x: number; z: number; r: number }[] = [];
 	const stand = (px: number, pz: number, width: number, height: number) => {
 		// Its foot down to the lowest ground under it, on the slope.
@@ -164,28 +164,28 @@ function chimney(
 				return [px, pz];
 		}
 	};
+	let bed = beside(4.6);
 	for (let k = 0; k < living; k++) {
 		const worms = k % 2 === 0;
-		const [px, pz] = beside(worms ? 3.8 : 4.6);
-		const w = between(next, 0.9, worms ? 1.8 : 2.2);
+		// Mussels in beds, three bunches to each.
+		if (k % 6 === 5) bed = beside(4.6);
+		const [px, pz] = worms
+			? beside(3.8)
+			: [bed[0] + (next() - 0.5) * 1.2, bed[1] + (next() - 0.5) * 1.2];
+		const wide = worms ? between(next, 0.7, 1.5) : between(next, 0.45, 0.8);
 		colony(
 			out,
-			worms ? "worms" : "mussels",
-			[px, floor(px, pz) - 0.08, pz],
-			w,
-			{
-				turn: [next() * 6.3, 0, 0],
-				colour: vary(worms ? [0.82, 0.8, 0.74] : [0.3, 0.26, 0.2], next),
-				...(worms && { sway: 0.004, swayTop: 0.06 }),
-			},
+			worms ? "tube-worms" : "mussels",
+			[px, floor(px, pz) - 0.06, pz],
+			wide,
+			{ turn: [next() * 6.3, 0, 0], colour: vary(OWN, next) },
 		);
 	}
 	for (let k = 0; k < 8; k++) {
 		const px = x + (next() - 0.5) * 7;
 		const pz = z + (next() - 0.5) * 7;
-		out.put("ball", [px, floor(px, pz) + 0.06, pz], [0.3, 0.12, 0.24], {
-			turn: [next() * 6, 0, 0],
-			colour: [0.86, 0.84, 0.78],
-		});
+		const size = boxOf("crab", 0.3);
+		const { at, turn } = lying(floor, px, pz, size, next() * 6);
+		out.put("crab", at, size, { turn, colour: vary(OWN, next) });
 	}
 }

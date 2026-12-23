@@ -1,60 +1,40 @@
 import { BufferGeometry, Float32BufferAttribute } from "three";
 import { random } from "../noise";
 import type { Rgb } from "../optics/kinds";
-import { tuftForms, type TuftForm } from "./kinds";
-import { Brush, HEIGHT, pictures, WIDTH } from "./pictures";
+import type { TuftForm } from "./kinds";
+import { breadthOf } from "./pictures";
 
+const kelp: readonly [Rgb, Rgb] = [
+	[0.8, 0.79, 0.6],
+	[0.56, 0.54, 0.48],
+];
 /**
- * The two colours a form's plants come in (`Tuft.tint` picks one). A kelp far off has the colours
- * of a near one, so that none changes as it passes from one to the other.
+ * What a form's picture is multiplied by: two shades of each (`Tuft.tint` picks one). A kelp far
+ * off has those of a near one, so that none changes as it passes from one to the other.
  */
 export const tuftColours: Record<TuftForm, readonly [Rgb, Rgb]> = {
 	blades: [
-		[0.25, 0.38, 0.24],
-		[0.48, 0.42, 0.22],
+		[0.7, 0.8, 0.64],
+		[1.12, 0.84, 0.62],
 	],
 	turf: [
-		[0.34, 0.38, 0.22],
-		[0.5, 0.32, 0.28],
+		[0.9, 1, 0.84],
+		[1.15, 0.86, 0.94],
 	],
 	ribbon: [
-		[0.45, 0.37, 0.17],
-		[0.46, 0.25, 0.2],
+		[0.84, 0.84, 0.76],
+		[0.76, 0.58, 0.72],
 	],
 	whips: [
-		[0.66, 0.4, 0.4],
-		[0.72, 0.58, 0.34],
+		[0.94, 0.82, 0.88],
+		[1, 1.08, 0.78],
 	],
 	pen: [
-		[0.8, 0.54, 0.38],
-		[0.68, 0.67, 0.64],
+		[0.86, 0.78, 0.7],
+		[0.76, 0.9, 1],
 	],
-	brittle: [
-		[0.62, 0.42, 0.3],
-		[0.66, 0.62, 0.54],
-	],
-	kelp: [
-		[0.52, 0.4, 0.16],
-		[0.32, 0.24, 0.12],
-	],
-	kelpFar: [
-		[0.52, 0.4, 0.16],
-		[0.32, 0.24, 0.12],
-	],
-};
-
-/**
- * The pictures on the cards, one layer each: colour, and how much of it is there. Their RGB holds
- * only light and dark (a dark foot, ribs, edges) and the paler marks within a leaf, all near white
- * and near grey; the ground colour is the picture's RGB times `tuftColours[form][tint]`.
- */
-export type PictureStock = {
-	data: Uint8Array;
-	width: 128;
-	height: 256;
-	layers: number;
-	/** The layers a form's looks take. */
-	layerOf: Record<TuftForm, readonly number[]>;
+	kelp,
+	kelpFar: kelp,
 };
 
 /*
@@ -73,8 +53,7 @@ export type PictureStock = {
  * So a corner stands at foot + (0, position.y * size + aCard.y * k, 0)
  * + aCard.x * k * (cos(aCard.z + yaw), 0, sin(aCard.z + yaw)), where k is the tuft's size, but 1
  * for the forms in `cardsInMetres`, whose aCard.x and aCard.y are true metres (a kelp's leaves are
- * as large on a tall plant as on a short one). A card lying flat (brittle stars) is the same: its
- * corners go out different ways. No normal is stored; the face's own serves.
+ * as large on a tall plant as on a short one). No normal is stored; the face's own serves.
  */
 
 /** The forms whose aCard.x and aCard.y are metres, not shares of the tuft's size. */
@@ -82,6 +61,10 @@ export const cardsInMetres: ReadonlySet<TuftForm> = new Set<TuftForm>([
 	"kelp",
 	"kelpFar",
 ]);
+
+/** Of the kelp's picture: how far across its stem is, and how far up its lowest leaves begin. */
+const STEM = 0.495;
+const BARE = 0.08;
 
 /** The corners and triangles of one tuft as they are being made. */
 class Cards {
@@ -128,15 +111,15 @@ class Cards {
 		}
 	}
 
-	/** A round stalk `radius` thick, of `joints` lengths, painted from the picture's left edge. */
+	/** A round stalk `radius` thick, of `joints` lengths, wearing the stem of the kelp's picture. */
 	stalk(joints: number, radius: number) {
 		let below: number[] | undefined;
 		for (let i = 0; i <= joints; i++) {
 			const t = i / joints;
 			const here = [0, 1, 2, 3].map((side) =>
 				this.corner(
-					side % 2 ? 0.055 : 0.02,
-					t,
+					STEM + (side % 2 ? 0.012 : -0.012),
+					BARE,
 					t,
 					radius * (1 - 0.5 * t),
 					0,
@@ -157,25 +140,20 @@ class Cards {
 	}
 
 	/**
-	 * A card of leaves hung on the stalk at `spine`, reaching `reach` metres out the way `angle`
-	 * and `tall` metres up, its outer end risen or sunk by `tilt` metres; arched, when in two
-	 * pieces.
+	 * A length of the plant, as its picture shows it: `tall` metres of the stalk from `spine` up,
+	 * with the leaves on both sides of it the way `angle` and back, their ends risen or sunk by
+	 * `tilt` metres.
 	 */
-	leaves(
-		spine: number,
-		angle: number,
-		reach: number,
-		tall: number,
-		tilt: number,
-		pieces: number,
-	) {
+	leaves(spine: number, angle: number, tall: number, tilt: number) {
+		const wide = tall * breadthOf("kelp");
 		let below: [number, number] | undefined;
-		for (let i = 0; i <= pieces; i++) {
-			const u = i / pieces;
-			const lift = (pieces > 1 ? 0.2 * Math.sin(u * Math.PI) : 0) + tilt * u;
+		// (Its lowest part is bare stem.)
+		for (const u of [0, STEM, 1]) {
+			const out = (u - STEM) * wide;
+			const lift = u === STEM ? 0 : tilt;
 			const here: [number, number] = [
-				this.corner(u, 0, spine, u * reach, lift - 0.12, angle, 0.9),
-				this.corner(u, 1, spine, u * reach, lift - 0.12 + tall, angle, 0.9),
+				this.corner(u, BARE, spine, out, lift, angle, 0.9),
+				this.corner(u, 1, spine, out, lift + tall * (1 - BARE), angle, 0.9),
 			];
 			if (below) this.quad(below[0], here[0], below[1], here[1]);
 			below = here;
@@ -194,45 +172,30 @@ class Cards {
 	}
 }
 
-/** A kelp: its stalk, and at each of `nodes` three cards of leaves turned apart. */
-function kelpCards(
-	cards: Cards,
-	joints: number,
-	nodes: number,
-	reach: number,
-	tall: number,
-	pieces: number,
-) {
-	cards.stalk(joints, 0.05);
+/** A kelp: its stalk, and up it `many` lengths of leaves about `tall` metres each, every one turned on from the last. */
+function kelpCards(cards: Cards, joints: number, many: number, tall: number) {
+	cards.stalk(joints, 0.028);
 	const next = random(5750);
-	for (let j = 0; j < nodes; j++)
-		for (let k = 0; k < 3; k++)
-			cards.leaves(
-				(j + k / 3 + 0.5 * next()) / (nodes + 0.3),
-				// Each node turned on from the last, so no side of the plant is bare.
-				j * 2.4 + (k / 3) * Math.PI * 2 + (next() - 0.5),
-				reach * (0.65 + 0.55 * next()),
-				tall * (0.8 + 0.45 * next()),
-				// Most hang, a few lift on their floats.
-				0.3 - 0.75 * next(),
-				pieces,
-			);
+	for (let k = 0; k < many; k++)
+		cards.leaves(
+			(k + 0.5 * next()) / (many + 0.6),
+			k * 2.4 + (next() - 0.5),
+			tall * (0.8 + 0.45 * next()),
+			// Most hang, a few lift on their floats.
+			0.25 - 0.7 * next(),
+		);
 }
 
-/** How each form's cards are set. The pictures are painted for these breadths (./pictures.ts). */
+/** How each form's cards are set, as broad as the pictures were painted. */
 const shapes: Record<TuftForm, (cards: Cards) => void> = {
-	blades: (c) => c.crossed(3, 0.75, 2, 0.5),
-	turf: (c) => c.crossed(3, 1.6, 2, 0.3),
-	ribbon: (c) => c.crossed(2, 0.55, 4, 0.8),
-	whips: (c) => c.crossed(3, 0.65, 2, 0.15),
-	pen: (c) => c.crossed(2, 0.45, 2, 0.4),
-	brittle: (c) => {
-		const corner = (u: number, v: number) =>
-			c.corner(u, v, 0, Math.SQRT1_2, 0, Math.atan2(v - 0.5, u - 0.5), 0);
-		c.quad(corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1));
-	},
-	kelp: (c) => kelpCards(c, 12, 12, 0.85, 1.1, 2),
-	kelpFar: (c) => kelpCards(c, 6, 8, 1.05, 1.7, 1),
+	blades: (c) => c.crossed(3, breadthOf("blades"), 2, 0.5),
+	// (Drawn in: its foot as painted would stand off a rock's round face.)
+	turf: (c) => c.crossed(3, breadthOf("turf") * 0.55, 1, 0.3),
+	ribbon: (c) => c.crossed(2, breadthOf("ribbon"), 4, 0.8),
+	whips: (c) => c.crossed(3, breadthOf("whips"), 2, 0.15),
+	pen: (c) => c.crossed(2, breadthOf("pen"), 2, 0.4),
+	kelp: (c) => kelpCards(c, 12, 22, 2.2),
+	kelpFar: (c) => kelpCards(c, 6, 11, 3.1),
 };
 
 /** The crossed cards of one tuft, with `position` and `aCard` as above. */
@@ -240,36 +203,4 @@ export function tuftGeometry(form: TuftForm): BufferGeometry {
 	const cards = new Cards();
 	shapes[form](cards);
 	return cards.geometry();
-}
-
-/** The longest the painting goes on before it lets the page breathe, in milliseconds. */
-const SPELL = 3;
-
-/** Draws the pictures, stopping now and then so that the page never waits long. */
-export function* drawPictures(): Generator<void, PictureStock> {
-	const kinds = Object.entries(pictures);
-	const layers = kinds.reduce((sum, [, looks]) => sum + looks.length, 0);
-	const data = new Uint8Array(WIDTH * HEIGHT * 4 * layers);
-	const brush = new Brush();
-	const layerOf = {} as Record<TuftForm, number[]>;
-	let layer = 0;
-	let since = performance.now();
-	for (const [name, looks] of kinds) {
-		layerOf[name as TuftForm] = [];
-		for (const look of looks) {
-			const { card, strokes } = look();
-			for (const stroke of strokes) {
-				brush.paint(data, layer, card, stroke);
-				if (performance.now() - since < SPELL) continue;
-				yield;
-				since = performance.now();
-			}
-			layerOf[name as TuftForm].push(layer++);
-		}
-	}
-	// A kelp far off wears the pictures of a near one.
-	layerOf.kelpFar = layerOf.kelp;
-	for (const form of tuftForms)
-		if (!layerOf[form]) throw new Error(`no picture for ${form}`);
-	return { data, width: WIDTH, height: HEIGHT, layers, layerOf };
 }

@@ -9,6 +9,7 @@ import {
 	Vector3,
 	WebGLRenderer,
 } from "three";
+import { createSceneBirds } from "../birds/three";
 import type { Atmosphere } from "../climate/atmosphere";
 import type { TreeKit } from "../trees/kit";
 import { modelOf } from "../trees/species";
@@ -16,6 +17,7 @@ import type { TreeStock } from "../trees/stock";
 import { REACH_MAX } from "../grass/glsl";
 import { createGrass } from "../grass/three";
 import type { ScenePaths } from "../paths/three";
+import { walkHaunt, walkPassage } from "./birds";
 import { meadowUnder } from "./meadow";
 import { createLooks, WHOLE } from "./looks";
 import { STEP, VERGE_END, type Road } from "./road";
@@ -109,6 +111,13 @@ export function createWalkScene(
 		weather,
 		sky,
 	} = looks;
+
+	const birds = createSceneBirds({
+		uniforms: shared,
+		passage: walkPassage,
+		seed: world.seed,
+	});
+	scene.add(birds.group);
 
 	let baseX = 0;
 	let baseZ = 0;
@@ -322,6 +331,16 @@ export function createWalkScene(
 				clock,
 				still,
 			});
+			birds.update(
+				{
+					eye,
+					forward: [Math.cos(pose.yaw), Math.sin(pose.yaw)],
+					half: Math.atan(Math.tan((FOV * Math.PI) / 360) * camera.aspect),
+					velocity: [pose.velocity[0], pose.velocity[2]],
+				},
+				walkHaunt(world, world.placeAt(eye[0]), light),
+				still ? 0 : dt,
+			);
 			weather.render(scene, camera, light, clock, {
 				origin: pose.eye,
 				velocity: pose.velocity,
@@ -334,6 +353,7 @@ export function createWalkScene(
 			for (const key of tiles.keys()) drop(tiles as Map<string, Piece>, key);
 			stretches.dispose();
 			grass.dispose();
+			birds.dispose();
 			shadows.dispose();
 			looks.dispose();
 			renderer.dispose();
@@ -349,8 +369,13 @@ export function createWalkScene(
 			keptAt.length = 0;
 			groundDone = false;
 			grass.reset();
+			birds.clear(world.seed);
 		},
 		renderer,
+		/** Metres to the nearest bird in the picture, for tests. */
+		get nearestBird() {
+			return birds.nearest;
+		},
 		/** How many ground tiles and road stretches are kept, for tests. */
 		get tiles() {
 			return tiles.size;

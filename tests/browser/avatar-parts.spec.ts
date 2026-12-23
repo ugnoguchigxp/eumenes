@@ -303,21 +303,35 @@ const shoal = (over: Partial<ShoalPlan>): ShoalPlan => ({
 	apart: 1,
 	...over,
 });
-test("the kinds of fish, each close to", async ({ page }) => {
-	await keep(page, "shoal-kinds", "showShoals", {
-		shoals: shoalFish.map((fish, k) =>
-			shoal({
-				key: fish,
-				fish,
-				size: 0.5,
-				at: [((k % 3) - 1) * 0.65, -20 + (k < 3 ? 0.16 : -0.16), 0],
-			}),
-		),
-		seconds: 0,
-		eye: [0, -20, 2],
-		to: [0, -20, 0],
-		fov: 31,
-	} satisfies ShoalsAsked);
+test("the kinds of fish, each close to, the three of a reef and a tuna", async ({
+	page,
+}) => {
+	const place = (k: number): [number, number, number] => [
+		((k % 4) - 1.5) * 0.65,
+		-20 + (k < 4 ? 0.18 : -0.18),
+		0,
+	];
+	// (The seeds give each of the reef's three.)
+	const reef = [1, 3, 2].map((seed) => ({ fish: "reef" as const, seed }));
+	const others = shoalFish
+		.filter((fish) => fish !== "reef")
+		.map((fish) => ({ fish, seed: 5 }));
+	const { fish } = await keep<Shown & { fish: number }>(
+		page,
+		"shoal-kinds",
+		"showShoals",
+		{
+			shoals: [...others, ...reef].map((one, k) =>
+				shoal({ key: `${k}`, ...one, size: 0.5, at: place(k) }),
+			),
+			tuna: { at: place(7), size: 0.55 },
+			seconds: 0,
+			eye: [0, -20, 2.3],
+			to: [0, -20, 0],
+			fov: 35,
+		} satisfies ShoalsAsked,
+	);
+	expect(fish).toBe(8);
 });
 test("a ball of sardines and fish of a reef swim on their own thread", async ({
 	page,

@@ -1,5 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
-import { growthShapeNames } from "./growth/kinds";
+import { boneShapeNames, growthShapeNames } from "./growth/kinds";
 import { finerShapeNames } from "./shapes";
 import type { Rgb } from "./optics/kinds";
 
@@ -9,7 +9,8 @@ import type { Rgb } from "./optics/kinds";
  * dome, half a ball of diameter 1 (0.5 high); cone of diameter 1 and height 1; hull, a ship's
  * hull 1 long (bow at +x), 1 wide and 1 deep (keel at 0, deck at 1), and its stern and bow
  * halves (hullAft, hullFore) each stretched to that size and closed flat where it is cut; disc,
- * a lens 1 across and 1 thick, centred. The finer shapes of the reef and the ruins are in shapes.ts.
+ * a lens 1 across and 1 thick, centred. The finer shapes of the reef and the ruins are in shapes.ts;
+ * what was modelled fills the same box as it stands (growth/sizes.ts).
  */
 export const shapeNames = [
 	"box",
@@ -23,6 +24,7 @@ export const shapeNames = [
 	"disc",
 	...finerShapeNames,
 	...growthShapeNames,
+	...boneShapeNames,
 ] as const;
 export type ShapeName = (typeof shapeNames)[number];
 

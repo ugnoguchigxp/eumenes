@@ -1,3 +1,4 @@
+import { companyOf, LEVEL } from "./animals/ways";
 import { along, type Track } from "./course";
 import {
 	SAMPLE,
@@ -9,8 +10,9 @@ import {
 	type Stage,
 	type Start,
 } from "./dive-plan";
+import type { Encounter } from "./meetings";
 
-/** Which way the passenger looks along a dive: ahead, now and then up, and a little toward the sight. */
+/** Which way the passenger looks along a dive: ahead, now and then up, a little toward the sight and to the animals met. */
 
 /** The bow goes up and down, and the eye turns to a sight, no faster than this: radians a second. */
 const TILTING = 0.052;
@@ -86,7 +88,100 @@ export function eyeAlong(
 		pitch = ease(pitch, tilt, slow, TILTING);
 		path.set([x, y[i]!, z, heading, look, pitch], i * SAMPLE);
 	}
-	return { path, look, pitch };
+	return path;
+}
+
+/** The eye turns as far as this to an animal, which it keeps a third of the way out from the middle, not in it. */
+const TOWARD = 40 * degrees;
+const ASIDE = 17 * degrees;
+/** As far up or down from the middle it may be; and the bow goes no farther up and down for it than this. */
+const ABOUT = 10 * degrees;
+const [LOWEST, HIGHEST] = [-12 * degrees, 18 * degrees];
+/** Past this bearing it is let go. */
+const GONE = 83 * degrees;
+/** Farther off it is not seen, metres; and the eye turns to where it will be so many seconds on. */
+const FAR = 45;
+const LEAD = 1.5;
+
+const held = (value: number, low: number, high: number) =>
+	Math.max(low, Math.min(high, value));
+
+/** Has the eye turn, in the `path` it was given, to the animals met as they come by: they swim beside the way. */
+export function turnToAnimals(
+	path: Float32Array,
+	from: number,
+	encounters: readonly Encounter[],
+) {
+	const last = path.length / SAMPLE - 1;
+	const sample = (time: number) => {
+		const at = SAMPLE * held(Math.round((time - from) / STEP), 0, last);
+		return path.subarray(at, at + SAMPLE) as unknown as [
+			x: number,
+			y: number,
+			z: number,
+			heading: number,
+			look: number,
+			pitch: number,
+		];
+	};
+	/** Where the middle of those met in `e` is seen from the boat then: how far to the right, and up. */
+	function seen(e: Encounter, time: number) {
+		const { middle, along: beside, beside: side } = companyOf(e);
+		if (!middle) return undefined;
+		const [x, , z, heading] = sample(time);
+		const frame = beside
+			? [x, 0, z, heading]
+			: sample(e.start + (e.end - e.start) * LEVEL);
+		const [out, ahead, up] = middle(time - e.start);
+		const [c, s] = [Math.cos(frame[3]!), Math.sin(frame[3]!)];
+		const dx = frame[0]! + c * ahead - s * out * side - x;
+		const dz = frame[2]! + s * ahead + c * out * side - z;
+		const flat = Math.hypot(dx, dz);
+		const right = wrap(Math.atan2(dz, dx) - heading);
+		if (flat > FAR || Math.abs(right) > GONE) return undefined;
+		return { right, up: Math.atan2(up, flat) };
+	}
+	let [look, pitch] = [path[4]!, path[5]!];
+	/** How far the eye has turned from where it would look. */
+	let [aside, tilt] = [0, 0];
+	for (let i = 0; i <= last; i++) {
+		const t = from + i * STEP;
+		const e = encounters.find(({ start, end }) => t >= start && t < end);
+		const at = e && seen(e, Math.min(e.end, t + LEAD));
+		const p = i * SAMPLE;
+		const [ahead, level] = [path[p + 4]!, path[p + 5]!];
+		aside = ease(
+			aside,
+			at
+				? held(
+						held(ahead, at.right - ASIDE, at.right + ASIDE),
+						-TOWARD,
+						TOWARD,
+					) - ahead
+				: 0,
+			1.2,
+			GLANCING,
+		);
+		tilt = ease(
+			tilt,
+			at
+				? held(
+						held(level, at.up - ABOUT, at.up + ABOUT),
+						Math.min(level, LOWEST),
+						Math.max(level, HIGHEST),
+					) - level
+				: 0,
+			1.5,
+			TILTING,
+		);
+		if (i > 0) {
+			look += held(ahead + aside - look, -GLANCING * STEP, GLANCING * STEP);
+			pitch += held(level + tilt - pitch, -TILTING * STEP, TILTING * STEP);
+		}
+		path[p + 4] = look;
+		path[p + 5] = pitch;
+	}
+	return { look, pitch };
 }
 
 /** The point of the sight's long axis nearest (x, z): the boat looks there. */

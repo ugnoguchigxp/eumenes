@@ -1,22 +1,21 @@
 import { Vector3, type Matrix4 } from "three";
 import { Parts, type Options, type ShapeName } from "../parts";
 import type { Rgb } from "../optics/kinds";
-import { between, skins } from "../sight-kit";
 export {
-	barrelColours,
 	headOf,
 	plateColours,
 	reefColours as corals,
+	thickets,
 } from "../sight-kit";
-import { growthProportions } from "./forms";
 import {
 	Skin,
-	type GrowthShape,
 	type Site,
 	type StoneShape,
 	type Tuft,
 	type TuftForm,
 } from "./kinds";
+import { tallBox } from "./sizes";
+export { boxOf, OWN, tallBox } from "./sizes";
 import { FOOT, stoneTop } from "./stones";
 
 /** What planting on the floor is done with, for the open ground (./tile.ts) and the gardens. */
@@ -29,34 +28,12 @@ const SMALLEST = 0.45;
 /** Metres of height below which a tuft cannot reach the craft, near as this comes to the floor. */
 const LOW = 0.7;
 
-export const sponges: readonly Rgb[] = [
-	[0.7, 0.55, 0.36],
-	[0.54, 0.45, 0.58],
-	[0.66, 0.46, 0.36],
-];
 export const fans: readonly Rgb[] = [
 	[0.64, 0.36, 0.32],
 	[0.66, 0.46, 0.3],
 	[0.54, 0.36, 0.46],
 	[0.7, 0.58, 0.36],
 ];
-export const lilies: readonly Rgb[] = [
-	[0.78, 0.74, 0.64],
-	[0.76, 0.66, 0.48],
-	[0.7, 0.52, 0.42],
-	[0.66, 0.48, 0.5],
-];
-export const starfish: readonly Rgb[] = [
-	[0.74, 0.46, 0.34],
-	[0.68, 0.4, 0.44],
-	[0.72, 0.62, 0.42],
-];
-export const urchinColour: Rgb = [0.3, 0.23, 0.31];
-export const glassWhite: Rgb = [0.76, 0.74, 0.67];
-export const shellGrey: Rgb = [0.62, 0.6, 0.54];
-export const musselBlue: Rgb = [0.24, 0.26, 0.32];
-export const bambooIvory: Rgb = [0.74, 0.68, 0.58];
-export const slugPink: Rgb = [0.72, 0.56, 0.56];
 
 export const pick = <T>(list: readonly T[], next: () => number) =>
 	list[Math.floor(next() * list.length)]!;
@@ -65,19 +42,6 @@ export const pick = <T>(list: readonly T[], next: () => number) =>
 export const sizeOf = (next: () => number, low: number, high: number) =>
 	low * (high / low) ** (next() ** 2);
 
-/** The size of a whole-box shape `across` metres wide, as it was shaped. */
-export function boxOf(
-	shape: GrowthShape,
-	across: number,
-): [number, number, number] {
-	const [high, deep] = growthProportions[shape];
-	return [across, across * high, across * deep];
-}
-
-/** The same for one `height` metres high. */
-export const tallBox = (shape: GrowthShape, height: number) =>
-	boxOf(shape, height / growthProportions[shape][0]);
-
 /** The skin of rock at a depth: shells and lime in the bright water, sponge in the dusk, pale specks below. */
 export const rockSkin = (depth: number) =>
 	depth <= 45
@@ -85,12 +49,6 @@ export const rockSkin = (depth: number) =>
 		: depth <= 200
 			? { crust: 0.5, skin: Skin.sponge }
 			: { crust: 0.3, skin: Skin.deep };
-
-/** The surface of a colony, as at the sights; a glass sponge has pores too. */
-const colonySkin: Partial<Record<ShapeName, number>> = {
-	...skins,
-	glass: Skin.pores,
-};
 
 /** The turn that yaws an upright thing by `yaw` and tips it so that its up is `up`. */
 export function tipped(yaw: number, up: readonly [number, number, number]) {
@@ -133,11 +91,7 @@ export class Planting {
 			size[1] + reach * (Math.abs(Math.sin(pitch)) + Math.abs(Math.sin(roll)));
 		const k = Math.min(1, (this.ceiling(at[0], at[2], reach) - at[1]) / high);
 		if (k < SMALLEST) return false;
-		const skin = colonySkin[shape];
-		this.parts.put(shape, at, [size[0] * k, size[1] * k, size[2] * k], {
-			...(skin !== undefined && { skin, crust: 1 }),
-			...options,
-		});
+		this.parts.put(shape, at, [size[0] * k, size[1] * k, size[2] * k], options);
 		return true;
 	}
 
@@ -188,7 +142,7 @@ export function onBoulder(
 
 /** One of a bundle of glass sponges, or the barrel that grows among them: how far off and how it leans. */
 export type Sponge = {
-	shape: "glass" | "barrel";
+	shape: "sponge-glass" | "sponge-barrel";
 	dx: number;
 	dz: number;
 	size: [number, number, number];
@@ -204,13 +158,12 @@ export function sponging(next: () => number): Sponge[] {
 		const away = i ? 0.15 + next() * 0.6 : 0;
 		const [dx, dz] = [Math.cos(a) * away, Math.sin(a) * away];
 		const barrel = i > 0 && next() < 0.15;
+		const shape = barrel ? "sponge-barrel" : "sponge-glass";
 		return {
-			shape: barrel ? ("barrel" as const) : ("glass" as const),
+			shape,
 			dx,
 			dz,
-			size: barrel
-				? tallBox("barrel", h * 0.6)
-				: [h * between(next, 0.55, 0.85), h, h * between(next, 0.55, 0.85)],
+			size: tallBox(shape, barrel ? h * 0.6 : h),
 			// Away from its neighbours, and every one a little off the upright.
 			lean: [
 				dx * 0.5 + (next() - 0.5) * 0.45,

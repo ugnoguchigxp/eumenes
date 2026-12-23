@@ -15,13 +15,9 @@ import {
 } from "three";
 import type { Lit } from "../scene-layers";
 import { tuftShaders } from "../shaders/tufts";
-import {
-	cardsInMetres,
-	tuftColours,
-	tuftGeometry,
-	type PictureStock,
-} from "./cards";
+import { cardsInMetres, tuftColours, tuftGeometry } from "./cards";
 import { FAR, tuftForms, type Tuft, type TuftForm } from "./kinds";
+import { layerOf, type PictureStock } from "./pictures";
 
 /**
  * The tufts of the sight and of the tiles round the eye, one instanced draw a form. As with the
@@ -33,7 +29,7 @@ import { FAR, tuftForms, type Tuft, type TuftForm } from "./kinds";
 const ROOM = 4096;
 const BLADES = 32768;
 const SPARE = 1.5;
-/** What a packed tuft holds: foot and size, then turn, layer, which colour and sway. */
+/** What a packed tuft holds: foot and size, then turn, which way round its picture is, which colour and sway. */
 const FLOATS = 8;
 
 type Manner = {
@@ -52,12 +48,9 @@ const manners: Record<TuftForm, Manner> = {
 	ribbon: { sinking: MIDDLE, bends: 0.11 },
 	whips: { sinking: MIDDLE, bends: 0.05 },
 	pen: { sinking: MIDDLE, bends: 0.08 },
-	brittle: { sinking: NEAR_ONLY, bends: 0 },
 	kelp: { sinking: ALWAYS, bends: 0.012 },
 	kelpFar: { sinking: ALWAYS, bends: 0.012 },
 };
-/** The forms that lie flat on the floor. */
-const flat: ReadonlySet<TuftForm> = new Set<TuftForm>(["brittle"]);
 /** Far off, another form stands for this one. */
 const farForm: Partial<Record<TuftForm, TuftForm>> = { kelp: "kelpFar" };
 
@@ -69,16 +62,8 @@ export type TuftChunk = {
 };
 
 export function createTufts(scene: Scene, shared: Lit, pictures: PictureStock) {
-	const { data, width, height, layers, layerOf } = pictures;
-	// Each value times its cover, or the smaller copies would take in what lies where nothing is.
-	const held = new Uint8Array(data.length);
-	for (let i = 0; i < data.length; i += 4) {
-		const cover = data[i + 3]!;
-		for (let c = 0; c < 3; c++)
-			held[i + c] = (data[i + c]! * cover + 127) / 255;
-		held[i + 3] = cover;
-	}
-	const texture = new DataArrayTexture(held, width, height, layers);
+	const { data, width, height, layers } = pictures;
+	const texture = new DataArrayTexture(data, width, height, layers);
 	texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
 	texture.magFilter = LinearFilter;
 	texture.minFilter = LinearMipmapLinearFilter;
@@ -93,7 +78,7 @@ export function createTufts(scene: Scene, shared: Lit, pictures: PictureStock) {
 				...shared,
 				uPictures: { value: texture },
 				uMetres: { value: cardsInMetres.has(form) ? 1 : 0 },
-				uFlat: { value: flat.has(form) ? 1 : 0 },
+				uLayer: { value: layerOf[form] },
 				uSinking: { value: new Vector2(...manner.sinking) },
 				uBends: { value: manner.bends },
 				uColours: {
@@ -169,7 +154,6 @@ export function createTufts(scene: Scene, shared: Lit, pictures: PictureStock) {
 			const packed = new Float32Array(count * FLOATS);
 			const forms = new Uint8Array(count);
 			tufts.forEach((tuft, i) => {
-				const looks = layerOf[tuft.form];
 				const [x, y, z] = tuft.at;
 				const at = i * FLOATS;
 				packed[at] = x;
@@ -177,7 +161,7 @@ export function createTufts(scene: Scene, shared: Lit, pictures: PictureStock) {
 				packed[at + 2] = z;
 				packed[at + 3] = tuft.size;
 				packed[at + 4] = tuft.yaw;
-				packed[at + 5] = looks[tuft.look % looks.length]!;
+				packed[at + 5] = tuft.look % 2;
 				packed[at + 6] = tuft.tint;
 				// Where it is in its sway comes from where it stands.
 				packed[at + 7] = (x * 1.7 + z * 2.3) % (Math.PI * 2);

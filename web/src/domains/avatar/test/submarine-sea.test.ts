@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from "three";
+import { Matrix4, Vector3, type BufferGeometry } from "three";
 import { beforeAll, expect, test } from "vitest";
 import { CRUISE } from "../submarine/course";
 import { MIDDLE_END, sightKinds } from "../submarine/order";
@@ -12,14 +12,22 @@ import { encounterKinds, roster } from "../submarine/meetings";
 import { mixSeed, random } from "../submarine/noise";
 import { Glow, type Part } from "../submarine/parts";
 import { LAND_SHARE, landAfloat } from "../submarine/scene-frame";
-import { growthGeometries } from "../submarine/growth/forms";
-import { Skin, type TuftForm, TILE } from "../submarine/growth/kinds";
+import { rockGeometries } from "../submarine/growth/forms";
+import {
+	isModelled,
+	livingShapeNames,
+	Skin,
+	type TuftForm,
+	TILE,
+} from "../submarine/growth/kinds";
 import { outcropHeight } from "../submarine/growth/outcrop";
+import { meshesOf } from "../submarine/growth/parts-layer";
 import { siteOf } from "../submarine/growth/site";
 import { buildTile } from "../submarine/growth/tile";
 import { finerGeometries } from "../submarine/shapes";
 import { buildSight } from "../submarine/sights";
 import { shoalsMet } from "../submarine/shoal/plan";
+import { creatureOf } from "./creature-files";
 import { dives, raiseSea } from "./submarine-voyage";
 
 beforeAll(raiseSea, 30_000);
@@ -166,19 +174,18 @@ test("every sight builds from its number: the same one again, a different one fo
 const settlers = new Set([
 	"barnacles",
 	"mussels",
-	"polyp",
-	"brain",
-	"starCoral",
-	"knobs",
-	"massive",
-	"thicketC",
-	"barrel",
-	"bamboo",
-	"tube",
+	"anemone",
+	"coral-massive-1",
+	"coral-massive-2",
+	"coral-head",
+	"coral-branch-3",
+	"sponge-barrel",
+	"bamboo-coral",
+	"sponge-tube",
 	"fan",
-	"glass",
-	"lily",
-	"worms",
+	"sponge-glass",
+	"sea-lily",
+	"tube-worms",
 ]);
 const centred = ["ball", "disc", "saucer", "spindle", "ring", "knob"];
 const matrixOf = (part: Part) => new Matrix4().fromArray(part.matrix);
@@ -264,7 +271,7 @@ test("sunken things are grown over, never more creatures than the eye wants, and
 			expect(grown.length).toBeGreaterThan(20);
 		} else if (sight.kind === "volcano") {
 			expect(parts.some((p) => p.shape === "chimney")).toBe(true);
-			expect(parts.some((p) => p.shape === "worms")).toBe(true);
+			expect(parts.some((p) => p.shape === "tube-worms")).toBe(true);
 			expect(grown.every((p) => p.skin === Skin.vent)).toBe(true);
 		} else {
 			expect(creatures).toBeGreaterThan(15);
@@ -298,22 +305,36 @@ test("the stone of a ruin in shallow water is grown over, the carved stone too",
 	expect(ruins).toBeGreaterThan(1);
 }, 60_000);
 
-test("the reef is heads of rock grown over, within what can be drawn", () => {
+test("the reef is heads of rock grown over, within what can be drawn", async () => {
+	const trisIn = (geometry: BufferGeometry) =>
+		(geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
 	const tris: Record<string, number> = {};
 	for (const [shape, geometry] of Object.entries({
 		...finerGeometries(),
-		...growthGeometries(),
+		...rockGeometries(),
 	}))
-		tris[shape] =
-			(geometry.index?.count ?? geometry.attributes.position!.count) / 3;
+		tris[shape] = trisIn(geometry);
+	for (const shape of livingShapeNames) {
+		const { near, far } = await creatureOf(shape);
+		tris[shape] = trisIn(near);
+		if (far) tris[`${shape} plain`] = trisIn(far);
+	}
+	/** Those of a part near by, where it has the most. */
+	const trisOf = (part: Part) => {
+		const m = part.matrix;
+		const size = Math.max(
+			...[0, 4, 8].map((k) => Math.hypot(m[k]!, m[k + 1]!, m[k + 2]!)),
+		);
+		const plain = isModelled(part.shape) && meshesOf(part, size, false)[0] % 2;
+		return tris[plain ? `${part.shape} plain` : part.shape] ?? 12;
+	};
 	// Cards by the design's numbers.
 	const cards: Partial<Record<TuftForm, number>> = {
 		kelp: 240,
 		turf: 12,
 		ribbon: 16,
 	};
-	const colonies =
-		/^(brain|starCoral|knobs|massive|sprigs|thicket|table|plates|pillar|barrel|polyp|tube|fan)/;
+	const colonies = /^(coral-|sponge-|anemone|fan)/;
 	let reefs = 0;
 	for (const dive of [7, 21, 5].flatMap((seed) => dives(seed, 24))) {
 		if (dive.sight.kind !== "reef") continue;
@@ -321,7 +342,7 @@ test("the reef is heads of rock grown over, within what can be drawn", () => {
 		const { parts, tufts } = buildSight(dive.sight);
 		expect(parts.length).toBeLessThanOrEqual(1400);
 		const triangles =
-			parts.reduce((n, p) => n + (tris[p.shape] ?? 12), 0) +
+			parts.reduce((n, p) => n + trisOf(p), 0) +
 			tufts.reduce((n, t) => n + cards[t.form]!, 0);
 		expect(triangles).toBeLessThanOrEqual(300_000);
 		const rocks = parts
@@ -604,19 +625,15 @@ test("going round its sight the boat never runs into any part of it, nor of what
 	expect(hits.slice(0, 6)).toEqual([]);
 }, 60_000);
 
-test("a coral is never a stone painted, nor the plain shape that stands for it far off", () => {
-	const ofCoral = new Set<number>([Skin.maze, Skin.polyps, Skin.cups]);
-	const rounded = new Set(["brain", "starCoral", "knobs", "massive"]);
+test("the rounded corals of the reef are brown, ochre or olive, and no part is the plain rock of the distance", () => {
+	const rounded = new Set(["coral-massive-1", "coral-massive-2", "coral-head"]);
 	const seen = new Set<string>();
 	const look = (parts: readonly Part[]) => {
-		for (const { shape, skin, colour } of parts) {
-			expect(["lump", "thicketFar"]).not.toContain(shape);
-			if (/^(boulder|pebble|heap|mound|stack)/.test(shape))
-				expect(ofCoral.has(skin), shape).toBe(false);
+		for (const { shape, colour } of parts) {
+			expect(shape).not.toBe("lump");
 			if (!rounded.has(shape)) continue;
 			seen.add(shape);
-			expect(ofCoral.has(skin), shape).toBe(true);
-			// Brown, ochre or olive: never pink, mint or violet.
+			// Never pink, mint or violet.
 			const [red, green, blue] = colour;
 			expect(Math.min(red, green), shape).toBeGreaterThan(blue);
 			expect(red / green, shape).toBeGreaterThan(0.95);
