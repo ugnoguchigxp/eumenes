@@ -6,6 +6,8 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
+2026-12-23　**計画・未実装**　[背景テーマの部品を、1つずつ選んで使える形に直す実装計画](avatar-parts-reuse-2026-12-22.md)　光・空・影の用意を1つの関数にし、陸の光と空の描画を分け、庭木と遠い木の札を木の部品で受け持ち、後始末をそろえて試験する。見た目は変えない。6段の順番、合格の線、メモリー上の試作で測った結果を記載。
+
 2026-12-23　**実装・検証記録あり**　[会話で受けた開発目標を調査・設計の担当につなぐ実装計画](project-development-goal-delegation-2026-12-23.md)　通常の会話から、案件の事前調査・差分評価・設計を役割別に委任し、選択した担当の計画作成と元の会話での進捗照会につなぐ。[実装と検証](verification/project-development-goal-delegation-2026-12-23.md)
 
 2026-12-23　**第一段階を実装・隔離受入**　[開発依頼の事前調査・設計と完遂管理　第一段階の実装計画](project-development-preparation-2026-12-22.md)　Eumenes が原典と評価差分を揃え、選択した担当が同じセッションで計画、了承後の実装、検証、修正を進める。[実装と受入の記録](verification/project-development-preparation-2026-12-22/implementation.md)に稼働条件と未確認範囲を記載。
