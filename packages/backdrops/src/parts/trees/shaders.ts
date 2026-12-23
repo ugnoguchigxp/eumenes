@@ -118,7 +118,7 @@ vec4 sampleSpray(float tileIndex, vec2 localUv, float lod) {
 }
 `;
 
-const leafColorFn = /* glsl */ `
+export const leafColorFn = /* glsl */ `
 vec3 leafColour(float modelId, float turned, float treeVar, float due, float mine) {
 	vec4 phase = spRow(modelId, 0);
 	vec3 colour = mix(spRow(modelId, 2).rgb, spRow(modelId, 1).rgb, phase.z);

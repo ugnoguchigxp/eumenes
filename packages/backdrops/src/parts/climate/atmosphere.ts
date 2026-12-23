@@ -87,6 +87,8 @@ export type Weather = {
 	waves: number;
 	/** Towering summer cloud on the horizon. */
 	tower: number;
+	/** How hard it blows on the mean, in metres a second (./wind.ts). */
+	wind: number;
 };
 const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 	clear: {
@@ -101,6 +103,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.2,
 		tower: 0.6,
+		wind: 1,
 	},
 	fine: {
 		cloud: 0.3,
@@ -114,6 +117,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.3,
 		tower: 0.35,
+		wind: 1.5,
 	},
 	cloudy: {
 		cloud: 0.85,
@@ -127,6 +131,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.45,
 		tower: 0,
+		wind: 2,
 	},
 	drizzle: {
 		cloud: 0.9,
@@ -140,6 +145,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.5,
 		tower: 0,
+		wind: 1.8,
 	},
 	rain: {
 		cloud: 1,
@@ -153,6 +159,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.8,
 		tower: 0,
+		wind: 3,
 	},
 	fog: {
 		cloud: 0.6,
@@ -166,6 +173,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 0,
 		waves: 0.2,
 		tower: 0,
+		wind: 0.3,
 	},
 	snow: {
 		cloud: 0.95,
@@ -179,6 +187,7 @@ const weathers: Record<Exclude<SceneryWeather, "auto">, Weather> = {
 		cover: 1,
 		waves: 0.3,
 		tower: 0,
+		wind: 1.5,
 	},
 };
 
@@ -638,6 +647,7 @@ export function atmosphere(inputs: Inputs): Atmosphere {
 		cover: weather.cover,
 		waves: weather.waves,
 		tower: weather.tower * summer,
+		wind: weather.wind,
 		/** How far the broadleaf trees have turned: most in late autumn. */
 		autumn: Math.max(0, Math.cos((2 * Math.PI * (season - 2.65)) / 4)) ** 3,
 		...grows,

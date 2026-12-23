@@ -132,7 +132,7 @@ export function createLooks(
 		fragmentShader: fixtureFragment,
 		side: DoubleSide,
 	});
-	const kit = createTreeKit(scene, renderer, shared, trees);
+	const kit = createTreeKit(scene, renderer, shared, trees, { sheds: true });
 	// A ring's cards keep out of the finer ring's square, where that ring draws its own trees.
 	const cardMaterials = rings.map(
 		(_, r) =>

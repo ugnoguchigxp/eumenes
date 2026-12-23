@@ -318,6 +318,7 @@ export function createWalkScene(
 			});
 			stretches.showWeeds(camera.position.x, camera.position.z);
 			kit.closeUp(camera);
+			kit.blow(light, clock, still, (still && look?.vision) || weather.vision);
 			kit.paint(signature, clock, still);
 			shadows.update(
 				camera.position,
@@ -553,7 +554,7 @@ function createNearTrees(kit: TreeKit) {
 				wholeTrees(near(), eye, base[0], base[1], kit.heightOf, seen),
 				eye[0] - base[0],
 				eye[2] - base[1],
-				{ about: REFILL },
+				{ about: REFILL, base },
 			);
 		},
 		/** Has them listed again at the next picture: the scene's origin or its land has changed. */

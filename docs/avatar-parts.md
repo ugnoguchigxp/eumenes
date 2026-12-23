@@ -18,7 +18,7 @@
 
 | 部品 | 入口 | 渡すもの | 返るもの |
 | --- | --- | --- | --- |
-| 時刻・季節・天候 | `climate/clock.ts` の `createSceneryClock()` | 選択（`SceneryChoice`）と経過秒 | その時の光と天候の値（`Atmosphere`）。切り替えは6秒かけてつなぐ |
+| 時刻・季節・天候 | `climate/clock.ts` の `createSceneryClock()` | 選択（`SceneryChoice`）と経過秒 | その時の光と天候の値（`Atmosphere`）。切り替えは6秒かけてつなぐ。風の強さ（`wind`、m/s）も入り、風の波と流れた距離は `climate/wind.ts` で出す |
 | 陸の光 | `climate/three.ts` の `createClimateUniforms()`、`climate/glsl.ts` の `common` | `Atmosphere` | 材質に入れる uniforms と、光・かすみ・濡れ・積雪の GLSL |
 | 空 | `sky/three.ts` の `createSceneSky(renderer)`・`createSceneStars()` | 太陽と月の状態 | 空を描く uniforms、色を拾う地図、星 |
 | 空と雲と遠い山を半分の細かさで描く | `sky/half.ts` の `createHalfSky(renderer, sky, material)` | 空の材質 | 場面に入れる mesh と、毎コマの `render` |
@@ -105,6 +105,9 @@ rocks.clear(group); // 使い終わったら
 - 同じ絵を使う樹種どうしは、札の縦横の比をそろえます（立体の小枝も共用するため）。試験が確かめます。
 - 型は16本が上限です（樹種の表と遠景の絵の大きさ）。いまちょうど16本です。
 - 近づいても、枝と葉の位置と長さは変わりません。葉の2枚目の面は溶けて現れ、細い枝と短い枝は細い線から太くなります。
+- `createTreeKit(..., { sheds: true })` で、近くの木から花びらと葉が舞い落ちます。`plant` に `base`（原点が土地のどこにあるか）も渡し、毎コマ `blow(light, clock, still, vision)` を呼びます。`light` は `Atmosphere` です（`wind` と `rain` を使います）。`still` では毎回同じ絵になり、`vision` が `"none"` 以外の間は描きません。`sheds` を渡さないテーマでは何も作られません。
+- 何が、いつ、どれだけ散るかは `trees/shed.ts` だけで決まります。樹種の `year`・`spray`・`flowers` から出すので、樹種を足しても書き足すものはありません。落ちる速さ・枚数・見える距離もここの表です。
+- 1枚の位置は時刻の式で決まり、前のコマの位置を覚えません。木の一覧を作り直しても、原点を移しても跳びません。覚えるのは直前12秒の風と雨だけで（`climate/wind.ts` の `createPast`）、舞っている間に天候が変わっても、離れた時の風のまま落ちます。
 - `bun x playwright test browser/trees.spec.ts`（`packages/backdrops` で実行）が、歩いた1秒の間に木だけで絵が変わる量を測り、上限を超えると失敗します。
 
 設計と実測は[木へ近づいたときの描き方](../spec/avatar-tree-closeup-2026-12-23.md)と[散歩の桜並木](../spec/avatar-walk-cherry-avenue-2026-12-23.md)、[全樹種の実寸の葉](../spec/avatar-tree-leaves-2026-12-23.md)にあります。
@@ -654,3 +657,4 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |
 | `climate.test.ts` | 時刻・天候の切り替え |
+| `trees-shed.test.ts`・`browser/trees-shed.spec.ts` | 樹種ごとに散る季節、風の流れの式、出所が樹冠の中にあること。季節外れ・常緑樹・木から遠い所で描画が増えないこと、風が強いほど多く散ること、原点の移し替えと一覧の並べ替えで同じ絵になること、捨てた後に残り物がないこと |

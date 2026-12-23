@@ -80,7 +80,7 @@ function former(long: number) {
 type Former = ReturnType<typeof former>;
 
 /** Half a petal's outline, along it and aside, a flower being a metre across; the notch is its last. */
-const PETAL = [
+export const PETAL = [
 	[0.36, 0.205],
 	[0.5, 0.085],
 	[0.445, 0],

@@ -67,6 +67,7 @@ const drawing = [
 	"trees/close.ts",
 	"trees/impostor.ts",
 	"trees/kit.ts",
+	"trees/shed-three.ts",
 	"trees/sprays.ts",
 	"vision/blocks-three.ts",
 	"vision/boards.ts",

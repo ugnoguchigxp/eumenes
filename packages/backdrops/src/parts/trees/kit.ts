@@ -18,6 +18,7 @@ import {
 	Vector2,
 	type WebGLRenderer,
 } from "three";
+import type { Vision } from "../vision/kinds";
 import { barkLayerOf, barkTexture } from "./bark";
 import { seated } from "./cards";
 import { closeUniforms, createCloseSprigs } from "./close";
@@ -25,6 +26,7 @@ import { createImpostorBaker } from "./impostor";
 import type { Surface } from "./mesh";
 import { barks, drawnAt } from "./nearness";
 import { foliageAt } from "./seasons";
+import { createShed } from "./shed-three";
 import {
 	barkFragment,
 	barkShadowFragment,
@@ -205,6 +207,8 @@ export function createTreeKit(
 	renderer: WebGLRenderer,
 	uniforms: Uniforms,
 	{ models, sprays, bark, layers, sprigs, hold }: TreeStock,
+	/** `sheds`: petals and leaves come down from them (./shed.ts), blown about by `blow`. */
+	{ sheds = false } = {},
 ) {
 	const letSprigsGo = hold?.();
 	Object.assign(uniforms, closeUniforms());
@@ -228,6 +232,8 @@ export function createTreeKit(
 		barkShadowMat,
 		foliageShadowMat,
 	} = createMaterials(uniforms);
+
+	const shed = sheds ? createShed(scene, uniforms, models) : undefined;
 
 	const surfaceOf = createSurfaces();
 	const slots: Slot[] = [];
@@ -296,13 +302,17 @@ export function createTreeKit(
 	/**
 	 * Lists the trees to draw, PLANTED numbers each, seen from `x`, `z` until the next listing: by then
 	 * the eye may have gone `ahead` metres along x, and `about` any way. From `drawn` on they only cast
-	 * shadows.
+	 * shadows. `base`: where the scene's origin is on the land.
 	 */
 	function plant(
 		trees: ArrayLike<number>,
 		x: number,
 		z: number,
-		{ ahead = 0, about = 0 },
+		{
+			ahead = 0,
+			about = 0,
+			base = [0, 0],
+		}: { ahead?: number; about?: number; base?: readonly [number, number] },
 		drawn = trees.length,
 	) {
 		const row: {
@@ -364,18 +374,16 @@ export function createTreeKit(
 			}
 		}
 		applyFoliageVisibility();
-		closeBy?.plant(
-			Array.prototype.slice.call(trees, 0, drawn),
-			x,
-			z,
-			ahead + about,
-		);
+		const near: number[] = Array.prototype.slice.call(trees, 0, drawn);
+		closeBy?.plant(near, x, z, ahead + about);
+		shed?.plant(near, x, z, ahead + about, base);
 	}
 
 	function season(timeOfYear: number) {
 		const parts: number[] = [];
 		const now = species.map(({ year }) => foliageAt(year, timeOfYear));
 		closeBy?.season(now);
+		shed?.season(timeOfYear);
 		now.forEach(({ bare, turned, fresh, bloom }, m) => {
 			speciesBuf.setRow(m, 0, bare, turned, fresh, bloom);
 			hasFoliage[m] = bare < 0.99 || bloom > 0.001;
@@ -408,9 +416,24 @@ export function createTreeKit(
 		 */
 		closeUp: (camera: PerspectiveCamera, eye = camera.position) =>
 			closeBy?.look(camera, eye),
+		/**
+		 * Before each picture of trees that shed: the weather, `clock` seconds on. With `still` what is in the
+		 * air is always the same. In a vision, which paints anew what stands there, there is nothing in the air.
+		 */
+		blow: (
+			weather: { wind: number; rain: number },
+			clock: number,
+			still = false,
+			vision: Vision = "none",
+		) => shed?.blow(weather, still ? 0 : clock, vision === "none"),
+		/** How many trees let something fall now, for tests. */
+		get shedding() {
+			return shed?.trees ?? 0;
+		},
 		paint,
 		dispose() {
 			closeBy?.dispose();
+			shed?.dispose();
 			letSprigsGo?.();
 			for (const { mesh, geometry, surface } of slots) {
 				scene.remove(mesh);
