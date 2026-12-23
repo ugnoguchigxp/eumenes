@@ -52,6 +52,7 @@ const drawing = [
 	"ringtown/fishes-three.ts",
 	"ringtown/grove.ts",
 	"ringtown/outside-three.ts",
+	"ringtown/sprinkle.ts",
 	"ringtown/three.ts",
 	"ringtown/turf.ts",
 	"rocks/three.ts",

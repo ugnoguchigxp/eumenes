@@ -30,6 +30,13 @@ export function lampsAt(
 	return [at(0), at(1), at(2)];
 }
 
+/** The sun's light behind the ceilings' glass at that hour: its glare is kept out in the evening, and all of it by night. */
+export function sunInAt(light: Pick<Atmosphere, "sky">): Tint {
+	const { day, dusk } = hourOf(light);
+	const [white, low] = [day * 1.05, dusk * 0.5];
+	return [white + low, white * 0.95 + low * 0.78, white * 0.84 + low * 0.52];
+}
+
 const still = { cloud: 0, rain: 0, snow: 0, wet: 0, cover: 0, thick: 0 };
 /** What the hour and the weather on Earth come to in there: for all that is built, and for one who walks by it. */
 export const indoors = {
@@ -42,10 +49,16 @@ export const indoors = {
 		sunStrength: 0,
 	}),
 	/** For what grows there: the ceilings' lamps right above, and as much light again from the walls and the floor. */
-	grove(light: Atmosphere): Atmosphere {
+	grove(light: Atmosphere, sunny = 0): Atmosphere {
 		// (By night leaves would be all but black in what is left on: they are given more of it.)
 		const more = 1 + 1.9 * hourOf(light).night;
 		const [r, g, b] = lampsAt(light, "room").map((c) => c * more) as [
+			number,
+			number,
+			number,
+		];
+		// (`sunny`: 0 to 1, how much of the sun comes in there just now.)
+		const sun = sunInAt(light).map((c) => c * 0.75 * sunny) as [
 			number,
 			number,
 			number,
@@ -56,23 +69,24 @@ export const indoors = {
 			sun: [0, 1, 0],
 			sunStrength: 0.62,
 			// (A little less green than the lamps: under them leaves would be the brightest thing in there.)
-			sunColour: [r, g * 0.92, b],
+			sunColour: [r + sun[0], g * 0.92 + sun[1], b + sun[2]],
 			skyAmbient: [r * 0.6, g * 0.55, b * 0.62],
 			groundAmbient: [r * 0.4, g * 0.36, b * 0.4],
 			// (No haze: it would have the colour of a sky that is not there.)
 			visibility: 1e6,
 		};
 	},
-	/** The ceilings' lamps stand in the sun's place. */
-	figure(light: Atmosphere): Atmosphere {
-		const lamps = lampsAt(light, "house");
-		const most = Math.max(...lamps);
+	/** The ceilings' lamps stand in the sun's place, and when the sun does come in there they are the less of the two. */
+	figure(light: Atmosphere, sunny = 0): Atmosphere {
+		const [lamps, sun] = [lampsAt(light, "house"), sunInAt(light)];
+		const both = lamps.map((c, i) => c + 1.4 * sunny * sun[i]!);
+		const most = Math.max(...both);
 		return {
 			...light,
 			...still,
 			sun: [0, 1, 0],
-			sunStrength: 0.86,
-			sunColour: [lamps[0] / most, lamps[1] / most, lamps[2] / most],
+			sunStrength: 0.7 + 0.16 * sunny * Math.min(1, sun[0]),
+			sunColour: [both[0]! / most, both[1]! / most, both[2]! / most],
 			night: hourOf(light).night * 0.7,
 		};
 	},

@@ -122,6 +122,16 @@ export const sections: Readonly<Record<District, Section>> = {
 	waterwall: hall("waterwall", 3.6, ceilings.waterwall),
 	woods: hall("woods", 13, ceilings.woods),
 };
+/** Where the gardens are watered when it rains on Earth (./sprinkle.ts): metres from the middle of the way to where that begins, and to where it ends. */
+export const watered: Readonly<
+	Partial<Record<District, readonly [from: number, to: number]>>
+> = {
+	homes: [2.6, 7.2],
+	farm: [2.9, 11.6],
+	woods: [1.9, 12.6],
+};
+/** Metres below the ceiling to the pipes it comes from. */
+export const PIPES = 0.7;
 /** Each district's own colour: its lines, the edge of its gates, and its light in the ring overhead. */
 export const accents: Readonly<Record<District, Tint>> = {
 	lift: [0.8, 0.78, 0.7],
@@ -175,6 +185,21 @@ export const Plant = {
 	bean: 5,
 	fern: 6,
 	weed: 7,
+} as const;
+/** What the round end of a pipe that lies looks like, by its flag. */
+export const Tube = { plain: 0, wheel: 1, dial: 2 } as const;
+/** What a screen shows, by its flag. */
+export const Shows = { station: 0, shaft: 1 } as const;
+/** What a sheet of falling water is, by its flag: spray where it lands. */
+export const SPRAY = 1;
+/** What a heap of leaves (`crop`) is, by its flag. */
+export const Leaf = {
+	/** Small leaves, clipped or not. */
+	hedge: 0,
+	/** Large ones that climb up a wall. */
+	ivy: 1,
+	/** Small ones with blossoms between them: its colour is that of the blossoms. */
+	blossom: 2,
 } as const;
 /** A wall's flag: the front of a home, in battens, tiles or plaster. */
 export const CLAD = 3;
@@ -230,6 +255,14 @@ const turns: readonly (readonly District[])[] = [
 	["clinic", "engine"],
 	["waterwall", "homes"],
 ];
+/** Which areas after a lift are views. */
+const VIEWS = [3, 7, 10];
+/** How many views there are round the ring before the one that begins at `s`. (Where all are, each counts.) */
+export function viewsBefore(s: number) {
+	const area = ((Math.floor(s / AREA) % AREAS) + AREAS) % AREAS;
+	const n = VIEWS.indexOf(area % ROUND);
+	return n < 0 ? area : Math.floor(area / ROUND) * VIEWS.length + n;
+}
 /** The areas from the `index`th lift to the next: one may look out of every fourth or so, and none comes twice running. */
 function roundOf(random: () => number, index: number): District[] {
 	const rest = [...always, ...turns[index % turns.length]!];
@@ -239,7 +272,7 @@ function roundOf(random: () => number, index: number): District[] {
 			[rest[i], rest[j]] = [rest[j]!, rest[i]!];
 		}
 		const round: District[] = ["lift", ...rest];
-		for (const at of [3, 7, 10]) round.splice(at, 0, "view");
+		for (const at of VIEWS) round.splice(at, 0, "view");
 		if (round.every((district, i) => district !== round[i + 1])) return round;
 	}
 }

@@ -30,6 +30,8 @@ export const enqueueSchema = runInputSchema.extend({
 	projectId: z.string().min(1),
 	origin: z.enum(["conversation", "execution"]),
 	conversationId: z.string().optional(),
+	/** The person decides on the screen before it runs. A conversation run always waits. */
+	needsApproval: z.boolean().optional(),
 });
 export type EnqueueRun = z.infer<typeof enqueueSchema>;
 export type RunState =
@@ -47,13 +49,16 @@ export type RunReason =
 	| "spawn_failed"
 	| "stop_unconfirmed"
 	| "stopped_by_person";
-/** How long a conversation run waits for the person to execute or cancel it. */
+/** How long a run waits for the person to execute or cancel it. */
 export const APPROVAL_MS = 10 * 60 * 1000;
 export const decisionSchema = z.strictObject({
 	decision: z.enum(["execute", "cancel"]),
 	digest: z.string().regex(/^[a-f0-9]{64}$/),
 });
-export type ShellRun = Omit<EnqueueRun, "attemptId" | "timeoutSeconds"> & {
+export type ShellRun = Omit<
+	EnqueueRun,
+	"attemptId" | "timeoutSeconds" | "needsApproval"
+> & {
 	id: string;
 	timeoutSeconds: number;
 	state: RunState;

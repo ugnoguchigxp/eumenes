@@ -24,6 +24,7 @@ import {
 	paneFragment,
 } from "./outside-glsl";
 import type { RingBlock } from "./planting";
+import { SUNWARD } from "./sunlight-glsl";
 import { ringVertex } from "./wall-glsl";
 
 /** Metres of the ring behind the eye and before it that are drawn: what is further on stands higher than one ever looks. */
@@ -76,7 +77,7 @@ export function skyward() {
 		},
 		/** Once the ring's frame has turned so far. */
 		turn(by: number) {
-			sunward.set(...turned([0.35, 0.75, -0.3], by)).normalize();
+			sunward.set(...turned(SUNWARD, by)).normalize();
 			earthward.set(...turned([0.6, 0, 0.8], by));
 		},
 	};

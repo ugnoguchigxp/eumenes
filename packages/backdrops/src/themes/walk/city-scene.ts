@@ -38,6 +38,16 @@ export type TownView<D extends string> = {
 	): SceneTown<D> & {
 		/** Where it is still reading some of what it draws: kept once that is there. */
 		loaded?: Promise<unknown>;
+		/** Under a roof of its own: 0 to 1, how much of the sun falls on one who walks there. */
+		sunny?: () => number;
+		/** As a town's; what the weather is out of doors may show under its roof too. */
+		light(
+			light: Atmosphere,
+			clock: number,
+			place: Vector3,
+			forward: Vector3,
+			outdoors: Atmosphere,
+		): void;
 	};
 	finish: Readonly<Finish>;
 	/** Degrees from the top of the picture to its bottom, by its width to its height. */
@@ -47,7 +57,10 @@ export type TownView<D extends string> = {
 	 * of doors come to for its streets, and for one who walks there.
 	 */
 	enclosed?: Readonly<
-		Record<"street" | "figure", (light: Atmosphere) => Atmosphere>
+		Record<
+			"street" | "figure",
+			(light: Atmosphere, sunny?: number) => Atmosphere
+		>
 	>;
 };
 /** The scene's origin is moved to the walker after this many metres, so the numbers stay small. */
@@ -133,7 +146,7 @@ export function createCityScene<D extends string>(
 		// (The sky's own numbers first: the city is lit by its map.)
 		if (!enclosed)
 			sky.render({ light, ray, eye, seed: road.seed, clock, still });
-		city.light(light, clock, camera.position, forward);
+		city.light(light, clock, camera.position, forward, outside);
 		weather.render(
 			scene,
 			camera,
@@ -183,7 +196,7 @@ export function createCityScene<D extends string>(
 		/** One picture from `pose`, in `light`, at `clock` seconds; with `still` all of the city is made at once. */
 		draw,
 		/** The light and the weather on one who walks there, as they are in there. */
-		on: (light: Atmosphere) => enclosed?.figure(light) ?? light,
+		on: (light: Atmosphere) => enclosed?.figure(light, city.sunny?.()) ?? light,
 		/** What the walls on the `side` throw on one who walks there. */
 		lightAt: (s: number, side: Side) => city.lightAt(s, side),
 		/** Lets the old streets go and draws `next` from the next picture on. */

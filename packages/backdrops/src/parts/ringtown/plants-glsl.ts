@@ -27,7 +27,7 @@ void laid(inout vec4 there, vec3 colour, float within, float px) {
 vec4 plantAt(vec2 p, float high, int sort, float seed, vec3 leaf, float px) {
 	float every = ${is("lettuce")} ? 0.27 : ${is("grain")} ? 0.15 : ${is("beet")} ? 0.25 : ${is("tomato")} ? 0.46 : ${is("bean")} ? 0.36 : ${is("fern")} ? 0.62 : 0.4;
 	float thin = ${is("grain")} ? 0.02 : ${is("weed")} ? 0.06 : 0.035;
-	float seen = 1.0 - smoothstep(0.35, 1.0, px / thin);
+	float seen = 1.0 - smoothstep(0.2, 0.6, px / thin);
 	// (Each plant still has its own top, and each its own shade, as long as it is wide enough to be told from the
 	// next; of grain each ear. The row as a whole is never level.)
 	float apart = 1.0 - smoothstep(0.25, 0.8, px / every);
@@ -38,7 +38,7 @@ vec4 plantAt(vec2 p, float high, int sort, float seed, vec3 leaf, float px) {
 	float mass;
 	vec3 mean = leaf;
 	if (${is("grain")}) {
-		float ears = 1.0 - smoothstep(0.25, 0.8, px / 0.045);
+		float ears = 1.0 - smoothstep(0.12, 0.45, px / 0.045);
 		float ear = floor(p.x / 0.045);
 		mass = high * (0.83 + swell + 0.14 * (own_ - 0.5) * apart + 0.26 * (hash(vec3(ear, seed, 5.0)) - 0.5) * ears);
 		shade += 0.42 * (hash(vec3(ear, seed, 6.0)) - 0.5) * ears;

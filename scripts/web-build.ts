@@ -85,20 +85,24 @@ export async function buildWeb({
 	emptied(outDir);
 	const inputs =
 		development && !entry && inputManifest ? new Set<string>() : undefined;
-	const bundlerMetadata = inputs ? { metafile: true } : {};
 	const recordInput =
 		inputs &&
 		((path: string) => {
-			const local = relative(root, resolve(path));
+			const local = relative(root, resolve(root, path));
 			if (local.split(sep).includes("node_modules")) inputs.add(local);
 		});
-	let metadataAvailable = true;
-	function recordBuild(result: Awaited<ReturnType<typeof build>>) {
-		if (!recordInput) return;
-		if (!result.metafile) metadataAvailable = false;
-		for (const input of Object.keys(result.metafile?.inputs ?? {}))
-			if (!input.startsWith("neighbour:")) recordInput(input);
-	}
+	const inputPlugins: BunPlugin[] = recordInput
+		? [
+				{
+					name: "web-build-inputs",
+					setup(build) {
+						build.onLoad({ filter: /[/]node_modules[/]/ }, ({ path }) => {
+							recordInput(path);
+						});
+					},
+				},
+			]
+		: [];
 	const script = !!entry && !entry.endsWith(".html");
 	const name = development ? "development" : "production";
 	const mode = {
@@ -116,22 +120,22 @@ export async function buildWeb({
 	const threads = new Map<string, string>();
 	await Promise.all(
 		(await threadSources(threadFolders)).map(async (path) => {
-			const result = await build({
+			const { outputs } = await build({
 				...mode,
-				...bundlerMetadata,
 				entrypoints: [path],
-				plugins: [neighbourFiles(outDir, folders, threads, recordInput)],
+				plugins: [
+					...inputPlugins,
+					neighbourFiles(outDir, folders, threads, recordInput),
+				],
 			});
-			recordBuild(result);
 			threads.set(
 				path,
-				await placeThread(outDir, path, await result.outputs[0]!.text()),
+				await placeThread(outDir, path, await outputs[0]!.text()),
 			);
 		}),
 	);
-	const result = await build({
+	await build({
 		...mode,
-		...bundlerMetadata,
 		entrypoints: [entry ?? join(root, "web/index.html")],
 		outdir: outDir,
 		// A test puts its one script straight into a page that no server stands behind.
@@ -144,11 +148,11 @@ export async function buildWeb({
 			asset: "assets/[name]-[hash].[ext]",
 		},
 		plugins: [
+			...inputPlugins,
 			development && !entry ? developmentTailwind : tailwind,
 			neighbourFiles(outDir, folders, threads, recordInput),
 		],
 	});
-	recordBuild(result);
 	const fonts = join(
 		root,
 		"node_modules/@excalidraw/excalidraw/dist/prod/fonts",
@@ -160,7 +164,7 @@ export async function buildWeb({
 		cpSync(fonts, join(outDir, "excalidraw-assets/fonts"), copied);
 	}
 	await checkBuild(outDir);
-	if (inputs && recordInput && inputManifest && metadataAvailable) {
+	if (inputs?.size && recordInput && inputManifest) {
 		try {
 			// These dependencies are read by the plugins or copied outside Bun.build.
 			const plugin = dirname(Bun.resolveSync("bun-plugin-tailwind", root));

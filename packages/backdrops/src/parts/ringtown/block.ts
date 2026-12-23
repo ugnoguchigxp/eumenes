@@ -1,13 +1,16 @@
 /** One block of the ring's town: the pieces of the areas in it, and the bulkhead where one begins. */
 import { BLOCK, LAP, STRIDE, type Road } from "../megacity/kinds";
+import { dressed } from "./ends";
 import { bulkhead, draftOf, type Builder } from "./frame";
 import { BLOCKS, RING, type District } from "./kinds";
 import { lift } from "./hall";
 import { aquaria, waterwall } from "./aqua";
+import { landmark } from "./middles";
 import { homes } from "./homes";
-import { clinic, shops, view } from "./living";
+import { clinic, shops } from "./living";
 import { engine, farm, water, works } from "./making";
 import type { RingBlock } from "./planting";
+import { view } from "./views";
 import { woods } from "./woods";
 
 const builders: Readonly<Record<District, Builder>> = {
@@ -34,21 +37,16 @@ export function buildRing(
 	const [s0, s1] = [own * BLOCK, (own + 1) * BLOCK];
 	const draft = draftOf(road, own, coarse);
 	for (const area of road.stretches(s0, s1)) {
-		if (area.from >= s0)
-			bulkhead(
-				draft,
-				area.from,
-				// (Before the first lies the last.)
-				road.at(area.from + RING - 1).district,
-				area.district,
-			);
-		builders[area.district](
-			draft,
-			area,
-			Math.max(area.from, s0),
-			Math.min(area.to, s1),
-		);
-		draft.cover(Math.max(area.from, s0), Math.min(area.to, s1), 1);
+		if (area.from >= s0) {
+			// (Before the first lies the last.)
+			const before = road.at(area.from + RING - 1).district;
+			bulkhead(draft, area.from, before, area.district);
+			dressed(draft, area.from, before, area.district);
+		}
+		const [from, to] = [Math.max(area.from, s0), Math.min(area.to, s1)];
+		builders[area.district](draft, area, from, to);
+		landmark(draft, area, from, to);
+		draft.cover(from, to, 1);
 	}
 	return moved(draft.finish(), index, (index - own) * BLOCK);
 }

@@ -43,8 +43,7 @@ export function shellFinishedNotice(r: RunFinished): Notice | null {
 	};
 }
 export function shellApprovalNotice(r: ShellRun): Notice | null {
-	if (r.origin !== "conversation" || !r.conversationId) return null;
-	if (r.state !== "awaiting_approval") return null;
+	if (r.state !== "awaiting_approval" || !r.conversationId) return null;
 	const intro =
 		"【通知】CLIで実行するコマンドが決まりました。画面の「実行」か「取消」で決めてください。";
 	const follow =

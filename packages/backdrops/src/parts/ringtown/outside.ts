@@ -47,6 +47,23 @@ export const Lies = { up: 0, along: 1, across: 2 } as const;
 const LEFT = 118;
 const RIGHT = 84;
 const SLIM = 32;
+/** Metres from the floor to the top of the hoops between its areas. */
+const HOOP = 33;
+/**
+ * The bands of its decks from the glass outwards: how far each reaches, how high it lies, and what it
+ * bears. They are the same all the way round, or overhead one would see a city's towers upside down.
+ */
+const BANDS: readonly {
+	to: number;
+	high: number;
+	bears: "plant" | "glass" | "fins";
+}[] = [
+	{ to: 33, high: 15, bears: "plant" },
+	{ to: 56, high: 25, bears: "glass" },
+	{ to: 82, high: 28, bears: "fins" },
+	{ to: 104, high: 25, bears: "glass" },
+	{ to: 118, high: 20, bears: "fins" },
+];
 
 const metal = {
 	bone: [0.74, 0.74, 0.72],
@@ -158,7 +175,7 @@ export function outsideOf(road: RingRoad) {
 			box(s, h + 3.4, u, [long * 0.3, 1.6, wide * 0.3], Skin.hull, metal.slate);
 		}
 		// Hatches, housings and what else lies about, more to the edges.
-		for (let k = 0; k < 6; k++) {
+		for (let k = 0; k < 2; k++) {
 			const x = (random() - 0.5) * (long - 3);
 			const z = (random() < 0.5 ? -1 : 1) * wide * (0.36 + 0.08 * random());
 			box(
@@ -172,7 +189,7 @@ export function outsideOf(road: RingRoad) {
 		}
 	}
 
-	/** The decks of `area` to one side, each higher than the one before it, the outermost low again. */
+	/** The decks of `area` to one side: long bands, each as high as itself all the way round. */
 	function decks(area: Area, side: Side, random: () => number) {
 		const before = road.at(area.from + RING - 1).district;
 		const beside = [before, road.at(area.to).district].includes("view");
@@ -182,64 +199,61 @@ export function outsideOf(road: RingRoad) {
 			roomsTo(area, side) + 0.6,
 			side < 0 ? LEFT : beside ? SLIM : RIGHT,
 		];
-		let top = Math.max(ceilings[area.district] + 2.2, 10 + 3 * random());
-		for (let from = first; last - from > 5;) {
-			const left = last - from;
-			const wide = left < 24 ? left : 12 + 7 * random();
-			const outermost = from + wide > last - 0.1;
-			if (outermost && last > SLIM) top *= 0.62;
+		for (const [n, { to, high, bears }] of BANDS.entries()) {
+			const from = Math.max(n ? BANDS[n - 1]!.to : 0, first);
+			const wide = Math.min(to, last) - from;
+			if (wide < 3) continue;
+			const top = n ? high : Math.max(high, ceilings[area.district] + 2.2);
 			const u = side * (from + wide / 2);
 			for (let k = 0; k < 4; k++) {
 				const s = area.from + 12 + k * 24;
-				const own = top - (random() < 0.3 ? 1.5 + 3 * random() : 0);
-				box(
-					s,
-					-8,
-					u,
-					[23.2, own + 8, wide - 0.4],
-					random() < 0.72 ? Skin.windows : Skin.hull,
-					random() < 0.25 ? metal.zinc : metal.bone,
-				);
-				// Its edge towards the glass: a parapet, and pipes along its foot.
+				box(s, -8, u, [23.8, top + 8, wide - 0.4], Skin.hull, metal.bone);
+				// Its edge towards the glass: a parapet that never breaks off.
 				const edge = side * (from + 0.5);
-				box(s, own, edge, [23.2, 1.1, 0.5], Skin.hull, metal.slate);
-				round(
-					s,
-					own + 0.9,
-					edge + side * 1.4,
-					[23.6, 0.9, 0.9],
-					Skin.hull,
-					random() < 0.4 ? metal.foil : metal.zinc,
-					Lies.along,
-				);
-				furnish(random, s, own, side * (from + wide / 2 + 1), 22, wide - 4.5);
+				box(s, top, edge, [24, 1.1, 0.6], Skin.hull, metal.slate);
+				if (bears === "glass")
+					// A gallery under glass, as warm as what lies below it.
+					box(s, top, u, [22.6, 2.2, wide * 0.46], Skin.glazing, line);
+				else if (bears === "fins")
+					box(
+						s,
+						top,
+						u,
+						[22.4, 1.6, wide * 0.7],
+						(area.from / AREA) % 3 ? Skin.fins : Skin.cells,
+						(area.from / AREA) % 3 ? metal.bone : metal.cells,
+					);
+				else if (wide > 12 && random() < 0.42)
+					furnish(random, s, top, side * (from + wide / 2 + 1), 22, wide - 6);
 			}
-			// The frame between two areas, over the decks. (Below lie the wider one's rooms.)
-			box(
-				area.from,
-				over,
-				u,
-				[2.6, Math.max(top + 1.8 - over, 1), wide + 0.4],
-				Skin.hull,
-				metal.zinc,
-			);
-			box(
-				area.from,
-				Math.max(top + 1.8, over + 1),
-				u,
-				[0.7, 0.3, wide - 2],
-				Skin.lamp,
-				scale(line, 0.9),
-			);
-			if (random() < 0.7) {
-				const s = area.from + 20 + 60 * random();
-				const high = 9 + 9 * random();
-				box(s, top, u, [0.7, high, 0.7], Skin.truss, metal.zinc);
-				box(s, top + high, u, [0.6, 0.6, 0.6], Skin.beacon, [0.9, 0.36, 0.28]);
-			}
-			from += wide;
-			top += 3.5 + 4 * random();
 		}
+		// The ring's edge: a girder that runs all the way round, and a lamp along it. Slim beside a view.
+		const edge = side * (last + 1.6);
+		for (let k = 0; k < 4; k++) {
+			const s = area.from + 12 + k * 24;
+			box(s, 4, edge, [24, 26, 4.4], Skin.hull, metal.bone);
+			box(s, 30, edge, [24, 1, 5.6], Skin.hull, metal.slate);
+			box(s, 31, edge, [23.4, 0.4, 0.9], Skin.lamp, scale(line, 0.7));
+		}
+		// Where two areas meet a hoop goes round all of it, every 96 m the same.
+		const near = first - 0.6;
+		const [low, wide] = [over + 0.4, last + 3.6 - near];
+		box(
+			area.from,
+			low,
+			side * (near + wide / 2),
+			[4.6, Math.max(HOOP - low, 1.5), wide],
+			Skin.hull,
+			metal.bone,
+		);
+		box(
+			area.from,
+			Math.max(HOOP, low + 1.5),
+			side * (near + wide / 2),
+			[1, 0.4, wide - 1],
+			Skin.lamp,
+			[0.78, 0.76, 0.7],
+		);
 	}
 
 	for (const area of road.stretches(0, RING)) {

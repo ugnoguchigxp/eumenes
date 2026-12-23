@@ -15,6 +15,7 @@ import {
 import type { Atmosphere } from "../climate/atmosphere";
 import { besideTheWay } from "../megacity/company";
 import { boxVertex, casterFragment } from "../megacity/box-glsl";
+import { feetFragment } from "../megacity/feet-glsl";
 import { drawPropArt } from "../megacity/prop-art";
 import type { PropShapes } from "../megacity/load";
 import { createSceneProps } from "../megacity/props";
@@ -27,14 +28,16 @@ import { createSceneTown, type Layer, type TownLight } from "../megacity/town";
 import type { Finish } from "../post";
 import type { SceneSky } from "../sky/three";
 import type { TreeStock } from "../trees/stock";
-import { bentVertex, boarded, glazed, roomLit } from "./bend";
+import { bentVertex, boarded, footed, glazed, roomLit } from "./bend";
 import { buildRing } from "./block";
 import { ringFloorFragment, ringFloorVertex } from "./floor-glsl";
 import { createBuoy } from "./buoy";
 import { createFishes } from "./fishes-three";
 import { createGrove } from "./grove";
 import { createOutside } from "./outside-three";
-import { lampsAt } from "./hours";
+import { lampsAt, sunInAt } from "./hours";
+import { sunOn } from "./sunlight-glsl";
+import { createSprinkler } from "./sprinkle";
 import { createTurf } from "./turf";
 import {
 	AREA,
@@ -77,12 +80,18 @@ export function createSceneRingtown(
 ) {
 	const ring = { value: new Vector3(0, 0, RADIUS) };
 	const around = { value: new Vector2() };
-	const [room, house] = [{ value: new Color() }, { value: new Color() }];
+	const [room, house, sunIn] = [0, 0, 0].map(() => ({
+		value: new Color(),
+	})) as [{ value: Color }, { value: Color }, { value: Color }];
 	const buoy = createBuoy(renderer, room, road);
-	const grove = createGrove(renderer, heaven, trees, ring);
+	/** How much of the sun comes in where one is: on what grows there, and on oneself. */
+	const [sunny, sunned] = [{ value: 0 }, { value: 0 }];
+	const grove = createGrove(renderer, heaven, trees, ring, sunny);
 	let outside: ReturnType<typeof createOutside> | undefined;
 	let fishes: ReturnType<typeof createFishes> | undefined;
 	let turf: ReturnType<typeof createTurf> | undefined;
+	let sprinkler: ReturnType<typeof createSprinkler> | undefined;
+	let way = road;
 	let here = 0;
 	let whole = true;
 	const town = createSceneTown<District>(renderer, heaven, road, (uniforms) => {
@@ -99,6 +108,7 @@ export function createSceneRingtown(
 			uAround: around,
 			uRoom: room,
 			uHouse: house,
+			uSunIn: sunIn,
 			uBuoy: { value: buoy.texture },
 		};
 		for (const [name, value] of Object.entries(art)) own[name] = { value };
@@ -147,15 +157,24 @@ export function createSceneRingtown(
 		];
 		outside = createOutside(uniforms, box, road);
 		fishes = createFishes(uniforms, road);
-		turf = createTurf(uniforms, heaven, road);
+		turf = createTurf(uniforms, heaven, road, sunny);
 		uniforms.uTurf = turf.green;
+		sprinkler = createSprinkler(uniforms, road);
+		uniforms.uSprinkled = sprinkler.wet;
 		const beside = besideTheWay(createSceneProps(shapes, uniforms), uniforms);
 		bend(beside.objects);
 		return {
 			build: buildRing,
 			layers,
 			floor: material(ringFloorVertex, ringFloorFragment),
-			company: [{ ...beside, casters: [] }, grove, outside, fishes, turf],
+			company: [
+				{ ...beside, casters: [] },
+				grove,
+				outside,
+				fishes,
+				turf,
+				sprinkler,
+			],
 			light: () => lit,
 			dispose() {
 				for (const texture of Object.values(art)) texture.dispose();
@@ -167,7 +186,10 @@ export function createSceneRingtown(
 		...town,
 		/** Kept once all is there that it is drawn from. */
 		loaded: fishes?.loaded,
+		/** 0 to 1: how much of the sun falls on one who walks there, since the last picture. */
+		sunny: () => sunned.value,
 		along(next: RingRoad) {
+			way = next;
 			buoy.along(next);
 			town.along(next);
 		},
@@ -177,19 +199,36 @@ export function createSceneRingtown(
 			around.value.y = ((at % RING) / RING) * 2 * Math.PI;
 			town.keep(at, place, still);
 		},
-		light(light: Atmosphere, clock: number, place: Vector3, forward: Vector3) {
+		light(
+			light: Atmosphere,
+			clock: number,
+			place: Vector3,
+			forward: Vector3,
+			outdoors?: Atmosphere,
+		) {
 			ring.value.x = place.x;
 			around.value.x = (clock * SPIN) % (2 * Math.PI);
 			room.value.setRGB(...lampsAt(light, "room"));
 			house.value.setRGB(...lampsAt(light, "house"));
+			sunIn.value.setRGB(...sunInAt(light));
+			const area = areaOf(way, here);
+			const turned = around.value.x + around.value.y;
+			sunny.value = sunOn(area, [here + 12, 0, 5], turned);
+			sunned.value = sunOn(area, [here, 0, 1.4], turned);
 			outside?.stand(here, clock);
 			if (screened(here)) buoy.look(clock, whole);
 			town.light(light, clock, place, forward);
 			grove.look(place, forward);
 			fishes?.swim(here, clock);
 			turf?.look(here, place, forward);
+			sprinkler?.pour(here, outdoors?.rain ?? 0);
 		},
 	};
+}
+/** The area one is in. */
+function areaOf(road: RingRoad, s: number) {
+	const from = Math.floor(s / AREA) * AREA;
+	return { from, ...road.at(from) };
 }
 /** Whether a screen may be seen from there: they hang in the lifts' halls, and one looks into those from the area before. */
 const screened = (s: number) =>
@@ -210,6 +249,10 @@ function bend(objects: readonly Object3D[]) {
 		const { material } = object as Mesh;
 		if (!(material instanceof ShaderMaterial) || done.has(material)) continue;
 		done.add(material);
+		if (material.fragmentShader === feetFragment) {
+			material.vertexShader = footed.vertex(material.vertexShader);
+			material.fragmentShader = footed.fragment(material.fragmentShader);
+		}
 		material.vertexShader = bentVertex(material.vertexShader);
 		material.fragmentShader = roomLit(material.fragmentShader);
 	}

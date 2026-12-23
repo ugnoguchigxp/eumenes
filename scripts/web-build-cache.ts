@@ -34,6 +34,7 @@ export function webBuildRevision(
 	startedAt?: number,
 ) {
 	try {
+		root = realpathSync(root);
 		const listed = Bun.spawnSync(
 			[
 				"git",

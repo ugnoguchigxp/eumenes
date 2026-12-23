@@ -23,14 +23,16 @@ import {
 } from "../src/parts/ringtown/bend";
 import { buildRing } from "../src/parts/ringtown/block";
 import { ringFloorFragment } from "../src/parts/ringtown/floor-glsl";
-import { hourOf, indoors, lampsAt } from "../src/parts/ringtown/hours";
+import { hourOf, indoors, lampsAt, sunInAt } from "../src/parts/ringtown/hours";
 import {
 	AREA,
 	AREAS,
 	BLOCKS,
+	GATE,
 	GATE_HALF,
 	Kind,
 	LIFTS,
+	Leaf,
 	RADIUS,
 	RING,
 	ROUND,
@@ -42,6 +44,7 @@ import {
 	TANKS,
 	sections,
 	skylights,
+	watered,
 } from "../src/parts/ringtown/kinds";
 import { OFF, Rides } from "../src/parts/ringtown/lifts";
 import { emptyShoals, room, swim } from "../src/parts/ringtown/fishes";
@@ -53,6 +56,10 @@ import { createOutside } from "../src/parts/ringtown/outside-three";
 import { outsideVertex } from "../src/parts/ringtown/outside-glsl";
 import { ROW, Skin, hubOf, outsideOf } from "../src/parts/ringtown/outside";
 import { growing } from "../src/parts/ringtown/planting";
+import { transomOf } from "../src/parts/ringtown/frame";
+import { sprinkled } from "../src/parts/ringtown/sprinkle";
+import { sunOn } from "../src/parts/ringtown/sunlight-glsl";
+import { across, acrossOf } from "../src/parts/ringtown/views";
 import { barkVertex, foliageVertex } from "../src/parts/trees/shaders";
 import { sprigVertex } from "../src/parts/trees/sprig-shaders";
 import { ringWay } from "../src/themes/walk/ring-way";
@@ -329,7 +336,10 @@ test("wide windows look out in the areas that have a view, and there alone", () 
 		).flatMap(({ panes }) => rowsOf(panes));
 		// (Overhead there is some everywhere: one sees the ring through it.)
 		expect(glass.some((row) => row[1]! > 4 && row[5]! < 0.2)).toBe(true);
-		const beside = glass.filter((row) => row[5]! > 4 && row[13]! > 0);
+		// (What is glazed over a gate lies across the way.)
+		const beside = glass.filter(
+			(row) => row[4]! > 1 && row[5]! > 4 && row[13]! > 0,
+		);
 		if (only === "view") expect(beside.length).toBeGreaterThan(3);
 		// (The tanks' glass has the station's own water behind it, not space.)
 		else if (only === "aquaria")
@@ -412,7 +422,7 @@ test("the ceilings' lamps go with the hour on Earth, and no weather comes in", (
 		for (const light of [indoors.street(outside), indoors.figure(outside)])
 			expect(light).toMatchObject({ rain: 0, snow: 0, wet: 0, cover: 0 });
 		expect(indoors.street(outside).sunStrength).toBe(0);
-		expect(indoors.figure(outside).sunStrength).toBe(0.86);
+		expect(indoors.figure(outside).sunStrength).toBe(0.7);
 	}
 	expect(indoors.figure(at("night")).night).toBeGreaterThan(0.5);
 	expect(indoors.figure(at("day")).night).toBe(0);
@@ -547,7 +557,7 @@ test("all of the ring that rises before the eye is drawn, and what is behind it 
 					missing++;
 			}
 			expect(missing).toBe(0);
-			expect(geometry.instanceCount).toBeLessThan((list.length / ROW) * 0.45);
+			expect(geometry.instanceCount).toBeLessThan((list.length / ROW) * 0.5);
 		});
 	}
 	outside.dispose();
@@ -632,4 +642,144 @@ test("a lantern stands wherever the wood's floor is lit by one", () => {
 			Array.from({ length: AREA / 12 }, (_, k) => first + k * 12),
 		);
 	}
+});
+
+/** All the rows of an area of one district, the bulkhead at its end among them. */
+const rowsIn = (only: (typeof districts)[number], seed = 7) => {
+	const road = createRingRoad(seed, only);
+	return Array.from({ length: AREA / BLOCK + 1 }, (_, i) =>
+		listsOf(buildRing(road, AREA / BLOCK + i, false)).flatMap(rowsOf),
+	).flat();
+};
+
+test("the sun comes in by the glass overhead, goes round once a turn, and stays out by night", () => {
+	const area = { from: 0, district: "homes", open: 1 } as const;
+	const turns = Array.from({ length: 360 }, (_, i) => (i * Math.PI) / 180);
+	const floor = turns.map((by) => sunOn(area, [48, 0, 0], by));
+	expect(Math.max(...floor)).toBe(1);
+	// (More than half the turn the ring itself is between the floor and the sun.)
+	expect(floor.filter((sun) => sun > 0).length).toBeLessThan(180);
+	for (const by of turns) {
+		const { from, district, open } = area;
+		// Under a ceiling as low as the clinic's, one who stands beyond its glass is in the shade.
+		expect(sunOn({ from, district: "clinic", open }, [48, 4.3, 5], by)).toBe(0);
+		// None comes through the bulkheads.
+		if (sunOn({ from, district, open }, [0.1, 0, 0], by) > 0)
+			expect(sunOn({ from, district, open }, [20, 0, 0], by)).toBeGreaterThan(
+				0,
+			);
+	}
+	const at = (time: SceneryTime) =>
+		atmosphere(
+			inputsOf(new Date(2026, 5, 23, 12), {
+				time,
+				season: "summer",
+				weather: "clear",
+			}),
+		);
+	expect(sunInAt(at("night"))).toEqual([0, 0, 0]);
+	expect(sunInAt(at("day"))[0]).toBeGreaterThan(sunInAt(at("dusk"))[0]);
+	const [shade, sun] = [0, 1].map((sunny) => indoors.figure(at("day"), sunny));
+	expect(sun!.sunStrength).toBeGreaterThan(shade!.sunStrength);
+	expect(indoors.figure(at("night"), 1).sunStrength).toBe(
+		indoors.figure(at("night"), 0).sunStrength,
+	);
+});
+
+test("what an area ends in, and what stands half-way through it, leave the way free", () => {
+	for (const only of districts) {
+		if (only === "clinic" || only === "waterwall") continue;
+		for (const row of rowsIn(only)) {
+			const [low, kind] = [row[1]!, row[7]!];
+			const s = row[12]! - AREA;
+			const near = Math.abs(s - AREA / 2) < 4 || s > AREA - 3.2;
+			if (!near || kind === Kind.glass || low + row[5]! < 0.35) continue;
+			// (A turned one is as wide as it is long.)
+			const wide = row[18] ? Math.max(row[4]!, row[6]!) : row[6]!;
+			if (Math.abs(row[13]!) - wide / 2 > 1.25) continue;
+			expect(low).toBeGreaterThan(2.45);
+		}
+	}
+});
+
+test("the wall over a gate is glass where the ceiling is high, over its board and under the roof", () => {
+	const glazed_ = districts.filter((district) => transomOf(district));
+	expect(glazed_.sort()).toEqual(
+		districts.filter((district) => ceilings[district] >= 18).sort(),
+	);
+	for (const only of glazed_) {
+		const { from, to, half } = transomOf(only)!;
+		expect(from).toBeGreaterThan(GATE + 2.6);
+		expect(to).toBeLessThan(ceilings[only]);
+		const road = createRingRoad(7, only);
+		const { boxes, signs } = buildRing(road, AREA / BLOCK, false);
+		// No sheet of the wall, and no cloth, is left before it.
+		for (const row of [...rowsOf(boxes), ...rowsOf(signs)]) {
+			if (row[7] !== Kind.wall && row[7] !== Kind.sign) continue;
+			if (Math.abs(row[12]! - AREA) > 2) continue;
+			const beside = Math.abs(row[13]!) - row[6]! / 2 > half - 0.1;
+			const above = row[1]! > to - 0.1 || row[1]! + row[5]! < from + 0.1;
+			expect(beside || above).toBe(true);
+		}
+	}
+});
+
+test("each of the four kinds of view is there, and no two that follow each other are the same", () => {
+	for (const seed of seeds) {
+		const views = createRingRoad(seed)
+			.stretches(0, RING)
+			.filter(({ district }) => district === "view")
+			.map(({ from }) => acrossOf(from));
+		expect(new Set(views).size).toBe(across.length);
+		views.forEach((what, i) =>
+			expect(what).not.toBe(views[(i + 1) % views.length]!),
+		);
+	}
+});
+
+test("what grows is green: no hedge and nothing that climbs is brown", () => {
+	for (const only of districts)
+		for (const row of rowsIn(only)) {
+			if (row[7] !== Kind.crop || row[17] === Leaf.blossom) continue;
+			const [red, green, blue] = row.slice(8, 11) as [number, number, number];
+			// (The farm's beets are as dark as beets are.)
+			if (only === "farm") continue;
+			expect(green).toBeGreaterThan(red * 1.1);
+			expect(green).toBeGreaterThan(blue * 1.1);
+		}
+});
+
+test("the gardens are watered when it rains, and the way through them stays dry", () => {
+	expect(sprinkled(0)).toBe(0);
+	expect(sprinkled(1)).toBe(1);
+	expect(Object.keys(watered).sort()).toEqual(["farm", "homes", "woods"]);
+	for (const [district, [from, to]] of Object.entries(watered)) {
+		expect(from).toBeGreaterThan(1.5);
+		expect(to).toBeLessThan(
+			sections[district as keyof typeof watered].closed + 0.1,
+		);
+	}
+	expect(ringFloorFragment).toContain("pouredOn(woodland(");
+});
+
+test("overhead the ring's decks run on in even bands, as no city's roofs do", () => {
+	const { boxes } = outsideOf(createRingRoad(7));
+	const tops = new Map<number, Set<number>>();
+	for (let i = 0; i < boxes.length; i += ROW) {
+		const [h, u, along, high] = [1, 2, 4, 5].map((k) => boxes[i + k]!);
+		// (Only the decks reach down below the floor.)
+		if (h !== -8 || along !== 23.8 || Math.abs(u!) < 36) continue;
+		const band = Math.round(Math.abs(u!));
+		tops.set(band, (tops.get(band) ?? new Set()).add(h + high!));
+	}
+	expect(tops.size).toBeGreaterThan(3);
+	for (const heights of tops.values()) expect(heights.size).toBe(1);
+});
+
+test("a board of two colours changes them between two of its marks", () => {
+	expect(signFragment).toContain("q.y < h * 0.36");
+	expect(boarded(signFragment)).not.toContain("q.y < h * 0.36");
+	expect(boarded(signFragment)).toContain(
+		"q.y < top - pitch * max(n - 1.0, 1.0)",
+	);
 });

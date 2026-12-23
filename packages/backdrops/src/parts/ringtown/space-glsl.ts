@@ -1,32 +1,35 @@
+import { SPIN } from "./kinds";
+import { sunGlsl } from "./sunlight-glsl";
+
 /**
  * What lies beyond all that is built, in the ring's own turning frame: the stars and the planet go
  * round once in a turn. Of a view, `d` is x the way on, y up to the axis, z to the right.
  */
 export const skyGlsl = /* glsl */ `
-/** How far the ring has turned, and how far round it the eye is, in radians. */
-uniform vec2 uAround;
+${sunGlsl}
 float starField(vec3 d) {
 	vec3 a = abs(d);
 	vec2 p = a.x > a.y && a.x > a.z ? d.yz / a.x : a.y > a.z ? d.xz / a.y : d.xy / a.z;
 	float face = a.x > a.y && a.x > a.z ? 1.0 + step(0.0, d.x) : a.y > a.z ? 3.0 + step(0.0, d.y) : 5.0 + step(0.0, d.z);
+	// (As the ring turns a star goes some four picture elements on from one picture to the next: it is drawn most of that way long, as a film's shutter leaves it, or it would hop.)
+	vec3 b = d + vec3(-d.y, d.x, 0.0) * ${(SPIN / 38).toFixed(5)};
+	vec2 on = a.x > a.y && a.x > a.z ? b.yz / abs(b.x) : a.y > a.z ? b.xz / abs(b.y) : b.xy / abs(b.z);
 	float sum = 0.0;
 	for (int k = 0; k < 2; k++) {
-		vec2 q = p * (k == 0 ? 46.0 : 110.0);
+		float many = k == 0 ? 46.0 : 84.0;
+		vec2 q = p * many;
+		vec2 run = (on - p) * many;
 		vec2 id = floor(q);
 		vec3 key = vec3(id, face + float(k) * 9.0);
-		vec2 at = vec2(hash(key), hash(key + 31.7)) * 0.7 + 0.15;
+		vec2 at = vec2(hash(key), hash(key + 31.7)) * 0.5 + 0.25;
 		// (Where two of the cube's faces meet a step says nothing.)
 		float size = min(length(fwidth(q)) * 0.7, 0.3) + 0.012;
-		float bright = pow(hash(key + 7.3), k == 0 ? 7.0 : 5.0);
-		sum += bright * min(1.0, 0.03 / size) * smoothstep(size, 0.0, length(fract(q) - at)) * (k == 0 ? 5.2 : 2.6);
+		float bright = pow(hash(key + 7.3), k == 0 ? 7.0 : 5.5);
+		vec2 off = fract(q) - at;
+		off -= run * clamp(dot(off, run) / max(dot(run, run), 1e-8), -0.5, 0.5);
+		sum += bright * min(1.0, 0.03 / size) * smoothstep(size, 0.0, length(off)) * (k == 0 ? 3.6 : 1.7);
 	}
 	return sum;
-}
-/** The way to the sun once this view has turned so far against the stars. */
-vec3 sunAt(float turn) {
-	vec2 cs = vec2(cos(turn), sin(turn));
-	vec3 sun = normalize(vec3(0.35, 0.75, -0.3));
-	return vec3(sun.x * cs.x + sun.y * cs.y, -sun.x * cs.y + sun.y * cs.x, sun.z);
 }
 /** The moon's near side, q from its middle to its rim at 1 along the ways a and b: seas, and craters of three sizes with their rays. */
 vec3 moonFace(vec2 q, vec3 a, vec3 b, vec3 n, vec3 sun) {

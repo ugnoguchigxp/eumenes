@@ -69,7 +69,8 @@ export function createBuilds(
 			) {
 				const latest = cached.folders[0]!;
 				try {
-					if (!(await hasPage(latest))) throw new Error("index.html is missing or empty.");
+					if (!(await hasPage(latest)))
+						throw new Error("index.html is missing or empty.");
 					await checkBuild(latest);
 					checkCurrent();
 					return {

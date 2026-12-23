@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 import { createShell, type ShellService } from "../../domains/shell";
+import type { ExecutionSource } from "../../domains/tool-runtime";
+import { sha256Hex } from "../../infrastructure/digest";
 import { waitFor } from "../../infrastructure/wait-for";
+import {
+	ask,
+	assignmentAgenda,
+	ended,
+	executions,
+	notes,
+	reported,
+	until,
+} from "../media/assignment.fixture";
 import { harness } from "../toolchain/toolchain.fixture";
 import { fakePty } from "../../domains/shell/test/shell.fixture";
 import { createShellAdapter, shellAttemptId } from "./shell-adapter";
@@ -118,6 +129,43 @@ test("registered execution lifecycle reads terminal results and cancels saved wo
 				adapter.execution!.currentInTransaction(db, op, child),
 			).state,
 		).toBe("failed");
+		// Only words of the user's wait for the screen; a development supervision's grant was approved as a whole.
+		const owner = { rootRunId: "run", taskId: "task", cancelEpoch: 1 };
+		const waits = (requestId: string, source: ExecutionSource) =>
+			h.store.write((db) => {
+				adapter.invokeInTransaction(db, {
+					operationName: "shell.run",
+					input: { command: "pwd", task: "承認の要否" },
+					requestId,
+					issuedAt: new Date().toISOString(),
+					origin: {
+						kind: "task",
+						owner,
+						runId: "run",
+						conversationId: "main",
+						messageId: source.messageId,
+						execution: { ...child, source },
+					},
+				});
+				const run = shell.runInTransaction(db, shellAttemptId(requestId))!;
+				shell.cancelInTransaction(db, run.id);
+				return run.state === "awaiting_approval";
+			});
+		expect(await waits("asked", child.source)).toBe(true);
+		expect(
+			await waits("granted", {
+				...child.source,
+				origin: "supervised",
+				messageId: null,
+				delegation: {
+					grantRef: "grant",
+					parentWorkId: "work",
+					taskId: "task",
+					parentGeneration: 1,
+					taskGeneration: 1,
+				},
+			}),
+		).toBe(false);
 		await h.store.write((db) => {
 			adapter.invokeInTransaction(db, {
 				operationName: "shell.run",
@@ -178,3 +226,89 @@ test("registered execution lifecycle reads terminal results and cancels saved wo
 		await h.close();
 	}
 }, 15_000);
+
+/** The agent has taken "git status を見て" on, and the model has written the command for it. */
+async function assignedCommand() {
+	const pty = fakePty();
+	let shell!: ShellService;
+	const a = await assignmentAgenda({
+		harness: {
+			shell: (store) =>
+				(shell = createShell({
+					store,
+					shell: "/bin/sh",
+					spawn: pty.spawn,
+					sweepMs: 5,
+				})),
+			command: () =>
+				JSON.stringify({
+					action: "invoke",
+					tool: "cli.run",
+					arguments: { command: "git status --short", task: "作業状態の確認" },
+				}),
+		},
+	});
+	const runs = () => a.h.store.read((db) => shell.recentInTransaction(db));
+	await a.start();
+	await ask(a, "cli.run", "git status を見て");
+	await until(a, () => runs().length === 1);
+	const decide = (decision: "execute" | "cancel") =>
+		shell.decide(runs()[0]!.id, {
+			decision,
+			digest: sha256Hex("git status --short"),
+		});
+	return { a, pty, runs, decide };
+}
+
+test("a command the agent was asked for waits for the person, then runs and is reported once", async () => {
+	const { a, pty, runs, decide } = await assignedCommand();
+	try {
+		const run = runs()[0]!;
+		expect(run).toMatchObject({
+			state: "awaiting_approval",
+			command: "git status --short",
+		});
+		// The conversation is told what waits on the screen; time alone starts nothing.
+		const notices = () =>
+			a.h.store.read((db) =>
+				db
+					.query("SELECT request_id FROM dialogue_runs WHERE request_id LIKE ?")
+					.all(`shell-run:${run.id}:%`),
+			);
+		await waitFor(() => notices().length === 1);
+		expect(notices()).toEqual([
+			{ request_id: `shell-run:${run.id}:awaiting_approval` },
+		]);
+		for (let i = 0; i < 5; i++) await a.advance(1000);
+		expect(pty.spawned).toHaveLength(0);
+		expect(ended(a)).toBe(false);
+
+		await decide("execute");
+		await waitFor(() => pty.spawned.length === 1);
+		expect(pty.spawned[0]!.command.at(-1)).toBe("git status --short");
+		pty.spawned[0]!.data(" M README.md\n");
+		pty.spawned[0]!.exit(0);
+		await reported(a);
+		expect(executions(a)[0]!.status).toBe("completed");
+		expect(notes(a)).toHaveLength(1);
+		expect(notices()).toHaveLength(1);
+	} finally {
+		await a.close();
+	}
+}, 30_000);
+
+test("a command the person turns down never runs, and its assignment ends", async () => {
+	const { a, pty, runs, decide } = await assignedCommand();
+	try {
+		await decide("cancel");
+		await until(a, () => ended(a));
+		expect(runs()[0]).toMatchObject({
+			state: "cancelled",
+			reason: "cancelled_by_person",
+		});
+		expect(executions(a)[0]!.status).not.toBe("completed");
+		expect(pty.spawned).toHaveLength(0);
+	} finally {
+		await a.close();
+	}
+}, 30_000);

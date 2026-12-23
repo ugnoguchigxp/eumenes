@@ -10,12 +10,15 @@ import {
 	GATE_HALF,
 	HOUSE,
 	Kind,
+	Leaf,
+	PIPES,
 	accents,
 	ceilings,
 	districts,
 	sections,
 	type Area,
 	type District,
+	watered,
 } from "./kinds";
 import type { Planted, RingBlock, Sort } from "./planting";
 
@@ -103,6 +106,58 @@ export const picking = (draft: Draft, ...keys: number[]) =>
 const gateHigh = (a: District, b: District) =>
 	Math.min(GATE, ceilings[a] - 0.1, ceilings[b] - 0.1);
 
+/** Where the ceiling is high enough the wall over the gate is glass: over the heads of all who are in the way one sees the next area rise, and the ring beyond it. */
+const transoms: Partial<Record<District, number>> = {
+	homes: 8.2,
+	engine: 7.6,
+	water: 4.2,
+	works: 8.2,
+	woods: 8.2,
+};
+export function transomOf(own: District) {
+	const half = transoms[own];
+	return half === undefined
+		? undefined
+		: { half, from: GATE + 3.4, to: ceilings[own] - 1 };
+}
+type Transom = NonNullable<ReturnType<typeof transomOf>>;
+function transom(d: Draft, s: number, { half, from, to }: Transom) {
+	const [parts, tiers] = [
+		Math.round(half / 2.05),
+		Math.max(1, Math.round((to - from) / 4.4)),
+	];
+	const [wide, tall] = [(half * 2) / parts, (to - from) / tiers];
+	for (let i = 0; i < parts; i++)
+		for (let k = 0; k < tiers; k++)
+			d.box(
+				s,
+				-half + (i + 0.5) * wide,
+				from + k * tall,
+				[0.08, tall, wide],
+				Kind.glass,
+				tones.dark,
+				{ flag: 1 },
+			);
+	for (let i = 0; i <= parts; i++)
+		d.box(
+			s,
+			-half + i * wide,
+			from,
+			[i % 2 && i < parts ? 0.7 : 1.5, to - from, i % 2 ? 0.16 : 0.26],
+			Kind.metal,
+			tones.pale,
+		);
+	for (let k = 0; k <= tiers; k++)
+		d.box(
+			s,
+			0,
+			from + k * tall - 0.12,
+			[1.5, 0.24, half * 2],
+			Kind.metal,
+			tones.pale,
+		);
+}
+
 /**
  * The bulkhead between two areas: it closes all but a gate with slanted corners, whose edge shines in
  * the colour of what lies beyond. Its two leaves stand open to its sides.
@@ -117,20 +172,28 @@ export function bulkhead(
 	const half = GATE_HALF;
 	// (Over it one looks along the ring's outside: it ends right above the higher ceiling.)
 	const top = Math.max(ceilings[before], ceilings[next]) + 1.4;
+	const light = transomOf(before);
+	if (light) transom(d, s, light);
 	for (const side of sides) {
 		// (As far as the rooms on either side of it; what lies beyond is ./outside.ts.)
 		const across = Math.max(
 			...[s - 1, s + 1].map((at) => roomsTo(d.road.at(at + RING), side) + 1),
 		);
-		d.box(
-			s,
-			(side * across) / 2,
-			high,
-			[1.4, top - high, across],
-			Kind.wall,
-			tones.hull,
-			bare,
-		);
+		const over = (from: number, to: number, low: number, up: number) =>
+			d.box(
+				s,
+				(side * (from + to)) / 2,
+				low,
+				[1.4, up - low, to - from],
+				Kind.wall,
+				tones.hull,
+				bare,
+			);
+		if (light) {
+			over(light.half, across, high, top);
+			over(0, light.half, high, light.from);
+			over(0, light.half, light.to, top);
+		} else over(0, across, high, top);
 		d.box(
 			s,
 			(side * (half + across)) / 2,
@@ -236,8 +299,10 @@ export function bulkhead(
 			Kind.metal,
 			tones.pale,
 		);
+		const clear = light ? light.half + 0.4 : 0;
 		for (let u = 3; u < across / 2; u += 4.5)
 			for (const side of sides) {
+				if (u < clear) continue;
 				d.box(
 					s + x * 0.85,
 					side * u,
@@ -246,7 +311,7 @@ export function bulkhead(
 					Kind.metal,
 					tones.pale,
 				);
-				if (top - high > 9 && u < 10)
+				if (top - high > 9 && u < 10 && x > 0 && !light)
 					d.box(
 						s + x * 1.1,
 						side * (u + 2.25),
@@ -366,6 +431,35 @@ export function wall(
 	);
 	d.box(s, u - side * 0.1, 0.95, [long, 0.06, 0.05], Kind.metal, tones.white);
 }
+/** The pipes under a garden's ceiling that it is watered from, with a head every three metres. */
+export function sprinklers(d: Draft, area: Area, from: number, to: number) {
+	const [near, far] = watered[area.district]!;
+	const h = ceilings[area.district] - PIPES;
+	const [mid, long] = [(from + to) / 2, to - from];
+	for (const side of sides)
+		for (const share of [0.12, 0.62]) {
+			const u = side * (near + (far - near) * share);
+			d.box(mid, u, h, [long, 0.12, 0.12], Kind.pipe, tones.blue);
+			each(area, from, to, 3, (at) => {
+				d.round(
+					at + 1.5,
+					u,
+					h - 0.16,
+					[0.08, 0.2, 0.08],
+					Kind.metal,
+					tones.pale,
+				);
+				d.round(
+					at + 1.5,
+					u,
+					h - 0.2,
+					[0.26, 0.05, 0.26],
+					Kind.metal,
+					tones.grey,
+				);
+			});
+		}
+}
 /** A rail as high as one's waist along `u`, posts and two bars; a thin light at its foot. */
 export function railing(
 	d: Draft,
@@ -394,7 +488,7 @@ export function railing(
 /** A tree in its bed. */
 export function tree(d: Draft, s: number, u: number, sort: Sort) {
 	d.box(s, u, 0, [2.2, 0.46, 1.9], Kind.metal, tones.pale);
-	d.box(s, u, 0.4, [2.02, 0.28, 1.72], Kind.crop, scale(inks.leaf, 0.8));
+	heap(d, s, u, 0.4, [2.02, 0.28, 1.72], leafy, 0.8);
 	d.hold(s, u, 2.4, 2.1);
 	d.foot(s, u, [2.2, 1.9, 0.5], tones.grey);
 	d.plant(s, u, 0.6, sort);
@@ -407,29 +501,23 @@ export function bed(
 	long: number,
 	deep: number,
 	high = 0.42,
-	tint: Tint = inks.leaf,
+	green: Green = leafy,
 ) {
 	const random = picking(d, Math.round(s * 10), Math.round(u * 10), 11);
 	d.box(s, u, 0, [long, high, deep], Kind.metal, tones.pale);
-	d.box(
-		s,
-		u,
-		high - 0.05,
-		[long - 0.16, 0.2, deep - 0.16],
-		Kind.crop,
-		scale(tint, 0.75),
-	);
+	heap(d, s, u, high - 0.05, [long - 0.16, 0.2, deep - 0.16], green, 0.75);
 	const count = Math.max(2, Math.round(long / 0.8));
 	for (let i = 0; i < count; i++) {
 		// (Clipped, but not all to one height.)
 		const wide = (long / count) * (1 + random() * 0.35);
-		d.box(
+		heap(
+			d,
 			s - long / 2 + ((i + 0.5) / count) * long * 0.94 + long * 0.03,
 			u + (random() - 0.5) * 0.12,
 			high,
 			[wide, 0.24 + random() * 0.42, deep * (0.62 + random() * 0.24)],
-			Kind.crop,
-			scale(tint, 0.85 + 0.35 * random()),
+			green,
+			0.85 + 0.35 * random(),
 		);
 	}
 	d.hold(s, u, long, deep);
@@ -450,13 +538,30 @@ export function bench(d: Draft, s: number, u: number, long = 2) {
 		);
 	d.foot(s, u, [long, 0.5, 0.45], tones.grey);
 }
-/** What grows in its beds. */
-export const flowers: readonly Tint[] = [
-	inks.leaf,
-	[0.34, 0.42, 0.25],
-	[0.45, 0.36, 0.34],
-	[0.42, 0.42, 0.28],
+/** What grows in its beds, by its colour and which `Leaf` it is; of what blossoms the colour is its blossoms'. */
+export type Green = { readonly tint: Tint; readonly flag: number };
+const leafy: Green = { tint: inks.leaf, flag: Leaf.hedge };
+export const flowers: readonly Green[] = [
+	leafy,
+	{ tint: [0.32, 0.42, 0.23], flag: Leaf.hedge },
+	{ tint: [0.66, 0.5, 0.52], flag: Leaf.blossom },
+	{ tint: [0.68, 0.66, 0.56], flag: Leaf.blossom },
+	{ tint: [0.52, 0.5, 0.64], flag: Leaf.blossom },
 ];
+/** A heap of it, its foot at `h`; `shade`: how light it is besides the others. */
+export function heap(
+	d: Draft,
+	s: number,
+	u: number,
+	h: number,
+	size: readonly [number, number, number],
+	{ tint, flag }: Green,
+	shade = 1,
+) {
+	d.box(s, u, h, size, Kind.crop, scale(tint, shade), { flag });
+}
+/** What climbs up a wall or hangs down from an edge, of the same green all over. */
+export const ivy = (tint: Tint): Green => ({ tint, flag: Leaf.ivy });
 /** One of a list, by a number from 0 to 1. */
 export const pick = <T>(list: readonly T[], roll: number) =>
 	list[Math.floor(roll * list.length)]!;

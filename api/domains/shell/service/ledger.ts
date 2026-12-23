@@ -72,7 +72,10 @@ export function createLedger(options: ShellOptions) {
 				...r,
 				id: r.attemptId,
 				digest,
-				state: r.origin === "conversation" ? "awaiting_approval" : "queued",
+				state:
+					r.needsApproval || r.origin === "conversation"
+						? "awaiting_approval"
+						: "queued",
 				output: "",
 				outputTruncated: false,
 				createdAt: created,

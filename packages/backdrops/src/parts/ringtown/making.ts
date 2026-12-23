@@ -9,13 +9,15 @@ import {
 	picking,
 	railing,
 	sides,
+	sprinklers,
 	tones,
 	wall,
 	type Builder,
 	type Draft,
 } from "./frame";
 import { aside } from "./falling";
-import { Kind, Plant, accents, ceilings, skylights } from "./kinds";
+import { Kind, Plant, SPRAY, accents, ceilings, skylights } from "./kinds";
+import { arm, cabinet, handwheel } from "./machines";
 
 const cases: readonly Tint[] = [
 	[0.36, 0.47, 0.5],
@@ -24,77 +26,6 @@ const cases: readonly Tint[] = [
 	[0.42, 0.5, 0.38],
 	[0.52, 0.34, 0.28],
 ];
-/** A cabinet of gauges as wide as `wide`, its face to the way. */
-function cabinet(
-	d: Draft,
-	s: number,
-	u: number,
-	wide: number,
-	high: number,
-	tint: Tint,
-	lamp: Tint,
-) {
-	const side = Math.sign(u);
-	d.box(s, u, 0, [wide, high, 1.1], Kind.metal, tint);
-	d.box(
-		s,
-		u - side * 0.58,
-		high * 0.46,
-		[wide * 0.72, high * 0.32, 0.06],
-		Kind.sign,
-		lamp,
-		{ sign: Sign.head },
-	);
-	for (let i = 0; i < 4; i++)
-		d.box(
-			s - wide * 0.3 + i * wide * 0.2,
-			u - side * 0.58,
-			high * 0.36,
-			[0.09, 0.05, 0.05],
-			Kind.lamp,
-			i % 2 ? lamp : tones.cool,
-		);
-	d.box(
-		s,
-		u - side * 0.02,
-		0,
-		[wide + 0.06, 0.14, 1.16],
-		Kind.metal,
-		tones.dark,
-	);
-}
-/** An arm on its foot, folded some way: it has stopped where it was. */
-function arm(d: Draft, s: number, u: number, towards: Side, roll: number) {
-	const tint: Tint = [0.7, 0.5, 0.24];
-	const lean = 0.5 + roll * 0.5;
-	d.round(s, u, 0, [1.05, 0.5, 1.05], Kind.metal, tones.dark);
-	d.round(s, u, 0.5, [0.8, 0.7, 0.8], Kind.metal, tint);
-	const reach = 1.5;
-	d.box(s + 0.35 * towards, u, 1, [0.34, 1.9, 0.4], Kind.metal, tint);
-	d.round(
-		s + 0.35 * towards,
-		u,
-		2.75,
-		[0.5, 0.42, 0.5],
-		Kind.metal,
-		tones.dark,
-	);
-	d.box(
-		s + (0.35 + reach / 2) * towards,
-		u,
-		2.8 - (reach * lean) / 2 + 0.3,
-		[reach, 0.26, 0.28],
-		Kind.metal,
-		tint,
-		{ shear: -lean * towards },
-	);
-	const end = s + (0.35 + reach) * towards;
-	const low = 2.8 - reach * lean + 0.02;
-	d.box(end, u, low - 0.5, [0.16, 0.72, 0.16], Kind.metal, tones.pale);
-	d.box(end, u, low - 0.6, [0.36, 0.1, 0.3], Kind.metal, tones.dark);
-	d.box(end, u, low - 0.1, [0.2, 0.05, 0.2], Kind.lamp, tones.cool);
-}
-
 /** The factory: a line of work on either side, arms over it, cases in stacks, a crane overhead, and the furnace that takes back what is worn out. */
 export const works: Builder = (d, area, from, to) => {
 	const high = ceilings.works;
@@ -186,6 +117,27 @@ export const works: Builder = (d, area, from, to) => {
 			if (what === 1) {
 				// The furnace: its mouth glows.
 				d.box(s, side * 11, 0, [6.4, 4.4, 3.2], Kind.metal, tones.grey);
+				for (const x of [-3, -2.1, 2.1, 3])
+					d.box(
+						s + x,
+						side * 9.34,
+						0,
+						[0.2, 4.4, 0.24],
+						Kind.metal,
+						scale(tones.grey, 1.25),
+					);
+				for (const h of [0.3, 3.3, 4.3])
+					d.box(
+						s,
+						side * 9.36,
+						h,
+						[6.5, 0.16, 0.2],
+						Kind.metal,
+						scale(tones.grey, 0.7),
+					);
+				d.box(s, side * 9.1, 2.72, [4, 0.5, 0.7], Kind.metal, tones.hull);
+				for (const x of [-2.5, 2.5])
+					handwheel(d, s + x, side * 9, 1.4, 0.5, 0.5, tones.orange);
 				d.box(
 					s,
 					side * 9.36,
@@ -335,6 +287,19 @@ export const engine: Builder = (d, area, from, to) => {
 					[0.4, 0.64, 0.8],
 				);
 		}
+		for (let k = 0; k < 10; k++) {
+			const a = ((k + 0.5) * Math.PI) / 5;
+			d.round(
+				s + Math.cos(a) * 3.4,
+				u + Math.sin(a) * 3.4,
+				0,
+				[0.2, 7.9, 0.2],
+				Kind.pipe,
+				tones.pale,
+			);
+		}
+		for (const x of [-1.5, 1.5])
+			d.box(s + x, side * 11.8, 5.4, [0.6, 0.6, 3], Kind.pipe, tones.orange);
 		d.round(s, u, 7.8, [2.2, 11, 2.2], Kind.pipe, tones.hull);
 		d.round(s, u, 7.4, [3.4, 0.5, 3.4], Kind.metal, tones.dark);
 		d.glow(side, s - 3, s + 3, 1, 7, tones.cool, 0.8);
@@ -398,6 +363,7 @@ export const farm: Builder = (d, area, from, to) => {
 	const [mid, long] = [(from + to) / 2, to - from];
 	const grow: Tint = [0.88, 0.7, 0.82];
 	ceiling(d, from, to, high, 14, skylights.farm, tones.day);
+	sprinklers(d, area, from, to);
 	for (const side of sides) {
 		wall(d, area, from, to, side * 12, high, { rail: false });
 		d.box(mid, side * 2.5, high - 2, [long, 0.3, 0.3], Kind.pipe, tones.pale);
@@ -445,7 +411,12 @@ export const farm: Builder = (d, area, from, to) => {
 						Kind.crop,
 						scale(crop.leaf, 0.7),
 					);
-					for (const off of row ? [-0.5] : [-0.56, -0.2])
+					// (Behind two rows, and high over one's head, one sees no more of it than that.)
+					for (const off of row > 1 || (row && k > 3)
+						? []
+						: row || k > 3
+							? [-0.5]
+							: [-0.56, -0.2])
 						d.box(
 							s,
 							side * (u + off),
@@ -611,25 +582,10 @@ function tankAt(d: Draft, s: number, u: number, side: Side) {
 				front(m),
 				h - 0.12,
 				[0.86, 0.86, 0.13],
-				Kind.vessel,
+				Kind.pipe,
 				tones.hull,
 			);
-		d.round(
-			pipe,
-			front(1.2),
-			h + 0.6,
-			[0.12, 0.6, 0.12],
-			Kind.metal,
-			tones.dark,
-		);
-		d.round(
-			pipe,
-			front(1.2),
-			h + 1.16,
-			[0.9, 0.09, 0.9],
-			Kind.metal,
-			tones.orange,
-		);
+		handwheel(d, pipe, front(1.2), h + 1.2, 0.9, 0.7, tones.orange);
 		d.round(pipe, front(3.4), 0, [0.62, h + 0.6, 0.62], Kind.pipe, tint);
 	}
 }
@@ -711,27 +667,32 @@ export const water: Builder = (d, area, from, to) => {
 		// It falls from the spout, ever further behind the turn.
 		const top = 15;
 		// (In steps so low that each lies within the thickness of the last.)
-		const [spout, wide, step] = [at + 4, 3, 0.25];
-		for (let h = 0.4; h < top; h += step) {
-			const [low, up] = [aside(top, h), aside(top, Math.min(top, h + step))];
+		const [spout, step] = [at + 4, 0.25];
+		for (const [n, wide] of [3, 2.5, 2.8].entries())
+			for (let h = 0.4; h < top; h += step) {
+				const [low, up] = [aside(top, h), aside(top, Math.min(top, h + step))];
+				d.box(
+					spout - (low + up) / 2 + (n - 1) * 0.3,
+					open * 11,
+					h,
+					[0.1, step + 0.02, wide],
+					Kind.fall,
+					tones.cool,
+					{ seed: 31 * (n + 1) },
+				);
+			}
+		const foot = spout - aside(top, 0.4);
+		for (const [n, x] of [-0.7, 0, 0.7].entries())
 			d.box(
-				spout - (low + up) / 2,
+				foot + x,
 				open * 11,
-				h,
-				[0.1, step + 0.02, wide],
+				0.44,
+				[0.04, 1.5 - 0.4 * Math.abs(x), 4.6],
 				Kind.fall,
 				tones.cool,
-				{ shear: 0 },
+				{ flag: SPRAY, seed: 7 * (n + 1) },
 			);
-		}
-		d.box(
-			spout,
-			open * 11,
-			top,
-			[1.4, 0.9, wide + 0.5],
-			Kind.metal,
-			tones.white,
-		);
+		d.box(spout, open * 11, top, [1.7, 0.9, 3.5], Kind.metal, tones.white);
 		d.box(spout, open * 19, top + 0.1, [0.8, 0.8, 16], Kind.pipe, tones.pale);
 		d.vent(spout - aside(top, 0), open * 11, 0.5, 2.2);
 		d.glow(open, spout - 2, spout + 2, 1, 12, tones.cool, 0.25);

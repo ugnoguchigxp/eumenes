@@ -31,6 +31,8 @@ export function createGrove(
 	heaven: SceneSky,
 	stock: TreeStock,
 	uRing: IUniform<Vector3>,
+	/** 0 to 1: how much of the sun comes in there. */
+	sunny: { readonly value: number },
 ): Company<District> & { look(place: Vector3, forward: Vector3): void } {
 	const climate = createClimateUniforms();
 	// (Kept apart from the town's: its own light is another.)
@@ -74,7 +76,7 @@ export function createGrove(
 			kit.plant(listed, eye[0] - base[0], eye[1] - base[1], { about: LISTED });
 		},
 		light(light: Atmosphere, clock: number) {
-			climate.set(indoors.grove(light), clock);
+			climate.set(indoors.grove(light, sunny.value), clock);
 			const season = growing(light.season);
 			if (season === grown) return;
 			grown = season;

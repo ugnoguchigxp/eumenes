@@ -5,7 +5,7 @@
 | いま使っているファイル（`web/public/avatars/`） | 作り直し方 | 確かめたこと（2026-12-23） |
 | --- | --- | --- |
 | `maid.glb` | `sh maid/build.sh` のあと `sh cockpit/build.sh maid` | 原図の採寸から全段を通して（約4分）、今のファイルと1バイトも違わない |
-| `maid-knit.glb`・`maid-duffle.glb`（私服。`maid.glb` に重ねる服だけ） | `sh maid/outfits/build.sh knit`・`sh maid/outfits/build.sh duffle` | 同じ（1着で約6分。ほかの作業で混んでいる時の実測。裁った時の40.6万点と36.5万点を、15.9万点と10.4万点へ間引く） |
+| `maid-knit.glb`・`maid-duffle.glb`（私服。`maid.glb` に重ねる服だけ） | `sh maid/outfits/build.sh knit`・`sh maid/outfits/build.sh duffle` | 同じ（1着で約6分。ほかの作業で混んでいる時の実測。裁った時の40.6万点と36.5万点を、17.0万点と12.1万点へ間引く） |
 | `batler.glb` | `sh batler/build.sh` | 同じ（約3分） |
 | `cockpit.glb`・`hologram-base.glb` | `sh cockpit/build.sh props` | 同じ（約10秒） |
 

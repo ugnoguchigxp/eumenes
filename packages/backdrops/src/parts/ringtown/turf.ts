@@ -21,6 +21,8 @@ export function createTurf(
 	uniforms: Record<string, IUniform>,
 	heaven: SceneSky,
 	first: RingRoad,
+	/** 0 to 1: how much of the sun comes in there. */
+	sunny: { readonly value: number },
 ): Company<District> & {
 	/** What the floor between the clumps is green with (./floor-glsl.ts). */
 	green: IUniform<Vector3>;
@@ -81,7 +83,7 @@ export function createTurf(
 		},
 		light(light: Atmosphere, clock: number) {
 			const inside = {
-				...indoors.grove(light),
+				...indoors.grove(light, sunny.value),
 				season: growing(light.season),
 				snowLine: 9000,
 			};

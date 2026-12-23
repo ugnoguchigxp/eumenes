@@ -2,10 +2,13 @@ import { floorFragmentOf, floorVertex } from "../megacity/floor-glsl";
 import { netGlsl } from "./aqua-glsl";
 import { bentVertex, roomLit, swapped } from "./bend";
 import {
+	AREA,
+	SHAFT,
 	accents,
 	ceilings,
 	districts,
 	skylights,
+	watered,
 	type District,
 } from "./kinds";
 
@@ -36,6 +39,9 @@ const vec3 LAID[${districts.length}] = vec3[](${list((d) => `vec3(${laid[d][2].t
 const vec3 ACCENT[${districts.length}] = vec3[](${list((d) => `vec3(${accents[d].map((c) => c.toFixed(2)).join(", ")})`)});
 /** What the wood is green with at that time of the year (./turf.ts). */
 uniform vec3 uTurf;
+/** How wet the floor is where the gardens are watered (./sprinkle.ts). */
+uniform float uSprinkled;
+const vec2 WATERED[${districts.length}] = vec2[](${list((d) => `vec2(${(watered[d] ?? [90, 91]).map((m) => m.toFixed(1)).join(", ")})`)});
 ${netGlsl}
 float line_(float off, float half_, float fw) {
 	return 1.0 - smoothstep(half_, half_ + 0.008 + fw, abs(off));
@@ -73,9 +79,28 @@ Ground woodland(vec2 p, vec2 fw, float fine) {
 	colour *= 1.0 + vec3(0.95, 0.72, 0.44) * pool * 0.8 / max(uRoom, vec3(0.12));
 	return Ground(colour * 0.74, n, 0.0, 0.6);
 }
+/** Dark and shining where it has been watered, less so towards the way, with a ring wherever a drop has just come down. */
+Ground pouredOn(Ground dry, vec2 p, int k, float fine) {
+	vec4 broad = texture2D(uGrime, p / 5.1 + 0.17);
+	float there = uSprinkled * smoothstep(-1.1, 0.5, abs(p.y) - WATERED[k].x + 1.6 * (broad.r - 0.5));
+	if (there <= 0.0) return dry;
+	vec2 q = p / 0.42;
+	vec2 id = floor(q);
+	float t = uClock * 1.4 + hash(vec3(id, 1.0)) * 7.0;
+	vec3 now = vec3(id, floor(t));
+	vec2 off = fract(q) - 0.5 - 0.4 * (vec2(hash(now), hash(now + 9.0)) - 0.5);
+	float r = length(off);
+	t = fract(t);
+	float ring = smoothstep(0.05, 0.0, abs(r - 0.32 * t)) * (1.0 - t) * fine * there;
+	dry.colour *= mix(1.0, 0.7, there);
+	dry.n = normalize(dry.n + vec3(off.x, 0.0, off.y) / max(r, 0.02) * ring * 0.16);
+	dry.wet = max(dry.wet, there * (0.55 + 0.45 * smoothstep(0.35, 0.65, broad.g)));
+	dry.rough = mix(dry.rough, 0.05, there);
+	return dry;
+}
 Ground pavingAt(vec2 p, vec2 fw, float fine, float inward, float shut, float wall, float sort, bool road, float wet) {
 	int k = districtOf(sort);
-	if (k == ${districts.indexOf("woods")}) return woodland(p, fw, fine);
+	if (k == ${districts.indexOf("woods")}) return pouredOn(woodland(p, fw, fine), p, k, fine);
 	vec4 dirt = texture2D(uGrime, p / 3.3);
 	vec4 broad = texture2D(uGrime, p / 17.0 + 0.31);
 	vec3 how = LAID[k];
@@ -138,7 +163,7 @@ Ground pavingAt(vec2 p, vec2 fw, float fine, float inward, float shut, float wal
 	// Where it meets the wall it is darker.
 	colour *= 0.72 + 0.28 * smoothstep(0.0, 0.9, wall);
 	vec3 n = normalize(vec3((dirt.g - 0.5) * 0.018 * fine + (tone - 0.5) * 0.006, 1.0, (dirt.r - 0.5) * 0.018 * fine));
-	return Ground(colour * 0.74, n, film * (0.9 + 0.2 * dirt.r) * (1.0 - 0.5 * seam), rough);
+	return pouredOn(Ground(colour * 0.74, n, film * (0.9 + 0.2 * dirt.r) * (1.0 - 0.5 * seam), rough), p, k, fine);
 }
 `;
 export const ringFloorVertex = bentVertex(floorVertex);
@@ -152,6 +177,14 @@ const vec3 LAMPS[${districts.length}] = vec3[](${list((d) => {
 	return `vec3(${ceilings[d].toFixed(2)}, ${off.toFixed(2)}, ${middle.toFixed(2)})`;
 })});
 `;
+/** In the lifts' hall the lamps up the shaft lie in the floor too, as broad as it is and soft, and brighter where the rings hang below its mouth. */
+const mirrorsShaft = /* glsl */ `
+	if (districtOf(section.w) == ${districts.indexOf("lift")}) {
+		vec2 there = vec2(mod(s + dot(ray.xz, way) * t, ${AREA}.0) - ${AREA / 2}.0, u + across * t);
+		float r = length(there);
+		float soft = 1.1 + t * rough * 0.7;
+		light = mix(light, vec3(0.98, 0.87, 0.68) * (0.42 + 0.5 * exp(-pow((r - 3.0) / (0.5 + soft * 0.5), 2.0))), smoothstep(${SHAFT.toFixed(1)} + soft, ${SHAFT.toFixed(1)} - soft, r));
+	}`;
 /** The city's floor mirrors the lamps of the city's own halls: these take their place. */
 const mirrorsOwn = (fragment: string) =>
 	[
@@ -164,9 +197,16 @@ const mirrorsOwn = (fragment: string) =>
 			"float off = station ? min(abs(at + 3.7), abs(at - 2.6)) : abs(abs(at) - 2.6);",
 			"float off = abs(abs(at - over.z) - over.y);",
 		],
+		// (By day the lamps leave the sun something to add.)
+		["roomLight(s, 1.0) * 1.9;", "roomLight(s, 1.0) * 1.55;"],
+		[
+			"if (uSunlight.r > 0.0) light += uSunlight * max(uSunDir.y, 0.0) * overRoofs(s, u, 0.0, way) * (1.0 - hidden) * (1.0 - indoors);",
+			"light += sunThrough(s, u, 0.0, vec3(0.0, 1.0, 0.0)) * 1.25;",
+		],
 		[
 			"return light + vec3(1.5, 1.28, 0.98) * exp(",
-			"return light + uHouse * exp(",
+			`${mirrorsShaft}
+	return light + uHouse * exp(`,
 		],
 	].reduce((text, [part, by]) => swapped(text, part!, by!), fragment);
 export const ringFloorFragment = `${lamps}${mirrorsOwn(roomLit(floorFragmentOf(paving, 5.2)))}`;

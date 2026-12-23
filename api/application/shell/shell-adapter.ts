@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { cliRun } from "../../domains/capabilities/contracts";
 import type { ShellService, ShellRun } from "../../domains/shell";
-import type { DomainAdapter } from "../../domains/tool-runtime";
+import {
+	isStandardExecutionSource,
+	type DomainAdapter,
+} from "../../domains/tool-runtime";
 import { sha256Hex } from "../../infrastructure/digest";
 export const SHELL_ADAPTER_REF = "adapter:shell@1";
 const receiptSchema = z.strictObject({
@@ -83,6 +86,11 @@ export function createShellAdapter(shell: ShellService): DomainAdapter {
 				projectId: "eumenes",
 				origin:
 					request.origin.kind === "conversation" ? "conversation" : "execution",
+				// What the user asked for in words reaches here as an assignment's task. The model wrote the command, so
+				// the person still reads it first; work under a grant (development supervision) was approved as a whole.
+				needsApproval:
+					request.origin.kind === "task" &&
+					isStandardExecutionSource(request.origin.execution.source),
 				...("conversationId" in request.origin
 					? { conversationId: request.origin.conversationId }
 					: {}),

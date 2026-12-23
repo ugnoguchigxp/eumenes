@@ -91,7 +91,7 @@ vec3 sheets(vec3 colour, vec2 m, float px, float seed) {
 	float seeA = 1.0 - smoothstep(0.8, 3.2, px);
 	float seeB = 1.0 - smoothstep(0.2, 0.8, px);
 	float pick = hash(vec3(a, seed));
-	colour *= 1.0 + seeA * (0.3 * (pick - 0.5) - 0.34 * step(0.9, pick)) + seeB * 0.14 * (hash(vec3(b, seed + 3.0)) - 0.5);
+	colour *= 1.0 + seeA * (0.18 * (pick - 0.5) - 0.18 * step(0.94, pick)) + seeB * 0.1 * (hash(vec3(b, seed + 3.0)) - 0.5);
 	vec2 toA = min(fract(m / large), 1.0 - fract(m / large)) * large;
 	vec2 toB = min(fract(m / small), 1.0 - fract(m / small)) * small;
 	float cut = 1.0 - smoothstep(0.05, 0.08 + px, min(toA.x, toA.y));
@@ -124,7 +124,7 @@ void main() {
 	// The sun; the mirrors at the axis, that send its light down on the ring wherever it is; the planet's light, and what the ring throws back.
 	vec3 toAxis = vec3(normalize(uAxis - vWorld.xy + 1e-3), 0.0);
 	vec3 mirrors = normalize(toAxis + vec3(0.0, 0.0, 0.55));
-	vec3 light = vec3(0.46, 0.44, 0.4) * sun + vec3(0.8, 0.8, 0.78) * max(dot(way, mirrors), 0.0) + vec3(0.09, 0.14, 0.19) * max(dot(way, uEarthward), 0.0) + vec3(0.17, 0.178, 0.19) * (1.0 + 0.3 * dot(way, toAxis));
+	vec3 light = vec3(0.92, 0.88, 0.8) * sun + vec3(0.62, 0.62, 0.61) * max(dot(way, mirrors), 0.0) + vec3(0.09, 0.14, 0.19) * max(dot(way, uEarthward), 0.0) + vec3(0.15, 0.156, 0.166) * (1.0 + 0.3 * dot(way, toAxis));
 	float glint = pow(max(dot(reflect(-view, way), uSunward), 0.0), 48.0);
 	vec3 shine = vec3(0.0);
 	if (${is("lamp")}) {
@@ -142,7 +142,7 @@ void main() {
 		float see = 1.0 - smoothstep(0.3, 1.1, px);
 		float bar = mix(0.16, 1.0 - smoothstep(0.09, 0.12 + px, min(to.x, to.y)), see);
 		float below = noise2(m * 0.45 + seed) * 0.6 + noise2(m * 1.3 + seed) * 0.4;
-		vec3 room = mix(vec3(0.42), colour, 0.42) * (0.3 + 0.75 * below) * (0.16 + 0.8 * uRoom);
+		vec3 room = mix(vec3(0.62), colour, 0.42) * (0.85 + 0.75 * below) * (0.2 + 1.05 * uRoom);
 		colour = mix(room, vec3(0.3) * light, bar);
 		shine = vec3(1.0, 0.95, 0.85) * glint * 1.6 + vec3(0.06, 0.08, 0.1) * pow(clamp(1.0 - dot(view, way), 0.0, 1.0), 3.0);
 		gl_FragColor = vec4(colour + shine, 1.0);

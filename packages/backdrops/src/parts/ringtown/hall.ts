@@ -18,8 +18,17 @@ import {
 	type Builder,
 	type Draft,
 } from "./frame";
-import { AREA, Kind, SHAFT, accents, ceilings, skylights } from "./kinds";
+import {
+	AREA,
+	Kind,
+	SHAFT,
+	Shows,
+	accents,
+	ceilings,
+	skylights,
+} from "./kinds";
 import { OFF, liftAt } from "./lifts";
+import { ringed } from "./machines";
 import { avenues } from "./planting";
 
 /** A basin with a jet as high as a house's first floor, which comes down beside its spout. */
@@ -90,6 +99,32 @@ export const lift: Builder = (d, area, from, to) => {
 			Kind.shaft,
 			tones.hull,
 		);
+		// Below its mouth, between the four lifts, two rings of lamps hang from it.
+		for (const [h, apart] of [
+			[high - 1.9, 3.3],
+			[high - 3.1, 2.1],
+		] as const) {
+			ringed(d, [middle, 0, h], apart, 20, [0.24, 0.3], Kind.lamp, tones.warm);
+			ringed(
+				d,
+				[middle, 0, h + 0.24],
+				apart,
+				20,
+				[0.1, 0.42],
+				Kind.metal,
+				tones.grey,
+			);
+			for (const x of sides)
+				for (const u of sides)
+					d.box(
+						middle + x * apart * 0.71,
+						u * apart * 0.71,
+						h + 0.3,
+						[0.04, high - h, 0.04],
+						Kind.metal,
+						tones.dark,
+					);
+		}
 		sides.forEach((x, i) => {
 			sides.forEach((side, j) => {
 				liftAt(d, middle + x * OFF, side * OFF, side, i * 2 + j, high);
@@ -120,7 +155,10 @@ export const lift: Builder = (d, area, from, to) => {
 					[8.4, 4, 0.3],
 					i % 2 ? Kind.sign : Kind.screen,
 					i % 2 ? accents.view : tones.dark,
-					{ sign: Sign.wide },
+					// (Every other screen looks up the shaft one is about to come under.)
+					i % 2
+						? { sign: Sign.wide }
+						: { flag: i % 4 ? Shows.shaft : Shows.station },
 				);
 				d.glow(side, s - 3.5, s + 3.5, 2, 5.6, accents.view, 0.5);
 			} else {

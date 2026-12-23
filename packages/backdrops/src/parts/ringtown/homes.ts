@@ -8,9 +8,12 @@ import {
 	ceiling,
 	each,
 	flowers,
+	heap,
+	ivy,
 	pick,
 	picking,
 	sides,
+	sprinklers,
 	tones,
 	tree,
 	type Builder,
@@ -261,12 +264,12 @@ function windowed({ d, side, s, y, turned, out, r }: Front, lamp: Tint) {
 		const long = 1.3 + r();
 		const x = at + (r() - 0.5) * 1.4;
 		d.box(x, out(0.27), y + 0.54, [long, 0.2, 0.24], Kind.metal, wood);
-		d.box(
+		heap(
+			d,
 			x,
 			out(0.27),
 			y + 0.7,
 			[long - 0.08, 0.34, 0.28],
-			Kind.crop,
 			pick(flowers, r()),
 		);
 	}
@@ -296,31 +299,25 @@ function edge(
 		tones.hull,
 	);
 	const green = pick(flowers, r());
-	d.box(
-		s,
-		line,
-		y + 0.55,
-		[long - 0.2, 0.24 + r() * 0.2, 0.66],
-		Kind.crop,
-		green,
-	);
+	heap(d, s, line, y + 0.55, [long - 0.2, 0.24 + r() * 0.2, 0.66], green);
 	for (let x = 0.5 + r() * 0.6; x < long - 0.4; x += 1.1 + r() * 1.3)
-		d.box(
+		heap(
+			d,
 			from + x,
 			line,
 			y + 0.55,
 			[0.6 + r() * 0.8, 0.35 + r() * 0.55, 0.44 + r() * 0.2],
-			Kind.crop,
-			scale(green, 0.9 + r() * 0.3),
+			green,
+			0.9 + r() * 0.3,
 		);
 	if (long > 3 && r() < 0.55)
-		d.box(
+		heap(
+			d,
 			from + 1.2 + r() * (long - 2.4),
 			side * (u - 0.03),
 			y - 0.7 - r() * 0.4,
 			[1 + r() * 1.4, 1.2 + r() * 0.3, 0.2],
-			Kind.crop,
-			green,
+			ivy(inks.leaf),
 		);
 	const rail = side * (u + 0.08);
 	d.box(s, rail, y + 1.06, [long, 0.045, 0.07], Kind.metal, tones.pale);
@@ -374,16 +371,16 @@ function garden({ d, s, y, out, r }: Front) {
 				d.box(s + x, out(m), y, [0.09, 2.3, 0.09], Kind.metal, wood);
 		for (let x = -1.7; x < 1.8; x += 0.42)
 			d.box(s + x, out(1.15), y + 2.34, [0.07, 0.1, 2.1], Kind.metal, wood);
-		const green = pick(flowers, r());
-		d.box(s, out(1.1), y + 2.4, [3.5, 0.3, 1.8], Kind.crop, green);
-		d.box(s - 1.6, out(2), y + 0.3, [0.5, 2.2, 0.4], Kind.crop, green);
-		d.box(
+		const vine = ivy(r() < 0.5 ? inks.leaf : [0.34, 0.42, 0.22]);
+		heap(d, s, out(1.1), y + 2.4, [3.5, 0.3, 1.8], vine);
+		heap(d, s - 1.6, out(2), y + 0.3, [0.5, 2.2, 0.4], vine);
+		heap(
+			d,
 			s + 1.2 * (r() - 0.5),
 			out(2.05),
 			y + 1.75,
 			[0.9 + r(), 0.75, 0.3],
-			Kind.crop,
-			green,
+			vine,
 		);
 	} else {
 		for (const x of [-1.4, 1.1]) {
@@ -400,6 +397,7 @@ function garden({ d, s, y, out, r }: Front) {
 /** Five storeys of homes on both sides, trees down the middle. */
 export const homes: Builder = (d, area, from, to) => {
 	ceiling(d, from, to, ceilings.homes, 30, skylights.homes, tones.day);
+	sprinklers(d, area, from, to);
 	for (const side of sides)
 		d.box(
 			(from + to) / 2,

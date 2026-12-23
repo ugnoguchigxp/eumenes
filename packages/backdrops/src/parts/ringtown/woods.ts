@@ -4,11 +4,13 @@ import { scale } from "../megacity/writer";
 import {
 	ceiling,
 	each,
-	flowers,
+	heap,
 	house,
+	ivy,
 	pick,
 	picking,
 	sides,
+	sprinklers,
 	tones,
 	wall,
 	type Builder,
@@ -22,10 +24,16 @@ const ferns: readonly Tint[] = [
 	[0.26, 0.38, 0.22],
 	[0.38, 0.44, 0.22],
 ];
+const climbing: readonly Tint[] = [
+	[0.29, 0.39, 0.2],
+	[0.35, 0.42, 0.22],
+	[0.25, 0.36, 0.23],
+];
 export const woods: Builder = (d, area, from, to) => {
 	const high = ceilings.woods;
 	const [mid, long] = [(from + to) / 2, to - from];
 	ceiling(d, from, to, high, 15, skylights.woods, tones.day);
+	sprinklers(d, area, from, to);
 	for (const side of sides) {
 		wall(d, area, from, to, side * 13, high, { rail: false });
 		d.box(
@@ -62,15 +70,16 @@ export const woods: Builder = (d, area, from, to) => {
 					house,
 				);
 			// What climbs up the walls, higher here than there.
-			const green = pick(flowers, r());
+			const green = ivy(pick(climbing, r()));
 			for (const x of [1.4, 4.4])
-				d.box(
+				heap(
+					d,
 					at + x + r(),
 					side * (12.72 - r() * 0.12),
 					-0.1,
-					[2.6 + r() * 1.6, 2.5 + r() * r() * 9, 0.36],
-					Kind.crop,
-					scale(green, 0.8 + r() * 0.3),
+					[2.8 + r() * 1.8, 3 + r() * r() * 10, 0.36],
+					green,
+					0.85 + r() * 0.3,
 				);
 			d.box(at, side * 12.6, 0, [0.5, high, 0.8], Kind.metal, tones.white);
 			// Ferns, more of them the further from the path.

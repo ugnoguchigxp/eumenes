@@ -1,4 +1,4 @@
-/** Where people go: the shopping street, the promenade before the stars and the hospital. (Their homes: ./homes.ts.) */
+/** Where people go: the shopping street and the hospital. (Their homes: ./homes.ts; the walk along the stars: ./views.ts.) */
 import {
 	Shop,
 	Sign,
@@ -11,11 +11,11 @@ import { shopTints } from "../megacity/shops";
 import { hash, scale } from "../megacity/writer";
 import {
 	bare,
-	bed,
 	bench,
 	ceiling,
 	each,
 	flowers,
+	heap,
 	house,
 	pick,
 	picking,
@@ -55,7 +55,7 @@ const marks: Partial<Record<ShopKind, number>> = {
 	[Shop.clinic]: 0,
 };
 /** One shop's front, `wide` along the wall at `u` and `high` up to its board. */
-function shopFront(
+export function shopFront(
 	d: Draft,
 	s: number,
 	u: number,
@@ -143,7 +143,7 @@ export const shops: Builder = (d, area, from, to) => {
 			d.box(at, side * 6.4, 4.65, [0.4, 5, 0.4], Kind.metal, tones.white);
 			if (r() < 0.45) {
 				const green = pick(flowers, r());
-				d.box(s, side * 5.34, 4.4, [3 + r() * 2, 0.7, 0.24], Kind.crop, green);
+				heap(d, s, side * 5.34, 4.4, [3 + r() * 2, 0.7, 0.24], green);
 			}
 			// Boards that stand out over the way.
 			if (r() < 0.55)
@@ -198,107 +198,6 @@ export const shops: Builder = (d, area, from, to) => {
 	each(area, from, to, 24, (at) => {
 		tree(d, at + 12, 3.5, sort);
 	});
-};
-
-/** One side is glass from the floor up, and glass is let into the floor: the stars go by below. Shops on the other. */
-export const view: Builder = (d, area, from, to) => {
-	const { open } = area;
-	const closed = -open as Side;
-	const high = ceilings.view;
-	const [mid, long] = [(from + to) / 2, to - from];
-	ceiling(d, from, to, high, 8, skylights.view, tones.cool);
-	d.box(
-		mid,
-		closed * 7.6,
-		0,
-		[long, high + 0.2, 2.2],
-		Kind.wall,
-		tones.pale,
-		bare,
-	);
-	// The sill, wide enough to sit on, and the ribs between the panes.
-	d.box(mid, open * 6.15, 0, [long, 0.46, 0.9], Kind.metal, tones.pale);
-	d.box(mid, open * 5.72, 0.36, [long, 0.05, 0.06], Kind.lamp, tones.cool);
-	d.box(mid, open * 6.5, high - 0.5, [long, 0.7, 0.6], Kind.metal, tones.grey);
-	each(area, from, to, 6, (at, i) => {
-		const r = picking(d, at, 61);
-		d.box(
-			at + 3,
-			open * 6.5,
-			0.46,
-			[6, high - 0.9, 0.08],
-			Kind.glass,
-			tones.dark,
-		);
-		d.box(at, open * 6.35, 0, [0.34, high, 0.7], Kind.metal, tones.grey);
-		d.box(
-			at,
-			open * 5.96,
-			high - 1.5,
-			[1.7, 0.32, 0.26],
-			Kind.metal,
-			tones.grey,
-			{ yaw: Math.PI / 2, shear: open * 0.75 },
-		);
-		// The windows in the floor, but where the gates stand.
-		if (i > 0 && i < 15) {
-			d.box(at + 3, open * 3, 0, [5, 0.03, 2.5], Kind.glass, tones.dark);
-			for (const u of [1.68, 4.32]) {
-				d.box(at + 3, open * u, 0, [5.3, 0.06, 0.16], Kind.metal, tones.pale);
-				d.box(at + 3, open * u, 0.05, [5, 0.03, 0.05], Kind.lamp, tones.cool);
-			}
-			for (const x of [0.42, 5.58])
-				d.box(at + x, open * 3, 0, [0.16, 0.06, 2.8], Kind.metal, tones.pale);
-		}
-		const kind =
-			i % 4 === 3
-				? undefined
-				: ([Shop.cafe, Shop.eatery, Shop.boutique][
-						hash(d.road.seed, at, 5) % 3
-					] as ShopKind);
-		if (kind !== undefined)
-			shopFront(d, at + 3, closed * 6.4, 5.2, 3.1, kind, r());
-		else {
-			d.box(
-				at + 3,
-				closed * 6.42,
-				0.9,
-				[4.6, 2.3, 0.2],
-				Kind.sign,
-				accents.view,
-				{ sign: Sign.wide },
-			);
-			d.glow(closed, at + 0.7, at + 5.3, 0.9, 3.2, accents.view, 0.4);
-			bench(d, at + 3, closed * 5.6, 2.4);
-		}
-		d.box(
-			at,
-			closed * 6.2,
-			0,
-			[0.44, high - 0.4, 0.6],
-			Kind.metal,
-			tones.white,
-		);
-		d.box(at + 3, closed * 5.95, 4.5, [6, 0.24, 1.2], Kind.metal, tones.pale);
-		d.box(
-			at + 3,
-			closed * 6.45,
-			5,
-			[5.1, 2.9, 0.16],
-			Kind.pane,
-			scale(tones.warm, 0.45 + 0.3 * r()),
-			{ seed: hash(at, 3) % 997 },
-		);
-		if (i % 2) bed(d, at + 3, closed * 4.4, 2.6, 0.8, 0.42, pick(flowers, r()));
-		else if (kind === Shop.cafe || kind === Shop.eatery)
-			for (const x of [1.4, 4.4]) {
-				d.prop("table", at + x, closed * 4.4, 0);
-				for (const y of [-0.62, 0.62])
-					d.prop("stool", at + x + y, closed * 4.4, 0, { loose: true });
-			}
-	});
-	d.box(mid, closed * 5.32, 4.58, [long, 0.08, 0.07], Kind.lamp, tones.warm);
-	railing(d, area, from, to, closed * 5.4, 4.74);
 };
 
 /** Metres from the middle of a ward's door to the outside of its frame. */

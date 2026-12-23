@@ -55,6 +55,14 @@ test("CLI opens from the launcher, reconnects to the same shell and shows conver
 	).toBe(id);
 	await page.getByRole("textbox").first().fill("CLIで端末の動作を確認して");
 	await page.getByRole("button", { name: "送信", exact: true }).click();
+	// The command waits on the screen until the person starts it.
+	const execute = page.getByRole("button", { name: "実行", exact: true });
+	await expect(execute).toBeVisible();
+	await expect(
+		page.getByText("printf 'CLI fixture output\\n'", { exact: true }).first(),
+	).toBeVisible();
+	await expect(page.locator(".terminal-pane")).toHaveCount(1);
+	await execute.click();
 	await expect(page.locator(".terminal-pane")).toHaveCount(2);
 	await expect(
 		page.getByText("終了しました: 終了コード 0", { exact: true }),
