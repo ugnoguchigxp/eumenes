@@ -56,7 +56,7 @@ Bun 1.5.0 内蔵の `bun lint`、`bun fmt`、`bun check` を使います。[bunf
 
 `import("./x").Type` と書いた型の参照は knip が数えないため、`import type` を使います。
 
-型検査は root と DesignSystem の各 tsconfig を使います。`bun run typecheck` はオプションの依存が未導入でも、同梱の型宣言を使って `bun check` を実行します。root と DesignSystem の `typescript` は 7.0.2 に揃えています。
+型検査は root と DesignSystem の各 tsconfig を使います。`bun run typecheck` はオプションの依存が未導入でも、同梱の型宣言を使って `bun check` を実行します。`bun check` は `typescript` パッケージを使いません。root の `typescript` 7.0.2 は、同梱した Curiosity の型を確かめる `scripts/verify-curiosity.ts` だけが使います。
 
 TypeScript 7.0 は従来の JavaScript Compiler API を提供しません。境界・SQL・サイズ検査と試験棚卸しの4本は、公式の `@typescript/typescript6` 互換パッケージを使います。`@types/bun` などの型定義も引き続き必要です。`bunfig.toml` は、公開から7日たっていない版を入れません。
 

@@ -24,23 +24,18 @@ afterAll(() => {
 		Reflect.deleteProperty(globalThis, name);
 });
 // jsdom has no layout: give recharts' container a size (its legend and ticks measure as 0).
-const rect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-dom.window.HTMLElement.prototype.getBoundingClientRect = function (
-	this: HTMLElement,
-) {
-	return this.classList.contains("recharts-responsive-container")
-		? ({
-				width: 480,
-				height: 280,
-				top: 0,
-				left: 0,
-				right: 480,
-				bottom: 280,
-				x: 0,
-				y: 0,
-			} as DOMRect)
-		: rect.call(this);
-};
+for (const [name, value] of Object.entries({
+	clientWidth: 480,
+	clientHeight: 280,
+}))
+	Object.defineProperty(dom.window.HTMLElement.prototype, name, {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.classList.contains("recharts-responsive-container")
+				? value
+				: 0;
+		},
+	});
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");

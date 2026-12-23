@@ -104,3 +104,41 @@
   - `katex@0.16.47, 0.16.22`（low 1件、修正は `>=0.18.2`、`@eumenes/design-system` / `mermaid` 経由）
 - `bun run vendor:check`: **ok（11 tarballs verified）**。
 - `bun run build:web && bun run bundle:check`: **ok（`entry: 54,344 B`、`initial: 305,027 B` gzip）**。
+
+## 8. 同一メジャー内の一括更新と未使用依存の削除（2026-12-23）
+
+`minimumReleaseAge = 604800`（7 日待機）を緩めず、同じメジャーの中で最新の版へ更新した。`bun audit` は **4 件（high 2 / low 2）→ 1 件（low 1）**、lockfile のパッケージは 898 → 883 件。
+
+**更新した直接依存**
+
+| 対象 | 更新 |
+| --- | --- |
+| API | `hono` 4.13.24 → 4.13.27、`google-auth-library` 11.1.0 → 11.4.1、`sharp` 0.35.5 → 0.35.6、`@anthropic-ai/claude-agent-sdk` 0.3.289 → 0.3.348、`@anthropic-ai/sdk` 0.131.0 → 0.137.0 |
+| 画面 | `react`・`react-dom` 19.2.7 → 19.3.1、`@tanstack/react-query` 5.101.0 → 5.108.7、`onnxruntime-web` 1.30.0 → 1.31.1、`@openuidev/react-lang` 0.3.0 → 0.4.1、`lucide-react` 0.556.0 → 0.577.0 |
+| DesignSystem | `platejs` 53.5.2 → 53.5.8、`@platejs/markdown` 53.3.18 → 53.5.10、`recharts` 3.10.1 → 3.11.3、`katex` 0.16.47 → 0.19.1、`tailwindcss` 4.3.3 → 4.3.5、`tailwind-merge` 3.7.0 → 3.7.3、Radix 7 個 |
+| dots-mcp | `@modelcontextprotocol/server` 2.3.1 → 2.5.0、`jose` 6.1.0 → 6.3.1、`standardwebhooks` 1.1.1 → 1.4.2 |
+| 開発用 | `@playwright/test` 1.61.1 → 1.66.0（Chromium 160）、`knip` 6.38.0 → 6.56.2、Testing Library、`@types/*`。DesignSystem の `jsdom`・`@types/node` は root と同じ版に揃えた |
+| 間接 | `es-toolkit` 1.52.0 → 1.53.1、`parse5` 8.0.1 → 8.1.1（どちらも high の解消） |
+
+`@testing-library/jest-dom` は 6.9.1 に固定した。6.10.0 は、誤った公開として公式に非推奨になっている。
+
+**削除した依存**
+
+- `@modelcontextprotocol/client`：試験 1 本だけが使っていた。既存の `@modelcontextprotocol/sdk` のクライアントに替えた。
+- DesignSystem の `@types/katex`（`katex` が型を同梱）と `typescript`（`bun check` は使わない）。
+- `overrides` の `ws`：使うパッケージがなくなった。
+
+**据え置いた依存と、上げるための条件**
+
+| 依存 | 現行 → 最新 | 理由 |
+| --- | --- | --- |
+| `hono` | 4.13.27 → 5.0.3 | `@modelcontextprotocol/sdk` が `^4.11.4` を要求する |
+| `@openai/codex-sdk` | 0.160.0 → 0.178.0 | `eumenes-agency` の peer が 0.160.0 固定。agency 側を先に更新する |
+| `@playwright/mcp` | 0.0.83 → 0.0.87 | 拡張を探すプロファイルの既定が `Default` 固定に変わり、拡張との通信の版も 2 → 3 に上がった。別のプロファイルに拡張を入れた環境では接続できなくなる。`--profile-dir-name` を渡す設定と、実ブラウザーでの確認が要る |
+| `three`・`@types/three` | 0.186 → 0.187 | 環境光の生成（PMREM）と viewport の扱いが変わり、背景とアバターの見た目に影響しうる。見た目の比較とあわせて行う |
+| `katex`（間接） | 0.16.x → 0.18.2 以上 | 残る low 1 件。`@platejs/math`・`mermaid`・`micromark-extension-math` の対応待ち |
+| `@anthropic-ai/sdk` 1、`lucide-react` 1、`@openuidev/react-lang` 1、`@tanstack/react-table` 9、`jsdom` 31、`@types/node` 26、`@testing-library/jest-dom` 8 | メジャー更新 | 互換性のない変更を含むので、個別に行う |
+
+`api/domains/prototype/runtime` の依存は、独立した lockfile で配布する試作用ランタイムのものなので、今回の対象に含めない。
+
+**検証**：型検査 5,081 ファイル（root）と 344 ファイル（DesignSystem）でエラー 0。DesignSystem の試験 987 件が合格。hono・SDK・sharp などを使う API の試験 141 ファイルは、更新前からの失敗 1 件を除いて合格。ブラウザ試験は CSP・Excalidraw・Google アカウント・調査ノート・グラフと数式・声の検出の 14 件が合格。`recharts` 3.11 は寸法を `clientWidth`・`clientHeight` から読むので、jsdom の試験 2 本の模擬を合わせた（製品コードの変更はない）。Google の実アカウント、Claude・Codex の実接続、実機器の音声では確かめていない。

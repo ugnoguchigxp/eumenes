@@ -21,28 +21,24 @@ const cost: ChartSeries = {
 };
 
 describe("Chart", () => {
-	// jsdom has no layout; ResponsiveContainer reads its size from getBoundingClientRect.
+	// jsdom has no layout; ResponsiveContainer reads its size from clientWidth and clientHeight.
+	const size = { clientWidth: 480, clientHeight: 280 };
 	beforeEach(() => {
-		const real = HTMLElement.prototype.getBoundingClientRect;
-		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-			function (this: HTMLElement) {
-				if (!this.classList.contains("recharts-responsive-container"))
-					return real.call(this);
-				return {
-					width: 480,
-					height: 280,
-					top: 0,
-					left: 0,
-					right: 480,
-					bottom: 280,
-					x: 0,
-					y: 0,
-					toJSON: () => ({}),
-				};
-			},
-		);
+		for (const [name, value] of Object.entries(size))
+			Object.defineProperty(HTMLElement.prototype, name, {
+				configurable: true,
+				get(this: HTMLElement) {
+					return this.classList.contains("recharts-responsive-container")
+						? value
+						: 0;
+				},
+			});
 	});
-	afterEach(() => vi.restoreAllMocks());
+	afterEach(() => {
+		for (const name of Object.keys(size))
+			Reflect.deleteProperty(HTMLElement.prototype, name);
+		vi.restoreAllMocks();
+	});
 
 	it.each([
 		["bar", ".recharts-bar-rectangle"],

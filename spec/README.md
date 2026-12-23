@@ -125,7 +125,7 @@
 
 2026-12-19　第1稿・合意待ち　[`vendor/*.tgz` 統合方式の見直し設計](vendor-integration-design-2026-12-19.md)　12 パッケージの棚卸しと案 A/B/C 比較・ハイブリッド推奨。
 
-2026-12-19　監査完了・更新計画待ち　[依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)　`bun audit` 実測 73 件（critical 4 / high 21 / moderate 40 / low 8）と `@typescript/typescript6` 依存 6 箇所の棚卸し。
+2026-12-23　更新実施済み（据え置き分は§8）　[依存パッケージ監査と更新ポリシー（EUM026）](dependency-audit-and-policy-2026-12-19.md)　`bun audit` 実測 73 件（critical 4 / high 21 / moderate 40 / low 8）と `@typescript/typescript6` 依存 6 箇所の棚卸し。
 
 2026-12-19　実装済み（DG-W1=案B）　[llm-fetch の削除と旧 web-research 取得経路の廃止設計](llm-fetch-and-web-research-retirement-design-2026-12-19.md)　`web.note` を残して `web.service-search`・`web.lookup`・`web.read` 等を廃止（履歴・DB 保全）、`dots-mcp` の SSRF URL 検証を自前置換、`vendor/llm-fetch` と `css-what` を完全除去（`bun audit` 7 → 4 件）。
 

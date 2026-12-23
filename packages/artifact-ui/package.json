@@ -13,8 +13,8 @@
 		}
 	},
 	"dependencies": {
-		"@openuidev/react-lang": "0.3.0",
-		"lucide-react": "^0.556.0",
+		"@openuidev/react-lang": "0.4.1",
+		"lucide-react": "^0.577.0",
 		"zod": "4.6.7"
 	},
 	"peerDependencies": {
