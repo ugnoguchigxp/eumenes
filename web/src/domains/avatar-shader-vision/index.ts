@@ -26,7 +26,9 @@ import { createWires } from "./wires";
 
 /** The fire burns around the figure and leaves it as it is. */
 export type FigureVision = Exclude<Vision, "none" | "flame">;
-const labels: Record<FigureVision, string> = {
+/** Those made here: the manga's is a shading of its own (../avatar-shader-manga). */
+type OwnVision = Exclude<FigureVision, "manga">;
+const labels: Record<OwnVision, string> = {
 	wireframe: "ワイヤーフレーム",
 	code: "Code",
 	pixel: "ドット絵",
@@ -36,7 +38,7 @@ const labels: Record<FigureVision, string> = {
 const strokes = /^Lip\b|Mouth seam/;
 /** What of the figure falls on the ground under it: its light, or else its shadow; of mere lines, nothing. */
 const light: Record<
-	FigureVision,
+	OwnVision,
 	readonly [inner: string, outer: string] | null | undefined
 > = {
 	wireframe: null,
@@ -61,7 +63,7 @@ function metreAt(
 }
 
 /** The figure in one of the visions, with all that belongs to it: its props are dressed alike. */
-function visionShader(vision: FigureVision): AvatarShaderPlugin {
+function visionShader(vision: OwnVision): AvatarShaderPlugin {
 	const footShadow: AvatarShaderPlugin["footShadow"] = ({
 		rx,
 		ry,
@@ -207,5 +209,5 @@ export function visionShaderId(vision: FigureVision) {
 
 /** The figure's side of the visions; the backdrops' is @eumenes/backdrops/parts/vision. */
 export const visionAvatarShaders: readonly AvatarShaderPlugin[] = (
-	Object.keys(labels) as FigureVision[]
+	Object.keys(labels) as OwnVision[]
 ).map(visionShader);

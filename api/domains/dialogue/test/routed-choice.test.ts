@@ -1,19 +1,9 @@
 import { expect, test } from "bun:test";
-import { z } from "zod";
-import {
-	kakudoConstraintCheckInput,
-	kakudoFermiInput,
-	kakudoInformationValueInput,
-	kakudoSloScenariosInput,
-	kakudoSystemEstimateInput,
-	kakudoWorkloadEstimateInput,
-} from "../../capabilities";
 import {
 	fillMessages,
 	fillSchema,
 	parseChoice,
 	strictChoiceSchema,
-	strictInputs,
 	type ChoiceCandidate,
 } from "../service/routed-choice";
 
@@ -331,23 +321,4 @@ test("the supported read asks only after it can resolve the argument or search f
 			}),
 		),
 	).toEqual({ choice: "ask", say: "どの地域ですか？" });
-});
-
-test("all 6 new kakudo input schemas convert cleanly via strictInputs()", () => {
-	const schemas = [
-		["fermi", kakudoFermiInput],
-		["informationValue", kakudoInformationValueInput],
-		["constraints", kakudoConstraintCheckInput],
-		["sloScenarios", kakudoSloScenariosInput],
-		["workload", kakudoWorkloadEstimateInput],
-		["systemEstimate", kakudoSystemEstimateInput],
-	] as const;
-	for (const [name, schema] of schemas) {
-		const { $schema: _, ...json } = z.toJSONSchema(schema) as Record<
-			string,
-			unknown
-		>;
-		const strict = strictInputs(json);
-		expect(strict, `${name} should produce strictInputs`).not.toBeNull();
-	}
 });

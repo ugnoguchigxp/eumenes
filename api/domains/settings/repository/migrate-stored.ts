@@ -2,6 +2,15 @@ import type { Database } from "bun:sqlite";
 import { effectiveBackground, settingsSchema } from "../contracts";
 
 type Json = Record<string, unknown>;
+/** The walk's countries that became the one land "nature". */
+const formerLands: readonly unknown[] = [
+	"auto",
+	"coast",
+	"hills",
+	"forest",
+	"plain",
+	"mountain",
+];
 const isObject = (v: unknown): v is Json =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -28,6 +37,7 @@ const isObject = (v: unknown): v is Json =>
  * - The avatar's ribbons and its voyage through space became one choice, `general.avatarTheme`: ribbons that were
  *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
  * - The retired avatar themes "retro-fps" and "snow-globe" use the default theme.
+ * - The walk's countries (any, coast, hills, forest, plain, mountain) became one land, "nature".
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
@@ -93,6 +103,8 @@ export function migrateStoredSettings(
 			const { avatarTheme: _retired, ...general } = rest.general;
 			rest.general = general;
 		}
+		if (isObject(rest.general) && formerLands.includes(rest.general.walkLand))
+			rest.general = { ...rest.general, walkLand: "nature" };
 		raw = rest;
 	}
 	if (isObject(raw) && isObject(raw.larm)) {

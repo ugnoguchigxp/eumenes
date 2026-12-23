@@ -3,6 +3,8 @@ import type { Hono } from "hono";
 import type { DialogueService } from "..";
 import type { ConversationResourcesResponse } from "../../resources/contracts";
 import {
+	attachmentPreflightSchema,
+	type AttachmentPreflight,
 	publicSubmitSchema,
 	reportReceiptSchema,
 	initiativeControlSchema,
@@ -33,7 +35,7 @@ type RoutedIntake = {
 		conversationId: string;
 		planId: string | null;
 	} | null;
-	preflight?(input: PublicSubmit): Promise<boolean>;
+	preflight?(input: AttachmentPreflight): Promise<boolean>;
 	resources?(conversationId: string): ConversationResourcesResponse;
 };
 export function registerDialogue(
@@ -167,7 +169,7 @@ export function registerDialogue(
 		return result ? c.json(result) : c.json({ error: "not_found" }, 404);
 	});
 	app.post("/api/projects/attachments/preflight", async (c) => {
-		const input = await parseJsonBody(c, publicSubmitSchema);
+		const input = await parseJsonBody(c, attachmentPreflightSchema);
 		if (!input.ok) return input.response;
 		return c.json({ allowed: (await routed?.preflight?.(input.data)) ?? true });
 	});

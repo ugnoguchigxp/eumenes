@@ -270,7 +270,7 @@ test("nobody keeps a shop over the canal, and one can walk under what crosses it
 	for (const row of arches) {
 		// (../src/parts/steamtown/wall-glsl.ts has the arch 1.3 m from its sides.)
 		const half = row[4]! / 2 - 1.3;
-		const keeps = Math.abs(row[13]! - cityWay(road).keepAt(row[12]!, 0));
+		const keeps = Math.abs(row[13]! - cityWay(road).keepAt(row[12]!));
 		expect(half - keeps).toBeGreaterThan(1.2);
 	}
 });

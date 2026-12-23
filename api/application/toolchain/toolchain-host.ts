@@ -30,8 +30,6 @@ import type { WorldAssembly } from "../world/world";
 import type { UiCompositionsService } from "../../domains/ui-compositions";
 import { sharedWrites } from "../scratch/scratch-composition";
 import type { LateResources } from "../resources/late";
-import { createKakudoHost } from "../kakudo/host";
-import { KAKUDO_ADAPTER } from "../kakudo/adapter";
 
 type SessionLive = (tx: Database, sessionId: string) => boolean;
 type SessionMessagesOf = import("./research-history-ports").SessionMessagesOf;
@@ -170,7 +168,6 @@ export async function createHostToolchain(
 	s: Parameters<typeof createToolchainHostLinks>[0] & {
 		store: SqliteStore;
 		dbPath?: string;
-		kakudoConfigPath?: string;
 		queue: QueueService;
 		uiCompositions?: UiCompositionsService;
 		markdown?: import("../../domains/markdown").MarkdownService;
@@ -214,47 +211,6 @@ export async function createHostToolchain(
 ) {
 	const links = createToolchainHostLinks(s);
 	// Claude Code sessions start in the server's working directory (the repository).
-	let loadedCapabilities:
-		import("../../domains/capabilities").Capabilities | undefined;
-	const kakudo = await createKakudoHost({
-		configPath: s.kakudoConfigPath,
-		store: s.store,
-		queue: s.queue,
-		scratch: s.scratch,
-		authorizeStart(db, { source, toolchainRevisionId, bindingRevisionId }) {
-			if (!source.messageId || !toolchainRevisionId || !bindingRevisionId)
-				return false;
-			const message = s.conversation.messageInTransaction(
-				db,
-				source.messageId,
-			)?.message;
-			const binding = loadedCapabilities?.toolchainBindingInTransaction(
-				db,
-				toolchainRevisionId,
-			)?.binding;
-			return (
-				message?.role === "user" &&
-				message.conversationId === source.conversationId &&
-				message.runId === source.runId &&
-				message.text === source.request &&
-				binding?.revisionId === bindingRevisionId &&
-				binding.document.adapterRef === KAKUDO_ADAPTER
-			);
-		},
-		answerText(db, conversationId, messageId) {
-			const source = s.conversation.sourceInTransaction(db, messageId);
-			if (
-				source.state === "available" &&
-				source.message.role === "user" &&
-				source.message.conversationId === conversationId &&
-				source.message.runId &&
-				!s.memory
-					?.blockedMessageIdsInTransaction(db, conversationId)
-					.has(messageId)
-			)
-				return source.message.text;
-		},
-	});
 	const terminals = createApplicationTerminals(s.store, s.terminalHooks);
 	const shell = createShell({
 		store: s.store,
@@ -264,7 +220,6 @@ export async function createHostToolchain(
 	// The apps' screens (the games' moves and phases) are told to the conversation once the dialogue is attached.
 	let appDialogue: AppDialogue | undefined;
 	const toolchain = await createToolchain(s.store, s.queue, s.inference, {
-		kakudo,
 		apps: {
 			dialogue: () => appDialogue,
 		},
@@ -304,12 +259,11 @@ export async function createHostToolchain(
 			? { scratch: s.scratch, sharedWrite: sharedWrites(s.scratch) }
 			: {}),
 	});
-	loadedCapabilities = toolchain.capabilities;
 	// The output API can read the recording of a specific Claude Code work by id.
 	if (toolchain.claudeCode)
 		terminals.configureWatch(toolchain.claudeCode.watch);
 	return {
-		toolchain: { ...toolchain, shell, terminals, kakudo },
+		toolchain: { ...toolchain, shell, terminals },
 		links: {
 			...links,
 			attachDialogue(

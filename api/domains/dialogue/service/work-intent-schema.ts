@@ -51,10 +51,16 @@ const historyLookup = z.strictObject({
 });
 export const action = z.union([openArtifact, readResult, intent]);
 
-export function decisionSchema(
+const project = z.strictObject({
+	choice: z.enum(["project"]),
+	authority: evidenceFields.authority,
+});
+
+export function intentChoices(
 	refs: string[],
 	historyRead: boolean,
 	operations: ConversationOperations | undefined,
+	projects = false,
 ) {
 	const refsField = refs.length
 		? { contextRefs: z.array(z.enum(refs)).max(6).optional() }
@@ -63,16 +69,15 @@ export function decisionSchema(
 		.omit({ contextRefs: true })
 		.extend(refsField);
 	const workDecision = intent.omit({ contextRefs: true }).extend(refsField);
-	return z.toJSONSchema(
-		z.union([
-			reply,
-			...(historyRead ? [] : [historyLookup]),
-			artifactDecision,
-			readResult.omit({ contextRefs: true }).extend(refsField),
-			workDecision,
-			...operationChoices(operations, refs),
-		]),
-	);
+	return z.union([
+		reply,
+		...(projects ? [project] : []),
+		...(historyRead ? [] : [historyLookup]),
+		artifactDecision,
+		readResult.omit({ contextRefs: true }).extend(refsField),
+		workDecision,
+		...operationChoices(operations, refs),
+	]);
 }
 
 export function developmentSchema(available: ConversationOperations) {

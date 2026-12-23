@@ -7,35 +7,40 @@ import {
 	far,
 	near,
 } from "../src/themes/train/terrain";
-import { createRoad } from "../src/themes/walk/road";
+import { createLand as createNature } from "../src/themes/walk/nature/land";
 import {
 	rangeShare,
 	setWalkMassif,
+	walkRangeAt,
+	walkRanges,
 	walkStock,
-} from "../src/themes/walk/ranges";
-import { buildTile as buildWalkTile, rings } from "../src/themes/walk/terrain";
-import { createWorld, countries } from "../src/themes/walk/world";
+} from "../src/themes/walk/nature/ranges";
+import { createRoute as createPath } from "../src/themes/walk/nature/route";
+import {
+	buildTile as buildWalkTile,
+	rings,
+	tileOver,
+} from "../src/themes/walk/nature/tiles";
 import { raiseCoarse } from "./coarse-mountains";
 
 raiseCoarse(walkStock, setWalkMassif);
 raiseCoarse(trainStock, setTrainMassif);
 
-test("on a walk the big mountains leave the land the road wanders in as it is, and the sea open", () => {
+test("on a walk the big mountains leave the land the way goes through as it is, and the sea open", () => {
 	let highest = 0;
-	for (const land of countries) {
-		const world = createWorld(12, land);
+	for (const seed of [12, 3]) {
+		const land = createNature(createPath(seed));
+		const ranges = walkRanges(land);
 		for (let x = 0; x < 12_000; x += 311) {
-			const place = world.placeAt(x);
-			for (let z = -1050; z <= 1050; z += 70)
-				expect(world.heightAt(x, z)).toBe(world.landAt(x, z, place, 0));
-			for (const z of [-4000, -2500, 2500, 4000]) {
-				const share = rangeShare(x, z, place);
-				if (place.sea > 0.99 && place.side * z + place.shore < 0)
+			const there = land.viewsAt(x);
+			const { z: way } = land.route.atX(x);
+			for (let z = -700; z <= 700; z += 70)
+				expect(rangeShare(way + z, there)).toBe(0);
+			for (const z of [-5000, -4000, -2500, 2500, 4000, 5000]) {
+				const share = rangeShare(z, there);
+				if (there.sea > 0.99 && z * there.side > there.shore)
 					expect(share).toBeLessThan(0.01);
-				highest = Math.max(
-					highest,
-					world.heightAt(x, z) - world.landAt(x, z, place, 0),
-				);
+				highest = Math.max(highest, share * walkRangeAt(ranges, x, z));
 			}
 		}
 	}
@@ -58,15 +63,18 @@ function slopesOf(
 }
 
 test("ground without mountains keeps the slope of its grid; where they stand the rest is told apart", () => {
-	const world = createWorld(12, "plain");
-	const road = createRoad(world, 12);
+	const nature = createNature(createPath(12));
+	const ranges = walkRanges(nature);
 	const route = createRoute(42, "mountains");
 	const land = createLand(route);
 	const tiles = [
-		...rings.flatMap((ring) => [
-			buildWalkTile(world, road, ring, 0, 0),
-			buildWalkTile(world, road, ring, 0, 1),
-		]),
+		...rings.flatMap((ring) => {
+			const { x, z } = nature.route.at(3000);
+			const [i, j] = tileOver(ring, x, z);
+			return [0, 1].map((off) =>
+				buildWalkTile(nature, ranges, ring, i, j + off),
+			);
+		}),
 		buildTrainTile(land, near, 3),
 		buildTrainTile(land, far, 1),
 	];

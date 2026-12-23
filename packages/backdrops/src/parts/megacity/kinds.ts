@@ -184,11 +184,20 @@ export type Plan<D extends string = District> = {
 	straight(district: D, random: () => number): number;
 	/** How much it climbs there by the metre, up or down; 0: it is level. */
 	steep(district: D, random: () => number): number;
-	/** Of a district that is one straight and level length, a bridge or a hall: its metres, and how high its middle rises. */
+	/**
+	 * Of a district that is one straight and level length, a bridge or a hall: its metres, and how high its middle rises.
+	 * `bent`: but for so many metres in its middle, in which it turns by so many radians to either side.
+	 */
 	single?(
 		district: D,
 		random: () => number,
-	): { long: number; rise: number } | undefined;
+	):
+		| {
+				long: number;
+				rise: number;
+				bent?: { over: number; by: number };
+		  }
+		| undefined;
 	/** The ways a district can be dressed that is come to from `before`: always one that it did not have the last time. */
 	sets?(
 		district: D,

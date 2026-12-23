@@ -6,6 +6,7 @@ import {
 	worksPreviewPort,
 } from "../api/infrastructure/works-preview";
 import {
+	DEV_API_LISTENING,
 	type PreparedWebBuild,
 	serveWebApply,
 	WEB_BUILD_LIMIT_MS,
@@ -225,24 +226,31 @@ function main() {
 	const built = values.built && [resolve(values.built)];
 	let builds: ReturnType<typeof createBuilds> | undefined;
 	let first: Promise<boolean>;
+	const apiListening =
+		process.connected && env.EUMENES_WEB_WAIT_FOR_API === "1"
+			? Promise.withResolvers<void>()
+			: undefined;
+	let canServe = !apiListening;
+	const handle = webHandler({
+		async folders() {
+			await first;
+			return built || builds!.folders();
+		},
+		origin: env.EUMENES_ORIGIN ?? "http://127.0.0.1:5173",
+		api: env.EUMENES_PROXY_URL ?? "http://127.0.0.1:8787",
+		token: resolveApiToken(env),
+		worksFrame:
+			env.EUMENES_WORKS_DIR && env.EUMENES_PROTOTYPE_HOME
+				? worksFrameSource(worksPreviewPort(env))
+				: undefined,
+	});
 	const server = Bun.serve({
 		hostname: host,
 		port,
 		// An answer that streams may stay quiet for longer than any limit here.
 		idleTimeout: 0,
-		fetch: webHandler({
-			async folders() {
-				await first;
-				return built || builds!.folders();
-			},
-			origin: env.EUMENES_ORIGIN ?? "http://127.0.0.1:5173",
-			api: env.EUMENES_PROXY_URL ?? "http://127.0.0.1:8787",
-			token: resolveApiToken(env),
-			worksFrame:
-				env.EUMENES_WORKS_DIR && env.EUMENES_PROTOTYPE_HOME
-					? worksFrameSource(worksPreviewPort(env))
-					: undefined,
-		}),
+		fetch: (request) =>
+			canServe ? handle(request) : new Response(null, { status: 503 }),
 		error: (error) =>
 			new Response(error.message, {
 				status: 500,
@@ -285,12 +293,18 @@ function main() {
 			return false;
 		}
 	})();
-	void first.then((ready) => {
+	const startup = apiListening ? apiListening.promise.then(() => first) : first;
+	void startup.then((ready) => {
 		if (ready) console.log(`[web] ${server.url.origin}`);
 	});
-	const apply = serveWebApply(first, own?.prepare);
+	const apply = serveWebApply(startup, own?.prepare);
 	if (process.connected) {
-		process.on("message", apply.receive);
+		process.on("message", (message) => {
+			if (message === DEV_API_LISTENING) {
+				canServe = true;
+				apiListening?.resolve();
+			} else apply.receive(message);
+		});
 		process.once("disconnect", apply.discard);
 	}
 }

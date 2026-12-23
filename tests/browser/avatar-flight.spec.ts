@@ -63,7 +63,13 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 		await expect(stage).toHaveAttribute("data-avatar-state", "ready");
 		const canvas = stage.locator("canvas.avatar-flight");
 		for (const time of ["day", "sunset"] as const)
-			for (const land of ["clouds", "ocean", "desert", "glacier"] as const) {
+			for (const land of [
+				"clouds",
+				"ocean",
+				"desert",
+				"glacier",
+				"volcano",
+			] as const) {
 				await page.evaluate(
 					([time, land]) =>
 						window.ribbonScene({

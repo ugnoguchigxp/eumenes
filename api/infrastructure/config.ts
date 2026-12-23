@@ -65,7 +65,6 @@ const schema = z.object({
 	EUMENES_CONTEXT_STILL_MCP_TOKEN: text,
 	EUMENES_KNOWLEDGE_SELECTION_RESOURCE_ID: z.uuid().optional(),
 	EUMENES_GOAL_WORKSPACES: text,
-	EUMENES_KAKUDO_CONFIG: text,
 });
 
 export type Config = {
@@ -81,7 +80,6 @@ export type Config = {
 	contextStill?: { url?: string; token?: string };
 	knowledgeSelectionResourceId?: string;
 	goalWorkspaces?: string;
-	kakudoConfigPath?: string;
 	larmToken: string | undefined;
 	attitudeDatasetPath: string;
 	memoryJournalPath: string;
@@ -143,9 +141,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		knowledgeSelectionResourceId: v.EUMENES_KNOWLEDGE_SELECTION_RESOURCE_ID,
 		...(v.EUMENES_GOAL_WORKSPACES
 			? { goalWorkspaces: v.EUMENES_GOAL_WORKSPACES }
-			: {}),
-		...(v.EUMENES_KAKUDO_CONFIG
-			? { kakudoConfigPath: v.EUMENES_KAKUDO_CONFIG }
 			: {}),
 		larmToken: resolveLarmToken(present),
 		attitudeDatasetPath:

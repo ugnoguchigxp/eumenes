@@ -352,7 +352,7 @@ test("a theme shows as soon as it is chosen, before it is saved, and a pick made
 	// Three more while that is on its way: the last theme counts, and its land is chosen as well.
 	await act(() => hook.result.current.selectKind("flight"));
 	await act(() => hook.result.current.selectKind("walk"));
-	await act(() => hook.result.current.selectWalk({ land: "forest" }));
+	await act(() => hook.result.current.selectWalk({ land: "steampunk" }));
 	expect(hook.result.current.kind).toBe("walk");
 	for (let k = 0; k < 4; k++)
 		await act(async () => {
@@ -364,7 +364,7 @@ test("a theme shows as soon as it is chosen, before it is saved, and a pick made
 	expect(client.applySettings).toHaveBeenCalledTimes(3);
 	expect(
 		client.applySettings.mock.calls.at(-1)![0].settings.general,
-	).toMatchObject({ avatarTheme: "walk", walkLand: "forest" });
+	).toMatchObject({ avatarTheme: "walk", walkLand: "steampunk" });
 });
 
 test("a theme that could not be saved goes back to the saved one, and says so", async () => {

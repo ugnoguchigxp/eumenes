@@ -13,24 +13,24 @@ import { propFragment, propVertex } from "./prop-glsl";
 
 /** Numbers to one thing: its place and turn, its scale and `s`, its paint and `u`. */
 const STRIDE = 12;
-/**
- * Metres along the road from the eye to where the plainer shapes begin, and the plain ones. What lies
- * behind counts as so many times further off.
- */
-const NEAR = 15;
-const MIDDLE = 42;
+/** Metres along the road from the eye to where the plainer shapes begin, and the plain ones. */
+export type Plainer = { near: number; middle: number };
+/** What is as large as a person or a table. */
+const small: Plainer = { near: 15, middle: 42 };
+/** What lies behind counts as so many times further off. */
 const BEHIND = 3;
 /** So many of one kind at each distance at the most. */
 const MOST = 480;
 
 /**
  * The modelled things of the blocks round the eye, all of one kind in one drawing. Those that `follow`
- * run along the road and go up and down with it.
+ * run along the road and go up and down with it. What is larger than most needs its corners for longer: `plainer`.
  */
 export function createSceneProps<N extends string>(
 	shapes: PropShapes<N>,
 	uniforms: Record<string, IUniform>,
 	follow: readonly N[] = [],
+	plainer = small,
 ) {
 	const names = Object.keys(shapes) as N[];
 	const pair = (defines: Record<string, number>) => ({
@@ -109,7 +109,7 @@ export function createSceneProps<N extends string>(
 					const off = ((place.s - (here % LAP) + LAP * 1.5) % LAP) - LAP / 2;
 					const away = off < 0 ? -off * BEHIND : off;
 					const distance: Distance =
-						away < NEAR ? "near" : away < MIDDLE ? "mid" : "far";
+						away < plainer.near ? "near" : away < plainer.middle ? "mid" : "far";
 					const key = `${place.name}_${distance}`;
 					const list = values.get(key) ?? [];
 					list.push(...row(place, from));

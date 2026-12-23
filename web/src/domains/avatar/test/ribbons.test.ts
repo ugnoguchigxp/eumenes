@@ -13,6 +13,8 @@ import {
 	type RibbonInput,
 } from "../ribbons/motion";
 import { RIBBON_COUNT } from "../ribbons/flight";
+import { EYE_DISTANCE } from "../ribbons/shaders";
+import { shiftOf, sightOf } from "../ribbons/view";
 
 const tick = 1 / 24;
 const quiet: RibbonInput = {
@@ -548,4 +550,51 @@ test("new ribbons come in see-through and in their own colours, never black", ()
 	const soon = run(motion, 0.3, quiet, "rich");
 	expect(soon.opacity).toBeGreaterThan(0.1);
 	expect(soon.opacity).toBeLessThan(settled(quiet, "rich").opacity);
+});
+
+test("a vision sees every laid point where the ribbons' own shaders put it, and at one place in its space however the flight turns, moves or widens", () => {
+	const aspect = 16 / 9;
+	const motion = createRibbonMotion();
+	/** The metres of a unit of the flight, the same at every moment. */
+	const lengths: number[] = [];
+	for (const [seconds, input] of [
+		[2, quiet],
+		[3, { ...quiet, anchor: 0.7 }],
+		[3, saying({ emotion: "joy", level: 1 })],
+		[3, saying({ emotion: "curiosity", anchor: 0.2 })],
+		[3, saying({ emotion: "sadness" })],
+	] as const) {
+		const frame = run(motion, seconds, input);
+		const { tilt, pose } = frame;
+		const { matrix, eye, near, far } = sightOf(
+			{ ...frame, tilt: Float32Array.from(tilt) } as never,
+			aspect,
+		);
+		expect(far / near).toBeCloseTo(10000);
+		expect(matrix.slice(12)).toEqual([0, 0, 0, 1]);
+		expect([matrix[3], matrix[7], matrix[11]]).toEqual(eye);
+		lengths.push(near * pose.scale);
+		for (const at of [0, 200, 399]) {
+			const from = at * SPINE_STRIDE;
+			const point = frame.spine.slice(from, from + 3);
+			// As the shaders' `carry`, from the viewer.
+			const shown = [0, 1, 2].map((i) =>
+				[0, 1, 2].reduce(
+					(sum, c) => sum + tilt[c * 3 + i]! * point[c]! * pose.scale,
+					0,
+				),
+			);
+			shown[0]! += shiftOf(pose, aspect);
+			shown[1]! += pose.lift;
+			shown[2]! -= pose.depth + EYE_DISTANCE;
+			// The same point where the flight laid it, seen by the vision's eye.
+			const away = point.map((v, i) => v * near * pose.scale - eye[i]!);
+			const seen = [0, 1, 2].map((c) =>
+				[0, 1, 2].reduce((sum, r) => sum + matrix[r * 4 + c]! * away[r]!, 0),
+			);
+			for (let i = 0; i < 3; i++)
+				expect(seen[i]! / near).toBeCloseTo(shown[i]!, 2);
+		}
+	}
+	for (const length of lengths) expect(length).toBeCloseTo(lengths[0]!, 9);
 });

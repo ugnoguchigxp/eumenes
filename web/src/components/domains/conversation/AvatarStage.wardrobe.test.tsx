@@ -70,6 +70,7 @@ function stage() {
 		lost: false,
 		light: null,
 		resize() {},
+		vision() {},
 		render: () => true,
 		dispose,
 	}));

@@ -30,6 +30,13 @@ const threadFolders = ["web/src", "packages/backdrops/src", "apps"].map(
 const developmentTailwind: BunPlugin = {
 	name: tailwind.name,
 	setup(build) {
+		build.onResolve(
+			{ filter: /^@eumenes\/design-system\/styles$/ },
+			({ kind }) =>
+				kind === "import-statement"
+					? { path: join(root, "web/development.css") }
+					: undefined,
+		);
 		// Scope Tailwind's filesystem scan. It still reads the whole bundle graph and explicit @source paths.
 		return tailwind.setup({
 			...build,

@@ -92,6 +92,8 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 	for (const [inputStatus, label] of [
 		["capturing", "聞き取り中です"],
 		["recognizing", "文字起こし中です"],
+		["ready", "送信を待っています"],
+		["sending", "送信中です"],
 		["sent", "送信済みです。続けて話せます"],
 	] as const) {
 		view.rerender(
@@ -102,6 +104,19 @@ test("preparing is visible and cancellable until microphone frames arrive", () =
 		expect(screen.getByText(label)).toBeTruthy();
 		expect(screen.queryByText("話しかけてください")).toBeNull();
 	}
+	view.rerender(
+		<ConversationComposer
+			state={{
+				...state,
+				voice: {
+					...state.voice,
+					inputStatus: "sent",
+					transcription: { id: "confirmed", text: "途中表示のない確定文" },
+				},
+			}}
+		/>,
+	);
+	expect(screen.getByText("途中表示のない確定文")).toBeTruthy();
 	view.rerender(
 		<ConversationComposer
 			state={{

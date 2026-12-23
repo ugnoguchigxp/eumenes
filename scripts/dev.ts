@@ -4,7 +4,11 @@ import { resolveApiToken } from "../api/infrastructure/auth-config";
 import { PROCESS_SHUTDOWN_DEADLINE_MS } from "../api/infrastructure/shutdown";
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
 import { type ApplyScope, openDevControl } from "./dev-control";
-import { createWebApply, WEB_BUILD_LIMIT_MS } from "./dev-web-apply";
+import {
+	createWebApply,
+	DEV_API_LISTENING,
+	WEB_BUILD_LIMIT_MS,
+} from "./dev-web-apply";
 import { webArguments } from "./web-address";
 import {
 	createTerminalHost,
@@ -101,7 +105,7 @@ async function waitForApiStatus(
 function startApi(env: Record<string, string | undefined>) {
 	const ready = Promise.withResolvers<void>();
 	const started = performance.now();
-	const child = Bun.spawn([process.execPath, "api/application/server.ts"], {
+	const child = Bun.spawn([process.execPath, "scripts/dev-api.ts"], {
 		cwd: root,
 		env,
 		stdin: "inherit",
@@ -324,14 +328,14 @@ async function main() {
 		signal.throwIfAborted();
 		const initialApi = startApi(env);
 		api = initialApi;
-		await waitForApi(initialApi, url, token, signal);
-		watch(initialApi, "API");
-		signal.throwIfAborted();
 		const webChild = Bun.spawn(
 			[process.execPath, "--no-env-file", "scripts/web-server.ts", ...webArgs],
 			{
 				cwd: root,
-				env: webEnv({ ...env, EUMENES_PROXY_URL: url }, token),
+				env: {
+					...webEnv({ ...env, EUMENES_PROXY_URL: url }, token),
+					EUMENES_WEB_WAIT_FOR_API: "1",
+				},
 				stdin: "inherit",
 				stdout: "inherit",
 				stderr: "inherit",
@@ -341,6 +345,11 @@ async function main() {
 		);
 		web = { child: webChild, graceMs: WEB_KILL_GRACE_MS };
 		watch(web, "Web server");
+		// AOT can run while the API loads its modules. Web requests wait for the same authenticated probe as before.
+		await waitForApi(initialApi, url, token, signal);
+		watch(initialApi, "API");
+		signal.throwIfAborted();
+		if (running(webChild)) webChild.send(DEV_API_LISTENING);
 		const webStartupSignal = AbortSignal.any([
 			signal,
 			AbortSignal.timeout(WEB_BUILD_LIMIT_MS + 5_000),

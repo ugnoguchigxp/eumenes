@@ -354,6 +354,7 @@ test("voice waits for image readiness and commits only the combined utterance af
 		draft.busy = false;
 		h.hook.rerender();
 		await waitFor(() => expect(draft.sendImages).toHaveBeenCalledOnce());
+		expect(h.hook.result.current.inputStatus).toBe("sending");
 		h.speech();
 		await act(async () => upload.resolve(["photo"]));
 		expect(h.voiceCommit).not.toHaveBeenCalled();

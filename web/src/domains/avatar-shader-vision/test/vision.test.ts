@@ -67,7 +67,7 @@ function stage() {
 	return { cloth, eye, mouth, console_, lamp, model, prop };
 }
 
-test("there is a shader for the visions the figure takes part in: it does not burn", () => {
+test("there is a shader for the visions the figure takes part in: it does not burn, and a manga draws it by its own", () => {
 	expect(visionAvatarShaders.map(({ id }) => id)).toEqual([
 		visionShaderId("wireframe"),
 		visionShaderId("code"),
@@ -75,6 +75,7 @@ test("there is a shader for the visions the figure takes part in: it does not bu
 		visionShaderId("voxel"),
 	]);
 	expect(visionAvatarShaders.every(({ whole }) => whole)).toBe(true);
+	expect(visionShaderId("manga")).toBe("vision-manga");
 });
 
 test("a vision dresses lit and unlit materials of the figure and its props, and gives all of them back", async () => {

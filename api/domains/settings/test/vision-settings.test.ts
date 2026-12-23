@@ -28,6 +28,7 @@ test("the vision defaults to none, persists apart from the theme, and rejects ot
 		"flame",
 		"pixel",
 		"voxel",
+		"manga",
 	] as const) {
 		const settings = h.settings.get();
 		settings.general.avatarVision = avatarVision;

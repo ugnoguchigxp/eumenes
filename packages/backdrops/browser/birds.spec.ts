@@ -25,25 +25,28 @@ test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 const noon = { hour: 12, month: 1, within: 75, most: 200 };
 const asked: Record<string, BirdsAsked> = {
-	"walk-coast": {
+	"walk-seaside": {
 		...noon,
 		theme: "walk",
 		seed: 2,
-		choice: { land: "coast" },
+		start: 5500,
+		choice: { land: "nature" },
 	},
-	"walk-plain": {
+	"walk-highland": {
 		...noon,
-		within: 40,
+		within: 60,
 		theme: "walk",
-		seed: 2,
-		choice: { land: "plain" },
+		seed: 4,
+		start: 1910,
+		choice: { land: "nature" },
 	},
-	"walk-hills": {
+	"walk-mountain": {
 		...noon,
 		within: 140,
 		theme: "walk",
 		seed: 1,
-		choice: { land: "hills" },
+		start: 470,
+		choice: { land: "nature" },
 	},
 	"train-city": {
 		...noon,
@@ -186,7 +189,7 @@ for (const [name, ask] of Object.entries(asked))
 		}
 	});
 
-for (const name of ["walk-plain", "flight-ocean"])
+for (const name of ["walk-highland", "flight-ocean"])
 	test(`without the birds' files it goes on all the same: ${name}`, async ({
 		playwright,
 	}) => {

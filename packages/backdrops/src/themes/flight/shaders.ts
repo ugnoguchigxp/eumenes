@@ -21,6 +21,7 @@ export const rings: Record<FlightCountry, { reach: number; half: number }> = {
 	ocean: { reach: 192, half: 32 },
 	desert: { reach: 48, half: 32 },
 	glacier: { reach: 384, half: 32 },
+	volcano: { reach: 384, half: 32 },
 };
 /** The height map round the eye that the shadows are found in: metres across, and texels along a side. */
 export const MAP_SPAN = 16384;
@@ -40,6 +41,7 @@ precision highp sampler2DArray;
 const ceiling: Record<FlightCountry, number> = {
 	clouds: 3000,
 	glacier: 3600,
+	volcano: 2200,
 	ocean: ISLES_HIGH,
 	desert: 230,
 };

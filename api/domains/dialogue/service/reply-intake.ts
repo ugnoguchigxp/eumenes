@@ -38,7 +38,8 @@ export function replyVariants(schema: Record<string, unknown>) {
 		const { choice, ...properties } = branch.properties;
 		const names = choice?.enum as string[];
 		if (names.includes("reply")) continue;
-		if (properties.authority)
+		// Keep the shape stable from the first turn. A project uses only this utterance.
+		if (properties.authority && !names.includes("project"))
 			properties.contextRefs = { type: "array", items: { type: "string" } };
 		if (properties.noteId) properties.noteId = { type: "string" };
 		if (properties.developmentId) properties.developmentId = { type: "string" };
@@ -69,7 +70,8 @@ function expandChoice(
 		if (!Array.isArray(value.contextRefs)) return null;
 		const ids = value.contextRefs.map((r) => resolve(r, /^[hf]/));
 		if (ids.includes(null)) return null;
-		value.contextRefs = ids;
+		if (ids.length) value.contextRefs = ids;
+		else delete value.contextRefs;
 	}
 	if (value.noteId !== undefined) {
 		const id = resolve(value.noteId, /^n/);

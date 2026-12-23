@@ -319,7 +319,7 @@ vec3 boutique(vec2 q, vec3 d, float wide, vec3 rd, vec3 N, float facing, vec3 ou
 		trim = max(trim, smoothstep(0.03 + px, 0.025, abs(q.y - tall - ${f(BOUTIQUE_BAND - 0.05)})));
 		col = mix(col, gold * (light * 0.9 + 0.25 * lampsOn() + 0.08) * (0.8 + 0.5 * pow(1.0 - facing, 2.0)), trim);
 		col = mix(col, vec3(1.0, 0.86, 0.64) * mix(0.5, 1.6, lampsOn()), smoothstep(0.014 + px, 0.01, abs(q.y - tall - 0.03)));
-		// Its name in thin strokes that stand off the stone, the light behind them.
+		// Its name in dots that stand off the stone, the light behind them.
 		vec2 at = q - vec2(middle - 1.5, tall + 0.44);
 		if (at.x > 0.0 && at.x < 3.0 && at.y > 0.0 && at.y < 0.375) {
 			at.x += 3.0 * floor(hash(vec3(seed, 2.0, 6.0)) * 3.99);

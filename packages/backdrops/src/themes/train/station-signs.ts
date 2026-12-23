@@ -9,7 +9,8 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { common } from "../../parts/climate/glsl";
-import { drawIdeograph, drawKanaMark } from "../../parts/marks";
+import { createRandom } from "../../parts/backdrop-gl";
+import { drawMark } from "../../parts/marks";
 
 const ATLAS_SIZE = 1024;
 const PAPER = "#e5e7e3";
@@ -30,10 +31,8 @@ export const SignType = {
 type StationTheme = {
 	color: string;
 	emblem: number;
-	mainIds: readonly number[];
-	kanaIds: readonly number[];
-	prevIds: readonly number[];
-	nextIds: readonly number[];
+	/** Marks in its name. */
+	marks: number;
 	codeBars: readonly number[];
 	romajiBars: readonly number[];
 };
@@ -42,68 +41,46 @@ const STATION_THEMES: readonly StationTheme[] = [
 	{
 		color: "#2b8055",
 		emblem: 0,
-		mainIds: [0, 3],
-		kanaIds: [0, 2, 4, 1, 5],
-		prevIds: [2, 5, 7],
-		nextIds: [4, 1, 6],
+		marks: 2,
 		codeBars: [10, 14, 9],
 		romajiBars: [20, 12, 16, 10, 14],
 	},
 	{
 		color: "#29609c",
 		emblem: 1,
-		mainIds: [4, 7, 1],
-		kanaIds: [3, 0, 5, 2, 4],
-		prevIds: [6, 2, 8],
-		nextIds: [5, 9, 3],
+		marks: 3,
 		codeBars: [12, 12, 11],
 		romajiBars: [16, 14, 18, 12, 16],
 	},
 	{
 		color: "#be6a2b",
 		emblem: 2,
-		mainIds: [5, 8, 2],
-		kanaIds: [1, 4, 3, 0, 2],
-		prevIds: [7, 4, 6],
-		nextIds: [1, 8, 9],
+		marks: 3,
 		codeBars: [14, 10, 12],
 		romajiBars: [22, 12, 14, 16, 12],
 	},
 	{
 		color: "#3e7248",
 		emblem: 3,
-		mainIds: [6, 9, 0],
-		kanaIds: [5, 1, 2, 4, 3],
-		prevIds: [3, 8, 5],
-		nextIds: [2, 6, 7],
+		marks: 3,
 		codeBars: [11, 13, 10],
 		romajiBars: [18, 14, 12, 18, 10],
 	},
 ];
 
-function drawIdeographRow(
+function drawMarkRow(
 	ctx: CanvasRenderingContext2D,
 	cx: number,
 	cy: number,
 	size: number,
 	gap: number,
-	ids: readonly number[],
+	count: number,
+	roll: () => number,
 	color: string,
-	weight = 0.115,
 ) {
-	const span = ids.length * size + (ids.length - 1) * gap;
-	const startX = cx - span / 2 + size / 2;
-	for (let i = 0; i < ids.length; i++) {
-		drawIdeograph(
-			ctx,
-			startX + i * (size + gap),
-			cy,
-			size,
-			ids[i]!,
-			color,
-			weight,
-		);
-	}
+	const startX = cx - ((count - 1) * (size + gap)) / 2;
+	for (let i = 0; i < count; i++)
+		drawMark(ctx, startX + i * (size + gap), cy, size, roll(), color);
 }
 
 /** Crisp rounded horizontal capsule bars representing caption/furigana/romaji rhythm. */
@@ -132,7 +109,7 @@ function drawTextBars(
 	}
 }
 
-/** Glowing LED dot-matrix clusters representing abstract timetable/destination readouts. */
+/** The same in lights, from its left end. */
 function drawLedPattern(
 	ctx: CanvasRenderingContext2D,
 	x: number,
@@ -140,23 +117,12 @@ function drawLedPattern(
 	count: number,
 	cell: number,
 	gap: number,
+	roll: () => number,
 	color: string,
-	seed: number,
 ) {
-	const dot = Math.max(2, cell * 0.26);
-	const pitch = (cell - dot) / 2;
-	ctx.fillStyle = color;
-	for (let i = 0; i < count; i++) {
-		const bx = x + i * (cell + gap);
-		for (let r = 0; r < 3; r++) {
-			for (let c = 0; c < 3; c++) {
-				const bit = ((i + 1) * 37 + r * 13 + c * 7 + seed * 19) % 11;
-				if (bit > 3) {
-					ctx.fillRect(bx + c * pitch, y - cell / 2 + r * pitch, dot, dot);
-				}
-			}
-		}
-	}
+	const pitch = cell + gap;
+	for (let i = 0; i < count; i++)
+		drawMark(ctx, x + cell / 2 + i * pitch, y, cell + 5, roll(), color);
 }
 
 function drawTriangle(
@@ -217,6 +183,7 @@ function drawNameBoard(
 	t: StationTheme,
 	x: number,
 	y: number,
+	roll: () => number,
 ) {
 	const w = 512;
 	const h = 160;
@@ -244,7 +211,7 @@ function drawNameBoard(
 	ctx.fillStyle = t.color;
 	ctx.fillRect(bx + 8, by + 8, 28, 8);
 	drawEmblem(ctx, bx + 22, by + 32, 22, t.emblem, INK);
-	// Center abstract furigana bars and primary ideographs.
+	// Center abstract furigana bars and the primary marks.
 	drawTextBars(
 		ctx,
 		x + w / 2 + 24,
@@ -255,12 +222,12 @@ function drawNameBoard(
 		MUTED_INK,
 		"center",
 	);
-	drawIdeographRow(ctx, x + w / 2 + 24, y + 63, 38, 12, t.mainIds, INK, 0.13);
+	drawMarkRow(ctx, x + w / 2 + 24, y + 63, 38, 12, t.marks, roll, INK);
 	drawTextBars(ctx, x + w / 2, y + 141, t.romajiBars, 6, 6, INK, "center");
 	// Previous (left) and next (right) abstract station marks.
-	drawIdeographRow(ctx, x + 52, y + 76, 16, 6, t.prevIds, MUTED_INK, 0.13);
+	drawMarkRow(ctx, x + 52, y + 76, 16, 6, 3, roll, MUTED_INK);
 	drawTextBars(ctx, x + 20, y + 141, t.codeBars, 4, 4, MUTED_INK, "left");
-	drawIdeographRow(ctx, x + w - 52, y + 76, 16, 6, t.nextIds, MUTED_INK, 0.13);
+	drawMarkRow(ctx, x + w - 52, y + 76, 16, 6, 3, roll, MUTED_INK);
 	drawTextBars(
 		ctx,
 		x + w - 20,
@@ -278,6 +245,7 @@ function drawPillarPlate(
 	t: StationTheme,
 	x: number,
 	y: number,
+	roll: () => number,
 ) {
 	const w = 128;
 	const h = 320;
@@ -290,25 +258,15 @@ function drawPillarPlate(
 	ctx.fillStyle = t.color;
 	ctx.fillRect(x + 4, y + 4, w - 8, 52);
 	drawEmblem(ctx, x + w / 2, y + 30, 30, t.emblem, PAPER);
-	// Vertical column of graceful curved abstract kana marks.
+	// Vertical column of marks.
 	const step = 36;
 	const startY = y + 92;
-	for (let i = 0; i < t.kanaIds.length; i++) {
-		drawKanaMark(ctx, x + w / 2, startY + i * step, 30, t.kanaIds[i]!, INK);
-	}
-	// Bottom line divider, compact abstract ideographs, and thin bar.
+	for (let i = 0; i < 5; i++)
+		drawMark(ctx, x + w / 2, startY + i * step, 36, roll(), INK);
+	// Bottom line divider, compact marks, and thin bar.
 	ctx.fillStyle = t.color;
 	ctx.fillRect(x + 14, y + 262, w - 28, 6);
-	drawIdeographRow(
-		ctx,
-		x + w / 2,
-		y + 285,
-		18,
-		6,
-		t.mainIds.slice(0, 2),
-		INK,
-		0.13,
-	);
+	drawMarkRow(ctx, x + w / 2, y + 285, 18, 6, 2, roll, INK);
 	drawTextBars(ctx, x + w / 2, y + 306, t.codeBars, 4, 4, MUTED_INK, "center");
 }
 
@@ -316,6 +274,7 @@ function drawDepartureBoard(
 	ctx: CanvasRenderingContext2D,
 	x: number,
 	y: number,
+	roll: () => number,
 ) {
 	const w = 512;
 	const h = 160;
@@ -335,34 +294,39 @@ function drawDepartureBoard(
 	// Row 1: Rapid glow badge + abstract amber time slots + green destination dots.
 	ctx.fillStyle = "#d66832";
 	ctx.fillRect(x + 14, y + 44, 72, 24);
-	drawLedPattern(ctx, x + 28, y + 56, 2, 14, 12, "#f2efe6", 1);
-	drawLedPattern(ctx, x + 104, y + 56, 2, 14, 4, "#e8a84a", 3);
+	drawLedPattern(ctx, x + 28, y + 56, 2, 14, 12, roll, "#f2efe6");
+	drawLedPattern(ctx, x + 104, y + 56, 2, 14, 4, roll, "#e8a84a");
 	ctx.fillStyle = "#e8a84a";
 	ctx.fillRect(x + 144, y + 50, 4, 4);
 	ctx.fillRect(x + 144, y + 58, 4, 4);
-	drawLedPattern(ctx, x + 154, y + 56, 2, 14, 4, "#e8a84a", 5);
-	drawLedPattern(ctx, x + 206, y + 56, 6, 16, 8, "#62d48c", 2);
-	drawLedPattern(ctx, x + 448, y + 56, 2, 14, 6, "#62d48c", 6);
+	drawLedPattern(ctx, x + 154, y + 56, 2, 14, 4, roll, "#e8a84a");
+	drawLedPattern(ctx, x + 206, y + 56, 6, 16, 8, roll, "#62d48c");
+	drawLedPattern(ctx, x + 448, y + 56, 2, 14, 6, roll, "#62d48c");
 	// Row 2: Local glow badge + abstract amber time slots + green destination dots.
 	ctx.fillStyle = "#2e8b57";
 	ctx.fillRect(x + 14, y + 86, 72, 24);
-	drawLedPattern(ctx, x + 28, y + 98, 2, 14, 12, "#f2efe6", 4);
-	drawLedPattern(ctx, x + 104, y + 98, 2, 14, 4, "#e8a84a", 7);
+	drawLedPattern(ctx, x + 28, y + 98, 2, 14, 12, roll, "#f2efe6");
+	drawLedPattern(ctx, x + 104, y + 98, 2, 14, 4, roll, "#e8a84a");
 	ctx.fillStyle = "#e8a84a";
 	ctx.fillRect(x + 144, y + 92, 4, 4);
 	ctx.fillRect(x + 144, y + 100, 4, 4);
-	drawLedPattern(ctx, x + 154, y + 98, 2, 14, 4, "#e8a84a", 9);
-	drawLedPattern(ctx, x + 206, y + 98, 5, 16, 8, "#62d48c", 8);
-	drawLedPattern(ctx, x + 448, y + 98, 2, 14, 6, "#62d48c", 11);
+	drawLedPattern(ctx, x + 154, y + 98, 2, 14, 4, roll, "#e8a84a");
+	drawLedPattern(ctx, x + 206, y + 98, 5, 16, 8, roll, "#62d48c");
+	drawLedPattern(ctx, x + 448, y + 98, 2, 14, 6, roll, "#62d48c");
 	// Bottom dim-amber ticker dot pattern.
-	drawLedPattern(ctx, x + 98, y + 141, 14, 10, 12, "#cf9140", 13);
+	drawLedPattern(ctx, x + 98, y + 141, 14, 10, 12, roll, "#cf9140");
 	// Subtle LED pitch grid overlay.
 	ctx.fillStyle = "rgba(0,0,0,0.24)";
 	for (let gy = y + 36; gy < y + h; gy += 4) ctx.fillRect(x, gy, w, 1);
 	for (let gx = x; gx < x + w; gx += 4) ctx.fillRect(gx, y + 34, 1, h - 34);
 }
 
-function drawWayfinding(ctx: CanvasRenderingContext2D, x: number, y: number) {
+function drawWayfinding(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	roll: () => number,
+) {
 	const w = 512;
 	const h = 160;
 	ctx.fillStyle = "#1f2630";
@@ -389,14 +353,14 @@ function drawWayfinding(ctx: CanvasRenderingContext2D, x: number, y: number) {
 	ctx.lineTo(x + 90, y + 46);
 	ctx.lineTo(x + 104, y + 46);
 	ctx.stroke();
-	drawIdeographRow(ctx, x + 174, y + 56, 22, 8, [3, 6, 1], INK, 0.14);
+	drawMarkRow(ctx, x + 174, y + 56, 22, 8, 3, roll, INK);
 	drawTextBars(ctx, x + 28, y + 112, [42, 28, 18, 44], 7, 8, INK, "left");
-	// Right platform track block: geometric line badge + abstract destination strokes.
+	// Right platform track block: geometric line badge + destination marks.
 	ctx.fillStyle = "#2b8055";
 	ctx.fillRect(x + 266, y + 30, 56, 56);
 	ctx.fillStyle = PAPER;
 	ctx.fillRect(x + 290, y + 40, 8, 36);
-	drawIdeographRow(ctx, x + 384, y + 56, 24, 9, [4, 0, 7], PAPER, 0.14);
+	drawMarkRow(ctx, x + 384, y + 56, 24, 9, 3, roll, PAPER);
 	drawTextBars(
 		ctx,
 		x + 268,
@@ -579,7 +543,7 @@ function drawPoster(
 	ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
 }
 
-/** Builds a shared 1024×1024 CanvasTexture containing abstracted Japanese station signage. */
+/** Builds a shared 1024×1024 CanvasTexture containing abstract station signage. */
 export function createStationSignAtlas(renderer: WebGLRenderer): Texture {
 	if (typeof document === "undefined") {
 		const tex = new DataTexture(
@@ -607,14 +571,15 @@ export function createStationSignAtlas(renderer: WebGLRenderer): Texture {
 	}
 	ctx.fillStyle = "#22272e";
 	ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+	const roll = createRandom(29);
 	for (let i = 0; i < 4; i++) {
 		const t = STATION_THEMES[i]!;
-		drawNameBoard(ctx, t, (i % 2) * 512, Math.floor(i / 2) * 160);
-		drawPillarPlate(ctx, t, i * 128, 320);
+		drawNameBoard(ctx, t, (i % 2) * 512, Math.floor(i / 2) * 160, roll);
+		drawPillarPlate(ctx, t, i * 128, 320, roll);
 		drawPoster(ctx, i, 512 + (i % 2) * 256, 640 + Math.floor(i / 2) * 192);
 	}
-	drawDepartureBoard(ctx, 512, 320);
-	drawWayfinding(ctx, 512, 480);
+	drawDepartureBoard(ctx, 512, 320, roll);
+	drawWayfinding(ctx, 512, 480, roll);
 	drawClockFace(ctx, 0, 640);
 	drawVending(ctx, 256, 640);
 	const texture = new CanvasTexture(canvas);

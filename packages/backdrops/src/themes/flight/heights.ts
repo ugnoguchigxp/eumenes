@@ -6,6 +6,8 @@ import { duneLandGlsl } from "../../parts/dunes";
 import { oasisGlsl } from "./oasis";
 import { TILE, landNoiseGlsl } from "../../parts/noise";
 import { waterKinds, waveGlsl } from "../../parts/waters";
+import { cinderGlsl } from "../../parts/volcano";
+import { fillGlsl } from "./volcano";
 import { fjord, footing, ocean, plans, type MountainCountry } from "./ground";
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
@@ -19,17 +21,25 @@ float keep(int m, float spacing) {
 }
 `;
 
+/** The height at `middle` of the flat land the mountains stand on. */
+const footGlsl = (land: MountainCountry) =>
+	[
+		f(-footing[land].sunk),
+		...footing[land].plain.map((o) => `${f(o.a)} * noised(middle, ${o.m}).x`),
+	].join(" + ");
+
 /**
  * The mountains with the flat land at their feet: `vec4 landAt(p, dx, dy)`, read as finely as the
  * step dx, dy asks for; height, slope in x and z, and how far it stands above the land round it.
  */
 export const landGlsl = (land: MountainCountry) => /* glsl */ `
 ${rangeGlsl(plans[land])}
+${land === "volcano" ? cinderGlsl + fillGlsl(footGlsl(land)) : ""}
 const float WATER = ${f(footing[land].water)};
 vec4 landAt(vec2 p, vec2 dx, vec2 dy) {
 	vec4 r = massifs(p, dx, dy);
-	r.x -= ${f(footing[land].sunk)};
-${footing[land].plain.map((o) => `	r.xyz += ${f(o.a)} * noised(p, ${o.m});\n`).join("")}	return r;
+${land === "volcano" ? "	r.xyz += cinderAt(p, r.xyz);\n" : ""}	r.x -= ${f(footing[land].sunk)};
+${footing[land].plain.map((o) => `	r.xyz += ${f(o.a)} * noised(p, ${o.m});\n`).join("")}${land === "volcano" ? "	return fill(p, r);" : "	return r;"}
 }
 ${land === "glacier" ? iceShapeGlsl : ""}`;
 
@@ -55,7 +65,7 @@ vec3 ground(vec2 p, float sEff, out vec4 mark) {
 	mark = vec4(0.0);
 	if (r.x >= WATER) return r.xyz;
 ${
-	land === "clouds"
+	land !== "glacier"
 		? "	return vec3(WATER, 0.0, 0.0);"
 		: `	float deep = smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - r.x);
 	vec3 b = berg(p, sEff, true) * deep;
@@ -68,7 +78,7 @@ float coarse(vec2 q) {
 	float h = landAt(q, vec2(16.0, 0.0), vec2(0.0, 16.0)).x;
 	${land === "glacier" ? "vec2 ice = iceAt(q);\n\tif (ice.x > 0.0) return max(h, WATER + ice.y);" : ""}
 	if (h >= WATER) return h;
-${land === "clouds" ? "	return WATER;" : `	return WATER + berg(q, 1.0, false).x * smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - h);`}
+${land !== "glacier" ? "	return WATER;" : `	return WATER + berg(q, 1.0, false).x * smoothstep(${f(fjord.berg.deep)}, ${f(fjord.berg.deep + 12)}, WATER - h);`}
 }
 `;
 

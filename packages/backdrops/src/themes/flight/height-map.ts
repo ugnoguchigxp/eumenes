@@ -1,6 +1,7 @@
 import { duneUniforms } from "../../parts/dunes";
 import { rangeUniforms } from "../../parts/mountains";
 import { TILE } from "../../parts/noise";
+import { lavaUniforms } from "../../parts/volcano";
 import type { FlightPose } from "./course";
 import type { FlightCountry } from "./environment";
 import type { Programs } from "./programs";
@@ -14,6 +15,7 @@ const mapUniforms = [
 	"uOases",
 	...rangeUniforms,
 	...duneUniforms,
+	...lavaUniforms,
 ] as const;
 
 /** Where the map lies: its middle, metres in the tile, and how far the tile's start is into it. */

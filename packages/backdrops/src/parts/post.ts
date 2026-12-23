@@ -52,6 +52,8 @@ export type Shade = {
 	reach: number;
 };
 const calm: Finish = { knee: 0.58, peak: 0.91, halvings: 2, glow: 1, veil: 0 };
+/** Paper stays as white as it is: pressed together like light it would be grey. */
+const printed: Finish = { ...calm, knee: 1, peak: 1 };
 
 const quadVertex = /* glsl */ `
 varying vec2 vUv;
@@ -218,7 +220,12 @@ void main() {
 	vec3 col = filmTone(max(base + bloom * uBloomStrength, vec3(0.0)));
 	// Purely spatial dither keeps reduced-motion frames byte-identical.
 	col += (ign(gl_FragCoord.xy) - 0.5) / 255.0;
-	gl_FragColor = vec4(clamp(col, 0.0, min(uTone.y + 0.04, 1.0)), 1.0);
+#ifdef OVER
+	float there = texture2D(uScene, vUv).a;
+#else
+	float there = 1.0;
+#endif
+	gl_FragColor = vec4(clamp(col, 0.0, min(uTone.y + 0.04, 1.0)), there);
 }
 `;
 
@@ -272,11 +279,15 @@ function isTargetComplete(renderer: WebGLRenderer, target: WebGLRenderTarget) {
  * MSAA/HalfFloat scene target (with clean fallback), Dual Kawase selective bloom, a C1 filmic
  * soft-shoulder tone curve (both as `finish` has them), and spatial-only IGN dithering.
  * With a vision in `look`, the scene is painted anew before the bloom.
+ *
+ * `plain`: for a scene that is laid over what the page has behind it. It draws the scene straight to
+ * the screen for as long as no vision does; in dots and cubes what is empty stays clear.
  */
 export function createBackdropPost(
 	renderer: WebGLRenderer,
 	look: Readonly<Look> = { vision: "none" },
 	finish: Readonly<Finish> = calm,
+	plain?: () => void,
 ) {
 	const isWebGL2 = renderer.capabilities.isWebGL2;
 	const gl = renderer.getContext();
@@ -323,7 +334,10 @@ export function createBackdropPost(
 		...commonOpts,
 		vertexShader: quadVertex,
 		fragmentShader: compositeFragment,
-		defines: finish.shade ? { SHADE: 1 } : {},
+		defines: {
+			...(finish.shade && { SHADE: 1 }),
+			...(plain && { OVER: 1 }),
+		},
 		uniforms: {
 			uShade: { value: null },
 			uShadeTexel: { value: new Vector2(1, 1) },
@@ -437,7 +451,7 @@ export function createBackdropPost(
 		if (!view) return "none";
 		let vision: Vision = "none";
 		if (look.vision !== "none" || visions) {
-			visions ??= createVisionPass(renderer);
+			visions ??= createVisionPass(renderer, !!plain);
 			vision = visions.turnTo(look.vision, still, target, view);
 		}
 		const deep = vision !== "none" || !!finish.shade;
@@ -466,10 +480,15 @@ export function createBackdropPost(
 			if (!usable || !sceneTarget) {
 				shown = "none";
 				renderer.setRenderTarget(null);
-				drawScene();
+				(plain ?? drawScene)();
 				return;
 			}
 			shown = turn(sceneTarget, options);
+			if (plain && shown === "none") {
+				renderer.setRenderTarget(null);
+				plain();
+				return;
+			}
 			renderer.setRenderTarget(sceneTarget);
 			renderer.clear(true, true, false);
 			drawScene();
@@ -511,7 +530,8 @@ export function createBackdropPost(
 			compMat.uniforms.uScene!.value = picture.texture;
 			compMat.uniforms.uBloom!.value = ups[0]!.texture;
 			// (A vision has its own light.)
-			const { knee, peak, glow, veil } = shown === "none" ? finish : calm;
+			const { knee, peak, glow, veil } =
+				shown === "none" ? finish : shown === "manga" ? printed : calm;
 			compMat.uniforms.uTone!.value.set(knee, peak, veil);
 			if (finish.shade && shades) {
 				const { strength, wide, reach } = finish.shade;

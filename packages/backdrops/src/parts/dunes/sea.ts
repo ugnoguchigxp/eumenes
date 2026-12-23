@@ -1,4 +1,4 @@
-import { cellHash } from "../mountains/erosion";
+import { cellHash } from "../mountains/roughness";
 import { greatDunes, smallDunes, type GreatDune } from "./kinds";
 
 /**

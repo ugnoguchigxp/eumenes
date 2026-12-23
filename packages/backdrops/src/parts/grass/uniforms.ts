@@ -8,9 +8,10 @@ const fours = () => rota.map(() => new Vector4());
 
 /**
  * What the season makes of the meadow (./season.ts, ./flowers.ts), for a three.js scene: its ground
- * (`meadowGround` in ./glsl.ts) and its grass (./three.ts) read the same.
+ * (`meadowGround` in ./glsl.ts) and its grass (./three.ts) read the same. `beds`: whether flowers grow in
+ * beds along the path.
  */
-export function createMeadowUniforms() {
+export function createMeadowUniforms({ beds = true } = {}) {
 	const mat = createGrassFloor();
 	const uniforms = {
 		uSeason: { value: 1 },
@@ -62,7 +63,7 @@ export function createMeadowUniforms() {
 			uniforms.uFarGrass.value.set(...look.farGrass);
 			uniforms.uFarSilver.value.set(...look.farSilver);
 			for (const [i, bed] of bedsOf(season).entries()) {
-				if (!bed) {
+				if (!bed || !beds) {
 					uniforms.uBedPlant.value[i]!.set(0, 0, 1, 1);
 					uniforms.uBedFar.value[i]!.set(0, 0, 0, 0);
 					continue;

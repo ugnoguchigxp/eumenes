@@ -2,7 +2,7 @@ import { SHAPE, type CloudLayer } from "../../parts/clouds/volume";
 import type { FlightCountry } from "./environment";
 import { clouds } from "./ground";
 
-/** Each country's cloud (../../parts/clouds draws them all): none over the desert. */
+/** Each country's cloud (../../parts/clouds draws them all): none over the desert, and over the volcanoes only their own smoke. */
 export const cloudLayers: Record<FlightCountry, CloudLayer | undefined> = {
 	clouds: {
 		base: clouds.base,
@@ -31,6 +31,7 @@ export const cloudLayers: Record<FlightCountry, CloudLayer | undefined> = {
 		wear: 0.3,
 	},
 	desert: undefined,
+	volcano: undefined,
 	glacier: {
 		base: 2100,
 		top: 2900,

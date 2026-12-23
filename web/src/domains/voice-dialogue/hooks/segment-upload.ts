@@ -119,7 +119,6 @@ export function createSegmentUploader(deps: {
 		if (candidate.current?.stream && deps.inputSession.reason() === "edited")
 			return discard();
 		const pauseAfterUpload = active.pending >= 2;
-		const old = machine.get().current;
 		const pending = candidate.current;
 		candidate.current = null;
 		setInputVersion((v) => v + 1);
@@ -162,7 +161,7 @@ export function createSegmentUploader(deps: {
 				}
 				if (!live()) return;
 				inputs.current.uploaded(id, timing);
-				replacement.current = { id, previous: old };
+				replacement.current = { id, previous: machine.get().current };
 				cache.setQueryData(
 					[queryRoots.voiceDialogue, client.identity, id],
 					accepted,
@@ -181,6 +180,7 @@ export function createSegmentUploader(deps: {
 				}
 				// The failed upload also drops any unsent segments behind it.
 				discard();
+				const old = machine.get().current;
 				machine.dispatch({
 					type: "upload_failed",
 					sessionToken,

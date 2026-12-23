@@ -1,6 +1,6 @@
 # 背景テーマの部品
 
-会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪・ビジョンがあり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・火山・水・沢と滝・木・下草・林の床・岩・岩壁・建物・古い造り物・錆と付着・草と花・道・霧・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪・ビジョンがあり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
 
 場所は `packages/backdrops/src/parts/` です。この文書のファイル名は、断りがなければここから数えます。パッケージの構成と、外から読める入口は[パッケージの説明](../packages/backdrops/README.md)にあります。
 
@@ -24,8 +24,15 @@
 | 空と雲と遠い山を半分の細かさで描く | `sky/half.ts` の `createHalfSky(renderer, sky, material)` | 空の材質 | 場面に入れる mesh と、毎コマの `render` |
 | 雲 | `clouds/sky.ts` の `createSkyClouds(renderer)` | 見る向き・場所・天候 | 雲の絵 |
 | 山 | `mountains/three.ts` の `createSceneMountains(renderer, stock, made)` | 山の種類と番号の一覧 | 地面の高さの uniforms と、空に描く遠い山並み |
+| 火山 | `volcano/index.ts` の `createLavaTextures(...)`・`createFountains(gl)`・`createPlumes(...)`・`createCraterFire(gl)`、`craterGlsl`・`lavaGlsl`（three.js を使わない WebGL2 向け） | 山の部品の高さと並び（`Layout`）、目の場所、時刻 | [火山](#火山) |
 | 水 | `waters/three.ts` の `createSceneWaters(renderer)` | 水の種類（`waterKinds`） | 波と泡の uniforms |
 | 木 | `trees/stock.ts` の `treeStock()`（木のすぐそばを通るテーマは `closeTreeStock()`）、`trees/kit.ts` の `createTreeKit(...)` | 木の並び（1本が8個の数値） | 幹・葉・影・遠くの札 |
+| 岩壁 | `crags/shape.ts` の `wall`・`stack`・`limb`・`columns`、`crags/three.ts` の `createSceneCrags(...)` | 足元の線と高さ、割れ方（`Breaks`）、苔と潮の量 | [岩壁](#岩壁) |
+| 下草 | `undergrowth/three.ts` の `createSceneUndergrowth(...)` | 種類（`undergrowth/kinds.ts`）と、1株8個の数値 | [下草と林の床](#下草と林の床) |
+| 林の床と光の筋 | `woodland/floor.ts` の GLSL、`woodland/shafts.ts` の `createSunShafts(...)` | 場所、画素の大きさ | [下草と林の床](#下草と林の床) |
+| 沢と滝 | `streams/shape.ts` の `layStream(...)`、`streams/three.ts` の `createSceneStreams(...)` | 流れの線、水面の高さ、幅 | [沢と滝](#沢と滝) |
+| 霧・水しぶき・潮吹き | `mist/three.ts` の `createSceneMist(...)` | かたまりの場所と動き方（`Puff`） | [沢と滝](#沢と滝) |
+| 古い造り物 | `works/shape.ts` の `beam`・`block`・`rope`・`archRing` など、`works/three.ts` の `createSceneWorks(...)` | 端から端まで、太さ、材料 | [古い造り物](#古い造り物) |
 | 雨・雪・窓の水滴 | `weather/three.ts` の `createWeather(renderer, glass)` | `Atmosphere` と見る側の速さ | 場面を描いたあとの仕上げまで |
 | 岩 | `rocks/scatter.ts` の `scatter(...)`、`rocks/three.ts` の `createSceneRocks(...)` | 種類・置き方・地面の高さ | [岩](#岩) |
 | 建物 | `buildings/town.ts` の `layBlocks(...)`、`buildings/three.ts` の `createSceneBuildings(...)` | 地区・長さ・奥行き | [建物](#建物) |
@@ -89,6 +96,34 @@ rocks.clear(group); // 使い終わったら
 - `pointsOn(rock, count, ground, random)`：地面から出ていて上を向き、上に岩がかぶさっていない面に、むらなく散らした場所。
 
 自分の描き方を持つテーマは、`rockShape(kind, number)` の形と `rockGlsl(kind)` の表面だけを使えます。影は、`geometryOf(rocks)` を影用の材質で `casters` に入れると落ちます。
+
+## 岩壁
+
+割れ目で分かれた塊を、ずらして押し出した岩の面です。切り通し・滝の後ろ・海の崖・沖の岩・岩のアーチを同じ物で作ります。
+
+```ts
+const rock = crag();
+// 足元の線に沿って進むとき、左を向く面（flip で右）。少しずつ作れる
+for (const _ of wall(rock, feet, { block: [2.4, 1.6], push: 0.8, step: 0.3, seed })) await rest();
+const crags = createSceneCrags({
+	uniforms,
+	kind: "granite", // 岩の表面（../rocks）
+	soft: 0.45, // 角の丸さ
+	light: `${placed}\n${weatheringGlsl({ moss: 0.95, turf: 0, tide: 0 })}`,
+});
+scene.add(crags.build(rock));
+```
+
+| 形 | |
+| --- | --- |
+| `wall` | 線に沿った崖。`lean` で倒す |
+| `stack` | 1つで立つ岩。沖の岩、積み重なった岩 |
+| `limb` | 線のまわりを囲む岩。アーチ |
+| `columns` | 六角の石柱が並ぶ壁 |
+
+- `wall`・`stack`・`limb` は少しずつ作る generator です。1歩は数ミリ秒なので、歩いている間に作れます。まとめて作るときは `whole(...)` に渡します。
+- 面の向きは進む向きで決まります。裏返すと黒く見えるので、`crags.test.ts` が全部の面を確かめます。
+- `weatheringGlsl` の `moss` は苔、`turf` は棚の草、`tide` は波で黒くなる高さ（m）です。
 
 ## 木
 
@@ -190,6 +225,42 @@ grass.update({
 - `grass.placed(place, where)` は、道の割れ目や縁の雑草のように、1株ずつ場所を決めて植えるときに使います。
 - 地面を作り直したときは `grass.reset()` を呼びます。
 
+## 下草と林の床
+
+羊歯・笹・低い木・ススキ・野の花3色・葦・睡蓮・松葉の束の10種です。14 m 四方の区画ごとに1回で描き、近い区画は葉を全部、遠い区画は少ない面で描きます。60 m より遠い区画は描かないので、その先は地面の色で続けます。
+
+```ts
+const undergrowth = createSceneUndergrowth({ uniforms, light });
+// 1株が8個の数値：x, y, z, 大きさ, 向き, 番号（0〜1）, 明るさ, 背丈
+const group = undergrowth.place("fern", plants);
+for (const { mesh } of group.patches) scene.add(mesh);
+undergrowth.season(1.5); // 枯れ方・花・背丈は季節で決まる（kinds.ts の plantAt）
+undergrowth.show(group, "fern", x, z); // 目の場所。近い区画と遠い区画を入れ替える
+```
+
+林の床は GLSL だけです。`litterGlsl` の `forestFloor` は1枚ずつの落ち葉、`mossGlsl` は苔、`cobblesGlsl` は丸石です。`createSunShafts` は、葉の間から落ちる光の筋を影の地図から描きます。
+
+GLSL が `noise2`・`fbm2` を何度も呼ぶときは、`climate/noise-map.ts` の `mapped(...)` で包むと、計算の代わりに1枚の絵から読みます。模様は計算した物と別なので、草の株と色をそろえる所には使いません。
+
+## 沢と滝
+
+`layStream` に、上流から下流への点（場所・水面の高さ・半分の幅）を渡します。水面の傾きから、さざ波・段の泡・滝の筋が決まります。滝も同じ線で、点の間を急に下げるだけです。
+
+`createSceneMist` は、漂う霧・噴き上がる水しぶき・横に長い霧の3通り（`mist/kinds.ts` の `ways`）を描きます。
+
+海と池は `waters/open.ts` の `createOpenWater(...)` です。車窓と散歩が使います。
+
+## 古い造り物
+
+板・樹皮・白く枯れた木・石・煉瓦・綱・鉄・鋼・白塗り・灯り・屋根の11種の材料で、形を1つの入れ物へ足していきます。石橋・木道・杭と綱・灯台・石灯籠・枯れ木は、この組み合わせです。
+
+```ts
+const built = works();
+beam(built, [0, 1, 0], [3, 1, 0], [0.2, 0.3], { stuff: "plank" });
+rope(built, [0, 1, 0], [3, 1, 0], 0.2, 0.02, { stuff: "rope" }); // たるみと太さ
+const mesh = createSceneWorks({ uniforms, light }).build(built);
+```
+
 ## 道
 
 車道と、人が歩く道です。舗装は4種類あり、車道の横の歩道にも、草原などを通る1本の道にも使えます。雨で濡れて空を映します。雪は、車道では車の通った跡、1本の道では人の歩いた跡だけ薄くなり、車道の横の歩道には一面に積もります。陸の光は部品が当てます。
@@ -210,8 +281,12 @@ const paths = createScenePaths({
 	uniforms, // 陸の光・空の地図・影の値と、beside が読む値
 	shape, // 車道なら pavings: ["tiles"] のように、歩道の舗装も渡す
 	shadow: shadowMap,
-	// 道ばたの地面の色。道の端へ入り込む。草原ならこの2つ
-	beside: `${meadowGround(VERGE)}${verge}`,
+	// 道ばたの地面の色。道の端へ入り込む。草原なら道端の草
+	beside: `${meadowGround(VERGE)}
+		vec3 pathside(vec2 p, float pixel) {
+			vec3 weeds = vergeTurf();
+			return mix(weeds, grassFloor(weeds, p, pixel), matSeen(pixel));
+		}`,
 });
 const mesh = paths.build(layPath(line, () => footpathSection(shape)));
 scene.add(mesh);
@@ -241,7 +316,8 @@ layPath(points, (p) =>
 - `pathThrough` は通る場所を滑らかにつなぎ、約1 m ごとの点にします。進路を自分で決めるテーマは、`PathPoint` の並びをそのまま渡します（散歩）。道幅よりきつい曲がりでは、内側の縁が折れ重なります。
 - 高さ `y` は道の中心線の高さです。まわりの地面は、1本の道で5 cm、車道で18 cm 低くなります。歩く人の足もとは `surfaceAt(shape, u, bank)` で求めます。`bank` は車道だけに効きます。
 - `createBed` は道の点を全部調べます。長い道では、近くの点だけを渡します。
-- 進路の決め方、ガードレール、橋、標識、割れ目の雑草は散歩だけのものです。部品には入っていません。
+- 進路の決め方は散歩だけのものです。部品には入っていません。
+- `strewn: true` を渡すと、道の上に散る物（落ち葉・草・砂）をテーマの GLSL が決めます。`beside` に `vec3 strewn(vec3 colour, vec2 p, float pixel)` を書き、土地の値4つ（`vOwn`）を道筋の点ごとに渡します。
 
 ## 砂丘
 
@@ -270,6 +346,44 @@ Sand sand = sandSkin(vec3(q.x, vWorld.y, q.y), land, bare, dunes, dx, dy, footpr
 - `createSceneDunes` は画像を WebGL へ直接送るので、送ったあとに `renderer.resetState()` を呼びます。
 - three.js を使わないテーマは、`createDuneTextures(gl, ...)` をそのまま使います（飛行）。
 - オアシスとヤシの木は飛行だけのものです。部品には入っていません。
+
+## 火山
+
+`volcano/` は、[山の部品](../spec/avatar-mountains-2026-12-22.md)が作る円錐の山（`built: "cone"` の種類）を火山にします。火口に溜まる溶岩と水、山腹を流れる溶岩、噴泉、火口の炎、噴煙を受け持ち、three.js は使いません。使っているのは飛行の「火山地帯」です。
+
+山の形は4つあり、`mountainKinds` から選びます。頂上の開き方は `mountains/summits.ts` にあります。
+
+| 種類 | 形 |
+| --- | --- |
+| `volcano` | 整った円錐。頂上に丸い火口 |
+| `gullied` | 雨に深く刻まれた円錐 |
+| `breached` | 片側が崩れ落ちて馬蹄形に開き、その中に新しい火口ができた山 |
+| `caldera` | 陥没した崖の輪と平らな床。床の上に新しい円錐 |
+
+`neck` は、火山が削られて芯だけ残った岩の塔です（`built: "neck"`）。火口はないので、火山としては扱いません。
+
+活動の段階は5つで、区画の番号から式で決まります。隣り合う火山は必ず違う段階になり、ページ（`stages.ts` の `stageAt`）とシェーダー（`stageIn`）は同じ式を使います。
+
+| 段階 | 火口 | 噴煙 | 山腹の溶岩 |
+| --- | --- | --- | --- |
+| `erupting` 噴火中 | 波立つ溶岩、噴泉、炎 | 灰色で太い。風下に灰の雨 | 熱い |
+| `lake` 溶岩湖 | 黒い板と光る割れ目 | 白っぽく薄い | 熱い |
+| `cooling` 冷えかけ | 固まりかけた湖 | 白く細い | 割れ目だけ赤い |
+| `steaming` 噴気 | 空の火口 | 細い湯気 | 冷えた跡だけ |
+| `asleep` 休火山 | 水 | なし | 薄れた跡だけ |
+
+| 入口 | 渡すもの | 返るもの |
+| --- | --- | --- |
+| `craterOf(height)` | 山1つの高さ | 火口の場所と床の高さ |
+| `ventsNear(layout, craters, x, z, reach)` | 並び、火口、場所（絶対座標の m） | まわりの火口。近い順に、場所・溜まった面の高さ・段階 |
+| `createLavaTextures(gl, count, anisotropy)` | 火山の数。`make` に高さと番号 | 溶岩の通り道の絵。Web Worker で作る |
+| `craterGlsl(layers)`・`lavaGlsl` | 山の一覧のうち、どれが火山か | 地面のシェーダーに入れる GLSL。`hollowAt`（火口と溜まった面）、`volcanicAt`（溶岩の跡）、`runRelief`（溶岩の盛り上がった縁）、`runLight`・`lakeLight`（溶岩の光） |
+| `cinderAt(x, z, tx, tz, up)`・`cinderGlsl` | タイルの中の場所とタイルの番号、山裾からの高さ（m） | 小さな噴石丘の高さ。山裾から220 m より上には立たないので、火口の中には出ない |
+| `createFountains(gl)` | 「噴火中」の火口、目の場所、時刻 | 深さのある絵に噴泉を足す |
+| `createCraterFire(gl)` | 同じ | いちばん近い1か所の炎。`burn` で進め、`draw` で足す |
+| `createPlumes(gl, { air, airUniforms, noises })` | 雲の部品のノイズ（`createClouds(...).noises`）と空気の式 | 雲の絵と同じ形の噴煙 |
+
+地面のシェーダーは、山の GLSL（`rangeGlsl`）と `noise.ts` の `noised`・`noisedIn`・`hash2`・`shows`、時刻 `uTime` を先に持っている必要があります。火口の炎は、ビジョン Flame と同じ流体の計算（`vision/fire.ts`）を、火口のまわりの四角の中だけで、粗い網で行います。使う側が `FIRE_REACH` を先に定義すると、炎の高さを世界の大きさで決められます。
 
 ## 魚群
 
@@ -398,7 +512,7 @@ birds.update(
 - 目が向きを変えて近づきそうになると、8秒前から道を譲ります。`along` が0より大きいときは、目と一緒に向きも変わります。
 - 1種類を1回の描画で描きます。骨の姿勢は毎コマ計算して小さな絵に書き、頂点シェーダー（`birds/glsl.ts` の `birdPose`）が引きます。同時に48羽までです。
 - ファイルを読めないときは鳥なしで続けます。
-- 使っているテーマの値は `walk/birds.ts`・`train/birds.ts`・`flight/birds.ts` にあります。
+- 使っているテーマの値は `walk/nature/birds.ts`・`train/birds.ts`・`flight/birds.ts` にあります。
 
 ## 巨大都市の通り
 
@@ -415,7 +529,7 @@ weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(
 
 - `road`（`megacity/kinds.ts` の `Road`）は使う側が作ります。散歩の道筋は `themes/walk/street.ts` の `createStreet(seed, only?)` で、`only` を渡すと1つの地区だけが続きます。
 - 街は 24 m ごとの街区で、`keep` は1コマに1街区まで作ります。前 190 m は細かい形、480 m までは外形、その先 1,300 m までは塔です。同じ番号からは同じ街になり、戻っても変わりません。
-- 看板・貼り紙・路面の文字は、読めない記号（`marks.ts`）です。車窓の駅名標と同じ画から組みます。
+- 看板・貼り紙・路面・店内の文字は、点字のような点を乱数で並べたもの（`marks.ts`）です。1文字は縦3×横2のマス2つで、線は引きません（線をつなぐと漢字やかなに見えます）。車窓の駅と建物の看板、ほかの2つの町の看板も同じです。絵に描くときは `drawMark`、シェーダーの中では `markGlsl` の `markAt` を使います。
 - 灯りは光源として置かず、左右の壁の光り方を道沿いの絵2枚（`strip.ts`）に書き、壁・床・濡れた床の映り込みがそこから引きます。看板が増えても画素の負荷は増えません。
 - 濡れ・雪・灯り・影は `Atmosphere` の値だけで決まります。晴れの日の床は乾いていて、夜だけ看板の色を鈍く返します。
 - 床は地区ごとに違います（`floor-glsl.ts` の `laid`）。シェーダーは、断面の絵の値（`light-glsl.ts` の `sectionAt(s).w`。符号が開いた側、絶対値が地区の番号）で地区を見分けます。
@@ -503,7 +617,7 @@ const weather = createWeather(renderer, glass, look, ringFinish);
 
 ## ビジョン
 
-描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）・ドット絵（`pixel`）・立方体（`voxel`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
+描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）・ドット絵（`pixel`）・立方体（`voxel`）・漫画（`manga`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
 
 ```ts
 const look: Look = { vision: "none" }; // 選び直しは、この値を書き換えるだけ
@@ -523,7 +637,9 @@ const post = createBackdropPost(renderer, look); // ないテーマ。描くた�
 - 炎は、空気と熱の2枚の小さな絵を1コマごとに進めて描きます（`parts/vision/fire.ts`）。前のコマから続くので、時計（`clock`）は秒で進めてください。同じ時計でもう一度描くと、点け直した同じ絵になります。
 - 炎は、目の場所と向きが変わっても燃えている物の上に残ります。three.js のテーマでは `fire-three.ts`、飛行では `themes/flight/vision.ts` が、同じ式と手順（`fireSteps`・`fireDraws`）で進めます。
 - ドット絵と立方体は、先に小さな絵へ集めてから描きます（`parts/vision/blocks.ts`、three.js のテーマでは `blocks-three.ts`、飛行では `themes/flight/vision.ts`）。立方体の升目は世界の軸にそろうので、`eye` を渡さないテーマでは立方体が景色と一緒に動きません。見えた立方体は、世界の場所を番号にした GPU 上の表（`RGBA32UI`、1024×1024）に色と一緒に覚え、向こう側が見通せるようになるまで残します。時計（`clock`）が進まない絵と、5秒より長くあいた後の絵では、覚えた物を捨てて新しく求めるので、同じ場面は同じ絵になります。整数の絵を割り当てたままにすると、次に同じ番号を普通の絵として読む描画が WebGL エラーで消えます。three.js の外で描くテーマは、描き終えたら外してください（`themes/flight/vision.ts`）。人物の立方体はこの段ではなく、`web/src/domains/avatar-shader-vision/statue.ts` の模型です。
+- 漫画は、先に下絵（ならした明るさ・奥行きの逆数・主線・細かい物の多さ）を1枚作り、前のコマの下絵を目の動きに合わせて写し直して混ぜます（`parts/vision/manga.ts`、three.js のテーマでは `manga-three.ts`、飛行では `themes/flight/vision-sketch.ts`）。白黒は小さな揺れも目立つためです。時計（`clock`）が進まない絵と、0.5秒以上あいた後の絵では前のコマを使わないので、同じ場面は同じ絵になります。紙が灰色に沈まないように、漫画の間だけ、最後に明るさを圧縮しません（`post.ts`）。
 - 物を1つだけ描き替えて重ねるときは `createVisionPass(renderer, true)` を使い、描くときに `figure`（立方体の大きさ、輪郭の細かさ、奥行きの中心）を渡します。人物がこの形です。
+- 背景の色と画像に重ねるテーマは、`createBackdropPost(renderer, look, finish, plain)` の `plain` に、ふだんの絵を画面へ直接描く処理を渡します。`none` の間と、選んだビジョンの用意ができるまでは `plain` だけが動き、ドット絵と立方体では何も無い所が透明のまま残ります。渡さないテーマは、これまでどおり全面を塗ります。three.js を使わない光のリボンは、同じ canvas に three.js を重ねてこの形で使っています（`web/src/domains/avatar/ribbons/vision.ts`、パッケージの外からの入口は `@eumenes/backdrops/parts/post`）。
 - 絵1枚だけのテーマには使えません。AI研究室は、ふだんは描かない部屋の形（`room.glb`）を、ビジョンの間だけ描いています。
 
 ## 宇宙船と施設
@@ -647,6 +763,11 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | --- | --- |
 | `parts-boundary.test.ts` | 部品とテーマの境界、パッケージの外を読まないこと、公開した入口があること、three.js を使うファイル、形の計算が乱数と時刻に頼らないこと |
 | `rocks.test.ts` | 穴・裏返りがない、同じ番号で同じ形、底が地面より下、`topAt` と描いた面の一致 |
+| `crags.test.ts` | 岩壁・沖の岩・アーチ・石柱と、古い造り物の面が全部外を向くこと |
+| `undergrowth.test.ts` | 下草の株が自分の区画に入ること、遠い区画を描かないこと、季節の移り変わりに飛びがないこと |
+| `walk-nature.test.ts` | 地形「自然」の道200 km分：場面と1つしか無い物の順番、遠景の替わる所、勾配と曲がり、次の場面が隠れること、道の下の地面 |
+| `walk-nature-stage.test.ts` | 全部の装いと1つしか無い物を作り、道の上に物が無いこと |
+| `marks.test.ts` | 看板などの文字の代わりの点が、どれも離れていて（つながると線になり字に見える）、枠に収まり、空の列がないこと |
 | `buildings.test.ts` | 敷地が重ならない、建物が自分の敷地に収まる、回した街が元の街と同じ形 |
 | `grass.test.ts` | 草の高さと枯れ方、月ごとの花、日ごとの変化に飛びがないこと |
 | `paths.test.ts` | 断面のつながり、歩道の高さ、道筋、道の下の地面、頼んだ舗装だけがシェーダーに入ること |

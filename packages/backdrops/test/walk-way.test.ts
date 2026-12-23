@@ -13,9 +13,9 @@ test("in the city one keeps near the middle, to the closed side, and goes over w
 	for (const seed of seeds) {
 		const road = createStreet(seed);
 		const way = cityWay(road);
-		let before = way.keepAt(0, 4.8);
+		let before = way.keepAt(0);
 		for (let s = 0.5; s < 1500; s += 0.5) {
-			const u = way.keepAt(s, 4.8);
+			const u = way.keepAt(s);
 			expect(Math.abs(u)).toBeLessThanOrEqual(0.2 + 1e-9);
 			expect(Math.abs(u - before)).toBeLessThan(0.03);
 			before = u;
@@ -91,7 +91,7 @@ test("one looks out over the water or the tracks, but not so far that the compan
 			const { yaw } = walker.pose(1 / 24, false);
 			const { heading, bend, open } = road.at(walker.walked);
 			if (bend || road.at(walker.walked + 17).bend) continue;
-			const u = way.keepAt(walker.walked, 0) + Math.sin(yaw - heading) * AHEAD;
+			const u = way.keepAt(walker.walked) + Math.sin(yaw - heading) * AHEAD;
 			most = Math.max(most, Math.abs(u));
 			expect(u * open, only).toBeLessThan(right - 0.1);
 			expect(-u * open, only).toBeLessThan(closed - 0.1);

@@ -1,43 +1,15 @@
 /**
  * Everything the boards are painted with, baked once, white on black (only red is read): marks that
- * cannot be read, pictograms and scrawls in 128 px cells on the left, six large pictures on the right.
+ * cannot be read (0–39), pictograms and scrawls in 128 px cells on the left, six large pictures on the right.
  * How they are laid out on a board is chosen by the shader (./sign-glsl.ts).
  */
-import { drawIdeograph } from "../marks";
+import { drawMark } from "../marks";
 import { drawArts } from "./sign-arts";
 import { rolls } from "./sign-brush";
 
 type C = CanvasRenderingContext2D;
 const CELL = 128;
 const WHITE = "#fff";
-
-/**
- * 0–39 marks, every one put together from two squeezed parts so that none is a real character:
- * side by side for the first twenty-four, stacked for the rest.
- */
-function mark(g: C, i: number) {
-	const squeezed = (
-		index: number,
-		x: number,
-		y: number,
-		w: number,
-		h: number,
-	) => {
-		g.save();
-		g.translate(x, y);
-		g.scale(w, h);
-		drawIdeograph(g, 0, 0, 104, index, WHITE, 0.15);
-		g.restore();
-	};
-	const other = i * 7 + 1 + 3 * Math.floor(i / 10);
-	if (i < 24) {
-		squeezed(i * 3, -28, 0, 0.42, 1);
-		squeezed(other, 24, 0, 0.56, 1);
-	} else {
-		squeezed(i * 3, 0, -27, 1, 0.45);
-		squeezed(other + 1, 0, 27, 1, 0.45);
-	}
-}
 
 function line(g: C, points: readonly (readonly [number, number])[]) {
 	g.beginPath();
@@ -293,12 +265,13 @@ export function drawSigns(): HTMLCanvasElement {
 	const g = canvas.getContext("2d")!;
 	g.fillStyle = "#000";
 	g.fillRect(0, 0, canvas.width, canvas.height);
+	const r = rolls(40);
 	for (let i = 0; i < 54 + signals.length; i++) {
 		g.save();
 		g.translate(((i % 8) + 0.5) * CELL, ((i >> 3) + 0.5) * CELL);
 		g.fillStyle = g.strokeStyle = WHITE;
 		g.lineCap = g.lineJoin = "round";
-		if (i < 40) mark(g, i);
+		if (i < 40) drawMark(g, 0, 0, 112, r(), WHITE);
 		else if (i < 48) icons[i - 40]!(g);
 		else if (i < 54) scrawl(g, i);
 		else signals[i - 54]!(g);

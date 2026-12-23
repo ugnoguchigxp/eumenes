@@ -1,3 +1,4 @@
+import { conversationIntake } from "./consultation-intake";
 import { rejectConsultation, type Rejection } from "./consultation-diagnostics";
 import { consume } from "./repository/consultation-scope";
 import { forgetLinkedTurns } from "./repository/consultation-links";
@@ -665,6 +666,8 @@ export function createConsultations(deps: Dependencies) {
 			text: string,
 			digest: string,
 		) => records.stage(db, o, text, digest, time()),
+		intakeContext: (db: Database, o: ConsultationOrigin) =>
+			conversationIntake(db, o, deps.now()),
 		candidates,
 		inspect,
 		commit: commitTurn.bind(null, deps, inspect),

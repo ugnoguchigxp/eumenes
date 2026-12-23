@@ -952,3 +952,37 @@ test("a confirmed intake can prepare only the paired reply, without another mode
 		await codex.cleanup();
 	}
 });
+
+test("an adopted intake prepares both threads for the next turn across separate receipts", async () => {
+	const events = capture();
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		for (const stage of ["intake", "reply"] as const) {
+			await agents.run({
+				...codexCall([user(stage)], {
+					connectionId: "test",
+					requestId: stage + "-receipt",
+					codexDialogue: {
+						stage,
+						conversationId: "main",
+						...(stage === "reply" && { intakeRequestId: "intake-receipt" }),
+					},
+				}),
+				messages: [{ role: "system", content: stage }, user(stage)],
+			});
+		}
+		await waitFor(
+			() => events("inference.codex_reply_preparation").length === 1,
+		);
+		expect(events("inference.codex_intake_preparation")).toHaveLength(1);
+		await waitFor(async () => (await codex.of("thread/revert")).length === 2);
+		const turns = await codex.of("turn/start");
+		expect(turns).toHaveLength(2);
+		expect(
+			(await codex.of("thread/revert")).map((r) => r.params.threadId),
+		).toEqual(turns.map((r) => r.params.threadId));
+	} finally {
+		await codex.cleanup();
+	}
+});

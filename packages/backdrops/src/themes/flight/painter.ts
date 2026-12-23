@@ -7,6 +7,11 @@ import { TILE } from "../../parts/noise";
 import { setSky, type createDome } from "../../parts/sky/dome";
 import type { createStars } from "../../parts/sky/stars";
 import {
+	lavaUniforms,
+	type createCraterFire,
+	type createFountains,
+} from "../../parts/volcano";
+import {
 	waterKinds,
 	waterUniforms,
 	type createWaters,
@@ -23,7 +28,7 @@ import type { Pictures } from "./pictures";
 import type { Programs } from "./programs";
 import type { Rings } from "./rings";
 import type { Standing } from "./standing";
-import { FAR, outOfSight } from "./view";
+import { FAR, VIEW, outOfSight } from "./view";
 
 export const groundUniforms = [
 	"uViewProj",
@@ -42,6 +47,7 @@ export const groundUniforms = [
 	"uReflection",
 	...rangeUniforms,
 	...duneUniforms,
+	...lavaUniforms,
 	"uOases",
 	"uShade",
 	"uShadeAt",
@@ -70,6 +76,8 @@ type Parts = {
 	ice: ReturnType<typeof createIceMesh>;
 	palms: ReturnType<typeof createPalms>;
 	birds: ReturnType<typeof createFlightBirds>;
+	fountains: ReturnType<typeof createFountains>;
+	craterFire: ReturnType<typeof createCraterFire>;
 	heights: HeightMap;
 	pictures: Pictures;
 	empty: WebGLVertexArrayObject | null;
@@ -78,7 +86,8 @@ type Parts = {
 /** Draws the land and what is on it, then the sky behind. */
 export function createPainter(gl: WebGL2RenderingContext, parts: Parts) {
 	const { programs, sky, dome, stars, clouds, waters, standing } = parts;
-	const { rings, ice, palms, birds, heights, pictures, empty } = parts;
+	const { rings, ice, palms, birds, fountains, craterFire } = parts;
+	const { heights, pictures, empty } = parts;
 
 	/** What every program that draws in the land takes. */
 	function place(at: Program["at"], frame: Frame, mirror: boolean) {
@@ -215,5 +224,14 @@ export function createPainter(gl: WebGL2RenderingContext, parts: Parts) {
 			birds.draw(at);
 		}
 		paintSky(frame, mirror);
+		if (frame.land === "volcano") craterFire.draw();
+		const burning = frame.vents.filter(({ stage }) => stage === "erupting");
+		if (burning.length)
+			fountains.draw(burning, {
+				viewProj: frame.view.viewProj,
+				eye: [pose.x, pose.y, pose.z],
+				seconds: frame.seconds,
+				metre: pictures.height / 2 / Math.tan(VIEW / 2),
+			});
 	};
 }

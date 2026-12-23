@@ -1,3 +1,4 @@
+import { openingIntent } from "./opening-intent";
 import { previewWork } from "./conversation-offers";
 import { createInitiativeService } from "./initiative";
 import { createScreenPresence, screenPorts } from "./screen-presence";
@@ -385,6 +386,7 @@ export function createDialogueService({
 		subscribeAnswerStream: progress.subscribeAnswerStream,
 		submitVoice: intake.submitVoice,
 		submit: intake.submit,
+		openingIntent: openingIntent.bind(null, deps),
 		/** The latest utterance stopped, corrected and answered again (`POST .../messages/:id/resubmit`). */
 		resubmit: createResubmit(deps).resubmit,
 		notify: intake.notify,

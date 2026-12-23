@@ -166,7 +166,7 @@ test("the walk's section has rows for the country and how one goes, and resets t
 				...defaultTrainChoice,
 				weather: "auto",
 				pace: "bike",
-				land: "auto",
+				land: "steampunk",
 			}}
 			onChange={onChange}
 			onReset={onReset}
@@ -176,25 +176,13 @@ test("the walk's section has rows for the country and how one goes, and resets t
 	const land = screen.getByRole("radiogroup", { name: "地形" });
 	expect(
 		radios(land).map((radio) => radio.closest("label")?.textContent),
-	).toEqual([
-		"おまかせ",
-		"海岸",
-		"丘",
-		"森",
-		"平原",
-		"山",
-		"サイバーパンク",
-		"スチームパンク",
-		"宇宙ステーション",
-	]);
+	).toEqual(["自然", "サイバーパンク", "スチームパンク", "宇宙ステーション"]);
 	fireEvent.click(screen.getByRole("radio", { name: "宇宙ステーション" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "spacestation" });
-	fireEvent.click(screen.getByRole("radio", { name: "スチームパンク" }));
-	expect(onChange).toHaveBeenLastCalledWith({ land: "steampunk" });
 	fireEvent.click(screen.getByRole("radio", { name: "サイバーパンク" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "cyberpunk" });
-	fireEvent.click(screen.getByRole("radio", { name: "山" }));
-	expect(onChange).toHaveBeenLastCalledWith({ land: "mountain" });
+	fireEvent.click(screen.getByRole("radio", { name: "自然" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "nature" });
 	const row = screen.getByRole("radiogroup", { name: "移動" });
 	expect(
 		radios(row).map((radio) => radio.closest("label")?.textContent),

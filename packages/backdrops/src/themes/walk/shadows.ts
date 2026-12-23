@@ -51,7 +51,6 @@ export function createWalkShadows(
 		side: DoubleSide,
 	});
 
-	for (const { caster } of trees) casters.add(caster);
 	const fixtureWrappers = new Map<Mesh, Mesh>();
 	const focus = new Vector3();
 	const origin = new Vector3();
@@ -68,7 +67,11 @@ export function createWalkShadows(
 			focus.copy(eyeLocal).addScaledVector(forward, AHEAD);
 			if (!shadows.aim(light, focus, origin.set(base[0], 0, base[1]))) return;
 
-			for (const { mesh, caster } of trees) caster.position.copy(mesh.position);
+			for (const { mesh, caster } of trees) {
+				// (More kinds of tree come as one goes.)
+				if (!caster.parent) casters.add(caster);
+				caster.position.copy(mesh.position);
+			}
 
 			const activeSet = new Set(nearbyFixtures);
 			for (const [src, dst] of fixtureWrappers) {
@@ -86,7 +89,7 @@ export function createWalkShadows(
 					fixtureWrappers.set(src, dst);
 				}
 				dst.geometry = src.geometry;
-				dst.position.copy(src.position);
+				src.getWorldPosition(dst.position);
 				dst.visible = src.visible;
 			}
 			shadows.draw();

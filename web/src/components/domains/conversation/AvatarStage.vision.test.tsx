@@ -49,6 +49,7 @@ function fixture(reduced: boolean) {
 		dispose: vi.fn(),
 	});
 	const layers = {
+		ribbons: layer(),
 		train: layer(),
 		space: layer(),
 		submarine: layer(),
@@ -60,6 +61,7 @@ function fixture(reduced: boolean) {
 	const make = Object.fromEntries(
 		(
 			[
+				["createRibbonLayer", "ribbons"],
 				["createTrainLayer", "train"],
 				["createSpaceLayer", "space"],
 				["createSubmarineLayer", "submarine"],

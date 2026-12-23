@@ -1,6 +1,6 @@
 /**
  * How the figure and all that lies behind it are drawn: as they are, or all of it anew as lines, as
- * falling code, as fire, in the dots of an old game or in cubes.
+ * falling code, as fire, in the dots of an old game, in cubes or in ink on a printed page.
  */
 export const visions = [
 	"none",
@@ -9,6 +9,7 @@ export const visions = [
 	"flame",
 	"pixel",
 	"voxel",
+	"manga",
 ] as const;
 export type Vision = (typeof visions)[number];
 

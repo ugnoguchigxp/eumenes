@@ -1,19 +1,14 @@
-import { APRON, HALF, KERB, PAVEMENT } from "./road";
 import type { WalkPace } from "./environment";
 import { steps } from "../../parts/steps";
 import type { Way } from "./way";
-
-/** Where one walks or jogs: along the middle of the pavement on the road's right. */
-export const KEEP = HALF + APRON + KERB + (PAVEMENT - KERB) / 2;
 
 /** How one goes along the road, at each pace. */
 type Gait = {
 	/** Metres a second, and the length of one step (for a bike, one turn of the pedals). */
 	speed: number;
 	stride: number;
-	/** The eye's height over what one goes on, and how far right of the road's centre. */
+	/** The eye's height over what one goes on. */
 	eye: number;
-	keep: number;
 	/** How much the eyes rise and fall with each step, and sway side to side. */
 	bob: number;
 	sway: number;
@@ -30,7 +25,6 @@ export const gaits: Record<WalkPace, Gait> = {
 		speed: steps.walk.stride * steps.walk.rate,
 		stride: steps.walk.stride,
 		eye: 1.6,
-		keep: KEEP,
 		bob: 0.022,
 		sway: 0.012,
 		ahead: 17,
@@ -41,19 +35,16 @@ export const gaits: Record<WalkPace, Gait> = {
 		speed: steps.jog.stride * steps.jog.rate,
 		stride: steps.jog.stride,
 		eye: 1.62,
-		keep: KEEP,
 		bob: 0.06,
 		sway: 0.02,
 		ahead: 24,
 		leans: false,
 		glances: 0.6,
 	},
-	// On the asphalt, a little inside the edge line, with the traffic that is not there.
 	bike: {
 		speed: 7.5,
 		stride: 5.6,
 		eye: 1.45,
-		keep: HALF - 0.75,
 		bob: 0.004,
 		sway: 0.008,
 		ahead: 42,
@@ -65,7 +56,11 @@ export const gaits: Record<WalkPace, Gait> = {
 export const EYE = gaits.walk.eye;
 /** How often the walker looks round to see whether the view has opened, in metres walked. */
 const LOOK_EVERY = 4;
-/** The companion walks this many metres ahead, on the parallel pavement. */
+/** Something to look at is let go once one would have to turn so far for it (radians). */
+const PASSED = 1.2;
+/** How far the eyes go up or down to it, and that at most. */
+const RISE = [0.55, 0.24] as const;
+/** The companion walks this many metres ahead. */
 const COMPANION_AHEAD = 2;
 
 const wrap = (a: number) => {
@@ -80,7 +75,7 @@ export type Pose = {
 	eye: [number, number, number];
 	/** Which way the eyes look: turned from +x towards +z, and up from level, in radians; head roll. */
 	yaw: number;
-	/** Pavement tangent at the companion relative to the rendered view, positive to the right. */
+	/** The way's tangent at the companion relative to the rendered view, positive to the right. */
 	roadYaw: number;
 	/** Radians from left foot contact. Two steps span one clip cycle. */
 	phase: number;
@@ -101,7 +96,7 @@ export type Pose = {
  * the road ahead round its bends, they bob a little with each step (or lean into the bends on the
  * bike), and where the land opens out to one side (down over the sea, across a valley, out over
  * the highland) they now and then turn their head to take it in. A change of pace comes in over
- * a few seconds: speeding up, and moving between the pavement and the road.
+ * a few seconds.
  */
 export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 	let walked = start;
@@ -114,13 +109,32 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 	let glance = 0;
 	let glanceAim = 0;
 	let lookedAt = Number.NEGATIVE_INFINITY;
+	/** How far the eyes are raised to what they look at. */
+	let raised = 0;
 
-	function look(eye: Pose["eye"], heading: number, hairpin: number) {
+	/** Turns the eyes to what there is to see there; returns how far they go up to it from `level`. */
+	function see(eye: Pose["eye"], level: number) {
+		const sight = way.sightAt?.(walked);
+		if (!sight) return 0;
+		const [dx, dy, dz] = [0, 1, 2].map((k) => sight[k]! - eye[k]!) as [
+			number,
+			number,
+			number,
+		];
+		const angle = wrap(Math.atan2(dz, dx) - yaw);
+		if (Math.abs(angle) > PASSED) return 0;
+		const much = 0.4 + 0.6 * gait.glances;
+		glanceAim = much * Math.max(-way.turn, Math.min(way.turn, 0.8 * angle));
+		const up = Math.atan2(dy, Math.hypot(dx, dz)) - level;
+		lookedAt = walked;
+		return much * Math.max(-RISE[1], Math.min(RISE[1], RISE[0] * up));
+	}
+
+	function look(eye: Pose["eye"], heading: number) {
 		if (walked - lookedAt < LOOK_EVERY) return;
 		lookedAt = walked;
 		glanceAim = 0;
-		// In a hairpin the eyes are on the road; and the walker looks round only now and then.
-		if (hairpin) return;
+		// The walker looks round only now and then.
 		if (way.moodAt(walked) < 1 - 0.5 * gait.glances) return;
 		const left = way.opennessAt(walked, eye, heading - 1.05);
 		const right = way.opennessAt(walked, eye, heading + 1.05);
@@ -149,7 +163,6 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 				gait[key] += (target[key] - gait[key]) * (1 - Math.exp(-seconds / tau));
 			};
 			toward("speed", 2.5);
-			toward("keep", 3);
 			for (const key of [
 				"stride",
 				"eye",
@@ -172,13 +185,13 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 		pose(seconds: number, still: boolean): Pose {
 			way.extend(walked + gait.ahead + 60);
 			const here = way.at(walked);
-			const keep = way.keepAt(walked, gait.keep);
+			const keep = way.keepAt(walked);
 			const side = [-Math.sin(here.heading), Math.cos(here.heading)] as const;
 			const bob = still ? 0 : gait.bob * (1 - Math.cos(2 * phase)) * 0.5;
 			const sway = still ? 0 : gait.sway * Math.sin(phase);
 			const eye: Pose["eye"] = [
 				here.x + side[0] * (keep + sway),
-				here.y + way.surfaceAt(walked, keep) + gait.eye + bob,
+				here.y + gait.eye + bob,
 				here.z + side[1] * (keep + sway),
 			];
 			const rest = walked + way.aheadAt(walked, gait.ahead);
@@ -209,10 +222,13 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 					)
 				: 0;
 			lean += (leanAim - lean) * (still ? 1 : 1 - Math.exp(-seconds / 0.6));
-			if (still) glance = 0;
+			if (still) glance = raised = 0;
 			else {
-				look(eye, here.heading, here.hairpin);
-				glance += (glanceAim - glance) * (1 - Math.exp(-seconds / 2.6));
+				look(eye, here.heading);
+				const rise = see(eye, pitch);
+				const toward = 1 - Math.exp(-seconds / 2.6);
+				glance += (glanceAim - glance) * toward;
+				raised += (rise - raised) * toward;
 			}
 			const speed = gait.speed;
 			const viewYaw = yaw + glance;
@@ -223,7 +239,7 @@ export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 				phase,
 				bob,
 				sway,
-				pitch: pitch + Math.abs(glance) * 0.05,
+				pitch: pitch + raised + Math.abs(glance) * 0.05,
 				roll: still ? lean : lean + 0.0025 * Math.sin(phase),
 				walked,
 				velocity: [

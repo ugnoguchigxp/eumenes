@@ -1,12 +1,16 @@
+import { source, currentWorkSources } from "./work-sources";
+export {
+	currentWorkSources,
+	previousInstantInputsInTransaction,
+	latestInstantInputsInTransaction,
+	featureEvidenceInTransaction,
+} from "./work-sources";
+import { z } from "zod";
 import { SET_QUIET } from "eumenes-agency/agenda";
 import { silentDecision } from "../../inference";
 import { replyIntake, silentIntake, replyVariants } from "./reply-intake";
 import type { Database } from "bun:sqlite";
-import {
-	action,
-	decisionSchema,
-	developmentSchema,
-} from "./work-intent-schema";
+import { action, intentChoices, developmentSchema } from "./work-intent-schema";
 import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { readToolInputs } from "../../capabilities";
@@ -40,144 +44,39 @@ type ArtifactIntent = {
 	screenOnly: boolean;
 };
 
-function source(
-	deps: DialogueDeps,
-	db: Database,
-	conversationId: string,
-	id: string,
-) {
-	const found = deps.conversation.sourceInTransaction(db, id);
-	if (
-		found.state !== "available" ||
-		found.message.conversationId !== conversationId ||
-		deps.memory?.isSourceRevokedInTransaction(db, id)
-	)
-		return null;
-	const memory = deps.memory;
-	if (memory && found.message.role === "assistant" && found.message.runId) {
-		const refs = memory.referenceInputs.readRunInTransaction(
-			db,
-			found.message.runId,
-		);
-		if (refs && !memory.argumentSourcesCurrentInTransaction(db, refs.sources))
-			return null;
-	}
-	return found;
-}
+type IntakeTurn = {
+	deps: DialogueDeps;
+	input: Pick<
+		Turn["input"],
+		"conversationId" | "inputMessageId" | "final" | "codexLog" | "messages"
+	> & {
+		routed?: Pick<
+			NonNullable<Turn["input"]["routed"]>,
+			"workHistory" | "closedScreenTitle" | "resources"
+		>;
+	};
+	routed?: Pick<NonNullable<Turn["routed"]>, "resources" | "diagnosticRefs">;
+};
 
-export function currentWorkSources(
-	deps: DialogueDeps,
-	db: Database,
-	conversationId: string,
-	sources: readonly WorkSource[],
-) {
-	return sources.every(
-		(ref) =>
-			source(deps, db, conversationId, ref.id)?.revision === ref.revision,
-	);
-}
-
-export function featureEvidenceInTransaction(
-	deps: DialogueDeps,
-	db: Database,
-	conversationId: string,
-	sources: readonly WorkSource[],
-) {
-	return sources.flatMap((ref) => {
-		const found = source(deps, db, conversationId, ref.id);
-		return found?.revision === ref.revision
-			? [
-					{
-						speaker: found.message.role,
-						text: found.message.text.slice(0, 1600),
-					},
-				]
-			: [];
-	});
-}
-
-function parseInstantRequest(
-	request: string | null | undefined,
-): Record<string, unknown> | undefined {
-	if (!request) return undefined;
-	try {
-		const inputs: unknown = JSON.parse(request);
-		if (inputs && typeof inputs === "object" && !Array.isArray(inputs))
-			return inputs as Record<string, unknown>;
-	} catch {
-		// A request that was shortened in storage cannot supply exact previous conditions.
-	}
-	return undefined;
-}
-
-/** Reuse the recorded inputs of the completed calculation the current request refers to. */
-export function previousInstantInputsInTransaction(
-	deps: DialogueDeps,
-	db: Database,
-	conversationId: string,
-	sources: readonly WorkSource[],
-	toolchainId: string,
-): Record<string, unknown> | undefined {
-	const runs = new Set(
-		sources.flatMap((ref) => {
-			const saved = source(deps, db, conversationId, ref.id);
-			return saved?.revision === ref.revision && saved.message.runId
-				? [saved.message.runId]
-				: [];
-		}),
-	);
-	const requests = [...runs].flatMap((runId) => {
-		const chosen = deps.toolchains?.usageOfRunInTransaction?.(db, runId);
-		return chosen?.toolchainId === toolchainId &&
-			chosen.outcome === "completed" &&
-			chosen.request
-			? [chosen.request]
-			: [];
-	});
-	return requests.length === 1 ? parseInstantRequest(requests[0]) : undefined;
-}
-
-/** Return the most recent completed instant call's inputs recorded in the given conversation message IDs. */
-export function latestInstantInputsInTransaction(
-	deps: DialogueDeps,
-	db: Database,
-	conversationId: string,
-	messageIds: readonly string[],
-	toolchainId: string,
-): Record<string, unknown> | undefined {
-	const revokedRuns = new Set<string>();
-	for (const id of messageIds) {
-		const raw = deps.conversation.sourceInTransaction(db, id);
-		if (
-			raw.state === "available" &&
-			raw.message.runId &&
-			!source(deps, db, conversationId, id)
-		)
-			revokedRuns.add(raw.message.runId);
-	}
-	const seenRuns = new Set<string>();
-	for (let i = messageIds.length - 1; i >= 0; i--) {
-		const saved = source(deps, db, conversationId, messageIds[i]!);
-		const runId = saved?.message.runId;
-		if (!runId || seenRuns.has(runId) || revokedRuns.has(runId)) continue;
-		seenRuns.add(runId);
-		const chosen = deps.toolchains?.usageOfRunInTransaction?.(db, runId);
-		if (chosen?.toolchainId === toolchainId && chosen.outcome === "completed") {
-			const parsed = parseInstantRequest(chosen.request);
-			if (parsed) return parsed;
-		}
-	}
-	return undefined;
-}
-
-function inputOf(
-	turn: Turn,
+export function inputOf(
+	turn: IntakeTurn,
 	recalledIds: readonly string[] = [],
 	excluded?: ReadonlySet<string>,
+	pending?: { text: string; createdAt: string },
 ) {
 	const { deps, input } = turn;
 	return deps.store.read((db) => {
-		const own = source(deps, db, input.conversationId, input.inputMessageId);
+		const own = pending
+			? {
+					message: {
+						...pending,
+						id: input.inputMessageId,
+						role: "user" as const,
+					},
+					ordinal: Number.POSITIVE_INFINITY,
+					revision: "",
+				}
+			: source(deps, db, input.conversationId, input.inputMessageId);
 		if (
 			own?.message.role !== "user" ||
 			input.final.kind !== "utterances" ||
@@ -281,8 +180,8 @@ function inputOf(
 	});
 }
 
-function chooseIntent(
-	turn: Turn,
+export function intentRequest(
+	turn: IntakeTurn,
 	{
 		own,
 		history,
@@ -295,8 +194,8 @@ function chooseIntent(
 	}: NonNullable<ReturnType<typeof inputOf>>,
 	historyRead: boolean,
 	operations: ConversationOperations | undefined,
-	excluded: Set<string>,
 	repair?: string,
+	projects?: ProjectContext,
 ) {
 	const { deps } = turn;
 	const { launchers, features, assignees, assignmentQuestions, currentImages } =
@@ -324,6 +223,7 @@ function chooseIntent(
 	// so re-reading the history cannot change the age halfway through the turn.
 	const askedAt = Date.parse(own.message.createdAt);
 	const data = {
+		...(projects && { projects }),
 		history: history.map(({ id, speaker, text, createdAt }) => ({
 			id,
 			speaker,
@@ -357,18 +257,70 @@ function chooseIntent(
 		user: own.message.text,
 		following: following.map(({ id, text }) => ({ id, text })),
 	};
-	const schema = decisionSchema(
+	const choices = intentChoices(
 		[...history, ...following].map(({ id }) => id),
 		historyRead,
 		operations,
+		!!projects,
 	);
+	const schema = z.toJSONSchema(choices);
 	const rules = [
 		systemContext("dialogue.contexts.local.work-intent", {}),
 		systemContext("dialogue.contexts.local.interaction-intent", {}),
 		...(assignees.length
 			? [systemContext("dialogue.contexts.local.registered-assignees", {})]
 			: []),
+		...(projects
+			? [systemContext("dialogue.contexts.local.project-intake", {})]
+			: []),
 	].join("\n");
+	return { data, schema, rules, choices };
+}
+
+export type ProjectContext = { ongoing: boolean; awaitingAnswer: boolean };
+
+export function intakeMessages(
+	request: ReturnType<typeof intentRequest>,
+	codex: boolean,
+) {
+	const { data, rules, schema } = request;
+	const selection = codex ? silentIntake(data) : undefined;
+	const messages = [
+		{
+			role: "system" as const,
+			content: selection
+				? rules +
+					"\n" +
+					systemContext("dialogue.contexts.local.silent-intake", {})
+				: rules,
+		},
+		{ role: "user" as const, content: JSON.stringify(selection?.data ?? data) },
+	];
+	return {
+		messages,
+		selection,
+		silent: selection && silentDecision(replyVariants(schema)),
+	};
+}
+
+function chooseIntent(
+	turn: Turn,
+	evidence: NonNullable<ReturnType<typeof inputOf>>,
+	historyRead: boolean,
+	operations: ConversationOperations | undefined,
+	excluded: Set<string>,
+	repair?: string,
+) {
+	const { deps } = turn;
+	const request = intentRequest(
+		turn,
+		evidence,
+		historyRead,
+		operations,
+		repair,
+	);
+	const { data, schema } = request;
+	const { own, history } = evidence;
 	const step = historyRead
 		? repair
 			? "intake_history_repair"
@@ -379,24 +331,10 @@ function chooseIntent(
 	// Rebuild aliases from this attempt's evidence. The actual schema still removes
 	// history lookup after a read, and only offers currently available operations.
 	if (turn.input.codexLog && !deps.jointCodexIntake) {
-		const selection = silentIntake(data);
+		const { messages, selection, silent } = intakeMessages(request, true);
 		return turn
-			.choose(
-				[
-					{
-						role: "system",
-						content:
-							rules +
-							"\n" +
-							systemContext("dialogue.contexts.local.silent-intake", {}),
-					},
-					{ role: "user", content: JSON.stringify(selection.data) },
-				],
-				schema,
-				silentDecision(replyVariants(schema)),
-				step,
-			)
-			.then((value) => (value === "cut" ? value : selection.expand(value)));
+			.choose(messages, schema, silent, step)
+			.then((value) => (value === "cut" ? value : selection!.expand(value)));
 	}
 	if (turn.input.codexLog && !historyRead && !repair) {
 		const choice = replyIntake(
@@ -413,23 +351,14 @@ function chooseIntent(
 		});
 	}
 	return turn.choose(
-		[
-			{
-				role: "system",
-				content: rules,
-			},
-			{
-				role: "user",
-				content: JSON.stringify(data),
-			},
-		],
+		intakeMessages(request, false).messages,
 		schema,
 		undefined,
 		step,
 	);
 }
 
-function taskAssignees({ deps: { toolchains } }: Turn, db: Database) {
+function taskAssignees({ deps: { toolchains } }: IntakeTurn, db: Database) {
 	return (toolchains?.catalogInTransaction(db) ?? []).flatMap((entry) => {
 		const binding = entry.runtime.binding;
 		if (
@@ -683,17 +612,47 @@ async function recallWorkSources(turn: Turn, query?: string) {
 	return sources;
 }
 
+export function intakeOperations(
+	deps: DialogueDeps,
+	scope: ReturnType<
+		NonNullable<DialogueDeps["conversationAgent"]["operationContext"]>
+	>,
+	includeDevelopment: boolean,
+) {
+	const goalRecording = !!deps.steward;
+	const development = includeDevelopment ? scope?.development : undefined;
+	return scope &&
+		(goalRecording ||
+			scope.goalRegistration ||
+			scope.notes.length ||
+			development?.length ||
+			scope.quietSpeech)
+		? { ...scope, development, goalRecording }
+		: undefined;
+}
+
 /** Save executable work before tool selection. Display is adopted with the reply. */
 export async function prepareWorkIntake(
 	turn: Turn,
 ): Promise<"reply" | "invalid" | WorkIntake | ArtifactIntent> {
+	const { deps, input } = turn;
+	const opening = deps.openingIntents?.get(input.runId);
+	if (opening) {
+		deps.openingIntents!.delete(input.runId);
+		if (
+			!deps.store.read((db) =>
+				currentWorkSources(deps, db, input.conversationId, opening.sources),
+			)
+		)
+			throw new Error("work_intake_source_changed");
+		if (opening.decision.choice === "reply") return "reply";
+	}
 	let evidence = inputOf(turn);
 	if (!evidence) return "reply";
-	const { deps, input } = turn;
 	const scope = evidence.following.length
 		? undefined
 		: deps.conversationAgent.operationContext?.(input.conversationId);
-	if (!input.codexLog && scope?.development?.length) {
+	if (!opening && !input.codexLog && scope?.development?.length) {
 		const result = await chooseDevelopmentOperation(
 			turn,
 			evidence,
@@ -701,30 +660,27 @@ export async function prepareWorkIntake(
 		);
 		if (result !== "reply") return result;
 	}
-	const goalRecording = !!deps.steward;
-	const development = input.codexLog ? scope?.development : undefined;
-	const operations =
-		scope &&
-		(goalRecording ||
-			scope.goalRegistration ||
-			scope.notes.length ||
-			development?.length ||
-			scope.quietSpeech)
-			? { ...scope, development, goalRecording }
-			: undefined;
+	const operations = intakeOperations(
+		deps,
+		scope,
+		!!input.codexLog || !!opening,
+	);
 	// Only explicit retrieval can reintroduce evidence omitted from the actual first request.
 	const excluded = new Set<string>();
 	let historyRead = false;
 	let repair: string | undefined;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const chosen = await chooseIntent(
-			turn,
-			evidence,
-			historyRead,
-			operations,
-			excluded,
-			repair,
-		);
+		const chosen =
+			attempt === 0 && opening
+				? opening.decision
+				: await chooseIntent(
+						turn,
+						evidence,
+						historyRead,
+						operations,
+						excluded,
+						repair,
+					);
 		if (attempt === 0 && excluded.size) {
 			// Keep revisions from the request. Re-reading here could attach the decision
 			// to an edit the model never saw, or select a different proposal.

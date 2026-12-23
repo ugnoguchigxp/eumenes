@@ -2,7 +2,8 @@ import { sceneryTimes, type SceneryTime } from "../../parts/climate/choice";
 
 /**
  * What the flight flies over: any in turn, or one kind all the way. A sea of clouds with a peak
- * breaking through now and then, the open ocean with a few islands, desert dunes, or an ice field.
+ * breaking through now and then, the open ocean with a few islands, desert dunes, an ice field, or
+ * a land of volcanoes.
  */
 export const flightLands = [
 	"auto",
@@ -10,6 +11,7 @@ export const flightLands = [
 	"ocean",
 	"desert",
 	"glacier",
+	"volcano",
 ] as const;
 export type FlightLand = (typeof flightLands)[number];
 /** The kinds of country the flight crosses (every land but `auto`). */
@@ -19,6 +21,7 @@ export const flightCountries: readonly FlightCountry[] = [
 	"ocean",
 	"desert",
 	"glacier",
+	"volcano",
 ];
 
 /**

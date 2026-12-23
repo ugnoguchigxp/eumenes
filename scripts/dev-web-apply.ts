@@ -1,6 +1,7 @@
 import { waitForShared } from "../api/infrastructure/wait-for-shared";
 
 export const WEB_BUILD_LIMIT_MS = 60_000;
+export const DEV_API_LISTENING = "eumenes:api-listening";
 
 type WebStartup = {
 	type: "eumenes:web-startup";

@@ -16,6 +16,9 @@ const lands: Record<FlightLand, ReactNode> = {
 	glacier: (
 		<path d="M3 18.5 9 9l3 4 2.5-3 6.5 8.5ZM7.2 12l1.8 1.4L10.4 12M13.4 11.6l1.1.9 1.1-.9" />
 	),
+	volcano: (
+		<path d="M3 18.5 9.3 10h5.4L21 18.5ZM9.3 10l1.4 1.5 1.3-1 1.3 1L14.7 10M12 7.2c-1.4-1.6 1.6-2.2.3-4.2M15 7c-.9-1 .9-1.5.2-2.7" />
+	),
 };
 
 /** A small drawing of the country the flight crosses. */

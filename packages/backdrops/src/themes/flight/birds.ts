@@ -38,6 +38,7 @@ const flocks: Record<
 > = {
 	ocean: { birds: { gull: 1, blacktail: 1.4 }, lively: 1 },
 	glacier: { birds: { gull: 1 }, lively: 0.7 },
+	volcano: { birds: { kite: 1 }, lively: 0.3 },
 	clouds: { birds: { kite: 2, crow: 1 }, lively: 0.5 },
 	desert: { birds: { kite: 1 }, lively: 0.5 },
 };

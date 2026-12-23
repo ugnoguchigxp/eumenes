@@ -2,17 +2,18 @@ import { serve } from "../making";
 import { buildBarkData } from "./bark";
 import {
 	growTree,
-	pictures,
+	pictureOn,
 	sprigForms,
 	type TreeMade,
 	type TreeOrder,
 } from "./orders";
 import { species } from "./species";
-import { paintSprays } from "./sprays";
+import { paintSpray } from "./sprays";
 
 function made(order: TreeOrder): TreeMade {
-	if (order.what === "sprays") return paintSprays(pictures);
 	if (order.what === "bark") return buildBarkData();
+	if (order.what === "spray")
+		return paintSpray(order.tile, pictureOn(order.tile));
 	if (order.what === "tree") return growTree(species[order.model]!);
 	return sprigForms(order.tile);
 }

@@ -75,12 +75,7 @@ const paceRow: SceneryRow = {
 };
 
 const landLabels: Record<WalkLand, string> = {
-	auto: "おまかせ",
-	coast: "海岸",
-	hills: "丘",
-	forest: "森",
-	plain: "平原",
-	mountain: "山",
+	nature: "自然",
 	cyberpunk: "サイバーパンク",
 	steampunk: "スチームパンク",
 	spacestation: "宇宙ステーション",

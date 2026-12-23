@@ -8,6 +8,12 @@ import { createDome, skyUniforms } from "../../parts/sky/dome";
 import { skyOf } from "../../parts/sky/lamps";
 import { createStars } from "../../parts/sky/stars";
 import type { Look } from "../../parts/vision/kinds";
+import {
+	createCraterFire,
+	createFountains,
+	createPlumes,
+	type Vent,
+} from "../../parts/volcano";
 import { createWaters, waterKinds } from "../../parts/waters";
 import { airUniforms, airs, setAir } from "./airs";
 import { birdFragment, birdVertex, createFlightBirds } from "./birds";
@@ -45,7 +51,8 @@ import {
 } from "./shaders";
 import { createStanding } from "./standing";
 import { lampOf, moonOf, sunOf } from "./sun";
-import { FAR, createView } from "./view";
+import { FAR, createView, outOfSight } from "./view";
+import { cratersRound } from "./volcano";
 
 export type FlightScene = ReturnType<typeof createFlightScene>;
 
@@ -104,6 +111,9 @@ export function createFlightScene(
 	const stars = createStars(gl);
 	const clouds = createClouds(gl, { air, airUniforms });
 	const finishing = createFinishing(gl, clouds);
+	const fountains = createFountains(gl);
+	const craterFire = createCraterFire(gl);
+	const plumes = createPlumes(gl, { air, airUniforms, noises: clouds.noises });
 	const rings = createRings(gl);
 	const empty = gl.createVertexArray();
 	const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -124,6 +134,8 @@ export function createFlightScene(
 		ice,
 		palms,
 		birds,
+		fountains,
+		craterFire,
 		heights,
 		pictures,
 		empty,
@@ -168,6 +180,67 @@ export function createFlightScene(
 			}
 		}
 		return { oasis, toOasis };
+	}
+
+	/** The fire in the nearest burning crater moved on, before the land is drawn. */
+	function moveFire(
+		vents: readonly Vent[],
+		pose: FlightPose,
+		frame: Pick<Frame, "seconds" | "still">,
+	) {
+		// (In the Flame vision everything burns as it is.)
+		if (look.vision === "flame") {
+			craterFire.putOut();
+			return;
+		}
+		craterFire.burn(
+			vents.filter(({ stage }) => stage === "erupting"),
+			{
+				...frame,
+				viewProj: view.viewProj,
+				ray: view.skyRay,
+				ahead: view.forward,
+				eye: [pose.x, pose.y, pose.z],
+				world: [
+					pose.tile[0] * TILE + pose.x,
+					pose.y,
+					pose.tile[1] * TILE + pose.z,
+				],
+				width: pictures.width,
+				height: pictures.height,
+			},
+		);
+		gl.bindVertexArray(empty);
+	}
+	/** The smoke over the craters, once the land is drawn. */
+	function paintSmoke(frame: Frame) {
+		const { pose, seconds, still, vents } = frame;
+		// (Of a crater close behind the smoke may still blow into sight.)
+		const smoky = vents.filter(
+			({ x, y, z, off }) =>
+				off < 1500 ||
+				!outOfSight(
+					view.viewProj,
+					x - 1200 - pose.x,
+					x + 9200 - pose.x,
+					y - pose.y,
+					y + 2400 - pose.y,
+					z - 1400 - pose.z,
+					z + 4300 - pose.z,
+				),
+		);
+		plumes.draw(smoky, {
+			ray: view.skyRay,
+			eye: [pose.x, pose.y, pose.z],
+			seconds,
+			still,
+			scene: pictures.scene,
+			width: pictures.width,
+			height: pictures.height,
+			onto: clouds.texture,
+			light: (at) => setAir(gl, at, dome.map, frame),
+		});
+		gl.bindVertexArray(empty);
 	}
 
 	return {
@@ -217,6 +290,8 @@ export function createFlightScene(
 				still ? 0 : Math.min(0.25, Math.max(0, seconds - (drawnAt ?? seconds))),
 			);
 			drawnAt = seconds;
+			const vents = land === "volcano" ? cratersRound(pose) : [];
+			if (land === "volcano") moveFire(vents, pose, { seconds, still });
 			const frame: Frame = {
 				land,
 				pose,
@@ -230,6 +305,7 @@ export function createFlightScene(
 				map,
 				water,
 				...near,
+				vents,
 			};
 			if (water !== undefined && pose.y > water) {
 				pictures.ontoReflection();
@@ -252,6 +328,7 @@ export function createFlightScene(
 				});
 				gl.bindVertexArray(empty);
 			}
+			if (land === "volcano") paintSmoke(frame);
 			finishing.paint(frame, pictures, look.vision, finer);
 		},
 		/** Metres to the nearest bird in the picture, for tests. */
@@ -268,6 +345,9 @@ export function createFlightScene(
 			const made = [standing, palms, birds, ice, programs, finishing, clouds];
 			for (const one of [
 				...made,
+				fountains,
+				craterFire,
+				plumes,
 				dome,
 				stars,
 				rings,

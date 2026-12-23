@@ -1,5 +1,7 @@
 import type { MountainKind } from "./kinds";
 import { smooth } from "../vector";
+import { cellHash, layered, valueNoise } from "./roughness";
+import { neck, summits } from "./summits";
 
 /**
  * One mountain, made by the two things that make real ones: land rising, and rivers cutting into
@@ -27,43 +29,6 @@ const steepness = Float32Array.from({ length: 90 * 4 }, (_, i) =>
 );
 /** The land's own differences (uplift, hardness) are worked out this fine and read between. */
 const FIELD = 256;
-
-/** 0 up to 1 for a cell, the same for the same cell and seed. */
-export function cellHash(x: number, y: number, seed: number) {
-	let h = Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841) ^ seed;
-	h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-	h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-	return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-}
-
-/** Smooth noise, 0 to 1. */
-export function valueNoise(x: number, y: number, seed: number) {
-	const ix = Math.floor(x);
-	const iy = Math.floor(y);
-	const fx = x - ix;
-	const fy = y - iy;
-	const u = fx * fx * (3 - 2 * fx);
-	const v = fy * fy * (3 - 2 * fy);
-	const a = cellHash(ix, iy, seed);
-	const b = cellHash(ix + 1, iy, seed);
-	const c = cellHash(ix, iy + 1, seed);
-	const d = cellHash(ix + 1, iy + 1, seed);
-	return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-/** Octaves of it, 0 to 1, each turned so none lines up with the grid. */
-function layered(x: number, y: number, seed: number, octaves = 4) {
-	let sum = 0;
-	let amplitude = 0.5;
-	let total = 0;
-	for (let i = 0; i < octaves; i++) {
-		sum += amplitude * valueNoise(x, y, seed + i * 101);
-		total += amplitude;
-		amplitude *= 0.5;
-		[x, y] = [1.6 * x - 1.2 * y + 7.3, 1.2 * x + 1.6 * y - 3.1];
-	}
-	return sum / total;
-}
 
 /** A square grid read between its cells' middles. */
 function resample(from: Float32Array, n: number, to: number) {
@@ -145,8 +110,15 @@ export function erode(
 	seed: number,
 	finest: number = levels.at(-1)![0],
 ): Massif {
+	if (kind.built === "neck")
+		return {
+			size: finest,
+			height: neck(finest, MASSIF / finest, seed, kind.peak),
+		};
 	const fields = fieldsOf(kind, seed);
 	const lifted = kind.built === "uplift";
+	/** What it stood like before its top was opened. */
+	const whole = kind.peak * (kind.top ? summits[kind.top].taller : 1);
 	/** The beds of rock, one after another up the mountain: harder ones hold steeper. */
 	const beds = new Float32Array(256);
 	for (let i = 0; i < 256; i++)
@@ -157,7 +129,7 @@ export function erode(
 	let from = 0;
 	/** Metres the land rises a sweep, and how fast streams cut; set to give the peak asked for. */
 	let rise = kind.peak / 30;
-	const cut = lifted ? 1 : 0.022;
+	const cut = lifted ? 1 : 0.022 * (kind.worn ?? 1);
 	for (const [n, sweeps] of levels) {
 		if (n > finest) break;
 		const cells = n * n;
@@ -169,7 +141,7 @@ export function erode(
 			? resample(h, from, n)
 			: lifted
 				? new Float32Array(cells)
-				: raised.map((r) => r * kind.peak);
+				: raised.map((r) => r * whole);
 		// A little roughness of the grid's own size, for the finer streams to begin in.
 		for (let y = 0; y < n; y++)
 			for (let x = 0; x < n; x++) {
@@ -255,7 +227,7 @@ export function erode(
 					holds[i]! * 5;
 				const angle =
 					kind.rest[0] +
-					(kind.rest[1] - kind.rest[0]) * smooth(0.1, 0.75, y / kind.peak) +
+					(kind.rest[1] - kind.rest[0]) * smooth(0.1, 0.75, y / whole) +
 					beds[(bed | 0) & 255]! +
 					holds[i]! * 34;
 				const most =
@@ -293,7 +265,7 @@ export function erode(
 		from = n;
 	}
 	settle(h, from);
-	if (kind.built === "cone") crater(h, from, seed);
+	if (kind.top) summits[kind.top].open(h, from, MASSIF / from, seed);
 	if (kind.step > 0) stair(h, from, kind, seed);
 	if (kind.sharp !== 1) {
 		let top = 0;
@@ -344,27 +316,6 @@ function settle(h: Float32Array, n: number) {
 				if (mean > old[i]!) h[i] = old[i]! + 0.7 * (mean - old[i]!);
 			}
 	}
-}
-
-/** The top blown off to an uneven rim, and a bowl within it. */
-function crater(h: Float32Array, n: number, seed: number) {
-	let top = 0;
-	for (let i = 0; i < h.length; i++) if (h[i]! > h[top]!) top = i;
-	const cx = top % n;
-	const cy = (top / n) | 0;
-	const cell = MASSIF / n;
-	const rim = 260;
-	for (let y = 0; y < n; y++)
-		for (let x = 0; x < n; x++) {
-			const r = Math.hypot(x - cx, y - cy) * cell;
-			if (r > rim * 2) continue;
-			const edge =
-				h[top]! - 150 + 90 * layered((x / n) * 22, (y / n) * 22, seed + 17, 3);
-			const most =
-				edge - 170 * (1 - smooth(0.25, 0.95, r / rim)) + Math.max(0, r - rim);
-			const i = y * n + x;
-			h[i] = Math.min(h[i]!, most);
-		}
 }
 
 /** Level beds, hard over soft: a cliff at each hard one, scree and a bench under it, the top cut off flat. */

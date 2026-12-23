@@ -1,4 +1,5 @@
 import type { SqliteStore } from "../../../infrastructure/sqlite";
+import type { WorkSource } from "../repository/work-intake";
 import type { ConversationService } from "../../conversation";
 import type { CallSession, DialogueInference } from "../../inference";
 import type { QueueService } from "../../queue";
@@ -113,6 +114,8 @@ export type RoutedInput = {
 };
 
 export interface GenerateInput {
+	/** Intake's inference request, used only for preparing the two conversation threads. */
+	intakeRequestId?: string;
 	limits: import("./summary-format").WorkingLimits;
 	/** Fits this turn's final messages, including the agency's state and any tool exchanges added meanwhile. */
 	fitHistory?: import("./answer-budget").FitHistory;
@@ -221,6 +224,15 @@ export type TerminalStatePortSnapshot = {
 
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
+	/** Verified first choices, bound to accepted ordinary runs only. */
+	openingIntents?: Map<
+		string,
+		{
+			requestId: string;
+			decision: Record<string, unknown> & { choice: string };
+			sources: WorkSource[];
+		}
+	>;
 	/** Enable the combined candidate only in an isolated acceptance run until it meets the operation criteria. */
 	jointCodexIntake?: boolean;
 	/** The screen each conversation's Web shows now (set by `createDialogueService`). */

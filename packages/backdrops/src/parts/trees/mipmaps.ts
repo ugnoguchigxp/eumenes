@@ -52,170 +52,97 @@ export function dilateTile(data: Uint8Array, w: number, h: number) {
 }
 
 /**
- * Generates manual mipmaps preserving per-tile alpha coverage (Castaño 2010).
- * Levels 1..8 downsample strictly inside each tile so neighbors never bleed together.
- * The tiles in `far` turn into what they are to look like far off: the card thickens as it goes away.
+ * Generates manual mipmaps preserving a tile's alpha coverage (Castaño 2010), down to a single pixel.
+ * With `far` it turns into what it is to look like far off: the card thickens as it goes away.
  */
 export function buildAlphaMipmaps(
 	level0: Uint8Array<ArrayBuffer>,
 	side: number,
-	cols: number,
-	rows: number,
-	far?: ReadonlyMap<number, FarTile>,
+	far?: FarTile,
 	alphaRef = 128,
 ): MipLevel[] {
-	const atlasW = side * cols;
-	const atlasH = side * rows;
-	const tiles = cols * rows;
-	const mipmaps: MipLevel[] = [{ data: level0, width: atlasW, height: atlasH }];
-	const baseCoverage = new Float32Array(tiles);
-	for (let ty = 0; ty < rows; ty++) {
-		for (let tx = 0; tx < cols; tx++) {
-			let hit = 0;
-			for (let y = 0; y < side; y++) {
-				const row = (ty * side + y) * atlasW;
-				for (let x = 0; x < side; x++) {
-					if (level0[(row + tx * side + x) * 4 + 3]! >= alphaRef) hit++;
-				}
-			}
-			baseCoverage[ty * cols + tx] = hit / (side * side);
-		}
-	}
-	let prevW = atlasW;
-	let prevH = atlasH;
+	const mipmaps: MipLevel[] = [{ data: level0, width: side, height: side }];
+	let covered = 0;
+	for (let i = 3; i < level0.length; i += 4)
+		if (level0[i]! >= alphaRef) covered++;
+	const baseCoverage = covered / (side * side);
 	let prev = level0;
-	for (let level = 1; prevW > 1 || prevH > 1; level++) {
-		const w = Math.max(1, prevW >> 1);
-		const h = Math.max(1, prevH >> 1);
-		const data = new Uint8Array(w * h * 4);
-		if (level <= 8) {
-			const tileS = side >> level;
-			const prevS = tileS << 1;
-			const twigBoost = Math.min(1.35, 1 + 0.05 * level);
-			const prevBoost = Math.min(1.35, 1 + 0.05 * (level - 1));
-			const rawAlpha = new Float32Array(tileS * tileS);
-			for (let ty = 0; ty < rows; ty++) {
-				for (let tx = 0; tx < cols; tx++) {
-					for (let y = 0; y < tileS; y++) {
-						const py0 = ty * prevS + y * 2;
-						const py1 = py0 + 1;
-						for (let x = 0; x < tileS; x++) {
-							const px0 = tx * prevS + x * 2;
-							const px1 = px0 + 1;
-							const i00 = (py0 * prevW + px0) * 4;
-							const i10 = (py0 * prevW + px1) * 4;
-							const i01 = (py1 * prevW + px0) * 4;
-							const i11 = (py1 * prevW + px1) * 4;
-							const a00 = prev[i00 + 3]!;
-							const a10 = prev[i10 + 3]!;
-							const a01 = prev[i01 + 3]!;
-							const a11 = prev[i11 + 3]!;
-							const sumA = a00 + a10 + a01 + a11;
-							const out = ((ty * tileS + y) * w + (tx * tileS + x)) * 4;
-							if (sumA > 0) {
-								data[out] = Math.round(
-									(prev[i00]! * a00 +
-										prev[i10]! * a10 +
-										prev[i01]! * a01 +
-										prev[i11]! * a11) /
+	for (let level = 1; side >> level >= 1; level++) {
+		const size = side >> level;
+		const prevSize = size << 1;
+		const data = new Uint8Array(size * size * 4);
+		const twigBoost = Math.min(1.35, 1 + 0.05 * level);
+		const prevBoost = Math.min(1.35, 1 + 0.05 * (level - 1));
+		const rawAlpha = new Float32Array(size * size);
+		for (let y = 0; y < size; y++)
+			for (let x = 0; x < size; x++) {
+				const i00 = (y * 2 * prevSize + x * 2) * 4;
+				const i10 = i00 + 4;
+				const i01 = i00 + prevSize * 4;
+				const i11 = i01 + 4;
+				const a00 = prev[i00 + 3]!;
+				const a10 = prev[i10 + 3]!;
+				const a01 = prev[i01 + 3]!;
+				const a11 = prev[i11 + 3]!;
+				const sumA = a00 + a10 + a01 + a11;
+				const out = (y * size + x) * 4;
+				for (const c of [0, 1])
+					data[out + c] =
+						sumA > 0
+							? Math.round(
+									(prev[i00 + c]! * a00 +
+										prev[i10 + c]! * a10 +
+										prev[i01 + c]! * a01 +
+										prev[i11 + c]! * a11) /
 										sumA,
-								);
-								data[out + 1] = Math.round(
-									(prev[i00 + 1]! * a00 +
-										prev[i10 + 1]! * a10 +
-										prev[i01 + 1]! * a01 +
-										prev[i11 + 1]! * a11) /
-										sumA,
-								);
-							} else {
-								data[out] =
-									(prev[i00]! + prev[i10]! + prev[i01]! + prev[i11]!) >> 2;
-								data[out + 1] =
-									(prev[i00 + 1]! +
-										prev[i10 + 1]! +
-										prev[i01 + 1]! +
-										prev[i11 + 1]!) >>
-									2;
-							}
-							const avgB =
-								(prev[i00 + 2]! +
-									prev[i10 + 2]! +
-									prev[i01 + 2]! +
-									prev[i11 + 2]!) *
-								0.25;
-							data[out + 2] = Math.min(
-								255,
-								Math.round(avgB * (twigBoost / prevBoost)),
-							);
-							rawAlpha[y * tileS + x] = sumA * 0.25;
-						}
-					}
-					const tile = ty * cols + tx;
-					const small = level > OWN_LEVEL ? far?.get(tile) : undefined;
-					const target = small?.cover ?? baseCoverage[tile]!;
-					let scale = 1;
-					if (tileS >= 2 && target > 0.005) {
-						let lo = 0.25;
-						let hi = small ? 32 : 4;
-						const count = tileS * tileS;
-						for (let iter = 0; iter < (small ? 12 : 8); iter++) {
-							const mid = (lo + hi) * 0.5;
-							let hit = 0;
-							for (let p = 0; p < count; p++) {
-								if (rawAlpha[p]! * mid >= alphaRef) hit++;
-							}
-							if (hit / count < target) lo = mid;
-							else hi = mid;
-						}
-						scale = (lo + hi) * 0.5;
-					}
-					let lighter = 1;
-					if (small) {
-						let sum = 0;
-						let weight = 0;
-						for (let p = 0; p < tileS * tileS; p++) {
-							const y = Math.floor(p / tileS);
-							const out = ((ty * tileS + y) * w + tx * tileS + (p % tileS)) * 4;
-							sum += data[out]! * rawAlpha[p]!;
-							weight += rawAlpha[p]!;
-						}
-						if (sum > 0) lighter = (small.light * 255 * weight) / sum;
-					}
-					for (let y = 0; y < tileS; y++) {
-						for (let x = 0; x < tileS; x++) {
-							const out = ((ty * tileS + y) * w + (tx * tileS + x)) * 4;
-							data[out] = Math.min(255, Math.round(data[out]! * lighter));
-							data[out + 3] = Math.min(
-								255,
-								Math.round(rawAlpha[y * tileS + x]! * scale),
-							);
-						}
-					}
-				}
+								)
+							: (prev[i00 + c]! +
+									prev[i10 + c]! +
+									prev[i01 + c]! +
+									prev[i11 + c]!) >>
+								2;
+				const avgB =
+					(prev[i00 + 2]! + prev[i10 + 2]! + prev[i01 + 2]! + prev[i11 + 2]!) *
+					0.25;
+				data[out + 2] = Math.min(
+					255,
+					Math.round(avgB * (twigBoost / prevBoost)),
+				);
+				rawAlpha[y * size + x] = sumA * 0.25;
 			}
-		} else {
-			for (let y = 0; y < h; y++) {
-				const py0 = Math.min(prevH - 1, y * 2);
-				const py1 = Math.min(prevH - 1, py0 + 1);
-				for (let x = 0; x < w; x++) {
-					const px0 = Math.min(prevW - 1, x * 2);
-					const px1 = Math.min(prevW - 1, px0 + 1);
-					const out = (y * w + x) * 4;
-					for (let c = 0; c < 4; c++) {
-						data[out + c] =
-							(prev[(py0 * prevW + px0) * 4 + c]! +
-								prev[(py0 * prevW + px1) * 4 + c]! +
-								prev[(py1 * prevW + px0) * 4 + c]! +
-								prev[(py1 * prevW + px1) * 4 + c]!) >>
-							2;
-					}
-				}
+		const small = level > OWN_LEVEL ? far : undefined;
+		const target = small?.cover ?? baseCoverage;
+		const count = size * size;
+		let scale = 1;
+		if (size >= 2 && target > 0.005) {
+			let lo = 0.25;
+			let hi = small ? 32 : 4;
+			for (let iter = 0; iter < (small ? 12 : 8); iter++) {
+				const mid = (lo + hi) * 0.5;
+				let hit = 0;
+				for (let p = 0; p < count; p++)
+					if (rawAlpha[p]! * mid >= alphaRef) hit++;
+				if (hit / count < target) lo = mid;
+				else hi = mid;
 			}
+			scale = (lo + hi) * 0.5;
 		}
-		mipmaps.push({ data, width: w, height: h });
+		let lighter = 1;
+		if (small) {
+			let sum = 0;
+			let weight = 0;
+			for (let p = 0; p < count; p++) {
+				sum += data[p * 4]! * rawAlpha[p]!;
+				weight += rawAlpha[p]!;
+			}
+			if (sum > 0) lighter = (small.light * 255 * weight) / sum;
+		}
+		for (let p = 0; p < count; p++) {
+			data[p * 4] = Math.min(255, Math.round(data[p * 4]! * lighter));
+			data[p * 4 + 3] = Math.min(255, Math.round(rawAlpha[p]! * scale));
+		}
+		mipmaps.push({ data, width: size, height: size });
 		prev = data;
-		prevW = w;
-		prevH = h;
 	}
 	return mipmaps;
 }

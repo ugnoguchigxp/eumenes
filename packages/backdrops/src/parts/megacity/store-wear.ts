@@ -10,6 +10,7 @@ import {
 	shines,
 	writing,
 } from "./room-brush";
+import { drawMark } from "../marks";
 
 const cloth = [
 	"#8d6a58",
@@ -347,78 +348,19 @@ export function figures(g: C) {
 	neck(x);
 }
 
-/**
- * What such a house writes over its door: a few thin shapes far apart, which are no letters of anyone's.
- * Each within a square of one unit about its middle.
- */
-const strokes: readonly ((g: C) => void)[] = [
-	(g) => {
-		g.arc(0, 0, 0.44, 0, Math.PI * 2);
-		g.moveTo(0, -0.18);
-		g.lineTo(0, 0.18);
-	},
-	(g) => {
-		g.moveTo(-0.34, -0.45);
-		g.lineTo(-0.34, 0.08);
-		g.arc(0, 0.08, 0.34, Math.PI, 0, true);
-		g.lineTo(0.34, -0.45);
-		g.moveTo(0, -0.45);
-		g.lineTo(0, 0);
-	},
-	(g) => {
-		g.moveTo(-0.4, 0.45);
-		g.lineTo(0.4, 0.45);
-		g.moveTo(-0.32, 0.24);
-		g.lineTo(0, -0.45);
-		g.lineTo(0.32, 0.24);
-	},
-	(g) => {
-		g.moveTo(-0.04, 0.45);
-		g.arc(-0.04, 0, 0.45, Math.PI / 2, Math.PI * 1.5);
-		g.moveTo(0.2, 0.45);
-		g.lineTo(0.2, -0.45);
-	},
-	(g) => {
-		g.moveTo(-0.32, 0.45);
-		g.lineTo(-0.32, -0.45);
-		g.moveTo(0.32, 0.45);
-		g.lineTo(0.32, -0.45);
-		g.moveTo(-0.14, 0.12);
-		g.lineTo(0.14, -0.12);
-	},
-	(g) => {
-		g.arc(0, 0.2, 0.25, 0, Math.PI * 2);
-		g.moveTo(-0.36, -0.45);
-		g.lineTo(0.36, -0.45);
-		g.moveTo(0, -0.45);
-		g.lineTo(0, -0.05);
-	},
-	(g) => {
-		g.moveTo(-0.36, 0.45);
-		g.quadraticCurveTo(0, 0.1, -0.36, -0.45);
-		g.moveTo(0.36, 0.45);
-		g.quadraticCurveTo(0, 0.1, 0.36, -0.45);
-	},
-];
+/** What stands over such a house's door: a few marks far apart. */
 export function names(g: C, r: Roll) {
-	g.strokeStyle = "#ffffff";
-	g.lineCap = "butt";
 	for (let i = 0; i < 4; i++) {
 		const count = 4 + (i % 3);
 		const pitch = [0.5, 0.44, 0.42, 0.52][i]!;
-		let last = -1;
-		for (let k = 0; k < count; k++) {
-			let which = Math.floor(r() * strokes.length);
-			if (which === last) which = (which + 1) % strokes.length;
-			last = which;
-			g.save();
-			g.translate(i * 3 + 1.5 + (k - (count - 1) / 2) * pitch, 0.1875);
-			g.scale(0.29, 0.29);
-			g.lineWidth = 0.085;
-			g.beginPath();
-			strokes[which]!(g);
-			g.stroke();
-			g.restore();
-		}
+		for (let k = 0; k < count; k++)
+			drawMark(
+				g,
+				i * 3 + 1.5 + (k - (count - 1) / 2) * pitch,
+				0.1875,
+				0.29,
+				r(),
+				"#ffffff",
+			);
 	}
 }

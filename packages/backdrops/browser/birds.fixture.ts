@@ -24,7 +24,12 @@ export type BirdsAsked = {
 	/** Seconds after which it is taken all the same. */
 	most: number;
 } & (
-	| { theme: "walk"; choice: Partial<WalkChoice> }
+	| {
+			theme: "walk";
+			choice: Partial<WalkChoice>;
+			/** Metres along the way it sets out from. */
+			start: number;
+	  }
 	| { theme: "train"; choice: Partial<TrainChoice> }
 	| { theme: "flight"; choice: Partial<FlightChoice> }
 );
@@ -69,7 +74,8 @@ window.birdsAbout = async (asked) => {
 	const options = { seed: asked.seed, now: () => now, random: () => 0.3 };
 	const open = () => {
 		if (asked.theme === "walk") {
-			const walk = createWalk(host, undefined, options);
+			const { start } = asked;
+			const walk = createWalk(host, undefined, { ...options, start });
 			walk.environment({ ...defaultWalkChoice, ...asked.choice });
 			return walk;
 		}

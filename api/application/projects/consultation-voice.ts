@@ -15,9 +15,9 @@ export function consultationVoice(
 ): DialogueService {
 	return {
 		...service,
-		submitVoice(input, subject, ids, link) {
+		submitVoice(input, subject, ids, link, signal) {
 			if (!input.viewing?.screen && !host.conversationEnabled())
-				return service.submitVoice(input, subject, ids, link);
+				return service.submitVoice(input, subject, ids, link, signal);
 			if (
 				input.conversationId !== "main" ||
 				!input.utteranceId ||
@@ -29,13 +29,20 @@ export function consultationVoice(
 			return host.submit(
 				sent,
 				(_input, before, after) =>
-					service.submitVoice(input, subject, ids, (db, run) => {
-						before?.(db);
-						link(db, run);
-						after?.(db, run);
-					}),
+					service.submitVoice(
+						input,
+						subject,
+						ids,
+						(db, run) => {
+							before?.(db);
+							link(db, run);
+							after?.(db, run);
+						},
+						signal,
+					),
 				{
 					utteranceId,
+					signal,
 					valid(db) {
 						if (
 							!ids.length ||

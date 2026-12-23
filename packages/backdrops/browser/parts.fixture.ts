@@ -29,7 +29,7 @@ import type { CraftKind } from "../src/parts/craft/kinds";
 import { buildCraft } from "../src/parts/craft/three";
 import { duneLandGlsl, sandSkinGlsl } from "../src/parts/dunes";
 import { createSceneDunes } from "../src/parts/dunes/three";
-import { meadowGround, verge } from "../src/parts/grass/glsl";
+import { meadowGround } from "../src/parts/grass/glsl";
 import { createGrass } from "../src/parts/grass/three";
 import { createMeadowUniforms } from "../src/parts/grass/uniforms";
 import { bendGlsl, landNoiseGlsl } from "../src/parts/noise";
@@ -351,7 +351,11 @@ function showMeadow(asked: MeadowAsked) {
 		...(shape.kind === "road"
 			? { shape, pavings: [road ? path.road : path] }
 			: { shape }),
-		beside: `${meadowGround(vergeEnd)}${verge}`,
+		beside: `${meadowGround(vergeEnd)}
+vec3 pathside(vec2 p, float pixel) {
+	vec3 weeds = vergeTurf();
+	return mix(weeds, grassFloor(weeds, p, pixel), matSeen(pixel));
+}`,
 		shadow: shadowMap,
 	});
 	scene.add(

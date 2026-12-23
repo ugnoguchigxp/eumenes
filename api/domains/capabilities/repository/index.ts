@@ -286,6 +286,20 @@ DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_0018_keys);
 DROP TABLE retired_0018_keys;
 DELETE FROM capability_artifact_pointers WHERE artifact_id IN ('web-blender.workspace','person-model.workspace');`,
 	},
+	{
+		id: "capabilities/0019-retire-kakudo",
+		after: ["capabilities/0018-retire-modeling-person-pipeline"],
+		// The Kakudo estimates and test plans were removed on 2026-12-23. Revisions stay as history;
+		// publication and discovery go. The keys are gathered from the items: the search index is a
+		// trigram table, whose own LIKE/GLOB does not match its unindexed key.
+		sql: `DELETE FROM capability_toolchain_vectors WHERE revision_id IN (
+ SELECT id FROM capability_revisions WHERE item_key GLOB 'toolchain:kakudo.*');
+CREATE TEMP TABLE retired_0019_keys (key TEXT PRIMARY KEY);
+INSERT INTO retired_0019_keys SELECT key FROM capability_items WHERE key GLOB '*:kakudo.*';
+DELETE FROM capability_search WHERE key IN (SELECT key FROM retired_0019_keys);
+DELETE FROM capability_items WHERE key IN (SELECT key FROM retired_0019_keys);
+DROP TABLE retired_0019_keys;`,
+	},
 ];
 
 export type DocumentKind = "binding" | "artifact" | "schema";

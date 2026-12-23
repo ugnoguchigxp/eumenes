@@ -537,12 +537,13 @@ export function AvatarStage({
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
 		const drawRibbons = (timestamp: number, mouth: number) => {
-			const { cue, phase, strength } = latest.current;
+			const { cue, phase, strength, vision } = latest.current;
 			if (!strength) {
 				ribbonLayer.drop();
 				return false;
 			}
 			return ribbonLayer.draw((layer) => {
+				layer.vision(vision);
 				const moving = layer.render(
 					timestamp / 1000,
 					ribbonInput(cue, phase, mouth, viewRef.current.x, reduced.matches),

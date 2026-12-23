@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { TILE } from "../src/parts/noise";
 import { groundFragment, groundVertex } from "../src/themes/flight/shaders";
-import { waterFragment } from "../src/themes/train/water";
+import { waterFragment } from "../src/parts/waters/open";
 import { FROTH_SIZE, foamGlsl, frothPattern } from "../src/parts/waters/foam";
 import { REPEAT, waterKinds, type Water } from "../src/parts/waters/kinds";
 import { waterGlsl } from "../src/parts/waters/light";

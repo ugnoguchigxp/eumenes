@@ -72,6 +72,7 @@ const projected: Record<Exclude<Vision, "none">, readonly number[]> = {
 	flame: [0.96, 0.66, 0.28],
 	pixel: [0.55, 0.78, 0.86],
 	voxel: [0.55, 0.78, 0.86],
+	manga: [0.8, 0.8, 0.8],
 };
 
 export async function loadLab(

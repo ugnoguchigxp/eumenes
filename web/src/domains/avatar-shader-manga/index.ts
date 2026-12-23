@@ -1,9 +1,10 @@
 import {
 	Mesh,
 	MeshBasicMaterial,
+	MeshStandardMaterial,
+	SkinnedMesh,
 	type BufferGeometry,
 	type Object3D,
-	type MeshStandardMaterial,
 	type Material,
 	type WebGLProgramParametersWithUniforms,
 } from "three";
@@ -19,9 +20,12 @@ import {
 	type AvatarShaderPlugin,
 } from "../avatar-shader-core";
 import {
+	addMangaCreases,
 	addMangaOutlines,
 	addMangaTracker,
 	createMangaUniforms,
+	prepareMangaOutlines,
+	type MangaUniforms,
 } from "./outline";
 import { mangaFragmentBody, mangaPaintFragment, mangaSurface } from "./shader";
 
@@ -113,29 +117,68 @@ function applyMangaDefines(
 	material.defines = defines;
 }
 
-export const mangaAvatarShader: AvatarShaderPlugin = {
-	id: "manga",
+const footShadow: AvatarShaderPlugin["footShadow"] = ({
+	rx,
+	ry,
+	x,
+	feet,
+	strength,
+}) => {
+	const inner = rgbaHex("14151a", 0.52 * strength);
+	const mid = rgbaHex("14151a", 0.24 * strength);
+	return `radial-gradient(ellipse ${rx * 0.94}% ${ry * 0.94}% at ${x}% ${feet}%, ${inner}, ${mid} 50%, transparent 62%)`;
+};
+
+const materialsOf = (root: Object3D) => {
+	const found = new Set<Material>();
+	root.traverse((mesh) => {
+		if (mesh instanceof Mesh)
+			for (const material of [mesh.material as Material | Material[]].flat())
+				found.add(material);
+	});
+	return found;
+};
+/** What moves by bones is a figure; the ship and the projector are not. */
+function isProp(root: Object3D) {
+	let skinned = false;
+	root.traverse((node) => {
+		skinned ||= node instanceof SkinnedMesh;
+	});
+	return !skinned;
+}
+
+/**
+ * Where the dots lie on a figure, for both ways of drawing it: their programs are the same, and three.js
+ * goes on with the values a material was first given, whichever of the two it is drawn in later.
+ */
+const uniformsOf = new WeakMap<Object3D, MangaUniforms>();
+
+/**
+ * The figure drawn in ink and tone. `whole`: as one of the visions, with a white edge round it, since
+ * all behind it is ink and tone as well, and with the ship or the projector it stands in or on.
+ */
+const mangaShader = (id: string, whole: boolean): AvatarShaderPlugin => ({
+	id,
 	label: "漫画",
-	footShadow({ rx, ry, x, feet, strength }) {
-		const inner = rgbaHex("14151a", 0.52 * strength);
-		const mid = rgbaHex("14151a", 0.24 * strength);
-		return `radial-gradient(ellipse ${rx * 0.94}% ${ry * 0.94}% at ${x}% ${feet}%, ${inner}, ${mid} 50%, transparent 62%)`;
-	},
-	createSession({ model, materials, moodUniforms }) {
-		const mangaUniforms = createMangaUniforms();
+	...(whole && { whole }),
+	footShadow,
+	createSession({ model, roots, materials, everything, moodUniforms }) {
+		const mangaUniforms = uniformsOf.get(model) ?? createMangaUniforms();
+		uniformsOf.set(model, mangaUniforms);
 		let tracker: ReturnType<typeof addMangaTracker> | undefined;
 		let outlines: ReturnType<typeof addMangaOutlines> | undefined;
+		let creases: ReturnType<typeof addMangaCreases> | undefined;
+		const props = whole ? roots.filter(isProp) : [];
+		const ofProps = new Set(props.flatMap((prop) => [...materialsOf(prop)]));
+		const own = materialsOf(model);
+		const lit = new Map<MeshStandardMaterial, PaintState>(materials);
 		// Unlit face paint is not in `materials`, so the session converts and restores it.
 		const paint = new Map<MeshBasicMaterial, PaintState>();
-		model.traverse((mesh) => {
-			if (!(mesh instanceof Mesh)) return;
-			for (const material of [mesh.material].flat())
-				if (material instanceof MeshBasicMaterial && !paint.has(material))
-					paint.set(material, {
-						defines: material.defines,
-						onBeforeCompile: material.onBeforeCompile,
-					});
-		});
+		for (const [material, original] of everything) {
+			if (!whole && !own.has(material)) continue;
+			if (material instanceof MeshBasicMaterial) paint.set(material, original);
+			else lit.set(material, original);
+		}
 
 		const onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
 			Object.assign(shader.uniforms, mangaUniforms);
@@ -169,16 +212,20 @@ export const mangaAvatarShader: AvatarShaderPlugin = {
 		return {
 			activate() {
 				tracker ??= addMangaTracker(model, mangaUniforms);
-				outlines ??= addMangaOutlines(model, mangaUniforms);
+				outlines ??= addMangaOutlines(model, mangaUniforms, whole);
+				creases ??= addMangaCreases(props);
 				tracker.visible = true;
 				for (const layer of outlines) layer.visible = true;
+				creases.show(true);
 
-				for (const [material, original] of materials) {
+				for (const [material, original] of lit) {
 					applyMangaDefines(
 						material,
 						original.defines,
 						irisRanges.get(material),
 					);
+					if (ofProps.has(material))
+						material.defines = { ...material.defines, MANGA_PROP: 1 };
 					material.onBeforeCompile = onBeforeCompile;
 					material.needsUpdate = true;
 				}
@@ -203,13 +250,31 @@ export const mangaAvatarShader: AvatarShaderPlugin = {
 				if (outlines) {
 					for (const layer of outlines) layer.visible = false;
 				}
+				creases?.show(false);
 
-				for (const [material, original] of paint) {
+				// The other shadings dress `materials` themselves: the rest is given back.
+				for (const [material, original] of [...lit, ...paint]) {
+					if (materials.has(material as MeshStandardMaterial)) continue;
 					material.defines = original.defines;
 					material.onBeforeCompile = original.onBeforeCompile;
 					material.needsUpdate = true;
 				}
 			},
+			...(whole && {
+				prepare: () => prepareMangaOutlines(model),
+				dispose() {
+					creases?.dispose();
+					if (!tracker) return;
+					tracker.removeFromParent();
+					tracker.geometry.dispose();
+					(tracker.material as Material).dispose();
+				},
+			}),
 		};
 	},
-};
+});
+
+/** One of the shadings to choose from. */
+export const mangaAvatarShader = mangaShader("manga", false);
+/** The figure's side of the vision of that name; the backdrops' is @eumenes/backdrops/parts/vision/manga. */
+export const mangaVisionShader = mangaShader("vision-manga", true);

@@ -1,4 +1,5 @@
 import type { Program } from "../../parts/backdrop-gl";
+import { TILE } from "../../parts/noise";
 import type { FlightPose } from "./course";
 import type { FlightCountry } from "./environment";
 import { ISLES_HIGH } from "./isles";
@@ -51,6 +52,7 @@ const groundSpan: Record<FlightCountry, readonly [number, number]> = {
 	ocean: [-30, ISLES_HIGH],
 	desert: [-50, 230],
 	glacier: [0, 3600],
+	volcano: [-260, 2200],
 };
 
 /** The rings of ground round the eye, each fixed to the world's grid. */
@@ -101,8 +103,12 @@ export function createRings(gl: WebGL2RenderingContext) {
 			for (let ring = 0; reach * 2 ** ring <= RING_FAR; ring++) {
 				const spacing = (reach / half) * 2 ** ring;
 				const snap = spacing * 2;
-				const cx = Math.floor(pose.x / snap) * snap;
-				const cz = Math.floor(pose.z / snap) * snap;
+				// Counted in the world, not the tile, which holds no whole number of most steps: at
+				// each tile's edge the whole land would else change its shape at once.
+				const [cx, cz] = [pose.x, pose.z].map((at, k) => {
+					const from = pose.tile[k as 0 | 1] * TILE;
+					return Math.floor((from + at) / snap) * snap - from;
+				}) as [number, number];
 				gl.uniform3f(at.uRing!, cx, cz, spacing);
 				gl.uniform4fv(at.uInner!, inner);
 				const size = ((half * 2) / BLOCKS) * spacing;

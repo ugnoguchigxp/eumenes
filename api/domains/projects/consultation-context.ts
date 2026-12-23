@@ -1,3 +1,4 @@
+import { pendingRequest } from "./consultation-intake";
 import {
 	rejectConsultation,
 	repeatedRequest,
@@ -90,16 +91,13 @@ function routeCandidates({ screens, now }: ContextOptions) {
 				if (requestState(db, p.id, r.id) !== "current") continue;
 				if (o.conversationEntry && r.conversationId !== conversationId)
 					continue;
-				const pending = results.pendingQuestion(db, p.id, r.id, now())
-					? "answer"
-					: requirementsQuestionId(db, p.id, r.id)
-						? "requirements"
-						: o.conversationEntry && pendingFolder(db, owner, r)
-							? "folder"
-							: r.presentationId &&
-								  !rows.decisionByPresentation(db, r.presentationId)
-								? "decision"
-								: undefined;
+				const pending = pendingRequest(
+					db,
+					owner,
+					r,
+					now(),
+					!!o.conversationEntry,
+				);
 				choices.push({
 					ref:
 						"request-" +

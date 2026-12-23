@@ -1,6 +1,7 @@
 import {
 	BufferGeometry,
 	Camera,
+	DataTexture,
 	GLSL3,
 	HalfFloatType,
 	Matrix3,
@@ -55,10 +56,27 @@ const cubesIn = (width: number, height: number) =>
 		internalFormat: "RGBA32UI",
 	});
 
+/**
+ * No cube at all, for as long as there is no picture of them: a shader that reads whole numbers
+ * cannot be drawn with the empty picture three.js has for all others.
+ */
+function createNoCubes() {
+	const none = new DataTexture(
+		new Uint32Array(4),
+		1,
+		1,
+		RGBAIntegerFormat,
+		UnsignedIntType,
+	);
+	none.internalFormat = "RGBA32UI";
+	none.needsUpdate = true;
+	return none;
+}
+
 /** What keeps the cubes: a table of all that are known, and the picture of them before this one. */
-function createKept(renderer: WebGLRenderer) {
+function createKept(renderer: WebGLRenderer, none: Texture) {
 	const uniforms = {
-		uCubes: { value: null as Texture | null },
+		uCubes: { value: none },
 		/** Which picture this is. */
 		uCount: { value: 0 },
 	};
@@ -85,6 +103,7 @@ function createKept(renderer: WebGLRenderer) {
 	function rest() {
 		if (made) for (const one of Object.values(made)) one.dispose();
 		made = undefined;
+		uniforms.uCubes.value = none;
 	}
 	return {
 		/** Ready for the next picture. */
@@ -127,6 +146,7 @@ function createKept(renderer: WebGLRenderer) {
 
 /** The small pictures that dots and cubes are painted from (./blocks.ts), made anew for every picture. */
 export function createBlocks(renderer: WebGLRenderer) {
+	const none = createNoCubes();
 	const uniforms = {
 		uGathered: { value: null as Texture | null },
 		uPlanes: { value: null as Texture | null },
@@ -136,15 +156,15 @@ export function createBlocks(renderer: WebGLRenderer) {
 		uKeen: { value: 1 },
 		uOut: { value: new Matrix3() },
 		uInto: { value: new Matrix3() },
-		uCubes: { value: null as Texture | null },
-		uKnown: { value: null as Texture | null },
-		uBefore: { value: null as Texture | null },
+		uCubes: { value: none as Texture },
+		uKnown: { value: none as Texture },
+		uBefore: { value: none as Texture },
 		uEra: { value: 1 },
 		uLeast: { value: leastCube },
 		uCount: { value: 0 },
 		uPast: { value: new Vector3() },
 	};
-	const kept = createKept(renderer);
+	const kept = createKept(renderer, none);
 	/** When the last picture was, and from where. */
 	let last: { clock: number; eye: readonly number[] } | undefined;
 	let shown: Blocky | undefined;
@@ -153,6 +173,8 @@ export function createBlocks(renderer: WebGLRenderer) {
 		for (const one of made) one.dispose();
 		made = [];
 		kept.rest();
+		for (const name of [uniforms.uCubes, uniforms.uKnown, uniforms.uBefore])
+			name.value = none;
 		last = undefined;
 	}
 	return {
@@ -223,6 +245,9 @@ export function createBlocks(renderer: WebGLRenderer) {
 		},
 		/** Gives them back. */
 		rest,
-		dispose: kept.dispose,
+		dispose() {
+			kept.dispose();
+			none.dispose();
+		},
 	};
 }

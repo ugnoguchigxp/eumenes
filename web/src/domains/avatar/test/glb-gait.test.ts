@@ -15,10 +15,10 @@ import type { AvatarGait } from "../glb/gait";
 import { createGlbMotion } from "../glb/motion";
 import { GLB_CHEST_UP_ZOOM } from "../framing";
 import {
-	createRoad,
-	countryWay,
+	createLand,
+	createRoute,
 	createWalker,
-	createWorld,
+	natureWay,
 } from "@eumenes/backdrops/testing";
 import { gaits } from "@eumenes/backdrops/themes/walk";
 
@@ -137,8 +137,7 @@ test.each(["maid", "batler"] as const)(
 test("batler keeps the authored limbs and skirt and shares the walker's chest-up sway", async () => {
 	const f = await figure("batler");
 	const plain = await figure("batler");
-	const road = createRoad(createWorld(3), 3);
-	const walker = createWalker(countryWay(road), 100);
+	const walker = createWalker(natureWay(createLand(createRoute(3))), 100);
 	const comparePose = (chestUp: boolean) => {
 		const differences: string[] = [];
 		f.scene.traverse((bone) => {
@@ -333,7 +332,7 @@ test("the maid matches the two-step GLB, including the dress and ribbon, at the 
 	const f = await figure("maid");
 	const { scene, animations, parser } = await load("maid");
 	const reference = new AnimationMixer(scene);
-	const walker = createWalker(countryWay(createRoad(createWorld(3), 3)), 100);
+	const walker = createWalker(natureWay(createLand(createRoute(3))), 100);
 	f.go(3, WALK);
 	for (const pace of ["walk", "jog"] as const) {
 		const name = pace === "walk" ? "motion_walk" : "motion_run";

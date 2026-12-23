@@ -13,7 +13,7 @@ import {
 } from "../src/themes/train/environment";
 import { skyFragment as trainSky } from "../src/parts/climate/glsl";
 import { atmosphere, inputsOf } from "../src/parts/climate/atmosphere";
-import { skyFragment as walkSky } from "../src/themes/walk/shaders";
+import { skyFragment as walkSky } from "../src/themes/walk/nature/shaders";
 
 const noon = new Date(2026, 6, 1, 12);
 const cloudsIn = (
@@ -41,7 +41,7 @@ test("the worse the weather, the more, the lower and the thicker the clouds", ()
 	expect(rain.cirrus).toBeCloseTo(0);
 	expect(cloudsIn("fog").cover).toBeGreaterThan(0.6);
 	for (const layer of [clear, fine, cloudy, rain]) {
-		// The walk's highest roads come to some 500 m: the clouds stay overhead.
+		// The clouds stay well over the highest hills one walks on.
 		expect(layer.base).toBeGreaterThan(700);
 		// The billows go a whole number of times into the noise's turn: no seam.
 		expect(Number.isInteger(SHAPE / layer.billow)).toBe(true);

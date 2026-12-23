@@ -18,8 +18,8 @@ import { createClimateUniforms } from "../src/parts/climate/three";
 import { createSceneSky } from "../src/parts/sky/three";
 import { createTreeKit } from "../src/parts/trees/kit";
 import { species } from "../src/parts/trees/species";
-import { ATLAS_COLS, ATLAS_W, SIDE } from "../src/parts/trees/sprays";
-import { closeTreeStock } from "../src/parts/trees/stock";
+import { SIDE } from "../src/parts/trees/sprays";
+import { closeTreeStock, type TreeStock } from "../src/parts/trees/stock";
 
 type Spot = [number, number, number];
 type State = {
@@ -43,8 +43,7 @@ let renderer: WebGLRenderer;
 let target: WebGLRenderTarget;
 let camera: PerspectiveCamera;
 let kit: ReturnType<typeof createTreeKit>;
-let sprays: Uint8Array;
-let layers: readonly (readonly number[])[];
+let stock: TreeStock;
 /** The buffers there are on the card. */
 const buffers = new Set<WebGLBuffer>();
 const scene = new Scene();
@@ -92,9 +91,7 @@ function picture(pixels: Uint8Array, width: number, height: number) {
 const page = {
 	async start(size: [number, number]) {
 		[W, H] = size;
-		const stock = await closeTreeStock();
-		sprays = stock.sprays[0]!.data;
-		layers = stock.layers;
+		stock = await closeTreeStock();
 		renderer = new WebGLRenderer({ antialias: false });
 		renderer.setSize(W, H, false);
 		const gl = renderer.getContext();
@@ -264,17 +261,10 @@ const page = {
 	},
 	/** The flowers' tiles of `model`: how full and how light each is, and what it looks like. */
 	flowers(model: number) {
-		const [, , first, count] = layers[model]!;
-		return Array.from({ length: count! }, (_, k) => {
-			const tile = first! + k;
-			const own = new Uint8Array(SIDE * SIDE * 4);
-			for (let y = 0; y < SIDE; y++) {
-				const from =
-					((Math.floor(tile / ATLAS_COLS) * SIDE + y) * ATLAS_W +
-						(tile % ATLAS_COLS) * SIDE) *
-					4;
-				own.set(sprays.subarray(from, from + SIDE * 4), y * SIDE * 4);
-			}
+		const [, , first, count] = stock.layers[model]!;
+		const { sprays } = stock.grown.get(model)!;
+		return Array.from({ length: count }, (_, k) => {
+			const own = sprays.get(first + k)![0]!.data.slice();
 			let full = 0;
 			let light = 0;
 			for (let i = 0; i < own.length; i += 4) {

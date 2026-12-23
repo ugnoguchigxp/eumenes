@@ -249,3 +249,50 @@ test("capture reads the current panel only at the end of preparing the user's fi
 	expect(commit).toHaveBeenCalledOnce();
 	expect(shot.finish).toHaveBeenCalledOnce();
 });
+
+for (const interrupted of [false, true]) {
+	test(
+		"a capture completed during voice preflight is observed before upload, interrupted=" +
+			interrupted,
+		async () => {
+			const shot = capture();
+			const { result, rerender, client } = setup({
+				...shot,
+				pending: true,
+				item: undefined,
+			});
+			const check = Promise.withResolvers<{ allowed: boolean }>();
+			const preflightAttachment = vi.fn(() => check.promise);
+			Object.assign(client, { preflightAttachment });
+			let current = true;
+			let send: Promise<unknown>;
+			const commit = vi.fn(async (_ids: string[]) => ({ runId: "run" }));
+			act(() => {
+				send = result.current.voiceDraft.sendImages!(
+					commit,
+					undefined,
+					undefined,
+					async () => ({
+						requestId: "id",
+						text: "何色ですか",
+						imagesOnly: true,
+					}),
+					() => current,
+				);
+			});
+			await waitFor(() => expect(preflightAttachment).toHaveBeenCalledOnce());
+			rerender(shot);
+			current = !interrupted;
+			await act(async () => {
+				check.resolve({ allowed: true });
+				await send;
+			});
+			expect(client.uploadAttachment).toHaveBeenCalledTimes(
+				interrupted ? 0 : 1,
+			);
+			expect(shot.finish).toHaveBeenCalledTimes(interrupted ? 0 : 1);
+			if (interrupted) expect(commit).not.toHaveBeenCalled();
+			else expect(commit).toHaveBeenCalledExactlyOnceWith(["a"]);
+		},
+	);
+}

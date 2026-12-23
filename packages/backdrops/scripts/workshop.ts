@@ -1,5 +1,5 @@
 /**
- * What the making of the models shares (./birds, ./creatures): where things go, and one Blender at a
+ * What the making of the models shares (./birds, ./creatures, ./hangar): where things go, and one Blender at a
  * time. What is made on the way (raw files, .blend files, pictures) goes to verification-reports,
  * which git ignores; a model that is as it has to be goes to its part.
  */
@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 
 const models = join(import.meta.dirname, "../verification-reports/models");
-export type Workshop = "birds" | "creatures";
+export type Workshop = "birds" | "creatures" | "hangar";
 /** Where the files on the way lie: raw, glb, source and check, made if they are not there. */
 export function workOf(part: Workshop) {
 	const work = join(models, part);

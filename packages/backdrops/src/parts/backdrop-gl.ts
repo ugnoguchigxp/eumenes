@@ -96,6 +96,30 @@ export function finish(
 	return { program, at };
 }
 
+/**
+ * A program sent off now, and waited for when it is first drawn with (`now`): until then the card
+ * makes it beside the page's own work.
+ */
+export function buildLater(
+	gl: WebGL2RenderingContext,
+	vertexSource: string,
+	fragmentSource: string,
+	uniforms: readonly string[],
+) {
+	const started = start(gl, vertexSource, fragmentSource);
+	let program: Program | undefined;
+	return {
+		get now() {
+			return (program ??= finish(gl, started, uniforms));
+		},
+		dispose() {
+			if (!program)
+				for (const shader of started.shaders) gl.deleteShader(shader);
+			gl.deleteProgram(started.program);
+		},
+	};
+}
+
 /** The same numbers for the same seed, each from 0 up to 1. */
 export function createRandom(seed: number) {
 	let state = seed >>> 0;
@@ -103,4 +127,50 @@ export function createRandom(seed: number) {
 		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
 		return state / 4294967296;
 	};
+}
+
+/** A texture and the frame that draws into it. */
+export type Picture = {
+	texture: WebGLTexture | null;
+	frame: WebGLFramebuffer | null;
+	width: number;
+	height: number;
+};
+/** A picture to draw into and read again, of half floats unless told otherwise; its frame is left bound. */
+export function createPicture(
+	gl: WebGL2RenderingContext,
+	width: number,
+	height: number,
+	kind: GLenum = gl.RGBA16F,
+	filter: GLenum = gl.LINEAR,
+): Picture {
+	const texture = gl.createTexture();
+	const frame = gl.createFramebuffer();
+	gl.bindTexture(gl.TEXTURE_2D, texture);
+	gl.texStorage2D(gl.TEXTURE_2D, 1, kind, width, height);
+	for (const [name, value] of [
+		[gl.TEXTURE_MIN_FILTER, filter],
+		[gl.TEXTURE_MAG_FILTER, filter],
+		[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+		[gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+	] as const)
+		gl.texParameteri(gl.TEXTURE_2D, name, value);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+	gl.framebufferTexture2D(
+		gl.FRAMEBUFFER,
+		gl.COLOR_ATTACHMENT0,
+		gl.TEXTURE_2D,
+		texture,
+		0,
+	);
+	return { texture, frame, width, height };
+}
+export function deletePictures(
+	gl: WebGL2RenderingContext,
+	gone: readonly (Picture | undefined)[],
+) {
+	for (const one of gone) {
+		gl.deleteTexture(one?.texture ?? null);
+		gl.deleteFramebuffer(one?.frame ?? null);
+	}
 }

@@ -234,6 +234,19 @@ export function insertRequest(db: Database, request: ProjectRequest) {
 		],
 	);
 }
+export function conversationRequests(
+	db: Database,
+	owner: string,
+	conversationId: string,
+) {
+	return db
+		.query<ProjectRequest, [string, string]>(
+			"SELECT " +
+				requestFields +
+				" FROM project_requests WHERE project_id IN (SELECT id FROM projects WHERE owner = ?) AND conversation_id = ?",
+		)
+		.all(owner, conversationId);
+}
 export function requests(db: Database, projectId: string) {
 	return db
 		.query<ProjectRequest, [string]>(

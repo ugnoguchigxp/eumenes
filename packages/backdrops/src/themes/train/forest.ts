@@ -62,7 +62,6 @@ export function createForest(
 
 	return {
 		count: kit.count,
-		heightOf: kit.heightOf,
 		/** The near trees' draws, each with what casts its shadow. */
 		draws: kit.draws,
 		/**

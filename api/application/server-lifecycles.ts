@@ -210,7 +210,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 			recover: () => s.store.write((db) => recoverSteward(s.steward, db)),
 		},
 		{ name: "queue_recovery", recover: () => s.queue.recover() },
-		{ name: "kakudo_recovery", recover: () => s.toolchain.kakudo.recover() },
 		{
 			name: "development_supervision_recovery",
 			recover: () => s.toolchain.developmentSupervision?.recover(),
@@ -278,7 +277,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 				s.registeredGoals.progress.listen();
 			},
 		},
-		{ name: "kakudo_start", start: () => s.toolchain.kakudo.start() },
 		{ name: "queue_start", start: () => s.queue.start() },
 		{
 			name: "task_report_delivery_start",
@@ -320,7 +318,6 @@ export function createLifecycles(s: Services, http: Lifecycle): Lifecycle[] {
 		},
 		{ name: "monitoring", close: () => s.monitoring.close() },
 		createSpecialistSessionsLifecycle(s.dialogue),
-		{ name: "kakudo", close: () => s.toolchain.kakudo.close() },
 		{ name: "queue", close: () => s.queue.close(10_000) },
 		// The MCP child stops before the queue that drives it (reverse order: closed first).
 		{ name: "browser_sweep", close: () => browserSweep.idle() },

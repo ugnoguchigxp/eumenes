@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { settingsSchema } from "../contracts";
 import { createSettings } from "..";
+import { migrateStoredSettings } from "../repository/migrate-stored";
 import { cleanup, setup } from "./settings.fixture";
 
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
 
-test("the walk's time, season, weather, pace and country default to auto, auto, fine, on foot and any, persist apart from the train window's, and reject other values", async () => {
+test("the walk's time, season, weather, pace and country default to auto, auto, fine, on foot and nature, persist apart from the train window's, and reject other values", async () => {
 	const h = await setup();
 	const original = h.settings.get();
 	expect(original.general).toMatchObject({
@@ -15,7 +16,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		walkSeason: "auto",
 		walkWeather: "fine",
 		walkPace: "walk",
-		walkLand: "auto",
+		walkLand: "nature",
 	});
 	const older: { general: Record<string, unknown> } = structuredClone(original);
 	delete older.general.walkTime;
@@ -28,7 +29,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		walkSeason: "auto",
 		walkWeather: "fine",
 		walkPace: "walk",
-		walkLand: "auto",
+		walkLand: "nature",
 	});
 	for (const general of [
 		{ walkTime: "noon" },
@@ -36,6 +37,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		{ walkWeather: "storm" },
 		{ walkPace: "car" },
 		{ walkLand: "desert" },
+		{ walkLand: "coast" },
 	])
 		expect(
 			settingsSchema.safeParse({
@@ -43,7 +45,12 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 				general: { ...original.general, ...general },
 			}).success,
 		).toBe(false);
-	for (const walkLand of ["cyberpunk", "steampunk", "spacestation"] as const)
+	for (const walkLand of [
+		"nature",
+		"cyberpunk",
+		"steampunk",
+		"spacestation",
+	] as const)
 		expect(
 			settingsSchema.parse({
 				...original,
@@ -78,4 +85,26 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		trainSeason: "auto",
 		trainWeather: "fine",
 	});
+});
+
+test("each country the walk once had is read as nature; the towns and everything else stay as saved", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	const read = (walkLand: string) => {
+		const { document } = h.store.read((db) =>
+			migrateStoredSettings(db, {
+				...original,
+				general: { ...original.general, walkPace: "bike", walkLand },
+			}),
+		);
+		return settingsSchema.parse(document).general;
+	};
+	for (const land of ["auto", "coast", "hills", "forest", "plain", "mountain"])
+		expect(read(land)).toEqual({
+			...original.general,
+			walkPace: "bike",
+			walkLand: "nature",
+		});
+	for (const town of ["cyberpunk", "steampunk", "spacestation"] as const)
+		expect(read(town).walkLand).toBe(town);
 });

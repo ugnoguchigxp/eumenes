@@ -18,7 +18,7 @@ export const avatarThemes = [
 
 /**
  * How the avatar and what moves behind it are both drawn: as they are, as lines, out of falling
- * signs, or as fire.
+ * signs, as fire, in dots, in cubes, or in ink and tone as a manga is.
  */
 export const avatarVisions = [
 	"none",
@@ -27,6 +27,7 @@ export const avatarVisions = [
 	"flame",
 	"pixel",
 	"voxel",
+	"manga",
 ] as const;
 
 /** What the maid wears: her dress, or one of the outfits that come in their own file. */
@@ -106,20 +107,10 @@ export const walkSettingsShape = {
 	walkWeather: weather,
 	/** How the walk goes: on foot, jogging, or on a road bike. */
 	walkPace: z.enum(["walk", "jog", "bike"]).default("walk"),
-	/** The country walked through: any as it comes, or one kind all the way; or a town. */
+	/** Where the walk goes: through nature, or a town. */
 	walkLand: z
-		.enum([
-			"auto",
-			"coast",
-			"hills",
-			"forest",
-			"plain",
-			"mountain",
-			"cyberpunk",
-			"steampunk",
-			"spacestation",
-		])
-		.default("auto"),
+		.enum(["nature", "cyberpunk", "steampunk", "spacestation"])
+		.default("nature"),
 };
 
 /** The flight's own choice: the time of day and the country flown over (no weather or season). */
@@ -127,7 +118,7 @@ export const flightSettingsShape = {
 	flightTime: time,
 	/** Any country in turn, or one all the way. */
 	flightLand: z
-		.enum(["auto", "clouds", "ocean", "desert", "glacier"])
+		.enum(["auto", "clouds", "ocean", "desert", "glacier", "volcano"])
 		.default("auto"),
 };
 

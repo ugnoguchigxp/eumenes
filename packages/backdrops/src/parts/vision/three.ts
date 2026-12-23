@@ -20,7 +20,13 @@ import { createBlocks, type Figure } from "./blocks-three";
 import { createBoards } from "./boards";
 import { createFire } from "./fire-three";
 import type { Vision } from "./kinds";
-import { eyeParts, fuelPicture, visionPictures } from "./picture";
+import { createSketch } from "./manga-three";
+import {
+	eyeParts,
+	fuelPicture,
+	sketchPicture,
+	visionPictures,
+} from "./picture";
 
 type Shown = Exclude<Vision, "none">;
 
@@ -112,9 +118,11 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 	const host = alone ? apart : whole;
 	const fire = createFire(renderer);
 	const blocks = createBlocks(renderer);
+	const sketch = createSketch(renderer);
 	const uniforms = {
 		...fire.uniforms,
 		...blocks.uniforms,
+		...sketch.uniforms,
 		uScene: { value: null as WebGLRenderTarget["texture"] | null },
 		uDepth: { value: null as DepthTexture | null },
 		uRange: { value: new Vector2(1, 2) },
@@ -149,6 +157,7 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 		full = undefined;
 		fire.rest();
 		blocks.rest();
+		sketch.rest();
 	}
 	const ahead = new Vector3();
 	const axes = new Matrix4();
@@ -191,6 +200,8 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 			out: out.multiplyMatrices(u.uAxes.value, lens).toArray(),
 			eye: Array.from(eyeNow),
 		};
+		// Every vision of a thing by itself reaches its places by it, not only dots and cubes.
+		u.uOut.value.fromArray(sight.out);
 		if (vision === "flame")
 			fire.burn(source, clock, sight, (onto) =>
 				boards.draw(host + fuelPicture + keep, onto),
@@ -208,6 +219,11 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 				figure && { ...figure, level },
 			);
 		else if (!isBlocky(pending)) blocks.rest();
+		if (vision === "manga")
+			sketch.draw(source, clock, sight, (onto) =>
+				boards.draw(host + sketchPicture + keep, onto),
+			);
+		else if (pending !== "manga") sketch.rest();
 		boards.draw(
 			host + visionPictures[vision] + (alone ? paintApart : paint),
 			picture,
@@ -251,6 +267,7 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 			drop();
 			fire.dispose();
 			blocks.dispose();
+			sketch.dispose();
 			boards.dispose();
 		},
 	};

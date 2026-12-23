@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "bun:test";
 import { createAerial } from "../src/themes/flight";
 import { setIsle, setMassif, stock } from "../src/themes/flight/ground";
 import { isleStock } from "../src/themes/flight/isles";
+import { createStanding } from "../src/themes/flight/standing";
 import { HEIGHTS } from "../src/parts/mountains/maps";
 
 /** A scene that draws nothing: only the waiting for the mountains is looked at. */
@@ -103,7 +104,7 @@ test("a country that cannot be made while another is flown is left out by `auto`
 	}
 	// It is not asked for again, nor flown to.
 	expect(scene.failed.size).toBe(0);
-	expect(seen).toEqual(new Set(["clouds", "ocean", "glacier"]));
+	expect(seen).toEqual(new Set(["clouds", "ocean", "glacier", "volcano"]));
 	// Chosen all the same it is tried once more, and then its failing is the layer's.
 	layer.environment({ time: "day", land: "desert" });
 	for (let t = 1000; t < 1002; t += 0.25) layer.render(t, false);
@@ -112,3 +113,59 @@ test("a country that cannot be made while another is flown is left out by `auto`
 	expect(layer.lost).toBe(true);
 	layer.dispose();
 }, 20_000);
+
+test("lava whose making failed is made again when the volcanoes are asked for again, with the mountains there already", async () => {
+	const started: string[] = [];
+	let broken = true;
+	class Thread {
+		onmessage?: (event: unknown) => void;
+		onerror?: (error: unknown) => void;
+		private lava: boolean;
+		constructor(url: URL) {
+			this.lava = String(url).includes("lava");
+			started.push(this.lava ? "lava" : "mountains");
+		}
+		postMessage({ index }: { index: number }) {
+			queueMicrotask(() => {
+				if (this.lava && broken) this.onerror?.(new Error("broken"));
+				else
+					this.onmessage?.({
+						data: {
+							index,
+							made: this.lava
+								? new Uint8Array(3)
+								: { levels: [], height: new Float32Array(HEIGHTS * HEIGHTS) },
+						},
+					});
+			});
+		}
+		terminate() {}
+	}
+	const own = globalThis.Worker;
+	globalThis.Worker = Thread as unknown as typeof Worker;
+	try {
+		// A context that takes everything.
+		const gl = new Proxy({} as WebGL2RenderingContext, {
+			get: (_, name) =>
+				name === "isContextLost"
+					? () => false
+					: name === String(name).toUpperCase()
+						? 1
+						: () => ({}),
+		});
+		const standing = createStanding(gl, null);
+		const [done, failed] = [vi.fn(), vi.fn()];
+		standing.make("volcano", done, failed);
+		await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+		expect(standing.whole("volcano")).toBe(false);
+		const mountains = started.filter((one) => one === "mountains").length;
+		broken = false;
+		standing.make("volcano", done, failed);
+		await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+		expect(standing.whole("volcano")).toBe(true);
+		// The mountains are not made over again for it.
+		expect(started.filter((one) => one === "mountains").length).toBe(mountains);
+	} finally {
+		globalThis.Worker = own;
+	}
+});

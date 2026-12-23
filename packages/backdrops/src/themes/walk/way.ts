@@ -4,23 +4,22 @@ import {
 	type Road as TownRoad,
 } from "../../parts/megacity/kinds";
 import { noise2 } from "../../parts/value-noise";
-import { cherriesAt } from "./avenue";
-import { surfaceAt, type Road, type RoadPoint } from "./road";
 
 /** What the walker (./walker.ts) has to know of the road gone along; `s` is metres along it. */
 export type Way = {
 	/** Has the road laid as far as `s`. */
 	extend(s: number): void;
-	at(
-		s: number,
-	): Pick<
-		RoadPoint,
-		"x" | "y" | "z" | "heading" | "curve" | "grade" | "hairpin"
-	>;
-	/** Metres right of the road's middle that one keeps to, who would keep to `usual` by a road. */
-	keepAt(s: number, usual: number): number;
-	/** How high the ground lies there over the road's middle. */
-	surfaceAt(s: number, u: number): number;
+	/** Its middle there: which way it heads (from +x towards +z), how it turns to a metre (right positive) and rises. */
+	at(s: number): {
+		x: number;
+		y: number;
+		z: number;
+		heading: number;
+		curve: number;
+		grade: number;
+	};
+	/** Metres right of the road's middle that one keeps to. */
+	keepAt(s: number): number;
 	/** How far ahead the eyes rest, who would look `usual` metres on, and how far right of the middle. */
 	aheadAt(s: number, usual: number): number;
 	aimAt(s: number): number;
@@ -36,45 +35,9 @@ export type Way = {
 	): number;
 	/** 0 to 1: how much one likes to look round there. */
 	moodAt(s: number): number;
+	/** What draws the eyes there, if there is something: a place in the world. */
+	sightAt?(s: number): readonly [number, number, number] | undefined;
 };
-
-/** How far one looks up under the cherries, and from how many metres before them on. */
-const LOOK_UP = 0.14;
-const BEFORE = 24;
-
-/** The road through open country: along its pavement or on its asphalt. */
-export function countryWay(road: Road): Way {
-	const { world } = road;
-	return {
-		extend: (s) => road.extend(s),
-		at: (s) => road.at(s),
-		keepAt: (_, usual) => usual,
-		surfaceAt: (s, u) => surfaceAt(road.at(s), u),
-		aheadAt: (_, usual) => usual,
-		aimAt: () => 0.8,
-		liftAt(s) {
-			let under = 0;
-			for (let off = 0; off < BEFORE; off += 4)
-				if (cherriesAt(road, s + off)) under += 4 / BEFORE;
-			return LOOK_UP * under;
-		},
-		turn: 0.55,
-		/** The ground falling away, or water. */
-		opennessAt(_, eye, angle) {
-			let open = 0;
-			for (const d of [60, 160, 420, 1000]) {
-				const x = eye[0] + Math.cos(angle) * d;
-				const z = eye[2] + Math.sin(angle) * d;
-				const h = world.heightAt(x, z);
-				// The ground well below the eye's level, seen over a drop: the further the better.
-				const below = (eye[1] - Math.max(h, 0)) / d;
-				open += Math.min(1, Math.max(0, below * 5 + (h < 0.5 ? 0.35 : 0)));
-			}
-			return open / 4;
-		},
-		moodAt: (s) => world.noise(s / 140, 4.5, 2),
-	};
-}
 
 /** Metres off the middle of a town's streets that one keeps, towards the closed side. */
 const ASIDE = 0.2;
@@ -98,10 +61,9 @@ export function cityWay(road: TownRoad<string>): Way {
 		extend: () => {},
 		at(s) {
 			const p = road.at(s);
-			return { ...p, curve: p.bend, hairpin: 0 };
+			return { ...p, curve: p.bend };
 		},
 		keepAt,
-		surfaceAt: () => 0,
 		aheadAt(s, usual) {
 			const bend = road.stretches(s, s + usual).find((g) => g.bend);
 			return bend ? Math.min(usual, Math.max(NEAR, bend.from - s)) : usual;

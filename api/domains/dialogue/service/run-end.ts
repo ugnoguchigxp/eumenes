@@ -14,12 +14,16 @@ export type RunEndState = "completed" | "failed" | "interrupted" | "cancelled";
  * that ended with the host's failure notice (completed with an error) does not count as its guidance succeeding.
  */
 export function runEndedInTransaction(
-	deps: Pick<DialogueDeps, "steward" | "specialist" | "clock">,
+	deps: Pick<
+		DialogueDeps,
+		"steward" | "specialist" | "clock" | "openingIntents"
+	>,
 	tx: Database,
 	run: Run,
 	state: RunEndState,
 	error: string | null = null,
 ): void {
+	deps.openingIntents?.delete(run.id);
 	if (run.specialistSessionId) {
 		releaseSpecialistTurn(deps, tx, run);
 		deps.specialist?.guidance?.finishTurn(

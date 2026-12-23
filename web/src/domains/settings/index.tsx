@@ -441,13 +441,13 @@ type WalkChoice = {
 	pace: Settings["general"]["walkPace"];
 	land: Settings["general"]["walkLand"];
 };
-/** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, any country. */
+/** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, through nature. */
 const defaultWalkChoice: WalkChoice = {
 	time: "auto",
 	season: "auto",
 	weather: "fine",
 	pace: "walk",
-	land: "auto",
+	land: "nature",
 };
 
 /** The flight's time and country, as the settings keep them. */

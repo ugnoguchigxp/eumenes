@@ -15,6 +15,7 @@ const landLabels: Record<FlightChoice["land"], string> = {
 	ocean: "海",
 	desert: "砂漠",
 	glacier: "氷河",
+	volcano: "火山地帯",
 };
 
 const rows: readonly SceneryRow[] = [

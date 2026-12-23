@@ -23,7 +23,7 @@ import { barkLayerOf, barkTexture } from "./bark";
 import { seated } from "./cards";
 import { closeUniforms, createCloseSprigs } from "./close";
 import { createImpostorBaker } from "./impostor";
-import type { Surface } from "./mesh";
+import type { Surface, TreeModel } from "./mesh";
 import { barks, drawnAt } from "./nearness";
 import { foliageAt } from "./seasons";
 import { createShed } from "./shed-three";
@@ -40,8 +40,9 @@ import {
 	SPECIES_TEX_W,
 } from "./shaders";
 import { species } from "./species";
-import { sprayTexture } from "./sprays";
-import type { TreeStock } from "./stock";
+import { createSprayAtlas } from "./sprays";
+import type { GrownTree, TreeStock } from "./stock";
+import type { ShadowMap } from "../sun-shadows";
 
 type Uniforms = Record<string, { value: unknown }>;
 
@@ -98,11 +99,7 @@ function letGo(geometry: InstancedBufferGeometry, surface: BufferGeometry) {
 	geometry.dispose();
 }
 
-function buildSpeciesData(
-	layers: TreeStock["layers"],
-	/** Which models have solid sprigs. */
-	solid: readonly boolean[],
-) {
+function buildSpeciesData(layers: TreeStock["layers"]) {
 	const data = new Float32Array(SPECIES_TEX_W * SPECIES_TEX_H * 4);
 	const setRow = (
 		m: number,
@@ -132,8 +129,8 @@ function buildSpeciesData(
 		setRow(m, 7, bark.dark[0], bark.dark[1], bark.dark[2], bark.foot);
 		setRow(m, 8, bark.pale[0], bark.pale[1], bark.pale[2], bark.above);
 		setRow(m, 9, bark.upper[0], bark.upper[1], bark.upper[2], bark.rings);
-		const glows = look.glows ?? 1;
-		setRow(m, 10, bark.plates, bark.bands, solid[m] ? 1 : 0, glows);
+		// (The third: whether it has solid sprigs, once it is there.)
+		setRow(m, 10, bark.plates, bark.bands, 0, look.glows ?? 1);
 		const { rise, hang, up } = seated(foliage);
 		setRow(m, 11, rise, hang, foliage.crossed ? 1 : 0, up);
 	});
@@ -149,15 +146,21 @@ function buildSpeciesData(
 	tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
 	tex.generateMipmaps = false;
 	tex.needsUpdate = true;
-	return { data, tex, setRow };
+	/** Has solid sprigs stand for the cards of model `m` near by. */
+	const solid = (m: number) => {
+		data[(10 * SPECIES_TEX_W + m) * 4 + 2] = 1;
+		tex.needsUpdate = true;
+	};
+	return { data, tex, setRow, solid };
 }
 
-function createMaterials(uniforms: Uniforms) {
+function createMaterials(uniforms: Uniforms, woods?: ShadowMap) {
+	const bark = barkFragment(woods);
 	return {
 		barkMat: new ShaderMaterial({
 			uniforms,
 			vertexShader: barkVertex,
-			fragmentShader: barkFragment,
+			fragmentShader: bark,
 			side: FrontSide,
 		}),
 		/** For the trees whose bark is giving way to a finer or coarser one (./nearness.ts). */
@@ -166,7 +169,7 @@ function createMaterials(uniforms: Uniforms) {
 			return new ShaderMaterial({
 				uniforms: { ...uniforms, uSeen: { value: new Vector2(from, to) } },
 				vertexShader: barkVertex,
-				fragmentShader: barkFragment,
+				fragmentShader: bark,
 				side: FrontSide,
 				alphaToCoverage: true,
 				defines: { DISSOLVE: "1" },
@@ -195,7 +198,7 @@ function createMaterials(uniforms: Uniforms) {
 }
 
 /**
- * Shared-material instanced tree renderer:
+ * Shared-material instanced tree renderer. A model takes up nothing until it is in the stock and is drawn:
  * - Split FrontSide bark (drawn first for Early-Z) and alpha-to-coverage foliage. The bark is solid but
  *   for the few trees where a finer or coarser one is dissolving in or out (./nearness.ts).
  * - Foliage and foliage shadows skip completely when deciduous trees are bare.
@@ -206,21 +209,21 @@ export function createTreeKit(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	uniforms: Uniforms,
-	{ models, sprays, bark, layers, sprigs, hold }: TreeStock,
-	/** `sheds`: petals and leaves come down from them (./shed.ts), blown about by `blow`. */
-	{ sheds = false } = {},
+	stock: TreeStock,
+	/**
+	 * `sheds`: petals and leaves come down from them (./shed.ts), blown about by `blow`. `woods`: one goes
+	 * in among them, so moss grows on their feet and the shadows of that map fall on their trunks.
+	 */
+	{ sheds = false, woods }: { sheds?: boolean; woods?: ShadowMap } = {},
 ) {
-	const letSprigsGo = hold?.();
+	const { layers } = stock;
+	const letSprigsGo = stock.hold?.();
 	Object.assign(uniforms, closeUniforms());
-	const closeBy =
-		sprigs && createCloseSprigs(scene, uniforms, { models, layers }, sprigs);
-	const sprayTex = sprayTexture(sprays);
-	const barkTex = barkTexture(bark);
-	const speciesBuf = buildSpeciesData(
-		layers,
-		models.map((_, m) => closeBy?.has(m) ?? false),
-	);
-	uniforms.uSprays = { value: sprayTex };
+	const closeBy = stock.hold && createCloseSprigs(scene, uniforms, layers);
+	const atlas = createSprayAtlas(renderer);
+	const barkTex = barkTexture(stock.bark);
+	const speciesBuf = buildSpeciesData(layers);
+	uniforms.uSprays = { value: atlas.texture };
 	uniforms.uBarkTex = { value: barkTex };
 	uniforms.uSpeciesData = { value: speciesBuf.tex };
 
@@ -231,9 +234,9 @@ export function createTreeKit(
 		foliageMat,
 		barkShadowMat,
 		foliageShadowMat,
-	} = createMaterials(uniforms);
+	} = createMaterials(uniforms, woods);
 
-	const shed = sheds ? createShed(scene, uniforms, models) : undefined;
+	const shed = sheds ? createShed(scene, uniforms) : undefined;
 
 	const surfaceOf = createSurfaces();
 	const slots: Slot[] = [];
@@ -252,7 +255,8 @@ export function createTreeKit(
 		}
 		return slot;
 	}
-	const bundles = models.map((model) => ({
+	/** The ways one model is drawn. */
+	const bundleOf = (model: TreeModel) => ({
 		// All solid bark goes before the foliage, for maximum Early-Z rejection.
 		solid: finenesses.map((f) => createSlot(model[f].bark, barkMat, -4)),
 		dissolving: finenesses.map((f, i) =>
@@ -263,40 +267,74 @@ export function createTreeKit(
 		single: createSlot(model.light.foliage, foliageMat, -2),
 		barkCast: createSlot(model.cast.bark, barkShadowMat),
 		foliageCast: createSlot(model.cast.foliage, foliageShadowMat),
-	}));
-
+	});
+	const bundles = new Map<number, ReturnType<typeof bundleOf>>();
 	const noCaster = new Mesh();
 	noCaster.visible = false;
-	const draws = bundles.flatMap((b) => [
-		{ mesh: b.solid[0]!.mesh as Mesh, caster: b.barkCast.mesh as Mesh },
-		{ mesh: b.crossed.mesh as Mesh, caster: b.foliageCast.mesh as Mesh },
-		...[...b.solid.slice(1), ...b.dissolving, b.single].map(({ mesh }) => ({
-			mesh: mesh as Mesh,
-			caster: noCaster,
-		})),
-	]);
+	const draws: { mesh: Mesh; caster: Mesh }[] = [];
 
 	const impostor = createImpostorBaker(
 		renderer,
-		models,
-		models.map((m) => surfaceOf(m.full.bark)),
-		models.map((m) => surfaceOf(m.full.foliage)),
+		species.length,
 		speciesBuf.tex,
-		sprayTex,
+		atlas.texture,
 		barkTex,
 	);
 	uniforms.uSheet = { value: impostor.albedoTex };
 	uniforms.uSheetNormal = { value: impostor.normalTex };
 	uniforms.uFrames = { value: impostor.frames };
 
-	const hasFoliage = models.map(() => true);
-	let seasonKey = "";
+	const laid = new Set<number>();
+	/** Takes up a model that is in the stock: from now on its trees are drawn. */
+	function take(m: number, { model, sprays, sprigs }: GrownTree) {
+		for (const [tile, levels] of sprays) {
+			if (laid.has(tile)) continue;
+			laid.add(tile);
+			atlas.put(tile, levels);
+		}
+		const b = bundleOf(model);
+		bundles.set(m, b);
+		draws.push(
+			{ mesh: b.solid[0]!.mesh, caster: b.barkCast.mesh },
+			{ mesh: b.crossed.mesh, caster: b.foliageCast.mesh },
+			...[...b.solid.slice(1), ...b.dissolving, b.single].map(({ mesh }) => ({
+				mesh,
+				caster: noCaster,
+			})),
+		);
+		const { full } = model;
+		impostor.add(m, model, surfaceOf(full.bark), surfaceOf(full.foliage));
+		shed?.add(m, model);
+		if (!closeBy || !sprigs) return;
+		closeBy.add(m, model, sprigs);
+		speciesBuf.solid(m);
+	}
+	const wanted = new Set<number>();
+	let trouble: { why: unknown } | undefined;
+	/** Takes up those that have been made since, `most` of them at once. Returns whether none is still to come. */
+	function come(most = Number.POSITIVE_INFINITY) {
+		if (trouble) throw trouble.why;
+		let left = most;
+		for (const m of wanted) {
+			const own = stock.grown.get(m);
+			if (!own || !left) continue;
+			take(m, own);
+			wanted.delete(m);
+			left--;
+		}
+		return !wanted.size;
+	}
+	for (const m of stock.grown.keys()) wanted.add(m);
+	come();
+
+	const hasFoliage = species.map(() => true);
+	/** How far on in its year each model is, as far as one sees it from afar. */
+	let phases: string[] = species.map(() => "");
 
 	function applyFoliageVisibility() {
-		bundles.forEach((b, m) => {
+		for (const [m, b] of bundles)
 			for (const { mesh, count } of [b.crossed, b.single, b.foliageCast])
 				mesh.visible = hasFoliage[m]! && count > 0;
-		});
 	}
 
 	/**
@@ -322,7 +360,7 @@ export function createTreeKit(
 		}[] = [];
 		for (const slot of slots) slot.count = 0;
 		for (let from = 0; from < trees.length; from += PLANTED) {
-			const b = bundles[trees[from]!]!;
+			const b = bundles.get(trees[from]!)!;
 			const along = trees[from + 1]! - x;
 			const aside = trees[from + 3]! - z;
 			const least =
@@ -380,33 +418,43 @@ export function createTreeKit(
 	}
 
 	function season(timeOfYear: number) {
-		const parts: number[] = [];
 		const now = species.map(({ year }) => foliageAt(year, timeOfYear));
 		closeBy?.season(now);
 		shed?.season(timeOfYear);
-		now.forEach(({ bare, turned, fresh, bloom }, m) => {
+		phases = now.map(({ bare, turned, fresh, bloom }, m) => {
 			speciesBuf.setRow(m, 0, bare, turned, fresh, bloom);
 			hasFoliage[m] = bare < 0.99 || bloom > 0.001;
-			parts.push(
-				Math.round(bare * 20),
-				Math.round(turned * 20),
-				Math.round(fresh * 20),
-				Math.round(bloom * 20),
-			);
+			return [bare, turned, fresh, bloom]
+				.map((share) => Math.round(share * 20))
+				.join();
 		});
 		speciesBuf.tex.needsUpdate = true;
-		seasonKey = parts.join();
 		applyFoliageVisibility();
 	}
 
-	/** Re-bakes the 4-view impostor sheet only when season phase changes (ignores sun motion). */
+	/** Bakes the 4-view impostors of the models that are new, or whose season's phase has changed (ignores sun motion). */
 	function paint(_signature: string, _clock: number, _still: boolean) {
-		impostor.bake(seasonKey, hasFoliage);
+		impostor.bake(phases, hasFoliage);
 	}
 
 	return {
-		count: models.length,
-		heightOf: (model: number) => models[model]!.height,
+		/** How many models there may be. */
+		count: species.length,
+		/** Asks for models that the stock may not have yet: each is drawn once it is there (`come`). */
+		want(models: Iterable<number>) {
+			const lacking = [...models].filter(
+				(m) => !wanted.has(m) && !bundles.has(m),
+			);
+			if (!lacking.length) return;
+			for (const m of lacking) wanted.add(m);
+			stock.grow(lacking).catch((why: unknown) => {
+				trouble = { why };
+			});
+		},
+		come,
+		has: (model: number) => bundles.has(model),
+		heightOf: (model: number) => stock.grown.get(model)!.model.height,
+		/** More of them come with every model. */
 		draws: draws as readonly { mesh: Mesh; caster: Mesh }[],
 		plant,
 		season,
@@ -450,7 +498,7 @@ export function createTreeKit(
 			])
 				material.dispose();
 			speciesBuf.tex.dispose();
-			sprayTex.dispose();
+			atlas.dispose();
 			barkTex.dispose();
 			impostor.dispose();
 		},

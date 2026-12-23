@@ -137,6 +137,8 @@ export type CallSession = {
 	codexFrame?: "intake" | "reply";
 	/** Main conversation only. May overlap the preceding reply's revert with intake. */
 	codexStage?: "intake" | "reply";
+	/** Server-verified intake for peer preparation only. Never authorizes session continuation. */
+	codexIntakeRequestId?: string;
 	/** Render the admitted conversation after fitting, including any thread change. */
 	codexLog?: {
 		render(messages: Messages): string;

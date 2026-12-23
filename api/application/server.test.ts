@@ -174,7 +174,6 @@ test("the shutdown order is fixed, and a freshly built set of services closes cl
 		"browser",
 		"browser_sweep",
 		"queue",
-		"kakudo",
 		"specialist_sessions",
 		"monitoring",
 		"dialogue",

@@ -1,224 +1,55 @@
-/** Marks that look like writing and cannot be read: the train's station signs and the megacity's boards. */
+/**
+ * What stands where writing would, on the train's stations and the towns' boards: dots as of
+ * braille, two cells of it to a mark, each dot there or not by chance, but no
+ * column empty: a board must not look bare. Nobody is to read them.
+ */
 
-type Stroke = readonly [number, number, number, number];
-/** Balanced, non-readable abstract ideograph stroke layouts on a [-0.5, 0.5] square. */
-const IDEOGRAPHS: readonly (readonly Stroke[])[] = [
-	[
-		[-0.36, -0.32, 0.36, -0.32],
-		[0.0, -0.42, 0.0, 0.38],
-		[-0.28, -0.02, 0.28, -0.02],
-		[-0.24, -0.02, -0.38, 0.34],
-		[0.2, -0.02, 0.38, 0.34],
-	],
-	[
-		[-0.32, -0.36, 0.32, -0.36],
-		[-0.32, -0.36, -0.32, 0.24],
-		[0.32, -0.36, 0.32, 0.24],
-		[-0.32, 0.24, 0.32, 0.24],
-		[-0.24, -0.06, 0.24, -0.06],
-		[-0.4, 0.4, 0.4, 0.4],
-	],
-	[
-		[-0.36, -0.38, -0.26, -0.28],
-		[-0.4, -0.06, -0.28, 0.02],
-		[-0.36, 0.38, -0.26, 0.14],
-		[-0.08, -0.36, 0.38, -0.36],
-		[0.14, -0.36, 0.14, 0.38],
-		[-0.1, 0.0, 0.36, 0.0],
-		[-0.14, 0.38, 0.4, 0.38],
-	],
-	[
-		[-0.38, -0.28, 0.38, -0.28],
-		[-0.18, -0.42, -0.18, -0.1],
-		[0.18, -0.42, 0.18, -0.1],
-		[-0.32, 0.0, 0.32, 0.0],
-		[-0.24, 0.0, -0.24, 0.38],
-		[0.24, 0.0, 0.24, 0.38],
-		[-0.24, 0.36, 0.24, 0.36],
-	],
-	[
-		[0.0, -0.42, 0.0, -0.26],
-		[-0.38, -0.24, 0.38, -0.24],
-		[-0.38, -0.24, -0.38, 0.38],
-		[0.06, -0.06, 0.36, -0.06],
-		[-0.18, 0.12, 0.38, 0.12],
-		[-0.14, -0.08, -0.14, 0.38],
-		[-0.14, 0.38, 0.36, 0.38],
-	],
-	[
-		[-0.36, -0.38, -0.08, -0.38],
-		[-0.22, -0.38, -0.22, 0.36],
-		[-0.38, 0.0, -0.06, 0.0],
-		[0.08, -0.34, 0.38, -0.34],
-		[0.08, -0.04, 0.38, -0.04],
-		[0.23, -0.34, 0.23, 0.36],
-		[0.04, 0.36, 0.4, 0.36],
-	],
-	[
-		[-0.34, -0.34, 0.34, -0.34],
-		[-0.34, -0.34, -0.16, 0.36],
-		[0.34, -0.34, 0.16, 0.36],
-		[-0.22, -0.04, 0.22, -0.04],
-		[0.0, -0.42, 0.0, 0.36],
-		[-0.38, 0.38, 0.38, 0.38],
-	],
-	[
-		[-0.38, -0.36, 0.02, -0.36],
-		[-0.18, -0.42, -0.18, 0.38],
-		[-0.38, 0.16, 0.02, 0.06],
-		[0.14, -0.36, 0.36, -0.1],
-		[0.36, -0.36, 0.12, 0.34],
-		[0.16, 0.14, 0.4, 0.38],
-	],
-	[
-		[-0.32, -0.38, 0.32, -0.38],
-		[-0.32, -0.38, -0.32, 0.02],
-		[0.32, -0.38, 0.32, 0.02],
-		[-0.32, -0.18, 0.32, -0.18],
-		[-0.32, 0.02, 0.32, 0.02],
-		[-0.36, 0.22, 0.36, 0.22],
-		[-0.16, 0.22, -0.34, 0.4],
-		[0.16, 0.22, 0.36, 0.4],
-	],
-	[
-		[-0.08, -0.42, -0.26, -0.18],
-		[-0.26, -0.18, 0.26, -0.18],
-		[-0.38, 0.04, 0.38, 0.04],
-		[0.0, -0.18, 0.0, 0.38],
-		[-0.28, 0.24, -0.06, 0.38],
-		[0.28, 0.24, 0.08, 0.38],
-	],
-];
+/** Where the dots stand and their radius, in shares of the mark's size about its middle. */
+const COLUMNS = [-0.36, -0.15, 0.15, 0.36] as const;
+const ROW = 0.24;
+const RADIUS = 0.082;
+/** The ways a column of three dots can be, but for the empty one; and the dots it has on average. */
+const WAYS = 7;
+const FILLED = 12 / WAYS;
 
-export function drawIdeograph(
+/** The mark that `roll` (0 to 1) comes to, about (cx, cy). */
+export function drawMark(
 	ctx: CanvasRenderingContext2D,
 	cx: number,
 	cy: number,
 	size: number,
-	index: number,
-	color: string,
-	weight = 0.115,
+	roll: number,
+	colour: string,
 ) {
-	const strokes = IDEOGRAPHS[Math.abs(index) % IDEOGRAPHS.length]!;
-	ctx.save();
-	ctx.strokeStyle = color;
-	ctx.lineWidth = Math.max(1.6, size * weight);
-	ctx.lineCap = "round";
-	ctx.lineJoin = "round";
-	for (const [x1, y1, x2, y2] of strokes) {
-		ctx.beginPath();
-		ctx.moveTo(cx + x1 * size, cy + y1 * size);
-		ctx.lineTo(cx + x2 * size, cy + y2 * size);
-		ctx.stroke();
-	}
-	ctx.restore();
-}
-
-/** Smooth curved abstract kana silhouettes for vertical pillar plates (non-readable). */
-export function drawKanaMark(
-	ctx: CanvasRenderingContext2D,
-	cx: number,
-	cy: number,
-	size: number,
-	index: number,
-	color: string,
-) {
-	const s = size * 0.42;
-	ctx.save();
-	ctx.strokeStyle = color;
-	ctx.lineWidth = Math.max(2, size * 0.12);
-	ctx.lineCap = "round";
-	ctx.lineJoin = "round";
+	ctx.fillStyle = colour;
 	ctx.beginPath();
-	switch (index % 6) {
-		case 0:
-			ctx.moveTo(cx - s * 0.85, cy - s * 0.45);
-			ctx.quadraticCurveTo(cx, cy - s * 0.65, cx + s * 0.85, cy - s * 0.35);
-			ctx.moveTo(cx, cy - s * 0.85);
-			ctx.quadraticCurveTo(
-				cx - s * 0.2,
-				cy + s * 0.3,
-				cx + s * 0.7,
-				cy + s * 0.75,
-			);
-			break;
-		case 1:
-			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
-			ctx.quadraticCurveTo(
-				cx - s * 0.85,
-				cy + s * 0.15,
-				cx - s * 0.35,
-				cy + s * 0.75,
-			);
-			ctx.moveTo(cx + s * 0.25, cy - s * 0.65);
-			ctx.quadraticCurveTo(cx + s * 0.85, cy, cx + s * 0.3, cy + s * 0.65);
-			break;
-		case 2:
-			ctx.moveTo(cx - s * 0.75, cy - s * 0.35);
-			ctx.quadraticCurveTo(
-				cx + s * 0.1,
-				cy - s * 0.9,
-				cx + s * 0.7,
-				cy - s * 0.2,
-			);
-			ctx.quadraticCurveTo(
-				cx + s * 0.75,
-				cy + s * 0.65,
-				cx - s * 0.25,
-				cy + s * 0.75,
-			);
-			break;
-		case 3:
-			ctx.moveTo(cx - s * 0.65, cy - s * 0.7);
-			ctx.lineTo(cx + s * 0.65, cy - s * 0.7);
-			ctx.moveTo(cx, cy - s * 0.7);
-			ctx.quadraticCurveTo(
-				cx - s * 0.7,
-				cy + s * 0.15,
-				cx + s * 0.15,
-				cy + s * 0.75,
-			);
-			ctx.quadraticCurveTo(
-				cx + s * 0.85,
-				cy + s * 0.25,
-				cx + s * 0.55,
-				cy - s * 0.2,
-			);
-			break;
-		case 4:
-			ctx.moveTo(cx - s * 0.75, cy - s * 0.55);
-			ctx.quadraticCurveTo(
-				cx + s * 0.1,
-				cy - s * 0.45,
-				cx + s * 0.65,
-				cy - s * 0.65,
-			);
-			ctx.moveTo(cx - s * 0.6, cy + s * 0.05);
-			ctx.quadraticCurveTo(cx, cy - s * 0.05, cx + s * 0.65, cy + s * 0.05);
-			ctx.moveTo(cx + s * 0.1, cy - s * 0.85);
-			ctx.quadraticCurveTo(
-				cx + s * 0.2,
-				cy + s * 0.45,
-				cx - s * 0.45,
-				cy + s * 0.75,
-			);
-			break;
-		default:
-			ctx.moveTo(cx - s * 0.55, cy - s * 0.75);
-			ctx.quadraticCurveTo(
-				cx + s * 0.55,
-				cy - s * 0.45,
-				cx - s * 0.35,
-				cy + s * 0.1,
-			);
-			ctx.quadraticCurveTo(
-				cx + s * 0.75,
-				cy + s * 0.1,
-				cx + s * 0.2,
-				cy + s * 0.8,
-			);
-			break;
+	for (const [i, column] of COLUMNS.entries()) {
+		const dots = 1 + (Math.floor(roll * WAYS ** (i + 1)) % WAYS);
+		for (let row = 0; row < 3; row++) {
+			if (!((dots >> row) & 1)) continue;
+			const x = cx + column * size;
+			const y = cy + (row - 1) * ROW * size;
+			ctx.moveTo(x + RADIUS * size, y);
+			ctx.arc(x, y, RADIUS * size, 0, Math.PI * 2);
+		}
 	}
-	ctx.stroke();
-	ctx.restore();
+	ctx.fill();
 }
+
+/** The same for shaders: how much of the mark is at p, which goes from 0 to 1 in it; px is a pixel there. */
+export const markGlsl = /* glsl */ `
+float markAt(vec2 p, float roll, float px) {
+	p -= 0.5;
+	// (Its left half is its right half's likeness, but for which dots are there.)
+	bool inner = abs(p.x) < ${(COLUMNS[2] + COLUMNS[3]) / 2};
+	float row = clamp(floor(p.y / ${ROW} + 0.5), -1.0, 1.0);
+	vec2 off = vec2(abs(p.x) - (inner ? ${COLUMNS[2]} : ${COLUMNS[3]}), p.y - row * ${ROW});
+	float column = p.x < 0.0 ? (inner ? 1.0 : 0.0) : (inner ? 2.0 : 3.0);
+	int dots = 1 + int(mod(floor(roll * pow(${WAYS}.0, column + 1.0)), ${WAYS}.0));
+	float there = float((dots >> int(row + 1.5)) & 1);
+	float dot_ = there * (1.0 - smoothstep(${RADIUS} - 0.5 * px, ${RADIUS} + 0.5 * px, length(off)));
+	// Too small to be told apart, they leave only their weight.
+	float within = step(abs(p.x), 0.45) * step(abs(p.y), ${ROW * 1.5});
+	return mix(dot_, ${(4 * FILLED * Math.PI * RADIUS ** 2) / (0.9 * ROW * 3)} * within, smoothstep(0.1, 0.18, px));
+}
+`;

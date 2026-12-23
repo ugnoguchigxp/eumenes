@@ -6,7 +6,8 @@ import {
 	type Layout,
 	type Stock,
 } from "../../parts/mountains";
-import { MASSIF, cellHash } from "../../parts/mountains/erosion";
+import { MASSIF } from "../../parts/mountains/erosion";
+import { cellHash } from "../../parts/mountains/roughness";
 import type { Octave } from "../../parts/noise";
 
 /**

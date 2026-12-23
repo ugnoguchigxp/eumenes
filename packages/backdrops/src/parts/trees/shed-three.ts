@@ -36,7 +36,7 @@ import {
 } from "./shed";
 import { shedFragment, shedVertex } from "./shed-shaders";
 import { species } from "./species";
-import type { TreeStock } from "./stock";
+import type { TreeModel } from "./mesh";
 
 /** Below this a kind lets go of nothing that would be seen. */
 const HARDLY = 0.004;
@@ -71,15 +71,12 @@ function createGeometry(many: number) {
 	return { geometry, each };
 }
 
-function createTextures(models: TreeStock["models"]) {
-	const data = new Float32Array(PLACES * models.length * 4);
-	models.forEach((model, m) =>
-		data.set(placesOf(model, species[m]!), m * PLACES * 4),
-	);
+function createTextures() {
+	const data = new Float32Array(PLACES * species.length * 4);
 	const places = new DataTexture(
 		data,
 		PLACES,
-		models.length,
+		species.length,
 		RGBAFormat,
 		FloatType,
 	);
@@ -97,7 +94,7 @@ function createTextures(models: TreeStock["models"]) {
 	pictures.generateMipmaps = true;
 	pictures.unpackAlignment = 1;
 	pictures.needsUpdate = true;
-	return { places, pictures };
+	return { data, places, pictures };
 }
 
 /**
@@ -107,9 +104,8 @@ function createTextures(models: TreeStock["models"]) {
 export function createShed(
 	scene: Scene,
 	uniforms: Record<string, { value: unknown }>,
-	models: TreeStock["models"],
 ) {
-	const { places, pictures } = createTextures(models);
+	const { data, places, pictures } = createTextures();
 	const past = createPast(PERIOD);
 	const own = {
 		uPlaces: { value: places },
@@ -207,6 +203,11 @@ export function createShed(
 	}
 
 	return {
+		/** Has the trees of model `m` shed too. */
+		add(m: number, model: TreeModel) {
+			data.set(placesOf(model, species[m]!), m * PLACES * 4);
+			places.needsUpdate = true;
+		},
 		/** Lists the trees that may shed until the next listing, `margin` metres on at the most. */
 		plant(
 			trees: readonly number[],

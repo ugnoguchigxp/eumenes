@@ -46,6 +46,7 @@ export type CodexTurn = CodexInput & {
 	dialogue?: {
 		frame?: "intake" | "reply";
 		stage?: "intake" | "reply";
+		intakeRequestId?: string;
 		conversationId?: string | null;
 	};
 	attemptId?: string;
@@ -128,7 +129,8 @@ export async function runCodexTurn(
 							turn.model,
 							turn.reasoningEffort,
 						]),
-						requestId: turn.requestId,
+						// A pre-accept intake has its own receipt. Only warm-up uses its ID.
+						requestId: turn.dialogue.intakeRequestId ?? turn.requestId,
 					}
 				: undefined,
 		messages: turn.messages,

@@ -7,6 +7,10 @@ import { pavingGlsl, surfaceGlsl } from "./surfaces";
 export const pathVertex = /* glsl */ `
 attribute vec4 aRoad;
 attribute vec4 aEdge;
+#ifdef STREWN
+attribute vec4 aOwn;
+varying vec4 vOwn;
+#endif
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vRoad;
@@ -20,6 +24,9 @@ void main() {
 	vRoad = aRoad;
 	vEdge = aEdge;
 	vPaving = aRoad.w;
+	#ifdef STREWN
+	vOwn = aOwn;
+	#endif
 	gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -187,17 +194,21 @@ Surface kerb(vec2 p, vec3 n) {
  *
  * `beside` is the theme's own GLSL, with all it needs, that has `vec3 pathside(vec2 p, float pixel)`: the
  * colour of the ground beside the path, that creeps in over its edges (p: metres along and across).
+ * With `strewn` it also has `vec3 strewn(vec3 colour, vec2 p, float pixel)`: what lies on the path itself,
+ * leaves and the like; and both may read `vOwn`, four numbers of the theme's own for each place along it.
  */
 export function pathFragment({
 	shape,
 	pavings: laid,
 	beside,
 	shadow,
+	strewn = false,
 }: {
 	shape: PathShape;
 	pavings: readonly Paving[];
 	beside: string;
 	shadow: ShadowMap;
+	strewn?: boolean;
 }) {
 	const road = shape.kind === "road";
 	/** Whether it runs out into the ground beside it, with nothing to hold its edge. */
@@ -254,6 +265,7 @@ ${common}
 ${groundNoise}
 ${shadowGlsl(shadow)}
 ${landLight}
+${strewn ? "varying vec4 vOwn;" : ""}
 ${beside}
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -277,7 +289,7 @@ void main() {
 	lookFrom(p);
 	Surface here;
 	${bands}
-	vec3 colour = here.colour;
+	vec3 colour = ${strewn ? "strewn(here.colour, p, pixel)" : "here.colour"};
 	// Snow, but where wheels or feet have gone; slush along the edges of that.
 	bool trodden = ${road ? "part < 0.5" : "abs(part - 3.0) < 0.5"};
 	vec2 snow = snowOn(p);

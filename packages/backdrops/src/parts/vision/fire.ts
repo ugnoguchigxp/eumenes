@@ -47,9 +47,13 @@ vec2 beforeAt(vec2 uv, float near) {
 	vec3 p = uBack * vec3(uv * 2.0 - 1.0, 1.0) + uShift * near;
 	return p.xy / max(p.z, 1e-4) * 0.5 + 0.5;
 }
-/** How high flames reach that far off, in heights of the picture: far ones are taller than they were near by. */
+// How high flames reach that far off, in heights of the picture: far ones are taller than they were near by.
+// (Whoever wants them as tall as they would be in the world says so before all this.)
+#ifndef FIRE_REACH
+#define FIRE_REACH(near) clamp(uMetre * 0.62 * sqrt(max(near, 0.0)), 0.05, 0.36)
+#endif
 float reachOf(float near) {
-	return clamp(uMetre * 0.62 * sqrt(max(near, 0.0)), 0.05, 0.36);
+	return FIRE_REACH(near);
 }
 /** The curl of a noise, at eddies of size: it whirls and neither gathers nor thins. */
 vec2 vCurl(vec2 at, float size, float time) {

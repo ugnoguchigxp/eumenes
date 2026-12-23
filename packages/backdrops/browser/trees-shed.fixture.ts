@@ -150,8 +150,8 @@ const page = {
 		};
 	},
 	/**
-	 * Whether trees shed in the walk along the avenue as asked, in each of the choices in turn: how many
-	 * do, once some do or none does, or after 40 seconds.
+	 * Whether trees shed in the walk along an avenue of cherries, one of the pass's (../src/themes/walk/nature),
+	 * in each of the choices in turn: how many do, once some do or none does, or after 40 seconds.
 	 */
 	async walk(
 		choices: {
@@ -175,7 +175,7 @@ const page = {
 		const host = document.createElement("div");
 		host.style.cssText = `position:relative;width:${W}px;height:${H}px`;
 		document.body.append(host);
-		const walk = createWalk(host, () => {}, { seed: 4, start: 110 });
+		const walk = createWalk(host, () => {}, { seed: 2, start: 200 });
 		walk.resize();
 		let seconds = 0;
 		const seen: number[] = [];

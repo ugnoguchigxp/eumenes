@@ -515,6 +515,7 @@ export function createVoiceResponder({
 						accepted.id,
 						accepted.projectIntake ? undefined : text,
 					),
+				controller.signal,
 			);
 		} catch (error) {
 			// Cancellation rolls back the run and its link together.

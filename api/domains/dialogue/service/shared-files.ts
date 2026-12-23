@@ -16,7 +16,10 @@ export const SHARED_LINES = 6;
 export function currentImagesInTransaction(
 	deps: Pick<DialogueDeps, "resources" | "resourceLedger">,
 	db: Database,
-	input: GenerateInput,
+	input: Pick<
+		GenerateInput,
+		"conversationId" | "inputMessageId" | "messages" | "final"
+	> & { routed?: Pick<NonNullable<GenerateInput["routed"]>, "resources"> },
 ) {
 	if (input.final.kind !== "utterances") return;
 	const ids = input.final.messageIds;

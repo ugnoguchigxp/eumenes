@@ -9,7 +9,7 @@ import {
 	runSchema,
 	specialistSessionResponseSchema,
 	type Resubmit,
-	type PublicSubmit,
+	type AttachmentPreflight,
 	type ScreenReport,
 	reportStatusSchema,
 	type ReportReceipt,
@@ -52,7 +52,7 @@ export function dialogueClient(transport: Transport) {
 				`/api/projects/intake/${encodeURIComponent(id)}`,
 				{ signal },
 			),
-		preflightAttachment: (input: PublicSubmit, signal?: AbortSignal) =>
+		preflightAttachment: (input: AttachmentPreflight, signal?: AbortSignal) =>
 			callJson(
 				transport,
 				z.object({ allowed: z.boolean() }),

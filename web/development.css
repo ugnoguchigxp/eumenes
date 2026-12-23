@@ -1,0 +1,4 @@
+@import "@eumenes/design-system/styles";
+
+/* These binary assets are bundled or copied, and carry no Tailwind classes. */
+@source not "./**/*.{glb,bin,onnx,wav}";

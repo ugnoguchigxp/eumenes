@@ -36,7 +36,7 @@ test("the flight theme and its time and country default to auto, persist apart f
 	const settings = h.settings.get();
 	settings.general.avatarTheme = "flight";
 	settings.general.flightTime = "sunset";
-	settings.general.flightLand = "glacier";
+	settings.general.flightLand = "volcano";
 	await h.settings.apply({
 		requestId: crypto.randomUUID(),
 		expectedRevision: settings.revision,
@@ -49,7 +49,7 @@ test("the flight theme and its time and country default to auto, persist apart f
 	expect(reopened).toMatchObject({
 		avatarTheme: "flight",
 		flightTime: "sunset",
-		flightLand: "glacier",
+		flightLand: "volcano",
 		walkTime: "auto",
 		trainTime: "auto",
 	});

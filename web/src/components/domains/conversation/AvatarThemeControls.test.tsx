@@ -121,6 +121,7 @@ test("the vision is a section of its own right after the themes, whichever theme
 		["Flame", "false"],
 		["ドット絵", "false"],
 		["ボクセル", "false"],
+		["漫画", "false"],
 	]);
 	fireEvent.click(screen.getByRole("button", { name: "ワイヤーフレーム" }));
 	expect(onVision).toHaveBeenCalledExactlyOnceWith("wireframe");
@@ -133,16 +134,18 @@ test("the vision is a section of its own right after the themes, whichever theme
 		"true",
 		"false",
 		"false",
+		"false",
 	]);
+	hook.rerender(envisioned("none", "manga"));
+	expect(buttons().at(-1)).toEqual(["漫画", "true"]);
+	expect(note()).toBeUndefined();
 	hook.rerender(envisioned("none", "voxel"));
 	expect(note()).toBeUndefined();
 	// The fire leaves the model as it is: with nothing else to burn, nothing changes.
-	for (const kind of ["none", "ribbons"] as const) {
+	hook.rerender(envisioned("none", "flame"));
+	expect(note()).toBe("Flameは背景だけに効くので、このテーマでは変わりません");
+	for (const kind of ["ribbons", "walk"] as const) {
 		hook.rerender(envisioned(kind, "flame"));
-		expect(note(), kind).toBe(
-			"Flameは背景だけに効くので、このテーマでは変わりません",
-		);
+		expect(note(), kind).toBe("Flameは背景だけが変わります");
 	}
-	hook.rerender(envisioned("walk", "flame"));
-	expect(note()).toBe("Flameは背景だけが変わります");
 });

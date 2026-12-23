@@ -1,6 +1,7 @@
 import type { Program } from "../../parts/backdrop-gl";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
 import type { SkyState } from "../../parts/sky/lamps";
+import type { Vent } from "../../parts/volcano";
 import type { FlightPose } from "./course";
 import type { FlightCountry } from "./environment";
 import type { MapPlace } from "./height-map";
@@ -28,4 +29,6 @@ export type Frame = {
 	/** The nearest oasis, and how far off it is. */
 	oasis: Oasis | undefined;
 	toOasis: number;
+	/** The craters round the flight, the nearest first, counted from the corner of its tile; none in other countries. */
+	vents: readonly Vent[];
 };

@@ -138,7 +138,7 @@ export function createProjectHost(
 	);
 	let ui:
 		| (Pick<DialogueService, "screenOf"> &
-				Partial<Pick<DialogueService, "specialistSession">>)
+				Partial<Pick<DialogueService, "specialistSession" | "openingIntent">>)
 		| undefined;
 	const gate = consultationGate(
 		projects,
@@ -158,6 +158,10 @@ export function createProjectHost(
 		main,
 		undefined,
 		independentReader(main, inference, true),
+		(...args) => {
+			if (!ui?.openingIntent) throw new Error("project_intent_unavailable");
+			return ui.openingIntent(...args);
+		},
 	);
 	return {
 		attachGoals(service: ProjectGoalHost) {

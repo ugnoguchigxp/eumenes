@@ -385,10 +385,13 @@ export function createIntake(deps: DialogueDeps) {
 			transcriptionRequestIds: string[],
 			/** Runs in the same writer transaction as acceptance; throw to roll the run back. */
 			link: (db: Tx, run: Run) => void,
+			signal?: AbortSignal,
 		): Promise<Run> {
+			signal?.throwIfAborted();
 			if (!larm.bindInTransaction) throw new Error("invalid_voice_inference");
 			const sharedUris = await sharedInputUris(deps, input);
 			const accepted = await store.write((db) => {
+				signal?.throwIfAborted();
 				const result = acceptInTransaction(db, {
 					...input,
 					...(sharedUris ? { sharedUris } : {}),

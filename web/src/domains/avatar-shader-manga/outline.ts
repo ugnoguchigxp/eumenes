@@ -2,7 +2,9 @@ import {
 	BackSide,
 	Box3,
 	BufferGeometry,
+	EdgesGeometry,
 	Float32BufferAttribute,
+	LineSegments,
 	Mesh,
 	MeshStandardMaterial,
 	Points,
@@ -79,15 +81,36 @@ void main() {
 	vec2 extrudeDir = len > 1e-4 ? dir / len : vec2(0.0);
 	float widthPx = uOutlineWidth * uMangaPixelRatio * clamp(uMangaPixelsPerMm * 0.72, 0.52, 1.15);
 	gl_Position.xy += extrudeDir * (widthPx * 2.0 / max(uMangaViewport, vec2(1.0))) * gl_Position.w;
-	// Push behind the main surface so interior back-faces of DoubleSide meshes are depth-rejected.
-	gl_Position.z -= uDepthBias * projectionMatrix[2][2];
+	#ifdef MANGA_EDGE
+		// Behind all of the figure: it shows only round the whole of it, and before what stands farther back.
+		vec4 behind = projectionMatrix * vec4(mvPosition.xy, mvPosition.z - 0.4, 1.0);
+		gl_Position.z = min(behind.z / behind.w, 0.99999) * gl_Position.w;
+	#else
+		// Push behind the main surface so interior back-faces of DoubleSide meshes are depth-rejected.
+		gl_Position.z -= uDepthBias * projectionMatrix[2][2];
+	#endif
 }
 `;
 
 const outlineFragmentShader = /* glsl */ `
 void main() {
-	gl_FragColor = vec4(0.006, 0.006, 0.009, 1.0);
+	#ifdef MANGA_EDGE
+		gl_FragColor = vec4(0.90, 0.885, 0.845, 1.0);
+	#else
+		gl_FragColor = vec4(0.006, 0.006, 0.009, 1.0);
+	#endif
 	#include <colorspace_fragment>
+}
+`;
+
+/** How far the white edge reaches out from under the pen's outline, in the page's pixels. */
+const EDGE_WIDTH = 2.2;
+
+/** The pen's lines on a prop lie a hair before its faces. */
+const creaseVertexShader = /* glsl */ `
+void main() {
+	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+	gl_Position.z -= 0.0004 * gl_Position.w;
 }
 `;
 
@@ -188,11 +211,9 @@ export function addMangaTracker(
 	return tracker;
 }
 
-export function addMangaOutlines(
-	model: Object3D,
-	uniforms: MangaUniforms,
-): Mesh[] {
-	const layers: Mesh[] = [];
+/** The meshes of the model that the pen goes round. */
+function outlinedMeshes(model: Object3D) {
+	const meshes: SkinnedMesh<BufferGeometry, MeshStandardMaterial>[] = [];
 	model.traverse((node) => {
 		if (
 			!(node instanceof SkinnedMesh) ||
@@ -203,12 +224,43 @@ export function addMangaOutlines(
 			return;
 		}
 		if (!shouldOutlineMesh(node.name, node.material.name)) return;
-		const source = node.geometry;
-		const pos = source.attributes.position;
-		const norm = source.attributes.normal;
-		if (!pos || !norm) return;
+		const { position, normal } = node.geometry.attributes;
+		if (position && normal) meshes.push(node);
+	});
+	return meshes;
+}
 
-		const smoothNormal = smoothVertexNormals(pos, norm);
+const smoothed = new WeakMap<BufferGeometry, Float32BufferAttribute>();
+/** They take long to work out, and are the same in every look. */
+function smoothNormalsOf(geometry: BufferGeometry) {
+	let normals = smoothed.get(geometry);
+	if (!normals) {
+		const { position, normal } = geometry.attributes;
+		normals = smoothVertexNormals(position!, normal!);
+		smoothed.set(geometry, normals);
+	}
+	return normals;
+}
+
+/** Works out what the outlines need a mesh at a time, so that the page goes on. */
+export async function prepareMangaOutlines(model: Object3D) {
+	for (const { geometry } of outlinedMeshes(model)) {
+		if (smoothed.has(geometry)) continue;
+		smoothNormalsOf(geometry);
+		await new Promise((resolve) => setTimeout(resolve, 4));
+	}
+}
+
+/** `edged`: with a white edge round the whole figure as well, outside the pen's outline. */
+export function addMangaOutlines(
+	model: Object3D,
+	uniforms: MangaUniforms,
+	edged = false,
+): Mesh[] {
+	const layers: Mesh[] = [];
+	for (const node of outlinedMeshes(model)) {
+		const source = node.geometry;
+		const smoothNormal = smoothNormalsOf(source);
 		const geometry = new BufferGeometry();
 		geometry.attributes = {
 			...source.attributes,
@@ -222,42 +274,85 @@ export function addMangaOutlines(
 		if (!skeleton.boneTexture) skeleton.computeBoneTexture();
 
 		const { width, bias } = outlineParams(node.name, node.material.name);
-		const material = new ShaderMaterial({
-			defines: { USE_SKINNING: 1 },
-			uniforms: {
-				bindMatrix: { value: node.bindMatrix },
-				bindMatrixInverse: { value: node.bindMatrixInverse },
-				boneTexture: { value: skeleton.boneTexture },
-				uOutlineWidth: { value: width },
-				uDepthBias: { value: bias },
-				uMangaViewport: uniforms.uMangaViewport,
-				uMangaPixelRatio: uniforms.uMangaPixelRatio,
-				uMangaPixelsPerMm: uniforms.uMangaPixelsPerMm,
-			},
-			side: BackSide,
-			depthWrite: false,
-			depthTest: true,
-			transparent: false,
-			vertexShader: outlineVertexShader,
-			fragmentShader: outlineFragmentShader,
-		});
+		const own = (edge: boolean) => {
+			const material = new ShaderMaterial({
+				defines: { USE_SKINNING: 1, ...(edge && { MANGA_EDGE: 1 }) },
+				uniforms: {
+					bindMatrix: { value: node.bindMatrix },
+					bindMatrixInverse: { value: node.bindMatrixInverse },
+					boneTexture: { value: skeleton.boneTexture },
+					uOutlineWidth: { value: width + (edge ? EDGE_WIDTH : 0) },
+					uDepthBias: { value: bias },
+					uMangaViewport: uniforms.uMangaViewport,
+					uMangaPixelRatio: uniforms.uMangaPixelRatio,
+					uMangaPixelsPerMm: uniforms.uMangaPixelsPerMm,
+				},
+				side: BackSide,
+				depthWrite: false,
+				depthTest: true,
+				transparent: false,
+				vertexShader: outlineVertexShader,
+				fragmentShader: outlineFragmentShader,
+			});
 
-		// Use Mesh (not SkinnedMesh) so GlbAvatarBackground.dispose() never double-disposes skeleton.
-		const layer = new Mesh(geometry, material);
-		layer.frustumCulled = false;
-		layer.castShadow = false;
-		layer.receiveShadow = false;
-		layer.renderOrder = 1;
-		layer.morphTargetInfluences = node.morphTargetInfluences;
-		node.add(layer);
+			// Use Mesh (not SkinnedMesh) so GlbAvatarBackground.dispose() never double-disposes skeleton.
+			const layer = new Mesh(geometry, material);
+			layer.frustumCulled = false;
+			layer.castShadow = false;
+			layer.receiveShadow = false;
+			// The figure, its white edge, and the pen's outline over that.
+			layer.renderOrder = edge ? 0.5 : 1;
+			layer.morphTargetInfluences = node.morphTargetInfluences;
+			node.add(layer);
+			return layer;
+		};
+		const added = edged ? [own(true), own(false)] : [own(false)];
 
 		source.addEventListener("dispose", function release() {
 			source.removeEventListener("dispose", release);
-			layer.removeFromParent();
 			geometry.dispose();
-			material.dispose();
+			for (const layer of added) {
+				layer.removeFromParent();
+				layer.material.dispose();
+			}
 		});
-		layers.push(layer);
-	});
+		layers.push(...added);
+	}
 	return layers;
+}
+
+/** The pen's lines on props of flat faces: where two of those meet at more than a slight angle. */
+export function addMangaCreases(props: readonly Object3D[]) {
+	const material = new ShaderMaterial({
+		vertexShader: creaseVertexShader,
+		fragmentShader: outlineFragmentShader,
+	});
+	const lines: { line: LineSegments; of: Mesh }[] = [];
+	for (const prop of props)
+		prop.traverse((node) => {
+			if (
+				node instanceof Mesh &&
+				node.material instanceof MeshStandardMaterial
+			) {
+				const line = new LineSegments(
+					new EdgesGeometry(node.geometry as BufferGeometry, 18),
+					material,
+				);
+				lines.push({ line, of: node });
+			}
+		});
+	// Hung on their meshes only now: the way through those goes on over what is added.
+	for (const { line, of } of lines) of.add(line);
+	return {
+		show(visible: boolean) {
+			for (const { line } of lines) line.visible = visible;
+		},
+		dispose() {
+			for (const { line } of lines) {
+				line.removeFromParent();
+				line.geometry.dispose();
+			}
+			material.dispose();
+		},
+	};
 }

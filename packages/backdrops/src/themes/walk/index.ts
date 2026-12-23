@@ -1,12 +1,19 @@
 import { drawingRatio } from "../../parts/pixels";
 import { createSceneryClock } from "../../parts/climate/clock";
-import { defaultWalkChoice, type WalkChoice } from "./environment";
+import { beginningOf } from "./beginning";
+import {
+	defaultWalkChoice,
+	type WalkChoice,
+	type WalkLand,
+} from "./environment";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
 import type { WebGLRenderer } from "three";
 import type { Look, Vision } from "../../parts/vision/kinds";
 import type { CityScene, TownView } from "./city-scene";
-import { createRoad } from "./road";
-import type { WalkScene } from "./scene";
+import { createLand } from "./nature/land";
+import { createRoute } from "./nature/route";
+import type { NatureScene } from "./nature/scene";
+import { natureWay } from "./nature/way";
 import type { District as CityDistrict } from "../../parts/megacity/kinds";
 import {
 	plan as steampunk,
@@ -19,8 +26,7 @@ import {
 import { ringWay } from "./ring-way";
 import { createStreet, createTownStreet } from "./street";
 import { createWalker, type CompanionGait } from "./walker";
-import { cityWay, countryWay } from "./way";
-import { createWorld, type WalkLand } from "./world";
+import { cityWay } from "./way";
 
 /** The light of the day on the figure, a little less by night. */
 const dayShare = 0.36;
@@ -30,7 +36,7 @@ const streetShare = 0.34;
 /** Going elsewhere: the picture fades out over this long, and in again from the new road. */
 const fadeSeconds = 0.5;
 
-/** The road to walk: through open country, or through a town. */
+/** The way to walk: through nature, or through a town. */
 function courseOf(seed: number, land: WalkLand) {
 	if (land === "cyberpunk") {
 		const road = createStreet(seed);
@@ -44,19 +50,19 @@ function courseOf(seed: number, land: WalkLand) {
 		const road = createRingRoad(seed);
 		return { kind: land, road, way: ringWay(road) } as const;
 	}
-	const road = createRoad(createWorld(seed, land), seed);
-	return { kind: "country", road, way: countryWay(road) } as const;
+	const road = createLand(createRoute(seed));
+	return { kind: land, road, way: natureWay(road) } as const;
 }
 type Course = ReturnType<typeof courseOf>;
 /** What draws a road, by its kind. */
 type Shown =
-	| { kind: "country"; scene: WalkScene }
+	| { kind: "nature"; scene: NatureScene }
 	| { kind: "cyberpunk"; scene: CityScene<CityDistrict> }
 	| { kind: "steampunk"; scene: CityScene<TownDistrict> }
 	| { kind: "spacestation"; scene: CityScene<RingDistrict> };
 /** Has the scene go on with another road, if it draws that kind. */
 function goesOn(shown: Shown, course: Course) {
-	if (shown.kind === "country" && course.kind === "country")
+	if (shown.kind === "nature" && course.kind === "nature")
 		shown.scene.restart(course.road);
 	else if (shown.kind === "cyberpunk" && course.kind === "cyberpunk")
 		shown.scene.restart(course.road);
@@ -115,7 +121,7 @@ async function loadScene(
 			create: (renderer, heaven, road) =>
 				createSceneSteamtown(renderer, heaven, shapes, road),
 			finish: townFinish,
-			// As much as in open country: the houses are low, and their roofs are to be seen.
+			// As much as in nature: the houses are low, and their roofs are to be seen.
 			fov: () => 55,
 		};
 		return (renderer, { kind, road }, look) =>
@@ -154,14 +160,15 @@ async function loadScene(
 				? { kind, scene: createCityScene(renderer, road, view, look) }
 				: undefined;
 	}
-	const [{ createWalkScene }, { closeTreeStock }] = await Promise.all([
-		import("./scene"),
+	const [{ createNatureScene }, { closeTreeStock }] = await Promise.all([
+		import("./nature/scene"),
 		import("../../parts/trees/stock"),
 	]);
-	const trees = await closeTreeStock();
+	// (Which kinds of tree grow there shows as the land is made: they are asked for then.)
+	const trees = await closeTreeStock([]);
 	return (renderer, { kind, road }, look) =>
-		kind === "country"
-			? { kind, scene: createWalkScene(renderer, road, trees, look) }
+		kind === "nature"
+			? { kind, scene: createNatureScene(renderer, road, trees, look) }
 			: undefined;
 }
 
@@ -216,17 +223,16 @@ function figureLight(
 export type WalkOptions = {
 	/** Which land: the same number walks the same roads. A new one each time by default. */
 	seed?: number;
-	/** Metres along the road to start from. */
+	/** Metres along the road to start from; by default the seed decides, anywhere along it. */
 	start?: number;
 	/** The local time the sky follows; the real one by default. */
 	now?: () => Date;
 };
 
 /**
- * An endless walk behind the figure: a paved road made up as it goes, along coasts, over wooded
- * hills, up mountains in hairpins and now and then across an open highland with the far ranges in
- * view, or along the streets of a megacity or an old town without end, under the sky of the local time of day. No one
- * else is about. The caller's one drawing loop drives it; null where WebGL is not available.
+ * An endless walk behind the figure: an earth path made up as it goes, through woods, over brooks, along the
+ * sea, across meadows and over ridges with the far ranges in view, or along the streets of a megacity or an old
+ * town without end, or round a ring in space, under the sky of the local time of day. No one else is about. The caller's one drawing loop drives it; null where WebGL is not available.
  */
 export function createWalk(
 	host: HTMLElement,
@@ -246,8 +252,14 @@ export function createWalk(
 			? options.seed + walks++
 			: Math.floor(Math.random() * 100000);
 	let choice: WalkChoice = { ...defaultWalkChoice };
-	let course = courseOf(seedOf(), choice.land);
-	let walker = createWalker(course.way, options.start ?? 0);
+	/** A new road through the chosen country, and one who sets out on it, `start` metres along or anywhere. */
+	function setOut(start?: number) {
+		const seed = seedOf();
+		const course = courseOf(seed, choice.land);
+		const from = start ?? beginningOf(seed);
+		return { course, walker: createWalker(course.way, from, choice.pace) };
+	}
+	let { course, walker } = setOut(options.start);
 	const daylight = createSceneryClock(options.now);
 	const light = new Float32Array(8);
 	light[7] = 1;
@@ -269,12 +281,7 @@ export function createWalk(
 	let going: { phase: "out" | "in"; at?: number } | undefined;
 	/** Starts again on a new road through the chosen country, at the chosen pace. */
 	function goElsewhere() {
-		course = courseOf(seedOf(), choice.land);
-		walker = createWalker(
-			course.way,
-			drawn ? 0 : (options.start ?? 0),
-			choice.pace,
-		);
+		({ course, walker } = setOut(drawn ? undefined : options.start));
 		if (!shown || goesOn(shown, course)) return;
 		// Another kind of scene is drawn with other things altogether.
 		shown.scene.dispose();
@@ -339,6 +346,7 @@ export function createWalk(
 			},
 			whenLostAlive,
 			sky,
+			walker.walked,
 		);
 		return true;
 	}
@@ -349,7 +357,7 @@ export function createWalk(
 		},
 		/** Metres to the nearest bird in the picture, for tests; Infinity with none. */
 		get nearestBird() {
-			return shown?.kind === "country"
+			return shown?.kind === "nature"
 				? shown.scene.nearestBird
 				: Number.POSITIVE_INFINITY;
 		},
@@ -400,8 +408,8 @@ export function createWalk(
 				canvas.style.opacity = going
 					? String(going.phase === "out" ? 1 - t : t)
 					: "";
-				// Another kind of land is drawn by another scene: it is loaded first.
-				if (!shown) return wait(sky, still);
+				// Another kind of land is drawn by another scene, which is loaded first; the new way is made first.
+				if (!shown?.scene.ready) return wait(sky, still);
 			}
 			if (!still) walker.step(step);
 			try {
@@ -416,7 +424,7 @@ export function createWalk(
 				if (!lost) whenLost();
 				return false;
 			}
-			const town = shown.kind === "country" ? undefined : shown.scene;
+			const town = shown.kind === "nature" ? undefined : shown.scene;
 			light.set(
 				figureLight(
 					town?.on(sky) ?? sky,

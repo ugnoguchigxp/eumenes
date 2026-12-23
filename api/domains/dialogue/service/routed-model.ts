@@ -123,7 +123,12 @@ export function turnModelCall(
 						...(input.codexLog &&
 						!decision &&
 						(dialogueStep === "intake" || dialogueStep === "reply")
-							? { codexStage: dialogueStep }
+							? {
+									codexStage: dialogueStep,
+									...(dialogueStep === "reply" && input.intakeRequestId
+										? { codexIntakeRequestId: input.intakeRequestId }
+										: {}),
+								}
 							: {}),
 						...(codexLog ? { codexLog } : {}),
 						...(input.codexLog && !decision && !deps.jointCodexIntake

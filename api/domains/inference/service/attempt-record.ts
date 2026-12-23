@@ -10,6 +10,7 @@ export type CallSessionRole = {
 	limitIncludesReasoning?: true;
 	onGeneration?: CallSession["onGeneration"];
 	codexStage?: CallSession["codexStage"];
+	codexIntakeRequestId?: CallSession["codexIntakeRequestId"];
 	codexFrame?: CallSession["codexFrame"];
 	codexLog?: CallSession["codexLog"];
 	replyRequired?: true;
@@ -180,6 +181,9 @@ export function resolveSession(
 		...(given?.codexLog ? { codexLog: given.codexLog } : {}),
 		...(given?.replyRequired ? { replyRequired: true as const } : {}),
 		...(given?.codexStage ? { codexStage: given.codexStage } : {}),
+		...(given?.codexStage === "reply" && given.codexIntakeRequestId
+			? { codexIntakeRequestId: given.codexIntakeRequestId }
+			: {}),
 		...(given?.codexFrame ? { codexFrame: given.codexFrame } : {}),
 		...(given?.observeInput ? { observeInput: given.observeInput } : {}),
 		...(given?.prepareCodexInput

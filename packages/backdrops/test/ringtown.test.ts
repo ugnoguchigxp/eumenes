@@ -11,6 +11,7 @@ import { boxVertex } from "../src/parts/megacity/box-glsl";
 import { BLOCK, LAP, STRIDE, type Block } from "../src/parts/megacity/kinds";
 import { shopFragment } from "../src/parts/megacity/shop-glsl";
 import { signFragment } from "../src/parts/megacity/sign-glsl";
+import { swapped } from "../src/parts/megacity/swapped";
 import {
 	bentVertex,
 	boarded,
@@ -18,7 +19,6 @@ import {
 	glazed,
 	grassBent,
 	roomLit,
-	swapped,
 	treeVertex,
 } from "../src/parts/ringtown/bend";
 import { buildRing } from "../src/parts/ringtown/block";
@@ -138,7 +138,7 @@ test.each(seeds)(
 					return ["foot", at[2] + block.origin[1], across / 2] as const;
 				}),
 			])
-				if (Math.abs(z - way.keepAt(index * BLOCK + 1, 0.6)) - reach <= 1)
+				if (Math.abs(z - way.keepAt(index * BLOCK + 1)) - reach <= 1)
 					wrong.push(`${name} in block ${index}`);
 			for (const list of listsOf(block)) {
 				expect(list.length % STRIDE).toBe(0);
@@ -152,7 +152,7 @@ test.each(seeds)(
 						);
 					if (y > 2.4 || y + high < 0.05) continue;
 					const s = index * BLOCK + 1;
-					const keeps = way.keepAt(s, 0.6);
+					const keeps = way.keepAt(s);
 					const turned = Math.abs(Math.sin(row[3]!)) > 0.5;
 					const reach = (turned ? wide : deep) / 2;
 					if (Math.abs(z - keeps) - reach <= 1)

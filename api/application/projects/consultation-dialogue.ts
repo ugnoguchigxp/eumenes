@@ -13,6 +13,7 @@ import type { DialogueService } from "../../domains/dialogue";
 import type {
 	Run,
 	PublicSubmit,
+	AttachmentPreflight,
 	RunProgress,
 	ScreenObservation,
 } from "../../domains/dialogue/contracts";
@@ -22,6 +23,7 @@ import {
 	type ConsultationOrigin,
 } from "../../domains/projects";
 import type { SqliteStore } from "../../infrastructure/sqlite";
+import { waitForShared } from "../../infrastructure/wait-for-shared";
 import { canonicalJson, sha256Hex } from "../../infrastructure/digest";
 import type { projectDialogue } from "./dialogue";
 import type { consultationGate } from "./consultation-gate";
@@ -151,6 +153,7 @@ function attachmentDigest(input: PublicSubmit) {
 const routingMs = 55_000;
 const unavailable = () => new Error("project_intent_unavailable");
 type Voice = {
+	signal?: AbortSignal;
 	utteranceId: string;
 	link(db: Database, run: Run): void;
 	acceptAnswer(db: Database, run: Run): void;
@@ -201,10 +204,19 @@ function consultationAttachments(
 		{ fingerprint: string; publication: string; expires: number }
 	>();
 	return {
-		async preflight(input: PublicSubmit) {
+		async preflight(input: AttachmentPreflight) {
 			const shown = gate.forInput(input);
 			if (!shown?.publication) return true;
 			const { publication, screen } = shown;
+			// A normal picture is shown to the conversation agent. No private
+			// classifier sees its caption. Submission checks the real attachments.
+			if (
+				!screen &&
+				!input.toolchainId &&
+				input.imagesOnly &&
+				!input.fileIds?.length
+			)
+				return true;
 			const o = {
 				owner,
 				publication,
@@ -261,6 +273,7 @@ function consultationProcessor(
 	wake: () => void,
 	takePreflight: ReturnType<typeof consultationAttachments>["takePreflight"],
 	plans: ActivePlans,
+	openingIntent?: DialogueService["openingIntent"],
 ) {
 	const c = projects.consultations;
 	function write<T>(
@@ -280,8 +293,13 @@ function consultationProcessor(
 		accept: (run: Run) => void,
 		read: Read,
 		trace: Trace,
+		releaseIntake: () => void,
+		previous?: Promise<void>,
 	) {
-		const requireOpen = () => gate.requireOrigin(o.conversationId, o);
+		const requireOpen = () => {
+			controller.signal.throwIfAborted();
+			gate.requireOrigin(o.conversationId, o);
+		};
 		const readOnScreen: Read = async (...args) => {
 			requireOpen();
 			try {
@@ -295,35 +313,66 @@ function consultationProcessor(
 		const id = input.requestId;
 		trace.phase = "route";
 		const preflight = takePreflight(input, o.publication);
-		const candidates = preflight
-			? []
-			: store.read((db) => c.candidates(db, o, gate));
-		trace.route = routeShape(candidates);
-		const route = preflight
-			? null
-			: await classifyConsultation(
-					readOnScreen,
-					input.text,
-					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
-					candidates,
+		// The normal work intake needs the actual picture references. It runs
+		// once after attachment binding, with pixels reserved for the reply.
+		const conversationImages =
+			o.conversationEntry &&
+			!input.toolchainId &&
+			!!input.attachmentIds?.length &&
+			!input.fileIds?.length;
+		const combined =
+			openingIntent &&
+			o.conversationEntry &&
+			!input.toolchainId &&
+			!input.attachmentIds?.length &&
+			!input.fileIds?.length;
+		const opening = combined
+			? await openingIntent!(
+					input,
+					store.read((db) => c.intakeContext(db, o)),
 					AbortSignal.any([controller.signal, AbortSignal.timeout(routingMs)]),
-					(r) => {
-						trace.route = routeShape(candidates, r);
+				)
+			: undefined;
+		const general = async () => {
+			try {
+				const run = await ordinary(
+					input,
+					(db) => {
+						requireOpen();
+						voice?.valid(db);
+						c.general(projects.transactions.writer(db), o, gate);
 					},
-					!o.screen,
+					(db, run) => {
+						c.generalRun(projects.transactions.writer(db), o, run.id);
+						if (opening && !opening.project) opening.adopt(db, run);
+					},
 				);
-		if (!route || route.route === "ordinary") {
-			const run = await ordinary(
-				input,
-				(db) => {
-					requireOpen();
-					c.general(projects.transactions.writer(db), o, gate);
-				},
-				(db, run) => c.generalRun(projects.transactions.writer(db), o, run.id),
-			);
-			accept(run);
-			return;
-		}
+				accept(run);
+			} catch (error) {
+				if (opening && !opening.project) await opening.discard();
+				throw error;
+			}
+		};
+		if (conversationImages || preflight || (opening && !opening.project))
+			return general();
+		releaseIntake();
+		// Serialize access to a project's state only after intake selects it.
+		if (previous) await waitForShared(previous, controller.signal);
+		requireOpen();
+		const candidates = store.read((db) => c.candidates(db, o, gate));
+		trace.route = routeShape(candidates);
+		const route = await classifyConsultation(
+			readOnScreen,
+			input.text,
+			!!opening?.project || input.toolchainId === PROJECTS_TOOLCHAIN_ID,
+			candidates,
+			AbortSignal.any([controller.signal, AbortSignal.timeout(routingMs)]),
+			(r) => {
+				trace.route = routeShape(candidates, r);
+			},
+			!o.screen,
+		);
+		if (route.route === "ordinary") return general();
 		if (input.attachmentIds?.length || input.fileIds?.length)
 			throw new Error("project_attachment_unavailable");
 		const joinsConversation = !!(voice || o.conversationEntry);
@@ -430,6 +479,7 @@ export function createConsultationDialogue(
 	main: SqliteStore,
 	onFailure?: (failure: ConsultationFailure) => void,
 	privateRead: WithRead = withRead,
+	openingIntent?: DialogueService["openingIntent"],
 ) {
 	const c = projects.consultations;
 	const inflight = new Map<
@@ -437,6 +487,7 @@ export function createConsultationDialogue(
 		{ digest: string; promise: Promise<Run>; controller: AbortController }
 	>();
 	const conversations = new Map<string, Promise<void>>();
+	const intakes = new Map<string, Promise<void>>();
 	const { preflight, takePreflight } = consultationAttachments(
 		store,
 		c,
@@ -461,6 +512,7 @@ export function createConsultationDialogue(
 		wake,
 		takePreflight,
 		plans,
+		openingIntent,
 	);
 	async function submit(
 		input: PublicSubmit,
@@ -531,18 +583,43 @@ export function createConsultationDialogue(
 			voice: voice?.utteranceId,
 		};
 		const controller = new AbortController();
+		const abortInput = () => controller.abort();
+		voice?.signal?.throwIfAborted();
+		voice?.signal?.addEventListener("abort", abortInput, { once: true });
 		const { promise, resolve, reject } = Promise.withResolvers<Run>();
 		inflight.set(id, { digest, promise, controller });
 		const previous = conversations.get(conversationId);
+		// Keep ordinary acceptance in arrival order, even when the middle
+		// request is cancelled. A selected project leaves this queue immediately.
+		const priorIntake = intakes.get(conversationId);
+		const intake = Promise.withResolvers<void>();
+		const accepted = Promise.all([priorIntake, intake.promise]).then(() => {
+			if (intakes.get(conversationId) === accepted)
+				intakes.delete(conversationId);
+		});
+		intakes.set(conversationId, accepted);
 		const stage = store.write((db) => {
+			controller.signal.throwIfAborted();
 			gate.requireOrigin(conversationId, shown);
 			if (voice) main.read(voice.valid);
 			return c.stage(db, o, input.text, digest);
 		});
-		const done = Promise.all([stage, previous])
+		const done = stage
+			.then(() => priorIntake && waitForShared(priorIntake, controller.signal))
 			.then(() =>
 				(screen ? withRead : privateRead)((read) =>
-					process(input, o, ordinary, voice, controller, resolve, read, trace),
+					process(
+						input,
+						o,
+						ordinary,
+						voice,
+						controller,
+						resolve,
+						read,
+						trace,
+						intake.resolve,
+						previous,
+					),
 				),
 			)
 			.catch(async (error) => {
@@ -564,11 +641,15 @@ export function createConsultationDialogue(
 				);
 			})
 			.finally(() => {
+				intake.resolve();
+				voice?.signal?.removeEventListener("abort", abortInput);
 				inflight.delete(id);
-				if (conversations.get(conversationId) === done)
-					conversations.delete(conversationId);
 			});
-		conversations.set(conversationId, done);
+		const drained = Promise.all([previous, done]).then(() => {
+			if (conversations.get(conversationId) === drained)
+				conversations.delete(conversationId);
+		});
+		conversations.set(conversationId, drained);
 		return promise;
 	}
 	function subscribe(id: string, listener: (p: RunProgress) => void) {

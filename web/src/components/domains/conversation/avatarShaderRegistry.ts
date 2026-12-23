@@ -5,7 +5,10 @@ import type {
 import { animeAvatarShader } from "../../../domains/avatar-shader-anime";
 import { clayAvatarShader } from "../../../domains/avatar-shader-clay";
 import { hologramAvatarShader } from "../../../domains/avatar-shader-hologram";
-import { mangaAvatarShader } from "../../../domains/avatar-shader-manga";
+import {
+	mangaAvatarShader,
+	mangaVisionShader,
+} from "../../../domains/avatar-shader-manga";
 import { plushAvatarShader } from "../../../domains/avatar-shader-plush";
 import { standardAvatarShader } from "../../../domains/avatar-shader-standard";
 import { visionAvatarShaders } from "../../../domains/avatar-shader-vision";
@@ -27,6 +30,7 @@ const shadings: readonly AvatarShaderPlugin[] = [
 export const avatarShaders: readonly AvatarShaderPlugin[] = [
 	...shadings,
 	...visionAvatarShaders,
+	mangaVisionShader,
 ];
 
 export const avatarShaderOptions: readonly AvatarShaderOption[] = shadings.map(

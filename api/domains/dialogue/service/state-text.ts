@@ -223,6 +223,17 @@ export function stateProjectionInTransaction(
 	return { lines, resources: [...resources] };
 }
 
+/** No run is bound at intake, so only the previous reply has presented resources. */
+export function intakeResources(
+	deps: DialogueDeps,
+	tx: Database,
+	lastAgent: Utterance | null,
+) {
+	return presentedLines(deps, tx, { lastAgent })
+		.slice(0, STATE_LIMITS.presented)
+		.flatMap(({ resource }) => resource ?? []);
+}
+
 /**
  * What is in front of the user: the item on screen, and the resources the agent's newest reply showed. Drawn by
  * fixed rules from the records, never by the model.
@@ -230,7 +241,7 @@ export function stateProjectionInTransaction(
 function presentedLines(
 	deps: DialogueDeps,
 	tx: Database,
-	input: StateInput,
+	input: Pick<StateInput, "run" | "screenLines" | "lastAgent">,
 ): ResourceContextLine[] {
 	const lines = input.run
 		? [...(input.screenLines ?? screenLinesInTransaction(deps, tx, input.run))]

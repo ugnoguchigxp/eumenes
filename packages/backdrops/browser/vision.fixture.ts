@@ -1,8 +1,13 @@
 import {
+	BufferGeometry,
+	Color,
+	Float32BufferAttribute,
 	Mesh,
 	MeshBasicMaterial,
 	PerspectiveCamera,
 	PlaneGeometry,
+	Points,
+	PointsMaterial,
 	Scene,
 	WebGLRenderTarget,
 	WebGLRenderer,
@@ -61,9 +66,55 @@ function crossings(vision: Exclude<Vision, "none">, places: number[]) {
 	renderer.dispose();
 	return { differences, light, error };
 }
+
+/** How many points of a night sky with nothing but stars in it are light, before and once it is a manga's. */
+function starsInInk() {
+	const renderer = new WebGLRenderer();
+	const scene = new Scene();
+	scene.background = new Color(0x08080d);
+	const places = Array.from({ length: 60 }, (_, i) => [
+		((i % 10) - 4.5) * 9,
+		(Math.floor(i / 10) - 2.5) * 7,
+		-100,
+	]);
+	const stars = new BufferGeometry();
+	stars.setAttribute("position", new Float32BufferAttribute(places.flat(), 3));
+	scene.add(
+		new Points(
+			stars,
+			new PointsMaterial({
+				size: 2,
+				sizeAttenuation: false,
+				depthWrite: false,
+			}),
+		),
+	);
+	const camera = new PerspectiveCamera(50, width / height, 0.1, 1000);
+	camera.updateMatrixWorld();
+	const source = new WebGLRenderTarget(width, height);
+	source.depthTexture = depthOf(width, height);
+	renderer.setRenderTarget(source);
+	renderer.render(scene, camera);
+	const lightIn = (target: WebGLRenderTarget) => {
+		const pixels = new Uint8Array(width * height * 4);
+		renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+		return pixels.filter((v, i) => i % 4 === 1 && v > 100).length;
+	};
+	const pass = createVisionPass(renderer);
+	const result = {
+		before: lightIn(source),
+		after: lightIn(pass.paint("manga", source, { camera, clock: 0 })),
+	};
+	pass.dispose();
+	source.dispose();
+	renderer.dispose();
+	return result;
+}
 declare global {
 	interface Window {
 		crossings: typeof crossings;
+		starsInInk: typeof starsInInk;
 	}
 }
 window.crossings = crossings;
+window.starsInInk = starsInInk;

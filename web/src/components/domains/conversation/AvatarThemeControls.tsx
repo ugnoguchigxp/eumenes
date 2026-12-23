@@ -68,14 +68,13 @@ const visionChoices: readonly { id: AvatarVision; label: string }[] = [
 	{ id: "flame", label: "Flame" },
 	{ id: "pixel", label: "ドット絵" },
 	{ id: "voxel", label: "ボクセル" },
+	{ id: "manga", label: "漫画" },
 ];
 
-/** The themes with nothing behind the model that a vision could draw anew. */
-const plainKinds: readonly AvatarTheme["kind"][] = ["none", "ribbons"];
 /** What of the picture stays as it is, where one might not expect it. */
 function visionNote({ kind, vision }: AvatarTheme) {
 	if (vision !== "flame") return "";
-	return plainKinds.includes(kind)
+	return kind === "none"
 		? "Flameは背景だけに効くので、このテーマでは変わりません"
 		: "Flameは背景だけが変わります";
 }

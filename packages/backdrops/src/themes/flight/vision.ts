@@ -1,6 +1,9 @@
 import {
+	createPicture,
+	deletePictures,
 	finish,
 	start,
+	type Picture,
 	type Program,
 	type Started,
 } from "../../parts/backdrop-gl";
@@ -34,10 +37,12 @@ import {
 	cubesStep,
 	eyeParts,
 	fuelPicture,
+	sketchPicture,
 	visionBloom,
 	visionPictures,
 } from "../../parts/vision/picture";
 import { aces, cloudsOver, header, SKY_DISTANCE } from "./shaders";
+import { createFlightSketch } from "./vision-sketch";
 
 type Shown = Exclude<Vision, "none">;
 
@@ -52,6 +57,8 @@ uniform bool uClouded;
 uniform float uDeck;
 /** How far above the eye the sea lies where cubes are to make one floor of all its waves, or 0. */
 uniform float uSea;
+/** Whether there is lava in the picture. */
+uniform bool uMolten;
 uniform mat4 uSkyRay;
 uniform float uExposure;
 uniform vec3 uGrade;
@@ -67,6 +74,14 @@ vec4 wayAt(vec2 uv) {
 	if (uSea < 0.0 && abs(ray.y * far - uSea) < 5.0) far = min(uSea / min(ray.y, -1e-6), ${SKY_DISTANCE - 1000}.0);
 	return vec4(ray, far);
 }
+/** Lava, and the fire before it: far redder than any land the sun lights. (The low sun is as red, in the sky.) */
+float moltenAt(vec2 uv) {
+	if (!uMolten) return 0.0;
+	vec4 c = texture(uScene, uv);
+	if (c.a > ${SKY_DISTANCE - 100}.0) return 0.0;
+	return smoothstep(0.35, 1.8, c.r - 2.5 * c.b) * cloudsPlain(uv).a;
+}
+#define MOLTEN_AT(uv) moltenAt(uv)
 bool openAt(vec2 uv) {
 	return wayAt(uv).w > ${SKY_DISTANCE - 100}.0;
 }
@@ -116,6 +131,7 @@ const uniforms = [
 	"uClouded",
 	"uDeck",
 	"uSea",
+	"uMolten",
 	"uSkyRay",
 	"uExposure",
 	"uGrade",
@@ -160,6 +176,11 @@ const uniforms = [
 	"uLeast",
 	"uCount",
 	"uPast",
+	"uSketch",
+	"uSketchBefore",
+	"uFollows",
+	"uSketchBack",
+	"uSketchShift",
 ];
 const fragments = {
 	fuel: host + fuelPicture + keep,
@@ -174,6 +195,8 @@ const fragments = {
 	flame: host + visionPictures.flame + paint,
 	pixel: host + visionPictures.pixel + paint,
 	voxel: host + visionPictures.voxel + paint,
+	manga: host + visionPictures.manga + paint,
+	sketch: host + sketchPicture + keep,
 	dots: host + blockSteps.pixel[0]! + keep,
 	gather: host + blockSteps.voxel[0]! + keep,
 	planes: host + blockSteps.voxel[1]! + keep,
@@ -187,6 +210,7 @@ const needed: Record<Shown, readonly Name[]> = {
 	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
 	pixel: ["dots", "pixel", "show"],
 	voxel: ["gather", "planes", "cubes", "keep", "voxel", "show"],
+	manga: ["sketch", "manga", "show"],
 };
 
 export type FlightView = {
@@ -195,6 +219,8 @@ export type FlightView = {
 	clouded: boolean;
 	deck: number;
 	sea: number;
+	/** Whether there is lava in it, which burns of itself. */
+	molten: boolean;
 	skyRay: Float32Array;
 	/** The eye in the world, metres, and the way it looks. */
 	eye: readonly number[];
@@ -249,12 +275,6 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 		return program;
 	}
 
-	type Picture = {
-		texture: WebGLTexture | null;
-		frame: WebGLFramebuffer | null;
-		width: number;
-		height: number;
-	};
 	type Pair = [Picture, Picture];
 	/** What the fire is kept in from one frame to the next (../../parts/vision/fire.ts). */
 	type Fire = { air: Pair; heat: Pair; fuel: Pair };
@@ -270,12 +290,8 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 	/** Which picture of them this is. */
 	let count = 0;
 	let last: { clock: number; sight: Sight } | undefined;
-	function forget(...gone: (Picture | undefined)[]) {
-		for (const one of gone) {
-			gl.deleteTexture(one?.texture ?? null);
-			gl.deleteFramebuffer(one?.frame ?? null);
-		}
-	}
+	const sketch = createFlightSketch(gl);
+	const forget = (...gone: (Picture | undefined)[]) => deletePictures(gl, gone);
 	function putOut() {
 		if (fire) forget(...fire.air, ...fire.heat, ...fire.fuel);
 		fire = last = undefined;
@@ -285,6 +301,7 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 		full = undefined;
 		putOut();
 		clearAway();
+		sketch.drop();
 	}
 	function clearAway() {
 		if (blocks)
@@ -296,45 +313,18 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 			return blocks;
 		clearAway();
 		const cubes = (wide = width, high = height) =>
-			picture(wide, high, gl.RGBA32UI, gl.NEAREST);
+			createPicture(gl, wide, high, gl.RGBA32UI, gl.NEAREST);
 		return (blocks = {
-			gathered: picture(width, height),
-			planes: picture(width, height),
+			gathered: createPicture(gl, width, height),
+			planes: createPicture(gl, width, height),
 			cubes: [cubes(), cubes()],
 			known: cubes(knownWide, knownWide),
 		});
 	}
-	function picture(
-		width: number,
-		height: number,
-		kind: GLenum = gl.RGBA16F,
-		filter: GLenum = gl.LINEAR,
-	): Picture {
-		const texture = gl.createTexture();
-		const frame = gl.createFramebuffer();
-		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, kind, width, height);
-		for (const [name, value] of [
-			[gl.TEXTURE_MIN_FILTER, filter],
-			[gl.TEXTURE_MAG_FILTER, filter],
-			[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-			[gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
-		] as const)
-			gl.texParameteri(gl.TEXTURE_2D, name, value);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-		gl.framebufferTexture2D(
-			gl.FRAMEBUFFER,
-			gl.COLOR_ATTACHMENT0,
-			gl.TEXTURE_2D,
-			texture,
-			0,
-		);
-		return { texture, frame, width, height };
-	}
 	function pictureOf(width: number, height: number) {
 		if (full?.width === width && full.height === height) return full;
 		forget(full);
-		return (full = picture(width, height));
+		return (full = createPicture(gl, width, height));
 	}
 	function fireOf(width: number, height: number) {
 		const { air, heat } = fireSizes(width, height);
@@ -342,8 +332,8 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 			return fire;
 		putOut();
 		const pair = (size: readonly [number, number]): Pair => [
-			picture(...size),
-			picture(...size),
+			createPicture(gl, ...size),
+			createPicture(gl, ...size),
 		];
 		return (fire = { air: pair(air), heat: pair(heat), fuel: pair(heat) });
 	}
@@ -395,6 +385,7 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 				gl.uniform1i(at.uClouded!, view.clouded ? 1 : 0);
 				gl.uniform1f(at.uDeck!, view.deck);
 				gl.uniform1f(at.uSea!, view.sea);
+				gl.uniform1i(at.uMolten!, view.molten ? 1 : 0);
 				gl.uniformMatrix4fv(at.uSkyRay!, false, view.skyRay);
 				gl.uniform1f(at.uExposure!, view.exposure);
 				gl.uniform3fv(at.uGrade!, view.grade);
@@ -414,11 +405,12 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 			const cover = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
 			// Right and up as far as the picture reaches, and ahead: the way out into the world.
 			const out = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => view.skyRay[i]!);
+			const sight = { out, eye: view.eye };
 			if (vision !== "flame") putOut();
 			if (!isBlocky(vision)) clearAway();
+			if (vision !== "manga") sketch.drop();
 			if (vision === "flame") {
 				const aspect = view.width / view.height;
-				const sight = { out, eye: view.eye };
 				const { air, heat, fuel } = fireOf(view.width, view.height);
 				/** What each of the fire's pictures, and what shows it, is told of it. */
 				const tell = (at: Program["at"]) => {
@@ -516,6 +508,9 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					}
 				}
 				tell(vision, picture, gathered, planes, cubes[0]);
+			} else if (vision === "manga") {
+				const made = sketch.make(view, sight, (to) => see("sketch", to));
+				bind(see(vision, picture).uSketch!, 2, made.texture);
 			} else see(vision, picture);
 			cover();
 			gl.activeTexture(gl.TEXTURE0);

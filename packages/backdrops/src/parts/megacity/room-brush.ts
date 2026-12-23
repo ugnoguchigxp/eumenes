@@ -1,5 +1,5 @@
 /** What the shops' pictures are painted with: in metres, up being up (./rooms.ts). */
-import { drawIdeograph } from "../marks";
+import { drawMark } from "../marks";
 
 export type C = CanvasRenderingContext2D;
 export type Roll = () => number;
@@ -82,23 +82,8 @@ export function writing(
 	colour: string,
 	r: Roll,
 ) {
-	// Drawn a hundred units high and scaled down: the marks' own least stroke is 1.6 units.
-	for (let i = 0; i < n; i++) {
-		g.save();
-		g.translate(x + (i + 0.5) * size * 1.12, y + size / 2);
-		// (The tile's metres run upwards, the marks downwards.)
-		g.scale(size / 100, -size / 100);
-		// Two parts side by side, so that no mark is a real character.
-		const first = Math.floor(r() * 10);
-		for (const [k, part] of [first, (first + 3) % 10].entries()) {
-			g.save();
-			g.translate(k === 0 ? -27 : 23, 0);
-			g.scale(0.42 + k * 0.14, 1);
-			drawIdeograph(g, 0, 0, 100, part, colour, 0.15);
-			g.restore();
-		}
-		g.restore();
-	}
+	for (let i = 0; i < n; i++)
+		drawMark(g, x + (i + 0.5) * size * 1.12, y + size / 2, size, r(), colour);
 }
 /** Stains and grain over a tile, so no wall is one flat colour. */
 export function weather(g: C, r: Roll, strength = 1) {

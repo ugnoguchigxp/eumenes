@@ -90,6 +90,7 @@ export async function fixture(
 		scripted?: () => boolean;
 		delegation?: boolean;
 		conversationEntry?: boolean;
+		openingIntent?: DialogueService["openingIntent"];
 		goalHost?: (
 			store: SqliteStore,
 			projects: Projects,
@@ -263,6 +264,8 @@ export async function fixture(
 		() => {},
 		store,
 		(failure) => failures.push(failure),
+		undefined,
+		options.openingIntent,
 	);
 	if (host.enabled() !== "toolchain:projects.manage@4")
 		throw Error("fixture_registration");

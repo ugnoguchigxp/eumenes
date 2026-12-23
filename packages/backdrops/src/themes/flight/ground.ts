@@ -7,6 +7,12 @@ import {
 	type MountainName,
 	type Stock,
 } from "../../parts/mountains";
+import {
+	cinderAt,
+	craterOf,
+	ventsNear,
+	type Crater,
+} from "../../parts/volcano";
 import { TILE, noise, type Octave } from "../../parts/noise";
 import { smooth } from "../../parts/vector";
 import type { FlightCountry } from "./environment";
@@ -29,7 +35,8 @@ import { OASIS_CELL, oasisAt, withOasis, type Oasis } from "./oasis";
 /**
  * The mountains (../../parts/mountains): those in stock, worn by rivers when the flight is first shown, and
  * how each country sets them down. The sea of clouds has all kinds, a volcano among them; the
- * fjords steep mountains cut by ice, with glaciers and open water between.
+ * fjords steep mountains cut by ice, with glaciers and open water between; the land of volcanoes
+ * those alone, of four shapes, and now and then what is left of a dead one.
  */
 export const stock: readonly Stock[] = (
 	[
@@ -43,23 +50,28 @@ export const stock: readonly Stock[] = (
 		["arete", 118],
 		["arete", 131],
 		["arete", 144],
+		["gullied", 31],
+		["breached", 17],
+		["caldera", 203],
+		["neck", 12],
 	] as const
 ).map(([name, seed]) => ({ kind: mountainKinds[name], seed, cells: 1024 }));
-export type MountainCountry = "clouds" | "glacier";
+export type MountainCountry = "clouds" | "glacier" | "volcano";
 export const isMountainous = (land: FlightCountry): land is MountainCountry =>
-	land === "clouds" || land === "glacier";
+	land === "clouds" || land === "glacier" || land === "volcano";
 /** How often each of the stock stands: the mountains of a kind share its turns. */
 const often = (turns: Partial<Record<MountainName, number>>) =>
 	stock.map(({ kind }) => {
 		const own = Object.entries(turns).find(
 			([name]) => mountainKinds[name as MountainName] === kind,
-		);
-		const alike = stock.filter((other) => other.kind === kind).length;
-		return (own?.[1] ?? 0) / alike;
+		)?.[1];
+		if (own === undefined) return 0;
+		return own / stock.filter((other) => other.kind === kind).length;
 	});
 const turns: Record<MountainCountry, Partial<Record<MountainName, number>>> = {
 	clouds: { range: 3, wall: 2, horn: 3, volcano: 2 },
 	glacier: { arete: 9, horn: 1 },
+	volcano: { volcano: 14, gullied: 16, breached: 18, caldera: 13, neck: 3 },
 };
 const standingIn = (land: MountainCountry) =>
 	often(turns[land]).flatMap((turn, index) => (turn > 0 ? [index] : []));
@@ -67,6 +79,7 @@ const standingIn = (land: MountainCountry) =>
 export const needed: Record<MountainCountry, readonly number[]> = {
 	clouds: standingIn("clouds"),
 	glacier: standingIn("glacier"),
+	volcano: standingIn("volcano"),
 };
 /** From the middling to the great: broader ones are taller, so none is stretched into a needle. */
 const size = [0.85, 1.25] as const;
@@ -85,12 +98,41 @@ export const plans: Record<MountainCountry, Layout> = {
 		size,
 		tall: [0.8, 1.15],
 	}),
+	// (Smaller and close together, so that hardly a minute goes by without a crater in sight.)
+	volcano: everywhere({
+		seed: 23,
+		cell: 4000,
+		often: often(turns.volcano),
+		size: [0.55, 0.85],
+		tall: [0.6, 0.95],
+		meet: 90,
+	}),
 };
 const massifHeights: Float32Array[] = [];
+/** Those of the stock that are volcanoes; and for each of the stock, which of those it is, or -1. */
+const volcanoes = stock.flatMap(({ kind }, index) =>
+	kind.built === "cone" ? [index] : [],
+);
+export const volcanoOf = stock.map((_, index) => volcanoes.indexOf(index));
+const craters: (Crater | undefined)[] = [];
 /** Takes one stock mountain's heights, once made. */
 export function setMassif(index: number, height: Float32Array) {
 	massifHeights[index] = height;
+	if (volcanoes.includes(index)) craters[index] = craterOf(height);
 }
+/** The volcanoes, once they are made: their heights, what their lava's ways come from, and their craters. */
+export const volcanoesMade = () =>
+	volcanoes.map((index) => ({
+		height: massifHeights[index]!,
+		seed: stock[index]!.seed,
+		crater: craters[index]!,
+	}));
+/** The craters within `reach` cells of absolute metres `x`, `z`, the nearest first, as they stand in the land. */
+export const cratersNear = (x: number, z: number, reach: number) =>
+	ventsNear(plans.volcano, craters, x, z, reach).map((vent) => ({
+		...vent,
+		y: vent.y + footAt("volcano", vent.x, vent.z),
+	}));
 const isleHeights: Float32Array[] = [];
 /** Takes the heights of one of the islands' mountains (./isles.ts), once made. */
 export function setIsle(index: number, height: Float32Array) {
@@ -113,13 +155,26 @@ function mountainAt(
 ) {
 	if (!groundReady(land)) throw new Error("The mountains are not made yet");
 	return (
-		rangeHeight(plans[land], massifHeights, tx * TILE + x, tz * TILE + z) -
-		footing[land].sunk +
-		footing[land].plain.reduce(
-			(sum, o) => sum + o.a * noise(x, z, tx, tz, o.m),
-			0,
-		)
+		rangeHeight(plans[land], massifHeights, tx * TILE + x, tz * TILE + z) +
+		rollAt(land, x, z, tx, tz)
 	);
+}
+/** How high the land the mountains stand on lies. */
+function rollAt(
+	land: MountainCountry,
+	x: number,
+	z: number,
+	tx: number,
+	tz: number,
+) {
+	const { sunk, plain } = footing[land];
+	return plain.reduce((sum, o) => sum + o.a * noise(x, z, tx, tz, o.m), -sunk);
+}
+/** The same at absolute metres. */
+function footAt(land: MountainCountry, x: number, z: number) {
+	const tx = Math.floor(x / TILE);
+	const tz = Math.floor(z / TILE);
+	return rollAt(land, x - tx * TILE, z - tz * TILE, tx, tz);
 }
 
 /**
@@ -142,6 +197,15 @@ export const footing: Record<
 		],
 	},
 	glacier: { sunk: 200, water: 60, plain: [{ m: 1, a: 300 }] },
+	// (Dry: the water lies far below.)
+	volcano: {
+		sunk: 60,
+		water: -5000,
+		plain: [
+			{ m: 2, a: 60 },
+			{ m: 7, a: 22 },
+		],
+	},
 };
 
 /**
@@ -288,6 +352,10 @@ export function heightAt(
 	const n = (m: number) => noise(x, z, tx, tz, m);
 	if (land === "clouds")
 		return Math.max(footing.clouds.water, mountainAt(land, x, z, tx, tz));
+	if (land === "volcano") {
+		const h = mountainAt(land, x, z, tx, tz);
+		return h + cinderAt(x, z, tx, tz, h - rollAt(land, x, z, tx, tz));
+	}
 	if (land === "glacier") {
 		const h = mountainAt(land, x, z, tx, tz);
 		const { water } = footing.glacier;
@@ -314,4 +382,6 @@ export const unseen: Record<FlightCountry, number> = {
 	ocean: 12,
 	desert: 6,
 	glacier: 20,
+	// (And the lava standing in the craters.)
+	volcano: 50,
 };

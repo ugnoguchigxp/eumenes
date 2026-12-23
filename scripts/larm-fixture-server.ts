@@ -566,16 +566,26 @@ const server = Bun.serve({
 				stream?: boolean;
 				messages?: Array<{ role: string; content: string }>;
 				response_format?: {
-					json_schema?: { schema?: { properties?: Record<string, unknown> } };
+					json_schema?: {
+						schema?: {
+							properties?: Record<string, unknown>;
+							anyOf?: Array<{ properties?: { choice?: { enum?: string[] } } }>;
+						};
+					};
 				};
 			};
-			// Every message is first asked about: is it for a project? Here none is.
-			const routing =
-				"destination" in
-				(body.response_format?.json_schema?.schema?.properties ?? {});
-			const text = routing
+			// Follow the advertised choice contract. Leave the held stream for the spoken reply.
+			const schema = body.response_format?.json_schema?.schema;
+			const consultation = "destination" in (schema?.properties ?? {});
+			const intake = schema?.anyOf?.some((branch) =>
+				branch.properties?.choice?.enum?.includes("reply"),
+			);
+			const routing = consultation || intake;
+			const text = consultation
 				? '{"destination":{"kind":"ordinary"}}'
-				: "承知しました。先ほどの話を覚えています。";
+				: intake
+					? '{"choice":"reply"}'
+					: "承知しました。先ほどの話を覚えています。";
 			if (!body.stream)
 				return Response.json({ choices: [{ message: { content: text } }] });
 			let hold = holdNext && !routing;

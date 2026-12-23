@@ -45,7 +45,7 @@ export type FlightOptions = {
 
 /**
  * An endless flight behind the figure, low and fast over a sea of clouds, the open ocean, desert
- * dunes or an ice field, the heading wandering a little left and right, under the clear sky of the
+ * dunes, an ice field or a land of volcanoes, the heading wandering a little left and right, under the clear sky of the
  * local time. Made from code alone, without three.js. The caller's one drawing loop drives it;
  * without WebGL2 the layer reports itself lost.
  */

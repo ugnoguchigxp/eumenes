@@ -1,4 +1,5 @@
-import { common } from "../climate/glsl";
+import { common, groundNoise } from "../climate/glsl";
+import { shadowGlsl, type ShadowMap } from "../sun-shadows";
 import { SPUR, TWIG } from "./mesh";
 import { OWN_LEVEL } from "./mipmaps";
 import { close, comes } from "./nearness";
@@ -245,8 +246,25 @@ void main() {
 }
 `;
 
-export const barkFragment = /* glsl */ `
+/** The leaves' own shadows on the trunk and the branches, and moss up its foot: for trees one goes in among. */
+const inWoods = (map: ShadowMap) => /* glsl */ `
+${groundNoise}
+${shadowGlsl(map, 8)}
+vec3 mossed(vec3 bark, vec3 n, vec3 at, float high) {
+	float round = atan(n.x, n.z);
+	float up = max(high, 0.0);
+	float lumps = noise2(vec2(round * 14.0, at.y * 9.0));
+	float grown = smoothstep(0.42, 0.62, noise2(vec2(round * 2.2, at.y * 1.3) + at.xz * 0.05) * (1.15 - 0.22 * up) + 0.12 * lumps);
+	bark *= 0.8 + 0.4 * noise2(vec2(round * 9.0, at.y * 2.2));
+	vec3 moss = mix(vec3(0.17, 0.2, 0.08), vec3(0.38, 0.41, 0.18), noise2(vec2(round * 30.0, at.y * 26.0)));
+	return mix(bark * vec3(0.92, 0.88, 0.82), moss, 0.85 * grown);
+}
+`;
+
+/** With `woods` the trees stand as in a wood, in the shadows of that map. */
+export const barkFragment = (woods?: ShadowMap) => /* glsl */ `
 ${common}
+${woods ? inWoods(woods) : ""}
 ${speciesGlsl}
 #ifdef DISSOLVE
 ${dissolving}
@@ -291,11 +309,12 @@ void main() {
 	if (r10.y > 0.0) bark = mix(bark, r7.rgb * 0.42, tex.a * r10.y * 0.72);
 	if (r9.w > 0.5) bark = mix(bark, vec3(0.62, 0.63, 0.5), tex.a * 0.65);
 	if (r8.w > 0.0) bark = mix(bark, r9.rgb * (0.84 + 0.32 * tex.r), smoothstep(r8.w * 0.55, r8.w * 1.3, vHigh));
+	${woods ? "bark = mossed(bark, n, vWorld, vHigh);" : ""}
 	bark *= 1.0 - r7.w * (1.0 - smoothstep(0.0, 1.6, vHigh));
 	vec4 phase = spRow(vModel, 0);
 	float lit = mix(pow(vLight, 0.72), 1.0, 0.6 * phase.x);
 	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * mix(0.42, 1.0, lit);
+	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * mix(0.42, 1.0, lit)${woods ? " * (1.0 - 0.95 * uShadowStrength * shadowAt(vWorld, normalize(vNormal)))" : ""};
 	float shade = (0.82 + 0.32 * lit) * (0.62 + 0.38 * smoothstep(-0.1, 1.2, vHigh));
 	vec3 light = sky * shade + uSunColour * sun;
 	vec3 colour = weathered(bark * vShade * light, n, view, light, 0.7);
@@ -556,12 +575,19 @@ void main() {
 }
 `;
 
-/** Far impostor card picking one of 4 horizontal baked views and relighting dynamically. */
+/**
+ * Far impostor card picking one of 4 horizontal baked views and relighting dynamically. A tree stands at `aAt`, so
+ * many metres tall; nothing of it shows until its model is there. With GONE the trees end within sight: `uCardGone`.
+ */
 export const cardVertex = /* glsl */ `
 attribute vec4 aAt;
 attribute vec4 aKind;
 uniform vec4 uFrames[MODELS];
 uniform float uCardNear;
+#ifdef GONE
+// Seven trees in ten are gone about so far off, and the last between so far and so far.
+uniform vec3 uCardGone;
+#endif
 uniform vec4 uHole;
 ${speciesGlsl}
 // Up to how far off its crown glows, and how much.
@@ -577,10 +603,19 @@ void main() {
 	vec4 frame = uFrames[int(m + 0.5)];
 	vec3 base = (modelMatrix * vec4(aAt.xyz, 1.0)).xyz;
 	vec3 toEye = cameraPosition - base;
-	if (length(toEye.xz) < uCardNear || (base.x > uHole.x && base.x < uHole.z && base.z > uHole.y && base.z < uHole.w)) {
+	float off = length(toEye.xz);
+	float stands = 1.0;
+#ifdef GONE
+	// (Each at its own distance, growing out of the ground: none is seen to come.)
+	float own = fract(aKind.y * 0.7548);
+	float gone = mod(aKind.y, 10.0) < 6.5 ? uCardGone.x * mix(0.8, 1.0, own) : mix(uCardGone.y, uCardGone.z, own);
+	stands = 1.0 - smoothstep(gone * 0.84, gone, off);
+#endif
+	if (off < uCardNear || stands <= 0.0 || frame.z <= 0.0 || (base.x > uHole.x && base.x < uHole.z && base.z > uHole.y && base.z < uHole.w)) {
 		gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 		return;
 	}
+	float size = aAt.w / frame.z;
 	float turn = aKind.w;
 	float c = cos(turn);
 	float s = sin(turn);
@@ -592,9 +627,9 @@ void main() {
 	float cellIdx = floor(m + 0.5) * 4.0 + viewIdx;
 	float col = mod(cellIdx, ${num(IMPOSTOR_COLS)});
 	float row = floor(cellIdx / ${num(IMPOSTOR_COLS)});
-	float wide = frame.x * 2.0 * aAt.w * (0.9 + 0.2 * fract(aKind.y * 0.618));
+	float wide = frame.x * 2.0 * size * (0.9 + 0.2 * fract(aKind.y * 0.618)) * mix(0.6, 1.0, stands);
 	vec3 right = normalize(vec3(toEye.z, 0.0, -toEye.x));
-	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * frame.y * aAt.w, 0.0);
+	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * frame.y * size * stands, 0.0);
 	float u0 = (col * ${num(IMPOSTOR_CELL_W)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_W)};
 	float v0 = (row * ${num(IMPOSTOR_CELL_H)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_H)};
 	float uw = ${num(IMPOSTOR_CELL_W - 2 * IMPOSTOR_PAD)} / ${num(IMPOSTOR_W)};

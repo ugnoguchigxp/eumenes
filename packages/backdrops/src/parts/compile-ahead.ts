@@ -61,16 +61,17 @@ function samples(scene: Object3D) {
 		for (const material of [node.material as Material | Material[]].flat())
 			if (!things.has(material)) things.set(material, node);
 	});
-	return { things: new Set(things.values()), lights };
+	return { things: new Set(things.values()), materials: things.keys(), lights };
 }
 
 /**
  * Draws one thing at a time, a few pixels large and out of sight, into the kind of picture it is
- * going to be drawn into: only then does the card finish what it needs for it.
+ * going to be drawn into: only then does the card finish what it needs for it. It stops once `gone`.
  */
 async function drawOnce(
 	renderer: WebGLRenderer,
 	{ scene, camera, target }: Pass,
+	gone: () => boolean,
 ) {
 	if (!target) return;
 	const small = target.clone();
@@ -103,6 +104,7 @@ async function drawOnce(
 		asked = 0;
 		const since = performance.now();
 		await done(renderer);
+		if (gone()) break;
 		batch = performance.now() - since > long ? 1 : Math.min(8, batch * 2);
 	}
 	await done(renderer);
@@ -156,8 +158,22 @@ export async function compileAhead(
 	return passes;
 }
 
-/** `compileAhead`, and each thing drawn once where it is not seen. */
+/**
+ * `compileAhead`, and each thing drawn once where it is not seen. Once what is drawn is disposed of (another
+ * land was chosen meanwhile), nothing more of it is drawn: that would put it on the card again, to stay there.
+ */
 export async function drawAhead(renderer: WebGLRenderer, draw: () => void) {
-	for (const pass of await compileAhead(renderer, draw))
-		await drawOnce(renderer, pass);
+	const passes = await compileAhead(renderer, draw);
+	let gone = false;
+	const leave = () => {
+		gone = true;
+	};
+	const materials = new Set(
+		passes.flatMap(({ scene }) => [...samples(scene).materials]),
+	);
+	for (const material of materials) material.addEventListener("dispose", leave);
+	for (const pass of passes)
+		if (!gone) await drawOnce(renderer, pass, () => gone);
+	for (const material of materials)
+		material.removeEventListener("dispose", leave);
 }

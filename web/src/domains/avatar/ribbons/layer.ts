@@ -3,6 +3,7 @@ import {
 	createRandom,
 	type Program,
 } from "@eumenes/backdrops/parts/backdrop-gl";
+import type { Vision } from "@eumenes/backdrops/parts/vision/kinds";
 import { RIBBON_COUNT, RIBBON_LENGTH, SPINE_STRIDE } from "./flight";
 import type { RibbonFrame } from "./motion";
 import {
@@ -16,15 +17,13 @@ import {
 	starFragment,
 	starVertex,
 } from "./shaders";
+import { FAR, NEAR, halfView, shiftOf } from "./view";
+import { createRibbonVision } from "./vision";
 
 const CONFETTI = 90;
 const STARS = 600;
 const STRIP = RIBBON_LENGTH * 2;
 const FLOAT = Float32Array.BYTES_PER_ELEMENT;
-/** Half the height the viewer sees at distance 1 (a 65 degree view). */
-const halfView = Math.tan((65 * Math.PI) / 360);
-const near = 1;
-const far = 10000;
 /** The light around the ribbons is drawn at a quarter of the size and spread from there. */
 const haloShrink = 4;
 const haloWideShrink = 8;
@@ -86,7 +85,7 @@ function stripPlaces() {
 
 /** The two small pictures the halo is spread through, or null where the browser has none to give. */
 function createTargets(
-	gl: WebGLRenderingContext,
+	gl: WebGL2RenderingContext,
 	width: number,
 	height: number,
 ) {
@@ -146,7 +145,7 @@ function createTargets(
 }
 
 /** Everything the ribbons' picture is drawn with. Throws where the browser cannot provide it. */
-function createScene(gl: WebGLRenderingContext) {
+function createScene(gl: WebGL2RenderingContext) {
 	const lit = ["heart", "opacity"];
 	const ribbon = build(
 		gl,
@@ -197,7 +196,6 @@ function createScene(gl: WebGLRenderingContext) {
 	let wideTargets: ReturnType<typeof createTargets> = null;
 	let uploaded = -1;
 	let density = 1;
-	gl.clearColor(0, 0, 0, 0);
 
 	/** Reads the next attributes from the bound buffer; slots past them are switched off. */
 	function read(sizes: number[], first = 0) {
@@ -312,21 +310,35 @@ function createScene(gl: WebGLRenderingContext) {
 		gl.bufferSubData(gl.ARRAY_BUFFER, 0, strips);
 	}
 
-	function draw(frame: RibbonFrame, width: number, height: number) {
+	/** Makes the frame ready to draw; returns how far to the side its middle is. */
+	function aim(frame: RibbonFrame, aspect: number) {
 		upload(frame);
-		const aspect = width / height;
 		lens.fill(0);
 		lens[0] = 1 / (halfView * aspect);
 		lens[5] = 1 / halfView;
-		lens[10] = (far + near) / (near - far);
+		lens[10] = (FAR + NEAR) / (NEAR - FAR);
 		lens[11] = -1;
 		// The viewer stands back from the middle of the flight.
-		lens[14] = (2 * far * near) / (near - far) - EYE_DISTANCE * lens[10];
+		lens[14] = (2 * FAR * NEAR) / (NEAR - FAR) - EYE_DISTANCE * lens[10];
 		lens[15] = EYE_DISTANCE;
-		const shift =
-			(frame.pose.anchor - 0.5) * 2 * EYE_DISTANCE * halfView * aspect;
+		return shiftOf(frame.pose, aspect);
+	}
+
+	/** Only what has depth, into whatever is bound and already cleared. */
+	function drawSolids(frame: RibbonFrame, width: number, height: number) {
+		const shift = aim(frame, width / height);
+		gl.viewport(0, 0, width, height);
+		gl.disable(gl.BLEND);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthMask(true);
+		solids(frame, shift);
+	}
+
+	function draw(frame: RibbonFrame, width: number, height: number) {
+		const shift = aim(frame, width / height);
 		const halo = targets && frame.halo > 0.004 ? targets : null;
 		const wideHalo = wideTargets && halo ? wideTargets : null;
+		gl.clearColor(0, 0, 0, 0);
 		gl.disable(gl.BLEND);
 		if (halo) {
 			gl.bindFramebuffer(gl.FRAMEBUFFER, halo.a.framebuffer);
@@ -385,18 +397,18 @@ function createScene(gl: WebGLRenderingContext) {
 		gl.depthMask(true);
 	}
 
-	return { resize, draw };
+	return { resize, draw, drawSolids };
 }
 
 /**
  * The ribbons' own canvas, laid behind the figure and above the area's colour and image. Returns
- * null where WebGL is not available: the background then simply has no ribbons.
+ * null where WebGL 2 is not available: the background then simply has no ribbons.
  */
 export function createRibbonLayer(host: HTMLElement, onLost?: () => void) {
 	const canvas = document.createElement("canvas");
 	canvas.className = "avatar-ribbons";
 	canvas.setAttribute("aria-hidden", "true");
-	const gl = canvas.getContext("webgl", {
+	const gl = canvas.getContext("webgl2", {
 		alpha: true,
 		antialias: true,
 		depth: true,
@@ -404,6 +416,9 @@ export function createRibbonLayer(host: HTMLElement, onLost?: () => void) {
 	});
 	if (!gl) return null;
 	let lost = false;
+	let pixels = 1;
+	/** Made once a vision is chosen. */
+	let visions: ReturnType<typeof createRibbonVision> | undefined;
 	const whenLost = () => {
 		lost = true;
 		// A loop that is resting would never notice: tell the owner so it can make the layer again.
@@ -413,6 +428,7 @@ export function createRibbonLayer(host: HTMLElement, onLost?: () => void) {
 	function dispose() {
 		canvas.removeEventListener("webglcontextlost", whenLost);
 		canvas.remove();
+		visions?.dispose();
 		if (!lost) gl!.getExtension("WEBGL_lose_context")?.loseContext();
 	}
 	let scene: ReturnType<typeof createScene>;
@@ -428,18 +444,25 @@ export function createRibbonLayer(host: HTMLElement, onLost?: () => void) {
 		canvas,
 		/** Thin, sharp ribbons need every pixel, up to twice the area's own size. */
 		resize() {
-			const pixels = Math.min(devicePixelRatio, 2);
+			pixels = Math.min(devicePixelRatio, 2);
 			canvas.width = Math.max(1, Math.round(host.clientWidth * pixels));
 			canvas.height = Math.max(1, Math.round(host.clientHeight * pixels));
-			if (!lost) scene.resize(canvas.width, canvas.height, pixels);
+			if (lost) return;
+			scene.resize(canvas.width, canvas.height, pixels);
+			visions?.resize(pixels);
 		},
 		/** The browser took the context away: this layer draws nothing more and must be replaced. */
 		get lost() {
 			return lost;
 		},
-		draw(frame: RibbonFrame) {
+		draw(frame: RibbonFrame, vision: Vision, still: boolean) {
 			if (lost) return;
-			scene.draw(frame, canvas.width, canvas.height);
+			if (vision !== "none" && !visions) {
+				visions = createRibbonVision(canvas, gl, scene);
+				visions.resize(pixels);
+			}
+			if (visions) visions.draw(frame, vision, still);
+			else scene.draw(frame, canvas.width, canvas.height);
 		},
 		dispose,
 	};

@@ -29,8 +29,10 @@ import { roofAt, trainHaunt, trainPassage } from "../src/themes/train/birds";
 import { buildChunk, landOf } from "../src/themes/train/city";
 import { EYE } from "../src/themes/train/parts";
 import { CHUNK, createRoute } from "../src/themes/train/route";
-import { walkHaunt, walkPassage } from "../src/themes/walk/birds";
-import { createWorld } from "../src/themes/walk/world";
+import { walkHaunt, walkPassage } from "../src/themes/walk/nature/birds";
+import type { ViewName } from "../src/themes/walk/nature/kinds";
+import { createLand } from "../src/themes/walk/nature/land";
+import { createRoute as createPath } from "../src/themes/walk/nature/route";
 
 const fileOf = (name: BirdName) =>
 	join(import.meta.dirname, `../src/parts/birds/assets/${name}.glb`);
@@ -547,26 +549,25 @@ const noon = (month: number) => daylight(new Date(2026, month, 15, 12));
 test("the walk's birds suit the country: gulls by the sea, none of them inland", () => {
 	const summer = noon(6);
 	const winter = noon(0);
-	const place = (land: "coast" | "plain" | "forest") => {
-		const world = createWorld(3, land);
-		const region = world.regionsBetween(0, 3000).find((r) => r.kind === land)!;
-		const x = (region.start + region.end) / 2;
-		return { world, at: world.placeAt(x) };
+	const land = createLand(createPath(3));
+	/** The birds round the middle of the first scene with that far view well about it. */
+	const birds = (view: ViewName, under: number, light: typeof summer) => {
+		for (const visit of land.route.between(0, 20_000)) {
+			const { x } = land.route.at((visit.from + visit.to) / 2);
+			if (land.viewsAt(x).share(view) > 0.99)
+				return walkHaunt(land, x, under, light).birds;
+		}
+		throw new Error(`no ${view}`);
 	};
-	const coast = place("coast");
-	const shore = walkHaunt(coast.world, coast.at, summer).birds;
+	const shore = birds("seaside", 0, summer);
 	expect(shore.blacktail).toBeGreaterThan(shore.crow!);
 	expect(shore.gull).toBe(0);
-	expect(walkHaunt(coast.world, coast.at, winter).birds.gull).toBeGreaterThan(
-		1,
-	);
-	const plain = place("plain");
-	const field = walkHaunt(plain.world, plain.at, winter).birds;
+	expect(birds("seaside", 0, winter).gull).toBeGreaterThan(1);
+	const field = birds("highland", 0, winter);
 	expect(field.gull).toBe(0);
 	expect(field.blacktail).toBe(0);
 	expect(field.sparrow).toBeGreaterThan(1);
-	const forest = place("forest");
-	expect(walkHaunt(forest.world, forest.at, winter).birds.sparrow).toBe(0);
+	expect(birds("valley", 1, winter).sparrow).toBe(0);
 });
 
 test("the train's birds keep over the roofs of the town that stands there", () => {

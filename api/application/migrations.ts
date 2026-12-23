@@ -5,7 +5,6 @@ import { migrations as developmentSupervisionMigrations } from "../domains/devel
 import { migrations as projectsMigrations } from "../domains/projects";
 import { migrations as claudeCodeMigrations } from "../domains/claude-code";
 import { migrations as webNoteMigrations } from "../domains/web-note";
-import { migrations as kakudoMigrations } from "../domains/kakudo";
 import { migrations as ocrMigrations } from "../domains/ocr";
 import { migrations as computeMigrations } from "../domains/compute";
 import { migrations as imageVectorizationMigrations } from "../domains/image-vectorization";
@@ -56,6 +55,7 @@ import { retireCanvasMigration } from "./toolchain/retire-canvas-migration";
 import { retireComputeMigration } from "./compute/retire-compute-migration";
 import {
 	retiredCodingMigrations,
+	retiredKakudoMigrations,
 	retiredCodingSupervisionMigrations,
 	retiredResearchRoutesMigrations,
 	retiredRouterPackageMigrations,
@@ -183,7 +183,7 @@ function packageMigrations(
 const catalog: readonly Migration[] = [
 	...pursuitMigrations,
 	...webNoteMigrations,
-	...kakudoMigrations,
+	...retiredKakudoMigrations,
 	...claudeCodeMigrations,
 	...developmentSupervisionMigrations,
 	...projectsMigrations,

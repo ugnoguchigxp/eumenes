@@ -110,10 +110,6 @@ import { createReadPorts } from "./research-history-ports";
 import { createToolchainHistory } from "../../domains/toolchain-history";
 import { createVectorRefresh, type Embed } from "./toolchain-vectors";
 type ToolchainOptions = SpecialistLinks & {
-	kakudo?: Pick<
-		Awaited<ReturnType<typeof import("../kakudo/host").createKakudoHost>>,
-		"configured" | "adapter"
-	>;
 	/** The apps on Eumenes: the conversation's notice input and memory's record of their results. */
 	apps?: import("../../../apps/server").AppHostPorts;
 	docling?: import("../../domains/docling").DoclingService;
@@ -211,7 +207,6 @@ function enabledBackends(options: ToolchainOptions) {
 		...(options.docling ? ["docling"] : []),
 		...(options.markdown ? ["markdown", "development-supervision"] : []),
 		"task-execution",
-		...(options.kakudo?.configured ? ["kakudo"] : []),
 		...(options.webNote?.turn ? ["web-note"] : []),
 		...(options.webNote?.inspectSource ? ["inspect-source"] : []),
 		...(options.timers ? ["timer"] : []),
@@ -284,7 +279,6 @@ export async function createToolchain(
 		() => capabilities,
 	);
 	const registry = createHostAdapterRegistry([
-		...(options.kakudo ? [options.kakudo.adapter] : []),
 		...collaboration.adapters,
 		...(options.markdown ? [createMarkdownAdapter(options.markdown)] : []),
 		...(markdownCompose ? [markdownCompose.adapter] : []),

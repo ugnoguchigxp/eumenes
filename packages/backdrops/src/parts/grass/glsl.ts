@@ -252,11 +252,3 @@ Turf meadowGround(vec2 p, float patchy, float fine, float pixel, float wooded, f
 	return Turf(grass, beyond, meadowLook.cover);
 }
 `;
-
-/** The verge beside a path as its edges take it in (../paths/glsl.ts). Needs `meadowGround`. */
-export const verge = /* glsl */ `
-vec3 pathside(vec2 p, float pixel) {
-	vec3 weeds = vergeTurf();
-	return mix(weeds, grassFloor(weeds, p, pixel), matSeen(pixel));
-}
-`;

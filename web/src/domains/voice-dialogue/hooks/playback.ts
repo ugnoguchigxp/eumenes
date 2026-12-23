@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import {
 	useCallback,
@@ -24,6 +24,21 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 type Ref<T> = MutableRefObject<T>;
 type Replacement = { id: string; previous: string | null } | null;
 
+function retainPendingCapture(replacement: Ref<Replacement>, id: string) {
+	const pending = replacement.current;
+	if (pending)
+		replacement.current =
+			pending.id === id ? null : { id: pending.id, previous: id };
+}
+
+function linked(turn: VoiceTurn) {
+	// Private consultations omit the transcript. Only the run link confirms adoption.
+	return (
+		!!turn.runId &&
+		["responding", "synthesizing", "ready", "played"].includes(turn.status)
+	);
+}
+
 type PlaybackInputs = Omit<
 	Parameters<typeof followVoicePlayback>[0],
 	"queue" | "cancelPlayback" | "setSubtitle" | "setAvatarCue" | "response"
@@ -47,6 +62,16 @@ export function useVoicePlayback(input: PlaybackInputs) {
 	} | null>(null);
 	const [response, setResponse] = useState<AcceptedVoiceResponse | null>(null);
 	const current = useRef<AcceptedVoiceResponse | null>(null);
+	const lastAccepted = useRef<{ token: number; sequence: number } | null>(null);
+	// A newer recording can own the input query before the earlier receipt arrives.
+	// Follow the response's cache independently. SSE is still its only fetcher.
+	const playingId =
+		response && response.id !== input.turnId ? response.id : null;
+	const { data: playing } = useQuery<VoiceTurn>({
+		queryKey: [queryRoots.voiceDialogue, client.identity, playingId],
+		queryFn: ({ signal }) => client.voiceTurn(playingId!, signal),
+		enabled: false,
+	});
 	const cancelPlayback = useCallback(() => {
 		clearChunkQueue(queue);
 		machine.dispatch({ type: "playback_cancelled" });
@@ -65,12 +90,40 @@ export function useVoicePlayback(input: PlaybackInputs) {
 						id: screenId,
 						committed(turn: VoiceTurn) {
 							const id = turn.utteranceId;
+							const session = machine.get().session;
 							if (
-								machine.get().current !== id &&
-								replacement.current?.id !== id
+								!linked(turn) ||
+								!session ||
+								session.inactive ||
+								turn.sessionId !== session.id ||
+								turn.generation !== session.generation ||
+								(machine.get().current !== id && !machine.ownsSpeech(id))
 							)
 								return;
-							if (current.current?.id === id) return;
+							if (
+								lastAccepted.current?.token === session.token &&
+								turn.sequence <= lastAccepted.current.sequence
+							) {
+								if (turn.sequence < lastAccepted.current.sequence)
+									void client.voiceCancel(id, "interrupted").catch(() => {});
+								return;
+							}
+							lastAccepted.current = {
+								token: session.token,
+								sequence: turn.sequence,
+							};
+							const previous = machine.get().current;
+							retainPendingCapture(replacement, id);
+							if (previous !== id) {
+								machine.dispatch({ type: "turn_selected", utteranceId: id });
+								if (previous && input.options.current?.bargeIn !== false) {
+									controller.current?.stopPlayback();
+									cancelPlayback();
+									void client
+										.voiceCancel(previous, "interrupted")
+										.catch(() => {});
+								}
+							}
 							current.current?.prefetch.retire();
 							const owner = {
 								screenId,
@@ -87,7 +140,15 @@ export function useVoicePlayback(input: PlaybackInputs) {
 						},
 					}
 				: undefined,
-		[client, screenId, machine, replacement],
+		[
+			client,
+			screenId,
+			machine,
+			replacement,
+			controller,
+			input.options,
+			cancelPlayback,
+		],
 	);
 	useVoiceResponse(
 		client,
@@ -156,9 +217,10 @@ export function useVoicePlayback(input: PlaybackInputs) {
 			cancelPlayback();
 		},
 	);
-	const follow = useEffectEvent(() =>
+	const follow = useEffectEvent((value: VoiceTurn | undefined) =>
 		followVoicePlayback({
 			...input,
+			value,
 			queue,
 			cancelPlayback,
 			setSubtitle,
@@ -166,10 +228,10 @@ export function useVoicePlayback(input: PlaybackInputs) {
 			response: screenId ? () => current.current : undefined,
 		}),
 	);
-	useEffect(
-		() => follow(),
-		[input.value, input.turnId, client, response, input.noticeQuiet],
-	);
+	useEffect(() => {
+		follow(input.value);
+		if (playing && playing.utteranceId !== input.turnId) follow(playing);
+	}, [input.value, input.turnId, client, response, playing, input.noticeQuiet]);
 	return {
 		avatarCue,
 		subtitle,
@@ -226,11 +288,7 @@ function followVoicePlayback(deps: {
 		setError({ cause: value.error ?? "voice_failed", turn: value });
 	const pending = replacement.current;
 	if (pending?.id === value.utteranceId) {
-		if (
-			value.text?.trim() &&
-			value.runId &&
-			!["failed", "cancelled", "interrupted"].includes(value.status)
-		) {
+		if (linked(value) && (!response || response()?.id === value.utteranceId)) {
 			replacement.current = null;
 			machine.dispatch({
 				type: "turn_selected",

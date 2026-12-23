@@ -95,6 +95,25 @@ export const airs: Record<FlightCountry, CountryAir> = {
 		exposure: 1,
 		grade: [0.92, 1, 1.09],
 	},
+	// Fine ash and smoke, which dim it and take a little of the blue.
+	volcano: {
+		sky: {
+			mie: 5e-6,
+			mieHeight: 1800,
+			mieAbsorb: [0.5e-6, 0.6e-6, 0.8e-6],
+			g: 0.76,
+			ozone: 1,
+			ground: [0.09, 0.085, 0.08],
+			eye: 300,
+		},
+		visibility: 32000,
+		thins: 1100,
+		from: 0,
+		sun: 0.95,
+		heat: 0,
+		exposure: 1.12,
+		grade: [1, 1, 1],
+	},
 };
 /** The texture unit the sky's map is on, for every program that takes its colour: the last of the sixteen, clear of the dunes' (up to 14). */
 export const SKY_UNIT = 15;

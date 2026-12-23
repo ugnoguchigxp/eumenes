@@ -35,7 +35,7 @@ const none = [0, 0, -1, 0] as const;
 const layers = species.map((_, m) =>
 	m === cherry ? ([1, 3, 4, 3] as const) : none,
 );
-const models = species.map((s) => growTree(s));
+const model = growTree(species[cherry]!);
 /** Two rows, as beside the walk's road. */
 const trees = Array.from({ length: 14 }, (_, n) => [
 	cherry,
@@ -51,10 +51,10 @@ const trees = Array.from({ length: 14 }, (_, n) => [
 function setUp(bloom: number, bare: number) {
 	const scene = new Scene();
 	const uniforms = closeUniforms();
-	const sprigs = createCloseSprigs(
-		scene,
-		uniforms,
-		{ models, layers },
+	const sprigs = createCloseSprigs(scene, uniforms, layers);
+	sprigs.add(
+		cherry,
+		model,
 		new Map([1, 2, 3, 4, 5, 6].map((tile) => [tile, forms()])),
 	);
 	sprigs.season(species.map(() => ({ bloom, bare, turned: 0, fresh: 0 })));
@@ -123,7 +123,7 @@ test("no card gives way without its sprig, in whichever form each flower is seen
 		const [fine, plain] = uniforms.uCloseForms.value.toArray();
 		if (reach < close.reach) shrunk++;
 		for (const tree of trees)
-			for (const card of models[cherry]!.cards) {
+			for (const card of model.cards) {
 				const at = branchOf(tree, card.at);
 				const far = at.distanceTo(eye);
 				const seed = Math.fround(card.seed);
@@ -167,14 +167,16 @@ test("bare twigs take no sprig, nor a flower's place", () => {
 
 test("one of each shader is in the first picture, and all go with the kit", () => {
 	const { scene, sprigs, look } = setUp(0, 1);
-	const meshes = [...scene.children] as Mesh[];
-	expect(meshes.length).toBe(18);
-	const seen = () => meshes.filter(({ visible }) => visible);
+	const seen = () =>
+		(scene.children as Mesh[]).filter(({ visible }) => visible);
+	expect(seen().length).toBe(0);
 	look(new Vector3(0, 1.6, 4.8));
 	expect(seen().length).toBe(6);
 	expect(new Set(seen().map(({ material }) => material)).size).toBe(6);
 	look(new Vector3(0, 1.6, 4.8));
 	expect(seen().length).toBe(0);
+	const meshes = [...scene.children] as Mesh[];
+	expect(meshes.length).toBe(18);
 	let gone = 0;
 	for (const { geometry } of meshes)
 		geometry.addEventListener("dispose", () => gone++);
@@ -187,6 +189,9 @@ test("a form that is not seen for a minute leaves the graphics card, once, and i
 	const { scene, look } = setUp(1, 1);
 	const near = new Vector3(0, 1.6, 4.8);
 	const away = new Vector3(0, 1000, 4.8);
+	// (What was only there to have the shaders made goes first.)
+	look(away);
+	look(away);
 	const gone = new Map<Mesh, number>();
 	for (const mesh of scene.children as Mesh[])
 		mesh.geometry.addEventListener("dispose", () =>
@@ -194,7 +199,7 @@ test("a form that is not seen for a minute leaves the graphics card, once, and i
 		);
 	look(near);
 	const used = (scene.children as Mesh[]).filter(({ visible }) => visible);
-	expect(used.length).toBeGreaterThan(6);
+	expect(used.length).toBeGreaterThan(5);
 	for (let k = 0; k < 24 * 59; k++) look(away);
 	expect(gone.size).toBe(0);
 	for (let k = 0; k < 24 * 3; k++) look(away);

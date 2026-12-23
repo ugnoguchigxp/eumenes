@@ -249,8 +249,25 @@ export function ConversationComposer({
 					<small>
 						<Spinner size="xs" aria-hidden="true" /> 文字起こし中です
 					</small>
+				) : voice.inputStatus === "sending" ? (
+					<small>
+						<Spinner size="xs" aria-hidden="true" /> 送信中です
+					</small>
+				) : voice.inputStatus === "ready" ? (
+					<small>
+						{voice.active
+							? "送信を待っています"
+							: "文字起こしを下書きに残しました"}
+					</small>
 				) : voice.inputStatus === "sent" ? (
-					<small>送信済みです{voice.active ? "。続けて話せます" : ""}</small>
+					<small className="flex gap-2">
+						<span className="shrink-0">
+							送信済みです{voice.active ? "。続けて話せます" : ""}
+						</span>
+						{voice.transcription && !voice.inputHold && (
+							<span className="truncate">{voice.transcription.text}</span>
+						)}
+					</small>
 				) : voice.active && inputPhase === "ready" && phase === "listening" ? (
 					<small>話しかけてください</small>
 				) : null}

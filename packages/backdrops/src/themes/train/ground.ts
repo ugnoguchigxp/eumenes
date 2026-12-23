@@ -14,7 +14,7 @@ import type { Land } from "./land";
 import { groundFragment, groundVertex } from "./land-shaders";
 import { buildTile, far, near, type Ring } from "./terrain";
 import { CARDS, trees } from "./trees";
-import type { TrainWater, WaterNear, WaterPart } from "./water";
+import type { OpenWater, WaterNear, WaterPart } from "../../parts/waters/open";
 
 /** The furthest a card stands; past it the woods are the ground's canopy. */
 const CARD_FAR = 1300;
@@ -32,9 +32,9 @@ export function createGround(
 	uniforms: Record<string, { value: unknown }>,
 	/** The mountains' own, for the ground alone (../../parts/mountains/three.ts). */
 	rangeUniforms: Record<string, { value: unknown }>,
-	waterMaterials: TrainWater["materials"],
-	/** How many tree models there are, and each one's own height, so a card is scaled as the tree. */
-	models: { count: number; heightOf: (model: number) => number },
+	waterMaterials: OpenWater["materials"],
+	/** How many tree models there are. */
+	models: number,
 ) {
 	let land = initialLand;
 	const groundMaterial = new ShaderMaterial({
@@ -49,7 +49,7 @@ export function createGround(
 		// Soft outlines and the gaps in the crowns cover part of a pixel, without sorting the cards.
 		alphaToCoverage: true,
 		depthWrite: true,
-		defines: { MODELS: models.count },
+		defines: { MODELS: models },
 	});
 	const card = new BufferGeometry();
 	card.setAttribute(
@@ -110,12 +110,7 @@ export function createGround(
 					// The ground between grid corners may lie a little lower than the true height: sink the
 					// card's foot further the further off it stands.
 					at.set(
-						[
-							tree.x - start,
-							tree.y - 0.3 - d * 0.004,
-							tree.z,
-							tree.tall / models.heightOf(model),
-						],
+						[tree.x - start, tree.y - 0.3 - d * 0.004, tree.z, tree.tall],
 						i * 4,
 					);
 					kind.set([model, tree.seed, tree.shade, tree.turn], i * 4);

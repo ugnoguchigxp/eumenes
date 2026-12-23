@@ -125,6 +125,8 @@ export function createClouds(
 	return {
 		/** The clouds last drawn. */
 		texture,
+		/** Their noises, for whatever else hangs in the air. */
+		noises,
 		set,
 		/** For a picture of `w` × `h`: a third of it along each side (they are soft; it is a costly pass). */
 		resize(w: number, h: number) {

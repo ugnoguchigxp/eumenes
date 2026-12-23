@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,6 @@ const backends = new Set([
 	...appBackends,
 	"web",
 	"web-note",
-	"kakudo",
 	"inspect-source",
 	"history",
 	"timer",
@@ -276,6 +276,7 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 		"collaboration/0006-retire-pipeline",
 		"capabilities/0017-retire-web-research",
 		"capabilities/0018-retire-modeling-person-pipeline",
+		"capabilities/0019-retire-kakudo",
 	]);
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-collaboration-retire-"));
 	const path = join(dir, "db");
@@ -388,6 +389,71 @@ test("upgrading retires the generic Collaboration entry and preserves its saved 
 	}
 });
 
+test("upgrading takes the removed Kakudo entries out of the catalog and keeps their history", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-kakudo-retire-"));
+	const path = join(dir, "db");
+	let store = openStore(
+		path,
+		migrations.filter(({ id }) => id !== "capabilities/0019-retire-kakudo"),
+	);
+	const kept = (db: Database) => ({
+		revisions: db
+			.query(
+				"SELECT * FROM capability_revisions WHERE item_key GLOB '*kakudo*'",
+			)
+			.all(),
+		plans: db.query("SELECT * FROM kakudo_test_plans").all(),
+	});
+	try {
+		await create(store).seed();
+		const others = catalogSnapshot(store).items;
+		await store.write((db) => {
+			for (const kind of ["toolchain", "package", "skill", "profile", "tool"]) {
+				const key = `${kind}:kakudo.fermi.estimate`;
+				db.query(
+					"INSERT INTO capability_items(key,id,kind,active_revision_id) VALUES(?,'kakudo.fermi.estimate',?,?)",
+				).run(key, kind, `${key}@1`);
+				db.query(
+					"INSERT INTO capability_revisions VALUES(?,?,1,'{}','hash',1)",
+				).run(`${key}@1`, key);
+				db.query("INSERT INTO capability_search VALUES(?,'フェルミ推定')").run(
+					key,
+				);
+			}
+			db.query(
+				"INSERT INTO capability_toolchain_vectors VALUES(?,0,'space','digest',?)",
+			).run("toolchain:kakudo.fermi.estimate@1", new Uint8Array([1]));
+			db.exec(
+				"INSERT INTO kakudo_test_plans(id,conversation_id,request,state,deadline,arguments_json,detail_id,args_id) VALUES('plan','main','差分のテスト','completed',1,'{}','a','b')",
+			);
+		});
+		const before = store.read(kept);
+		await store.close();
+		store = openStore(path, migrations);
+		await create(store).seed();
+		expect(catalogSnapshot(store).items).toEqual(others);
+		store.read((db) => {
+			expect(kept(db)).toEqual(before);
+			expect(
+				db
+					.query("SELECT content FROM capability_search")
+					.all()
+					.filter((row) => JSON.stringify(row).includes("フェルミ推定")),
+			).toEqual([]);
+			expect(
+				db
+					.query(
+						"SELECT 1 FROM capability_toolchain_vectors WHERE revision_id='toolchain:kakudo.fermi.estimate@1'",
+					)
+					.get(),
+			).toBeNull();
+		});
+	} finally {
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test.each(["fresh", "upgraded"])(
 	"normal server assembly seeds available tools without restoring board operations (%s)",
 	async (variant) => {
@@ -402,7 +468,8 @@ test.each(["fresh", "upgraded"])(
 							(m) =>
 								m.id !== "capabilities/0016-retire-kanban" &&
 								m.id !== "capabilities/0017-retire-web-research" &&
-								m.id !== "capabilities/0018-retire-modeling-person-pipeline",
+								m.id !== "capabilities/0018-retire-modeling-person-pipeline" &&
+								m.id !== "capabilities/0019-retire-kakudo",
 						),
 			);
 			const archived = (store: ReturnType<typeof openStore>) =>

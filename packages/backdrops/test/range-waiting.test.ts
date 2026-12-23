@@ -38,7 +38,9 @@ const scene = vi.hoisted(() => {
 vi.mock("../src/themes/walk/renderer", () => ({
 	createWalkRenderer: () => scene.renderer,
 }));
-vi.mock("../src/themes/walk/scene", () => ({ createWalkScene: scene.make(3) }));
+vi.mock("../src/themes/walk/nature/scene", () => ({
+	createNatureScene: scene.make(3),
+}));
 vi.mock("../src/parts/trees/stock", () => ({
 	treeStock: async () => ({}),
 	closeTreeStock: async () => ({}),

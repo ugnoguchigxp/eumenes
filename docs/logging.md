@@ -92,7 +92,7 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 `sqlite.slow_operation` は200ms以上の操作だけを警告します。クラウド経路の日常の選択（`inference.cloud_selected` の `reason=cloud_only`／`cloud_requested`）は `debug` で、ローカル側の失敗を理由にクラウドへ切り替えた場合だけ警告に残します。
 
-繰り返す警告は `warnThrottled` で間引きます。component・イベント・`reason`・`phase` の組ごとに1分に1行までで、次に通した行の `count` に畳み込んだ件数（その行自体を含む）を残します。対象は `agency.llm_call_failed`、`kakudo.connection_failed`、`toolchain.query_embedding_failed`／`toolchain.vectors_refresh_failed`、`memory.turn_vectors_refresh_failed` です。失敗そのものの記録（エラー、終了行の理由）は間引きません。
+繰り返す警告は `warnThrottled` で間引きます。component・イベント・`reason`・`phase` の組ごとに1分に1行までで、次に通した行の `count` に畳み込んだ件数（その行自体を含む）を残します。対象は `agency.llm_call_failed`、`toolchain.query_embedding_failed`／`toolchain.vectors_refresh_failed`、`memory.turn_vectors_refresh_failed` です。失敗そのものの記録（エラー、終了行の理由）は間引きません。
 
 ブラウザの通信・再生の詳細は Console の Verbose（`console.debug`）で確認します。再生報告の送信失敗は警告です。機器側の問題は実機器受入で確認します。
 

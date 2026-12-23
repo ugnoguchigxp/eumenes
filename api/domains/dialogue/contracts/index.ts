@@ -83,6 +83,11 @@ export const publicSubmitSchema = submitFields
 	.refine(hasInput, "input_required")
 	.refine(pinnedOnScreen, "toolchain_requires_artifact");
 export type PublicSubmit = z.infer<typeof publicSubmitSchema>;
+/** No attachment IDs exist before upload. This hint grants no rights on the submitted run. */
+export const attachmentPreflightSchema = publicSubmitSchema.safeExtend({
+	imagesOnly: z.literal(true).optional(),
+});
+export type AttachmentPreflight = z.infer<typeof attachmentPreflightSchema>;
 /** The latest utterance's corrected text, answered again (the prompt edit design, section 4.1). */
 export const resubmitSchema = z
 	.object({

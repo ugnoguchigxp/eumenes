@@ -682,26 +682,3 @@ test("sections keeps whole sections within 4096 characters and marks how many we
 	// Other strings keep their 256-character limit.
 	expect(c.reason).toBeUndefined();
 });
-
-test("MCP diagnostics keep numeric counts and local tool kinds but no remote names or payloads", () => {
-	const output = capture();
-	const log = getLogger("kakudo");
-	log.info("kakudo.ready", { count: 16, enabledCount: 12 });
-	log.warn("kakudo.optional_tool_mismatch", { kind: "fixture_tool" });
-	log.warn("kakudo.connection_failed", {
-		toolCount: 8,
-		duplicateTools: "PRIVATE",
-		missingTools: "PRIVATE",
-	} as LogFields);
-	log.warn("kakudo.connection_failed", {
-		toolCount: "PRIVATE",
-		enabledCount: -1,
-	} as unknown as LogFields);
-	const entries = output.entries();
-	expect(entries[0]).toMatchObject({ count: 16, enabledCount: 12 });
-	expect(entries[1].kind).toBe("fixture_tool");
-	expect(entries[2].toolCount).toBe(8);
-	expect(entries[3].toolCount).toBeUndefined();
-	expect(entries[3].enabledCount).toBeUndefined();
-	expect(output.lines.join("")).not.toContain("PRIVATE");
-});

@@ -13,6 +13,7 @@
 		"./parts/compile-ahead": "./src/parts/compile-ahead.ts",
 		"./parts/making": "./src/parts/making.ts",
 		"./parts/pixels": "./src/parts/pixels.ts",
+		"./parts/post": "./src/parts/post.ts",
 		"./parts/vision/boards": "./src/parts/vision/boards.ts",
 		"./parts/vision/kinds": "./src/parts/vision/kinds.ts",
 		"./parts/vision/patterns": "./src/parts/vision/patterns.ts",

@@ -1,3 +1,5 @@
+import { markGlsl } from "../marks";
+
 /** What is of iron, brass and arched stone. Needs `streetLight` and `stonework`. */
 export const works = /* glsl */ `
 /** A cast railing 'high' metres high: bars, and scrolls between them. How much of it is here. */
@@ -229,24 +231,15 @@ vec3 tubeAt(vec3 at, float wide, float s, vec3 brass, vec3 light, vec3 face, vec
 	vec3 col = mix(metal, within, 1.0 - smoothstep(-px, px, pane));
 	return col + vec3(1.0, 0.66, 0.32) * body * 0.22 * uLamps;
 }
-/** Marks nobody can read, in a row on a board: wedges that hang from a line, stand on it or cross it, and drops between them. How much of them is here. */
+${markGlsl}
+/** Marks nobody can read, in a row on a board. How much of them is here. */
 float marksAt(vec2 m, vec2 size, float seed) {
-	const float cell = 0.17;
-	float id = floor(m.x / cell);
-	if (m.x < 0.4 || m.x > size.x - 0.4) return 0.0;
-	float pick = hash(vec3(id, seed, 2.0));
-	vec2 q = vec2(mod(m.x, cell) - cell * 0.5, m.y - size.y * 0.5);
+	const float cell = 0.34;
+	float id = floor((m.x - 0.4) / cell);
+	if (id < 0.0 || (id + 1.0) * cell > size.x - 0.8) return 0.0;
 	// (Now and then a gap, as between words.)
-	if (pick < 0.16) return 0.0;
-	float d;
-	if (pick < 0.32) d = (abs(q.x) + abs(q.y) * 0.8 - 0.035) * 0.8;
-	else {
-		float up = pick < 0.55 ? 1.0 : pick < 0.78 ? -1.0 : 0.0;
-		float along = up == 0.0 ? abs(q.y) : q.y * up;
-		float far = up == 0.0 ? 0.13 : 0.15;
-		// Wide at its end, thin at the line.
-		d = max(abs(q.x) - 0.008 - 0.03 * smoothstep(0.02, far, along), max(along - far, up == 0.0 ? -1.0 : -along));
-	}
-	return 1.0 - smoothstep(0.0, px, d);
+	if (hash(vec3(id, seed, 2.0)) < 0.16) return 0.0;
+	vec2 at = vec2(m.x - 0.4 - id * cell, m.y - size.y * 0.5 + cell * 0.5) / cell;
+	return markAt(at, hash(vec3(id, seed, 3.0)), px / cell);
 }
 `;

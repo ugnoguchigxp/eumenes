@@ -81,6 +81,7 @@ async function ribbonFixture(reduced = false) {
 		resize: vi.fn(),
 		light: new Float32Array(4),
 		lost: false,
+		vision: vi.fn(),
 		render: vi.fn(() => false),
 		dispose: vi.fn(),
 	};
@@ -968,9 +969,11 @@ test("the flight's options choose its time and country, and the saved choice rea
 	expect(screen.queryByRole("radiogroup", { name: "季節" })).toBeNull();
 	fireEvent.click(screen.getByRole("radio", { name: "夜" }));
 	fireEvent.click(screen.getByRole("radio", { name: "氷河" }));
+	fireEvent.click(screen.getByRole("radio", { name: "火山地帯" }));
 	expect(onFlight.mock.calls).toEqual([
 		[{ time: "night" }],
 		[{ land: "glacier" }],
+		[{ land: "volcano" }],
 	]);
 	fireEvent.click(screen.getByRole("button", { name: "自動に戻す" }));
 	expect(onFlightReset).toHaveBeenCalledTimes(1);

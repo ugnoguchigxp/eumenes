@@ -187,3 +187,32 @@ DROP TABLE IF EXISTS router_traces;
 `,
 	},
 ];
+
+/**
+ * The Kakudo domain (test plans from a diff, effort and load estimates over its MCP server) was removed on
+ * 2026-12-23. The deployed migration is kept byte-for-byte; its table keeps the plans made until then.
+ */
+export const retiredKakudoMigrations: readonly Migration[] = [
+	{
+		id: "kakudo/0001-test-plans",
+		after: ["queue/0001-init"],
+		sql: `
+CREATE TABLE kakudo_test_plans (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL,
+	request TEXT NOT NULL,
+	revision INTEGER NOT NULL DEFAULT 0,
+	state TEXT NOT NULL,
+	deadline INTEGER NOT NULL,
+	arguments_json TEXT NOT NULL,
+	job_id TEXT,
+	result_json TEXT,
+	adopted_json TEXT,
+	detail_id TEXT NOT NULL,
+	args_id TEXT NOT NULL
+);
+CREATE INDEX kakudo_test_plans_active ON kakudo_test_plans(state)
+	WHERE state IN ('waiting_user', 'queued', 'waiting_child', 'publishing');
+`,
+	},
+];

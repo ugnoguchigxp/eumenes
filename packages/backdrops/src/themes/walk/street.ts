@@ -168,6 +168,13 @@ export function createTownStreet<D extends string>(
 		}
 		left -= length;
 	};
+	/** `by` radians to either side, but never too far from where it set out. */
+	const turned = (heading: number, by: () => number) => {
+		const turn = (random() < 0.5 ? -1 : 1) * by();
+		if (heading + turn > TURNED) return -Math.abs(turn);
+		if (heading + turn < -TURNED) return Math.abs(turn);
+		return turn;
+	};
 	/** Another straight length and the bend after it. */
 	const grow = () => {
 		if (left < 0) {
@@ -181,6 +188,15 @@ export function createTownStreet<D extends string>(
 		const section = plan.sections[district];
 		const p = last();
 		const single = plan.single?.(district, random);
+		if (single?.bent) {
+			const { over, by } = single.bent;
+			const before = Math.round((single.long - over) / 2);
+			lay(before, 0, 0);
+			lay(over, turned(p.heading, () => by) / over, 0);
+			lay(single.long - over - before, 0, 0);
+			left = -1;
+			return;
+		}
 		if (single) {
 			lay(single.long, 0, 0, single.rise);
 			// (It is the whole of its district.)
@@ -192,9 +208,7 @@ export function createTownStreet<D extends string>(
 		if (p.y < -5) climb = 1;
 		const grade = climb * plan.steep(district, random);
 		lay(Math.round(plan.straight(district, random)), 0, grade);
-		let turn = (random() < 0.5 ? -1 : 1) * (0.35 + random() * 0.75);
-		if (p.heading + turn > TURNED) turn = -Math.abs(turn);
-		if (p.heading + turn < -TURNED) turn = Math.abs(turn);
+		const turn = turned(p.heading, () => 0.35 + random() * 0.75);
 		// Turning towards water or road, the houses over there must not come across the way.
 		const radius = liesOpen(section, open, turn > 0 ? 1 : -1)
 			? section.far + 22

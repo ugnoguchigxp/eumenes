@@ -74,7 +74,7 @@ const settings: Settings = {
 		walkSeason: "auto",
 		walkWeather: "fine",
 		walkPace: "walk",
-		walkLand: "auto",
+		walkLand: "nature",
 		flightTime: "auto",
 		flightLand: "auto",
 		aiLabTime: "auto",

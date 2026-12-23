@@ -68,8 +68,6 @@ uniform mat3 uInto;
 /** How slight a step in depth makes an outline: this times as slight as in a landscape. */
 uniform float uKeen;
 const float KILO = 1000.0;
-/** Nothing at all is there: for a picture that is laid over another. */
-bool bare = false;
 ivec2 blockAt(vec2 uv) {
 	return clamp(ivec2(floor(uv / uBlock)), ivec2(0), textureSize(uGathered, 0) - 1);
 }
@@ -690,7 +688,10 @@ vec3 vision(vec2 uv) {
 	} else if (between) {
 		cube = shownBy(texelFetch(uCubes, id, 0));
 		vec4 own = texelFetch(uGathered, id, 0);
-		if (own.a == 0.0) return skyAt(ray, uv);
+		if (own.a == 0.0) {
+			bare = true;
+			return skyAt(ray, uv);
+		}
 		if (cube.y == 0u) return own.rgb * 0.93;
 		vec3 a = abs(texelFetch(uPlanes, id, 0).xyz);
 		side = a.y >= max(a.x, a.z) ? vec3(0.0, -sign(ray.y), 0.0) : a.x > a.z ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);

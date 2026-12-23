@@ -11,15 +11,8 @@ import type { Surface } from "../src/parts/trees/mesh";
 import { barks, close, drawnAt } from "../src/parts/trees/nearness";
 import { foliageAt } from "../src/parts/trees/seasons";
 import { Kind, modelOf, species } from "../src/parts/trees/species";
-import {
-	ATLAS_COLS,
-	ATLAS_H,
-	ATLAS_ROWS,
-	ATLAS_W,
-	buildAlphaMipmaps,
-	SIDE,
-	sprigOn,
-} from "../src/parts/trees/sprays";
+import { buildAlphaMipmaps } from "../src/parts/trees/mipmaps";
+import { SIDE, sprigOn } from "../src/parts/trees/sprays";
 import { type FormName, sprigForm } from "../src/parts/trees/sprig-forms";
 import { needlesOf } from "../src/parts/trees/sprigs";
 import { growTree } from "../src/parts/trees/orders";
@@ -145,9 +138,9 @@ test("conifers (cedar, hinoki, larch) grow secondary branches (order >= 2)", () 
 	}
 });
 
-test("buildAlphaMipmaps preserves per-tile alpha coverage across levels 1..4 (Castaño 2010)", () => {
-	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
-	// Populate tile (0,0) with a cluster of soft-edged elliptical leaves (~35% coverage).
+test("buildAlphaMipmaps preserves a tile's alpha coverage across levels 1..4 (Castaño 2010)", () => {
+	const level0 = new Uint8Array(SIDE * SIDE * 4);
+	// Populate it with a cluster of soft-edged elliptical leaves (~35% coverage).
 	let seed = 1337;
 	const rnd = () => {
 		seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -178,7 +171,7 @@ test("buildAlphaMipmaps preserves per-tile alpha coverage across levels 1..4 (Ca
 				}
 			}
 			const alpha = Math.round(a * 255);
-			const o = (y * ATLAS_W + x) * 4;
+			const o = (y * SIDE + x) * 4;
 			level0[o] = 180;
 			level0[o + 1] = 128;
 			level0[o + 2] = 0;
@@ -187,10 +180,10 @@ test("buildAlphaMipmaps preserves per-tile alpha coverage across levels 1..4 (Ca
 		}
 	}
 	const baseCov = baseHit / (SIDE * SIDE);
-	const mips = buildAlphaMipmaps(level0);
-	expect(mips.length).toBe(12);
-	expect(mips[0]!.width).toBe(ATLAS_COLS * SIDE);
-	expect(mips[0]!.height).toBe(ATLAS_ROWS * SIDE);
+	const mips = buildAlphaMipmaps(level0, SIDE);
+	expect(mips.map(({ width }) => width)).toEqual([
+		256, 128, 64, 32, 16, 8, 4, 2, 1,
+	]);
 	for (let l = 1; l <= 4; l++) {
 		const m = mips[l]!;
 		const tileS = SIDE >> l;
@@ -489,15 +482,12 @@ test("each flower, leaf and tuft is in every form of a sprig, about as large, fo
 });
 
 test("a tile given a far look has it from the third level on, and its own before", () => {
-	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
+	const level0 = new Uint8Array(SIDE * SIDE * 4);
 	for (let y = 0; y < SIDE; y++)
 		for (let x = 0; x < SIDE; x++)
 			if (x % 16 < 8 && y % 16 < 8)
-				level0.set([200, 128, 0, 255], (y * ATLAS_W + x) * 4);
-	const mips = buildAlphaMipmaps(
-		level0,
-		new Map([[0, { cover: 0.6, light: 0.5 }]]),
-	);
+				level0.set([200, 128, 0, 255], (y * SIDE + x) * 4);
+	const mips = buildAlphaMipmaps(level0, SIDE, { cover: 0.6, light: 0.5 });
 	const cover = (level: number) => {
 		const { data, width } = mips[level]!;
 		const side = SIDE >> level;

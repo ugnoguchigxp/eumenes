@@ -1,4 +1,5 @@
-import { MASSIF, cellHash } from "./erosion";
+import { MASSIF } from "./erosion";
+import { cellHash } from "./roughness";
 import type { MountainKind } from "./kinds";
 
 /**

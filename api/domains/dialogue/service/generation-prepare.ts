@@ -1,3 +1,4 @@
+import { workHistoryOf } from "./visible-history";
 import { offerContext } from "./conversation-offers";
 import type { InputOrigin } from "../../../infrastructure/model-input";
 import { answerMessages, answerSessionContext } from "./answer-input";
@@ -277,7 +278,7 @@ function answerStateLines(
 }
 
 /** The host records needed by the conversation tools and argument extraction. */
-function routedInputInTransaction(
+export function routedInputInTransaction(
 	deps: DialogueDeps,
 	tx: Database,
 	input: {
@@ -296,7 +297,6 @@ function routedInputInTransaction(
 	},
 ): RoutedInput {
 	const { lastAgent } = input;
-	const recent = input.prefix.recent.slice(-8);
 	const lastMessage = lastAgent?.messageId
 		? deps.conversation.messageInTransaction(tx, lastAgent.messageId)?.message
 		: null;
@@ -305,9 +305,6 @@ function routedInputInTransaction(
 		lastRun?.answerMessageId === lastMessage?.id
 			? lastRun?.artifactOpenRevisionId
 			: undefined;
-	const closed = recent.findLastIndex(
-		(entry) => entry.collapsedMessageIds !== undefined,
-	);
 	const askStep = lastAgent?.toolCalls?.find((call) => call.name === ASK_STEP);
 	let asked: RoutedInput["asked"] = null;
 	if (askStep && input.nowMs - Date.parse(lastAgent!.at) <= ASKED_MS) {
@@ -336,15 +333,7 @@ function routedInputInTransaction(
 			? lineText(lastAgent.text).slice(0, PREVIOUS_REPLY_CHARS)
 			: null,
 		...(deps.agency?.assignWorkInTransaction
-			? {
-					// A folded row retains source IDs for forgetting, never for reloading a move.
-					workHistory: recent.flatMap((entry, index) =>
-						!entry.collapsedMessageIds && entry.messageId && entry.text.trim()
-							? [{ id: entry.messageId, beforeClose: index < closed }]
-							: [],
-					),
-					closedScreenTitle: recent[closed]?.screenScope?.title,
-				}
+			? workHistoryOf(input.prefix.recent)
 			: {}),
 		asked,
 		resources: input.state.resources,
@@ -638,6 +627,7 @@ export function createPrepare(
 			input: {
 				runId: run.id,
 				inputMessageId: run.inputMessageId,
+				intakeRequestId: deps.openingIntents?.get(run.id)?.requestId,
 				lastSeq: events.latestSeqInTransaction(tx, conversationId),
 				jobId: claim.jobId,
 				revision: current.revision,

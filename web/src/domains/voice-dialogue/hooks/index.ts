@@ -48,12 +48,14 @@ function deriveVoiceStatus(
 	capturing: boolean,
 	recognizing: boolean,
 	currentInput: VoiceTurn | undefined,
-	turn: VoiceTurn | undefined,
+	sending: boolean,
 ) {
 	if (active && capturing) return "capturing" as const;
 	if (recognizing) return "recognizing" as const;
+	if (currentInput?.runId) return "sent" as const;
+	if (sending || currentInput?.status === "responding")
+		return "sending" as const;
 	if (currentInput?.status === "input_ready") return "ready" as const;
-	if (turn?.runId || turn?.status === "responding") return "sent" as const;
 	return "idle" as const;
 }
 
@@ -217,6 +219,7 @@ export function useVoiceDialogue(
 	);
 	const [inputVersion, setInputVersion] = useState(0);
 	const [recognitionId, setRecognitionId] = useState<string | null>(null);
+	const [sendingId, setSendingId] = useState<string | null>(null);
 	const [preview, setPreview] = useState<VoiceTurn>();
 	const [turnId, setTurnId] = useState<string | null>(null);
 	const [issue, setError] = useState<VoiceIssue | null>(null);
@@ -280,6 +283,10 @@ export function useVoiceDialogue(
 			setError,
 			screen,
 			draft,
+			(id, pending) =>
+				setSendingId((previous) =>
+					pending ? id : previous === id ? null : previous,
+				),
 		);
 	});
 	const value = turn.data;
@@ -458,6 +465,7 @@ export function useVoiceDialogue(
 		setActive(false);
 		setRecognitionId(null);
 		inputSession.reset();
+		setSendingId(null);
 		clearTimeout(inputDeadline.current);
 		void candidate.current?.stream?.discard();
 		candidate.current = null;
@@ -553,7 +561,7 @@ export function useVoiceDialogue(
 		inputSession.isCapturing(),
 		recognizing,
 		currentInput,
-		turn.data,
+		!!recognitionId && sendingId === recognitionId,
 	);
 	return useMemo(
 		() => ({

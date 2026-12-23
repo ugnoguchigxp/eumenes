@@ -6,10 +6,12 @@ import {
 	NoColorSpace,
 	RGBAFormat,
 	UnsignedByteType,
+	Vector2,
+	type WebGLRenderer,
 } from "three";
 import { cross, type V } from "../vector";
 import {
-	buildAlphaMipmaps as buildMips,
+	buildAlphaMipmaps,
 	dilateTile,
 	type FarTile,
 	type MipLevel,
@@ -235,52 +237,35 @@ function readTile(
 	dilateTile(out, SIDE, SIDE);
 }
 
-export const buildAlphaMipmaps = (
-	level0: Uint8Array<ArrayBuffer>,
-	far?: ReadonlyMap<number, FarTile>,
-) => buildMips(level0, SIDE, ATLAS_COLS, ATLAS_ROWS, far);
-
 export type SprayKind = {
 	picture: SprayPicture;
 	room: Room;
 	variants: number;
 };
 
-export function paintSprays(kinds: readonly SprayKind[]): MipLevel[] {
+/** The picture on tile `tile`, coarser and coarser. */
+export function paintSpray(
+	tile: number,
+	{ picture, room }: Pick<SprayKind, "picture" | "room">,
+): MipLevel[] {
 	const context = () =>
 		new OffscreenCanvas(SIDE, SIDE).getContext("2d", {
 			willReadFrequently: true,
 		})!;
 	const shade = context();
 	const mask = context();
-	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
-	const tileBuf = new Uint8Array(SIDE * SIDE * 4);
-	const far = new Map<number, FarTile>();
-	let tileIndex = 0;
-	for (const { picture, room, variants } of kinds) {
-		for (let v = 0; v < variants && tileIndex < ATLAS_TILES; v++, tileIndex++) {
-			const sprig = sprigOn(tileIndex, picture, room);
-			paintSprig(picture, sprig, room, shade, mask);
-			far.set(tileIndex, picture.far);
-			readTile(shade, mask, tileBuf);
-			const tx = tileIndex % ATLAS_COLS;
-			const ty = Math.floor(tileIndex / ATLAS_COLS);
-			for (let y = 0; y < SIDE; y++) {
-				const srcOff = y * SIDE * 4;
-				const dstOff = ((ty * SIDE + y) * ATLAS_W + tx * SIDE) * 4;
-				level0.set(tileBuf.subarray(srcOff, srcOff + SIDE * 4), dstOff);
-			}
-		}
-	}
-	return buildAlphaMipmaps(level0, far);
+	paintSprig(picture, sprigOn(tile, picture, room), room, shade, mask);
+	const level0 = new Uint8Array(SIDE * SIDE * 4);
+	readTile(shade, mask, level0);
+	return buildAlphaMipmaps(level0, SIDE, picture.far);
 }
 
-export function sprayTexture(mipmaps: MipLevel[]): DataTexture {
-	const level0 = mipmaps[0]!;
+/** The one texture that all the tiles are in: each is put there once it is painted. */
+export function createSprayAtlas(renderer: WebGLRenderer) {
 	const texture = new DataTexture(
-		level0.data,
-		level0.width,
-		level0.height,
+		null,
+		ATLAS_W,
+		ATLAS_H,
 		RGBAFormat,
 		UnsignedByteType,
 	);
@@ -289,8 +274,31 @@ export function sprayTexture(mipmaps: MipLevel[]): DataTexture {
 	texture.minFilter = LinearMipmapLinearFilter;
 	texture.magFilter = LinearFilter;
 	texture.generateMipmaps = false;
-	texture.mipmaps = mipmaps as unknown as DataTexture["mipmaps"];
 	texture.anisotropy = 4;
+	// Only room is made for them: a level for each size of a tile.
+	texture.mipmaps = Array.from({ length: Math.log2(SIDE) + 1 }, (_, level) => ({
+		data: null,
+		width: ATLAS_W >> level,
+		height: ATLAS_H >> level,
+	})) as unknown as DataTexture["mipmaps"];
+	texture.source.dataReady = false;
 	texture.needsUpdate = true;
-	return texture;
+	return {
+		texture,
+		put(tile: number, levels: readonly MipLevel[]) {
+			const [column, row] = [tile % ATLAS_COLS, Math.floor(tile / ATLAS_COLS)];
+			levels.forEach(({ data, width, height }, level) => {
+				const part = new DataTexture(data, width, height);
+				renderer.copyTextureToTexture(
+					part,
+					texture,
+					null,
+					new Vector2(column * width, row * height),
+					0,
+					level,
+				);
+			});
+		},
+		dispose: () => texture.dispose(),
+	};
 }

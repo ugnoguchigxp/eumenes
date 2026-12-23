@@ -311,6 +311,7 @@ async function agentRequest(
 			? {
 					codexDialogue: {
 						stage: role.codexStage,
+						intakeRequestId: role.codexIntakeRequestId,
 						frame: role.codexFrame,
 						conversationId: role.agentSession?.conversationId,
 					},

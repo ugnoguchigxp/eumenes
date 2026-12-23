@@ -13,10 +13,12 @@ import { readSse } from "../../client/sse";
 import { devAddresses } from "../../scripts/dev";
 import {
 	createWebApply,
+	DEV_API_LISTENING,
 	serveWebApply,
 	type PreparedWebBuild,
 } from "../../scripts/dev-web-apply";
 import { waitFor } from "../infrastructure/wait-for";
+import { waitForShared } from "../infrastructure/wait-for-shared";
 
 const root = resolve(import.meta.dir, "../..");
 const devDirectory = () => realpathSync(mkdtempSync("/tmp/eumenes-dev-"));
@@ -154,6 +156,7 @@ test.each(["127.0.0.1", "localhost"])(
 				signal: AbortSignal.timeout(1000),
 			});
 			expect(foreignResponse.status).toBe(403);
+			expect(dev.output()).toContain('"phase":"load_modules"');
 			expect(dev.output()).not.toContain("ECONNREFUSED");
 			dev.signal("SIGINT");
 			await dev.exited;
@@ -354,6 +357,77 @@ function apiStartPids(output: string) {
 		.filter((line) => line.includes('"event":"server.starting"'))
 		.map((line) => (JSON.parse(line) as { pid: number }).pid);
 }
+
+test("managed Web builds during API startup and starts serving only after the launcher signal", async () => {
+	const dir = devDirectory();
+	const webPort = await port();
+	const base = `http://127.0.0.1:${webPort}`;
+	const screen = prepareApplyWeb(dir, base);
+	let apiRequests = 0;
+	const api = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch() {
+			apiRequests++;
+			return Response.json({ phase: "starting" });
+		},
+	});
+	const webApply = createWebApply();
+	const web = Bun.spawn(
+		[
+			process.execPath,
+			"--no-env-file",
+			"scripts/web-server.ts",
+			"--port",
+			String(webPort),
+			"--entry",
+			screen.page,
+		],
+		{
+			cwd: root,
+			env: {
+				PATH: process.env.PATH,
+				EUMENES_API_TOKEN: "fixture-api-token-long-enough",
+				EUMENES_ORIGIN: base,
+				EUMENES_PROXY_URL: api.url.origin,
+				EUMENES_WEB_CACHE_DIR: join(dir, "screen"),
+				EUMENES_WEB_WAIT_FOR_API: "1",
+			},
+			stdout: "pipe",
+			stderr: "inherit",
+			serialization: "json",
+			ipc: webApply.receive,
+		},
+	);
+	let output = "";
+	const drain = (async () => {
+		for await (const chunk of web.stdout)
+			output += Buffer.from(chunk).toString();
+	})();
+	try {
+		await waitFor(() => output.includes("AOT build finished"), {
+			timeout: 10_000,
+		});
+		expect((await get(base))?.status).toBe(503);
+		expect((await get(`${base}/api/status`))?.status).toBe(503);
+		expect(apiRequests).toBe(0);
+		web.send(DEV_API_LISTENING);
+		const startup = await waitForShared(
+			webApply.startup,
+			AbortSignal.timeout(2_000),
+		);
+		expect(startup.ready).toBe(true);
+		expect(await screen.shown()).toContain("before-apply");
+		expect(await (await get(`${base}/api/status`))?.json()).toEqual({
+			phase: "starting",
+		});
+		expect(apiRequests).toBe(1);
+	} finally {
+		web.kill("SIGTERM");
+		await Promise.all([web.exited, drain, api.stop(true)]);
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 15_000);
 
 test("a failed initial Web build leaves apply available, and a prebuilt page reports ready", async () => {
 	const apiPort = await port(),

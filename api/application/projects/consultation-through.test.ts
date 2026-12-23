@@ -394,9 +394,22 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 	}
 });
 
-test("an ASR commit shows its input during thinking and streams the latest answer while a Project turn is still running", async () => {
+test("an ASR commit shows its input during thinking and streams the latest answer while a Project turn is still running", () =>
+	exerciseVoiceIntake(false));
+test("voice intake uses the shared decision while a different project is still responding", () =>
+	exerciseVoiceIntake(true));
+async function exerciseVoiceIntake(combined: boolean) {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-ordinary-voice-"));
-	const f = await fixture(dir);
+	let intakes = 0;
+	const f = await fixture(
+		dir,
+		combined
+			? {
+					conversationEntry: true,
+					openingIntent: (...args) => dialogue.openingIntent(...args),
+				}
+			: {},
+	);
 	const projectReply = Promise.withResolvers<void>();
 	const linking = Promise.withResolvers<void>();
 	const allowLink = Promise.withResolvers<void>();
@@ -418,8 +431,11 @@ test("an ASR commit shows its input during thinking and streams the latest answe
 		larmFactory: () => ({
 			status: () => ({ state: "ready", capabilities: ["asr", "llm", "tts"] }),
 			connect: async () => {},
-			answer: async () => {
-				throw Error("expected_streaming_answer");
+			answer: async (messages) => {
+				if (!combined) throw Error("expected_streaming_answer");
+				expect(JSON.parse(messages.at(-1)!.content).user).toBe(input);
+				intakes++;
+				return JSON.stringify({ choice: "reply" });
 			},
 			async answerStream(messages, _signal, onDelta) {
 				expect(
@@ -446,7 +462,7 @@ test("an ASR commit shows its input during thinking and streams the latest answe
 		}),
 	});
 	const queue = createQueue(f.store, { pollMs: 5 });
-	const dialogue = createDialogueService({
+	const dialogue: DialogueService = createDialogueService({
 		store: f.store,
 		conversation: f.conversation,
 		conversationAgent: testConversationAgent,
@@ -550,7 +566,9 @@ test("an ASR commit shows its input during thinking and streams the latest answe
 		expect(dialogue.answerText(runId)).toBeNull();
 		expect(voice.takeAudio(id, 0)).toEqual(wav);
 		expect(f.routeCalls()).toBe(1);
-		expect(f.host.intake(id)).toBeNull();
+		expect(intakes).toBe(combined ? 1 : 0);
+		if (combined) expect(f.host.intake(id)?.runId).toBe(runId);
+		else expect(f.host.intake(id)).toBeNull();
 		finish.resolve();
 		await waitFor(() => voice.get(id)?.status === "ready", { timeout: 2000 });
 		expect(voice.get(id)?.status).toBe("ready");
@@ -573,7 +591,7 @@ test("an ASR commit shows its input during thinking and streams the latest answe
 		await f.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
-});
+}
 
 test("the private reader can fetch an issued plan once, while a stop prevents writes and a lost premise rejects adoption", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-reader-"));
@@ -847,6 +865,102 @@ test("a fabricated instruction, or an earlier intake after withdrawal, grants no
 		expect(f.accepted).toHaveLength(0);
 		expect(f.plans).toHaveLength(0);
 	} finally {
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("ordinary requests reuse intake and bypass a project lookup still in progress", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "conversation-intake-"));
+	const hold = Promise.withResolvers<void>();
+	const projectId = crypto.randomUUID();
+	const ordinaryId = crypto.randomUUID();
+	const adopted: string[] = [];
+	const requested: string[] = [];
+	const f = await fixture(dir, {
+		conversationEntry: true,
+		async openingIntent(input, context) {
+			expect(Object.keys(context).sort()).toEqual([
+				"awaitingAnswer",
+				"ongoing",
+			]);
+			requested.push(input.requestId);
+			if (input.requestId === projectId) return { project: true };
+			return {
+				project: false,
+				adopt(_db, run) {
+					adopted.push(run.id);
+				},
+				discard: () => undefined,
+			};
+		},
+	});
+	try {
+		f.delayRoute(hold.promise);
+		f.answers.push(() => reply("対象を確認します。"));
+		const project = f.post("開発案件の相談", projectId, { screen: null });
+		await waitFor(() => f.routeCalls() === 1);
+		const ordinary = f.post("こんにちは", ordinaryId, { screen: null });
+		await waitFor(() => adopted.length === 1);
+		const run = await (await ordinary).json();
+		expect(run.id).toBe(adopted[0]);
+		expect(f.routeCalls()).toBe(1);
+		expect(f.conversation.get("main").messages.map((m) => m.text)).toEqual([
+			"こんにちは",
+		]);
+		hold.resolve();
+		const receipt = await project;
+		expect(receipt.status).toBe(202);
+		expect((await f.wait((await receipt.json()).id)).projectIntake).toBeTrue();
+		expect(requested).toEqual([projectId, ordinaryId]);
+		expect(f.conversation.get("main").messages).toHaveLength(1);
+	} finally {
+		hold.resolve();
+		await f.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test("cancelling before the voice run is bound aborts intake and cannot publish the input", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "voice-intake-"));
+	const started = Promise.withResolvers<void>();
+	const controller = new AbortController();
+	const f = await fixture(dir, {
+		conversationEntry: true,
+		async openingIntent(_input, _context, signal) {
+			started.resolve();
+			await new Promise<void>((resolve) =>
+				signal.addEventListener("abort", () => resolve(), { once: true }),
+			);
+			return {
+				project: false,
+				adopt() {
+					throw new Error("late_adoption");
+				},
+				discard: () => undefined,
+			};
+		},
+	});
+	try {
+		const id = crypto.randomUUID();
+		const receipt = f.host.submit(
+			{ text: "取り消す入力", requestId: id, conversationId: "main" },
+			f.service.submit,
+			{
+				utteranceId: id,
+				signal: controller.signal,
+				valid() {},
+				link() {},
+				acceptAnswer() {},
+			},
+		);
+		await started.promise;
+		controller.abort();
+		await expect(receipt).rejects.toThrow("project_intent_unavailable");
+		expect(f.conversation.get("main").messages).toHaveLength(0);
+		expect(f.routeCalls()).toBe(0);
+		expect(f.host.get(id)).toBeNull();
+	} finally {
+		controller.abort();
 		await f.close();
 		rmSync(dir, { recursive: true, force: true });
 	}

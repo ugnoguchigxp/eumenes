@@ -1,6 +1,7 @@
 import { blockPictures, cubesPicture, type Blocky } from "./blocks";
 import type { Vision } from "./kinds";
 import { fireColour, fireParts, fireShown } from "./fire";
+import { mangaPage, mangaSketch } from "./manga";
 import { visionPatterns } from "./patterns";
 
 /**
@@ -27,6 +28,8 @@ uniform float uMoment;
 uniform vec2 uPainted;
 /** How far off lines have faded to a third, in metres. */
 uniform float uWide;
+/** Nothing at all is there: dots and cubes say so, for a picture that is laid over another. */
+bool bare = false;
 
 float lightAt(vec2 uv) {
 	return dot(shownAt(uv), vec3(0.2126, 0.7152, 0.0722));
@@ -149,8 +152,16 @@ vec3 vision(vec2 uv) {
 }
 `;
 
+/** How far something burns of itself, 0 to 1: nothing does, unless the host says so with a macro of its own, as for lava. */
+const molten = /* glsl */ `
+#ifndef MOLTEN_AT
+#define MOLTEN_AT(uv) 0.0
+#endif
+`;
+
 const flame = /* glsl */ `
 ${seen}
+${molten}
 ${fireParts}
 ${fireColour}
 ${fireShown}
@@ -176,6 +187,8 @@ vec3 vision(vec2 uv) {
 			float crack = pow(1.0 - abs(vFbm(at * 3.0) * 2.0 - 1.0), 6.0);
 			body += vSoot(0.35 + 0.3 * light) * 0.25 * crack * smoothstep(0.08, 0.5, light);
 		}
+		float own = MOLTEN_AT(uv);
+		body += mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.42, 0.09), own) * own * 1.5;
 	}
 	// No light, no fire near by: most of a picture is done here.
 	if (light < 0.0004) return min(vExposed(body), 0.95);
@@ -191,18 +204,20 @@ vec3 vision(vec2 uv) {
 /** What burns, and one over its depth: the rims of things and here and there their faces, in patches that wander. */
 export const fuelPicture = /* glsl */ `
 ${seen}
+${molten}
 vec4 vision(vec2 uv) {
 	Seen s = seenAt(uv);
 	float size = exp2(floor(log2(max(s.far, 0.5)) + 0.5) - 1.0);
 	vec3 at = s.open ? s.reach / s.far * 6.0 : (s.reach + uLow + mod(uHigh, 8192.0)) / size;
 	float patch_ = smoothstep(0.32, 0.52, vFbm(at + vec3(0.0, uMoment * 0.05, uMoment * 0.11)));
-	if (patch_ == 0.0) return vec4(0.0, s.open ? 0.0 : nearAt(s.reach), 0.0, 1.0);
+	float own = MOLTEN_AT(uv);
+	if (patch_ == 0.0 && own == 0.0) return vec4(0.0, s.open ? 0.0 : nearAt(s.reach), 0.0, 1.0);
 	// It burns from spots, each with a tongue of its own.
 	float spot = smoothstep(0.35, 0.75, vNoise(at * 7.0 + vec3(0.0, 0.0, uMoment * 0.9)));
 	float fine = smoothstep(0.35, 0.7, vNoise(at * 19.0 - vec3(0.0, uMoment * 0.8, uMoment)));
 	float line = outlineAt(uv, s);
 	float face = s.open ? 0.0 : 0.5 * (1.0 - smoothstep(0.3, 0.7, abs(s.facing.y)));
-	float fuel = patch_ * max(line * (0.5 + 0.7 * spot), face * 1.5 * spot * fine);
+	float fuel = max(patch_ * max(line * (0.5 + 0.7 * spot), face * 1.5 * spot * fine), own * spot);
 	return vec4(fuel, s.open ? 0.0 : nearAt(s.reach), 0.0, 1.0);
 }
 `;
@@ -213,16 +228,20 @@ export const blockSteps: Record<Blocky, readonly string[]> = {
 	voxel: blockPictures.voxel.first.map((one) => seen + one),
 };
 
+/** What a manga page is drawn from: made first, and kept for the next frame. */
+export const sketchPicture = seen + mangaSketch;
+
 /** The whole shader that tells the cubes, once those are made; what keeps them is keepCubes (./blocks.ts). */
 export const cubesStep = seen + cubesPicture;
 
-/** The last picture of each vision; the fire, dots and cubes need others made first. */
+/** The last picture of each vision; all but the first two need others made first. */
 export const visionPictures: Record<Exclude<Vision, "none">, string> = {
 	wireframe,
 	code,
 	flame,
 	pixel: seen + blockPictures.pixel.shown,
 	voxel: seen + blockPictures.voxel.shown,
+	manga: seen + mangaPage,
 };
 
 /** How each is brought to the screen: what glows of it, and from how bright on. */
@@ -235,6 +254,7 @@ export const visionBloom: Record<
 	flame: { bloomStrength: 0.5, bloomThreshold: 0.45 },
 	pixel: { bloomStrength: 0, bloomThreshold: 1 },
 	voxel: { bloomStrength: 0, bloomThreshold: 1 },
+	manga: { bloomStrength: 0, bloomThreshold: 1 },
 };
 
 /** As vOnNet has it (./patterns). */

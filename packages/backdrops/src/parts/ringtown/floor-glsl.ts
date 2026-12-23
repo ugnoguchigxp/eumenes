@@ -1,6 +1,7 @@
 import { floorFragmentOf, floorVertex } from "../megacity/floor-glsl";
 import { netGlsl } from "./aqua-glsl";
-import { bentVertex, roomLit, swapped } from "./bend";
+import { swapped } from "../megacity/swapped";
+import { bentVertex, roomLit } from "./bend";
 import {
 	AREA,
 	SHAFT,

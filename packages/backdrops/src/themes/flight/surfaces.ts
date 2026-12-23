@@ -5,6 +5,7 @@ import { desertLandGlsl, landGlsl, seaStateGlsl, swellGlsl } from "./heights";
 import { iceSurfaceGlsl } from "./ice";
 import { isleGlsl } from "./isles";
 import { SHADE_SPAN } from "./oasis";
+import { volcanoSurface } from "./volcano";
 import { waterGlsl, waterKinds } from "../../parts/waters";
 
 /**
@@ -286,6 +287,7 @@ vec3 island(vec4 isle, float footprint, float sun) {
 const shade: Record<FlightCountry, () => string> = {
 	clouds: () => mountain("clouds"),
 	glacier: () => mountain("glacier"),
+	volcano: () => volcanoSurface(landGlsl("volcano")),
 	ocean: () => /* glsl */ `
 uniform float uTime;
 ${swellGlsl("swellAt", (l) => `shows(${l}, size)`)}

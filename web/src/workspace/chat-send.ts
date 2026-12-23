@@ -84,6 +84,7 @@ export function chatSend(
 					? async () => ({
 							text,
 							requestId: preflightId,
+							...(!fileSnapshot.length && { imagesOnly: true as const }),
 							viewing: await confirmedViewing(shown),
 							addressee: sentTo,
 						})

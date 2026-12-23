@@ -36,7 +36,6 @@
 | --- | --- |
 | [toolchain.md](toolchain.md) | 会話からのツールチェーン(capabilities・tool-runtime・agent-runtime・toolchain-history) |
 | [会話前の Ruri 意図判定の廃止記録](../spec/.archived/intent-gate-design-2026-10-29.md) | 2026-11-05に旧意図判定を撤去。後続の独立 Router は2026-11-21に撤去 |
-| [kakudo.md](kakudo.md) | 差分のテスト計画・開発工数・p95試算を会話から使う |
 | [toolchain-extension.md](toolchain-extension.md) | 追加の種類ごとの変更箇所・最小登録例・revision更新・登録漏れの確認手順 |
 | [toolchain-extension-verification.md](toolchain-extension-verification.md) | ツールチェーン追加の段階別検証・停止条件と2026年10月11日の基準記録 |
 | [web-research.md](web-research.md) | llm-fetch による Web 取得、保存と期限、検索地域 |
@@ -66,7 +65,7 @@
 | --- | --- |
 | [openui-artifact.md](openui-artifact.md) | OpenUI Artifact |
 | [images.md](images.md) | 画像生成・一覧・削除 |
-| [avatar.md](avatar.md) | 会話のアバター（3Dモデルと動き、表示調整、AIメイドさんの服装、「背景テーマ」メニューとその設定、人物と背景をまとめて描き替える「ビジョン」、背景色と画像、テーマ「光のリボン」「宇宙旅行」「車窓」「海中探索」「散歩」「飛行」、散歩でアバターと一緒に歩く） |
+| [avatar.md](avatar.md) | 会話のアバター（3Dモデルと動き、表示調整、AIメイドさんの服装、「背景テーマ」メニューとその設定、人物と背景をまとめて描き替える「ビジョン」、背景色と画像、テーマ「光のリボン」「宇宙旅行」「車窓」「海中探索」「散歩」「飛行」、散歩の地形「自然」「サイバーパンク」「スチームパンク」「宇宙ステーション」、散歩でアバターと一緒に歩く） |
 | [avatar-parts.md](avatar-parts.md) | 背景テーマを組み立てる部品（空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・石造りの古い町・回る輪の町・宇宙船・時刻と天候・雨と雪）。渡すものと返るもの、最短の例、見本の絵 |
 | [model3d.md](model3d.md) | インスタント3Dモデル（LARMの3D生成・保存済みモデルの検索・表示・変更・削除）。実LARMの受入は未実施 |
 | [browser.md](browser.md) | ブラウザ（Braveのタブへの接続・ページ操作・撮影。Playwright MCP Bridge、Braveのパス、接続の手順、確定操作とページ由来の値の承認、保護のため停止したタブ、プライバシー）。実機のBraveの受入は未実施 |

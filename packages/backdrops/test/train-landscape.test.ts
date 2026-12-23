@@ -228,10 +228,7 @@ test("water is the sea's or a river's, or both where one runs into the other", (
 test("ground tiles are made as the train comes and freed once passed", () => {
 	const scene = new Scene();
 	const route = createRoute(3);
-	const ground = createGround(scene, landOf(route), {}, {}, waterMaterials, {
-		count: 9,
-		heightOf: () => 10,
-	});
+	const ground = createGround(scene, landOf(route), {}, {}, waterMaterials, 9);
 	let most = 0;
 	for (let distance = 0; distance < 60000; distance += 150) {
 		ground.update(distance, 0.8, false);
@@ -336,7 +333,7 @@ test("a chosen landscape stays that kind along the whole line, and ground.restar
 		{},
 		{},
 		waterMaterials,
-		{ count: 9, heightOf: () => 10 },
+		9,
 	);
 	ground.update(0, 0.8, true);
 	expect(ground.tiles).toBeGreaterThan(0);

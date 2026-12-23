@@ -160,28 +160,20 @@ const paces: Record<string, ReactNode> = {
 	),
 };
 
-/** The country: chance (a die), the sea's waves, hills, trees, a plain to the horizon, peaks; then the towns: towers, a chimney and a cogwheel, a ring with its spokes. */
+/** Chance: a die. */
+const chance = (
+	<>
+		<rect x="5" y="5" width="14" height="14" rx="3" />
+		<circle cx="9.5" cy="9.5" r="0.9" />
+		<circle cx="14.5" cy="14.5" r="0.9" />
+		<circle cx="12" cy="12" r="0.9" />
+	</>
+);
+
+/** Where one walks: a footpath to the hills; then the towns: towers, a chimney and a cogwheel, a ring with its spokes. */
 const lands: Record<string, ReactNode> = {
-	auto: (
-		<>
-			<rect x="5" y="5" width="14" height="14" rx="3" />
-			<circle cx="9.5" cy="9.5" r="0.9" />
-			<circle cx="14.5" cy="14.5" r="0.9" />
-			<circle cx="12" cy="12" r="0.9" />
-		</>
-	),
-	coast: (
-		<path d="M3 10c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 15c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" />
-	),
-	hills: (
-		<path d="M2.5 18.5c2.5-5 6-6.5 9-3.5 2.5-4 6.5-4.5 10 3.5M2.5 18.5h19" />
-	),
-	forest: (
-		<path d="M7 20v-3M7 17l-3.5 0L7 6l3.5 11ZM16.5 20v-3M16.5 17H13l3.5-8 3.5 8Z" />
-	),
-	plain: <path d="M3 14.5h18M5 18.5h14M9 10.5h6" />,
-	mountain: (
-		<path d="M2.5 19.5 9 8l3.5 6 2.5-4 6.5 9.5ZM7.2 11.2 9 12.5l1.8-1.3" />
+	nature: (
+		<path d="M2.5 11.5 8 5l3.5 4L14 6.5l7.5 5M2.5 11.5h19M12.5 11.5c-3 1.5-1 3 .5 4s0 3-5 5.5M14 11.5c-1 1.5 1.5 2.5 2.5 4s0 3.5-2 5" />
 	),
 	cyberpunk: (
 		<>
@@ -209,7 +201,7 @@ const lands: Record<string, ReactNode> = {
 
 /** The train window's landscape: chance (a die), skyline, houses, peaks, fields, waves. */
 const landscapes: Record<string, ReactNode> = {
-	auto: lands.auto,
+	auto: chance,
 	city: (
 		<>
 			<path d="M4 20V8h5v12M9 20V4h6v16M15 20v-9h5v9M2 20h20" />
@@ -222,13 +214,17 @@ const landscapes: Record<string, ReactNode> = {
 			<path d="M7.5 16.5h2v3.5h-2z" />
 		</>
 	),
-	mountains: lands.mountain,
+	mountains: (
+		<path d="M2.5 19.5 9 8l3.5 6 2.5-4 6.5 9.5ZM7.2 11.2 9 12.5l1.8-1.3" />
+	),
 	fields: (
 		<>
 			<path d="M2.5 14h19M2.5 18h19M8 10h8M6 14l-2 6M12 14v6M18 14l2 6" />
 		</>
 	),
-	sea: lands.coast,
+	sea: (
+		<path d="M3 10c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 15c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" />
+	),
 };
 
 type Icon = {

@@ -1,5 +1,5 @@
 import { WATER, type Land } from "./land";
-import type { WaterPart } from "./water";
+import type { WaterPart } from "../../parts/waters/open";
 
 /**
  * The ground as height grids, in two rings: near (to 1.6 km, a tile every 600 m along the line)

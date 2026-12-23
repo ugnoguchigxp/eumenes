@@ -170,7 +170,13 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 			const [red, , blue] = await chest(picture);
 			expect(red! / blue!, id).toBeGreaterThan(1.4);
 
-			for (const vision of ["wireframe", "pixel", "voxel", "code"] as const)
+			for (const vision of [
+				"wireframe",
+				"pixel",
+				"voxel",
+				"manga",
+				"code",
+			] as const)
 				expect(
 					await difference(
 						picture,

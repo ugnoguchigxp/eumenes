@@ -179,10 +179,15 @@ export function createCityScene<D extends string>(
 			return ready;
 		},
 		/** Has the card make it, while the page goes on, for a picture in `light`. */
-		raise(done: () => void, failed: () => void, light: Atmosphere) {
+		raise(
+			done: () => void,
+			failed: () => void,
+			light: Atmosphere,
+			from: number,
+		) {
 			if (raising) return;
 			raising = true;
-			const pose = createWalker(cityWay(road)).pose(0, true);
+			const pose = createWalker(cityWay(road), from).pose(0, true);
 			const make = async () => {
 				if (!disposed)
 					await drawAhead(renderer, () => draw(pose, 0, light, true));
@@ -193,11 +198,16 @@ export function createCityScene<D extends string>(
 				if (!city.loaded) return;
 				await city.loaded;
 				await make();
-			})().then(() => {
-				if (disposed) return;
-				ready = true;
-				done();
-			}, failed);
+			})().then(
+				() => {
+					if (disposed) return;
+					ready = true;
+					done();
+				},
+				() => {
+					if (!disposed) failed();
+				},
+			);
 		},
 		/** One picture from `pose`, in `light`, at `clock` seconds; with `still` all of the city is made at once. */
 		draw,

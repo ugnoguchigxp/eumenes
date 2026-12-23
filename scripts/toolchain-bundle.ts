@@ -24,7 +24,6 @@ const BACKENDS = [
 	"task-execution",
 	"pursuit",
 	"web-note",
-	"kakudo",
 	"inspect-source",
 	"web",
 	"history",

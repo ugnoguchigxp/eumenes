@@ -8,6 +8,7 @@ import {
 } from "../src/themes/flight/environment";
 import { TILE, hash, noise } from "../src/parts/noise";
 import {
+	cratersNear,
 	footing,
 	heightAt,
 	needed,
@@ -19,7 +20,8 @@ import {
 } from "../src/themes/flight/ground";
 import { MASSIF, erode } from "../src/parts/mountains/erosion";
 import { HEIGHTS, mapsOf } from "../src/parts/mountains/maps";
-import { groundGlsl } from "../src/themes/flight/heights";
+import { groundGlsl, landGlsl } from "../src/themes/flight/heights";
+import { createRings } from "../src/themes/flight/rings";
 import { groundFragment, groundVertex } from "../src/themes/flight/shaders";
 import { isleStock } from "../src/themes/flight/isles";
 import { cloudLayers } from "../src/themes/flight/cloud-layers";
@@ -91,20 +93,29 @@ test("the ground runs on across a tile's edge without a step", () => {
 });
 
 test("no mountain reaches past the cells next to its own, so none is cut off where the look round ends", () => {
-	for (const plan of Object.values(plans)) {
-		let farthest = 0;
-		for (const height of massifHeights) {
-			const n = HEIGHTS;
-			for (let i = 0; i < n * n; i++)
-				if (height[i]! > 1)
-					farthest = Math.max(
-						farthest,
-						Math.hypot((i % n) - n / 2, ((i / n) | 0) - n / 2) * (MASSIF / n),
-					);
-		}
-		// The largest size, and the most a mountain stands off its cell's middle.
-		expect(farthest * 1.25 + 0.2 * plan.cell).toBeLessThan(1.5 * plan.cell);
-	}
+	const n = HEIGHTS;
+	const farthest = massifHeights.map((height) => {
+		let most = 0;
+		for (let i = 0; i < n * n; i++)
+			if (height[i]! > 1)
+				most = Math.max(
+					most,
+					Math.hypot((i % n) - n / 2, ((i / n) | 0) - n / 2) * (MASSIF / n),
+				);
+		return most;
+	});
+	for (const [land, plan] of Object.entries(plans))
+		for (let i = -30; i < 30; i++)
+			for (let j = -30; j < 30; j++) {
+				const site = plan.site(i, j);
+				if (!site) continue;
+				const reach = farthest[site.which]! / Math.hypot(site.c, site.s);
+				for (const off of [
+					site.x - (i + 0.5) * plan.cell,
+					site.z - (j + 0.5) * plan.cell,
+				])
+					expect(Math.abs(off) + reach, land).toBeLessThan(1.5 * plan.cell);
+			}
 });
 
 test("the glacier's valleys hold still water, never ground below it", () => {
@@ -244,6 +255,124 @@ test("through the fjords the flight stays low between the mountains, climbs to l
 	}
 }, 20_000);
 
+test("among the volcanoes a crater is hardly ever out of sight for a minute, and the next one is at another stage", () => {
+	for (const seed of [3, 8]) {
+		const course = createCourse("volcano", seed);
+		let without = 0;
+		let longest = 0;
+		const passed: string[] = [];
+		const near = new Set<string>();
+		for (let t = 0; t < 600; t++) {
+			for (let i = 0; i < 4; i++) course.step(0.25);
+			const pose = course.pose();
+			const x = pose.tile[0] * TILE + pose.x;
+			const z = pose.tile[1] * TILE + pose.z;
+			let seen = false;
+			for (const vent of cratersNear(x, z, 2)) {
+				if (vent.off < 1200 && !near.has(vent.key)) {
+					near.add(vent.key);
+					passed.push(vent.stage);
+				}
+				const [dx, dz] = [vent.x - x, vent.z - z];
+				const on = dx * Math.sin(pose.yaw) - dz * Math.cos(pose.yaw);
+				const side = dx * Math.cos(pose.yaw) + dz * Math.sin(pose.yaw);
+				if (on < 200 || vent.off > 5000 || Math.abs(side) > 0.86 * on) continue;
+				// Nothing stands before it, or before what rises from it.
+				seen ||= Array.from({ length: 39 }, (_, k) => (k + 1) / 40).every(
+					(s) =>
+						ground("volcano", x + dx * s, z + dz * s) <
+						pose.y + (vent.y + 120 - pose.y) * s,
+				);
+			}
+			without = seen ? 0 : without + 1;
+			longest = Math.max(longest, without);
+		}
+		expect(longest, `seed ${seed}`).toBeLessThanOrEqual(75);
+		expect(passed.length, `seed ${seed}`).toBeGreaterThanOrEqual(8);
+		const alike = passed.filter((stage, i) => stage === passed[i - 1]).length;
+		expect(alike / passed.length, `seed ${seed}`).toBeLessThanOrEqual(0.15);
+	}
+}, 30_000);
+
+test("among the volcanoes the flight leans over smoothly, only while it turns, and to one side of a crater", () => {
+	// (1259 once flew minutes on straight ahead, leaning over; 1185 once came right over a crater.)
+	for (const seed of [74, 5, 1259, 1185]) {
+		const course = createCourse("volcano", seed);
+		let [before, last] = [0, 0];
+		let most = 0;
+		let { yaw } = course.pose();
+		let straight = 0;
+		for (let i = 0; i < 24 * 360; i++) {
+			course.step(1 / 24);
+			const { roll, ...pose } = course.pose();
+			if (Math.abs(pose.yaw - yaw) * 24 < 0.002 && Math.abs(roll) > 0.06)
+				straight++;
+			yaw = pose.yaw;
+			if (seed === 1185 && i % 24 === 0) {
+				const at = [pose.x, pose.z].map((p, k) => pose.tile[k]! * TILE + p);
+				const [nearest] = cratersNear(at[0]!, at[1]!, 1);
+				if (nearest) expect(nearest.off, `at ${i / 24} s`).toBeGreaterThan(300);
+			}
+			if (i > 1) most = Math.max(most, Math.abs(roll - 2 * last + before));
+			before = last;
+			last = roll;
+		}
+		expect(straight / 24, `seed ${seed}`).toBeLessThan(2);
+		// (It once chose anew each picture between two as far off as each other, and shook by 0.01.)
+		expect(most, `seed ${seed}`).toBeLessThan(0.0012);
+	}
+}, 30_000);
+
+test("the ground's grid stays where it is in the world when the flight comes into the next tile", () => {
+	const centres: [number, number, number][] = [];
+	const gl = new Proxy({} as WebGL2RenderingContext, {
+		get: (_, name) =>
+			name === "uniform3f"
+				? (_at: unknown, ...ring: [number, number, number]) =>
+						centres.push(ring)
+				: name === String(name).toUpperCase()
+					? 1
+					: () => ({}),
+	});
+	const drawn = createRings(gl);
+	const pose = createCourse("ocean", 1).pose();
+	for (const land of flightCountries) {
+		const at = (tile: [number, number], x: number, z: number) => {
+			centres.length = 0;
+			drawn.draw({}, land, { ...pose, tile, x, z }, new Float32Array(16));
+			return centres.map(([cx, cz, by]) => [
+				tile[0] * TILE + cx,
+				tile[1] * TILE + cz,
+				by,
+			]);
+		};
+		// The same place, told from either side of the edge between two tiles.
+		expect(at([7, -3], TILE + 0.5, -0.5), land).toEqual(
+			at([8, -4], 0.5, TILE - 0.5),
+		);
+	}
+});
+
+test("the lava and the water in the volcanoes' craters are level, and as deep as a lake is", () => {
+	// (The surface takes one height for the whole of it, that at the crater's middle.)
+	expect(landGlsl("volcano")).toMatch(
+		/vec2 middle = p - hollow\.off;\s+float level = hollow\.level \+ [^;p]*\(middle, \d+\)[^;]*;/,
+	);
+	const kinds = new Set<string>();
+	for (const vent of cratersNear(0, 0, 3)) {
+		kinds.add(vent.stage);
+		const floor = ground("volcano", vent.x, vent.z);
+		// The bare floor, by its shape alone: what fills it stands above.
+		const filled = vent.y - floor;
+		if (vent.stage === "steaming") expect(Math.abs(filled)).toBeLessThan(12);
+		else {
+			expect(filled).toBeGreaterThan(12);
+			expect(filled).toBeLessThan(unseen.volcano);
+		}
+	}
+	expect(kinds.size).toBe(5);
+});
+
 test("the evening sun stands ahead of the heading the flight swings about", () => {
 	const evening = [0.35, 0.05, -0.94];
 	for (const centre of [0, 1.2, -2]) {
@@ -336,7 +465,7 @@ test("the layer goes over to the chosen country, and with `auto` moves on to ano
 }, 30_000);
 
 test("a country waits for the mountains that stand in it, and for no others", () => {
-	for (const land of ["clouds", "glacier"] as const) {
+	for (const land of ["clouds", "glacier", "volcano"] as const) {
 		const seen = new Set<number>();
 		for (let i = -40; i < 40; i++)
 			for (let j = -40; j < 40; j++) {
@@ -346,4 +475,5 @@ test("a country waits for the mountains that stand in it, and for no others", ()
 		expect([...seen].sort((a, b) => a - b)).toEqual([...needed[land]]);
 	}
 	expect(needed.clouds.length + needed.glacier.length).toBeLessThan(12);
+	expect(needed.volcano.length).toBeLessThanOrEqual(5);
 });

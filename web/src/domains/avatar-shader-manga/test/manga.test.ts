@@ -2,6 +2,7 @@ import {
 	Bone,
 	BoxGeometry,
 	Group,
+	LineSegments,
 	Mesh,
 	MeshBasicMaterial,
 	MeshPhysicalMaterial,
@@ -17,7 +18,7 @@ import {
 	createAvatarShading,
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
-import { mangaAvatarShader } from "../index";
+import { mangaAvatarShader, mangaVisionShader } from "../index";
 
 const restoreStandard: AvatarShaderPlugin = {
 	id: DEFAULT_AVATAR_SHADER_ID,
@@ -310,4 +311,134 @@ test("manga footShadow produces a crisp sumi-ink radial shadow", () => {
 	});
 	expect(shadow).toContain("#14151a");
 	expect(shadow).toContain("1.88%");
+});
+
+/** A figure of one skinned part, beside a console with an unlit screen and a glow. */
+function aboard() {
+	const skeleton = new Skeleton([new Bone()]);
+	const cloth = new MeshPhysicalMaterial({ name: "navy_Navy" });
+	const bodice = new SkinnedMesh(new BoxGeometry(), cloth);
+	bodice.name = "Bodice";
+	bodice.bind(skeleton);
+	const panel = new MeshPhysicalMaterial({ name: "console" });
+	const screen = new MeshBasicMaterial({ name: "screen" });
+	const glow = new MeshBasicMaterial({ name: "glow", transparent: true });
+	const props = [panel, screen, glow].map(
+		(material) => new Mesh(new BoxGeometry(), material),
+	);
+	const prop = new Group().add(...props);
+	return {
+		bodice,
+		console: props[0]!,
+		cloth,
+		panel,
+		screen,
+		glow,
+		model: new Group().add(bodice),
+		prop,
+	};
+}
+const layersOf = (mesh: Mesh) =>
+	mesh.children.filter(
+		(child): child is Mesh<BoxGeometry, ShaderMaterial> =>
+			child instanceof Mesh && child.material instanceof ShaderMaterial,
+	);
+
+test("as a vision, manga draws the ship as well, and gives all of it back to the next shading", () => {
+	const ship = aboard();
+	const { console: desk, cloth, panel, screen, glow, model, prop } = ship;
+	const all = [cloth, panel, screen, glow];
+	const before = all.map((m) => [m.defines, m.onBeforeCompile]);
+	const setShading = createAvatarShading(
+		model,
+		[restoreStandard, mangaAvatarShader, mangaVisionShader],
+		undefined,
+		[prop],
+	);
+	expect(setShading.resolve("vision-manga").whole).toBe(true);
+	expect(setShading.resolve("manga").whole).toBeUndefined();
+	const creases = () =>
+		desk.children.filter((child) => child instanceof LineSegments);
+
+	setShading("vision-manga");
+	for (const material of all)
+		expect(material.defines, material.name).toMatchObject({ AVATAR_MANGA: 1 });
+	expect(panel.defines).toHaveProperty("MANGA_PROP");
+	expect(cloth.defines).not.toHaveProperty("MANGA_PROP");
+	expect(creases().map(({ visible }) => visible)).toEqual([true]);
+
+	// The shading of that name leaves the ship to its own colours.
+	setShading("manga");
+	expect(cloth.defines).toMatchObject({ AVATAR_MANGA: 1 });
+	expect([panel, screen, glow].map((m) => m.onBeforeCompile)).toEqual(
+		before.slice(1).map(([, compile]) => compile as never),
+	);
+	expect(creases().map(({ visible }) => visible)).toEqual([false]);
+
+	setShading("standard");
+	expect(all.map((m) => [m.defines, m.onBeforeCompile])).toEqual(before);
+	setShading.dispose();
+	expect(creases()).toEqual([]);
+});
+
+test("as a vision, the figure has a white edge outside the pen's outline, and as a shading none", async () => {
+	const { bodice, model } = aboard();
+	const setShading = createAvatarShading(model, [
+		restoreStandard,
+		mangaAvatarShader,
+		mangaVisionShader,
+	]);
+	setShading("manga");
+	const [own, ...none] = layersOf(bodice);
+	expect(none).toEqual([]);
+	expect(own!.material.defines).not.toHaveProperty("MANGA_EDGE");
+
+	await setShading.prepare("vision-manga");
+	setShading("vision-manga");
+	const shown = layersOf(bodice).filter(({ visible }) => visible);
+	expect(own!.visible).toBe(false);
+	const [edge, pen] = shown.sort((a, b) => a.renderOrder - b.renderOrder);
+	expect(shown).toHaveLength(2);
+	expect(edge!.material.defines).toHaveProperty("MANGA_EDGE");
+	expect(edge!.material.uniforms.uOutlineWidth!.value).toBeGreaterThan(
+		pen!.material.uniforms.uOutlineWidth!.value,
+	);
+	expect(pen!.material.uniforms.uOutlineWidth!.value).toBe(
+		own!.material.uniforms.uOutlineWidth!.value,
+	);
+	setShading.dispose();
+});
+
+test("whichever of the two was first, the dots keep to the figure: both ways of drawing it go by the same place", () => {
+	const { cloth, model } = aboard();
+	const setShading = createAvatarShading(model, [
+		restoreStandard,
+		mangaAvatarShader,
+		mangaVisionShader,
+	]);
+	const placesIn = (id: string) => {
+		setShading(id);
+		const { uniforms } = compile(cloth) as {
+			uniforms: Record<string, unknown>;
+		};
+		return ["uMangaAnchor", "uMangaPixelsPerMm", "uMangaViewport"].map(
+			(name) => uniforms[name],
+		);
+	};
+	const first = placesIn("manga");
+	expect(first).not.toContain(undefined);
+	for (const [i, place] of placesIn("vision-manga").entries())
+		expect(place).toBe(first[i]);
+	setShading.dispose();
+	// Another figure has its own.
+	const other = aboard();
+	const another = createAvatarShading(other.model, [
+		restoreStandard,
+		mangaVisionShader,
+	]);
+	another("vision-manga");
+	expect(
+		(compile(other.cloth).uniforms as Record<string, unknown>).uMangaAnchor,
+	).not.toBe(first[0]);
+	another.dispose();
 });

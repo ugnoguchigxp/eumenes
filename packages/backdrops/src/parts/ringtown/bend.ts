@@ -4,17 +4,10 @@
  * side of a cylinder, whose lowest line runs right below the eye.
  */
 
+import { swapped } from "../megacity/swapped";
 import { netGlsl, tankGlsl } from "./aqua-glsl";
 import { SORT_STEP, TANK, dims, districts } from "./kinds";
 import { sunlightGlsl } from "./sunlight-glsl";
-
-/** `text` with the one `part` in it replaced; what the city's shaders say may change under us. */
-export function swapped(text: string, part: string, by: string) {
-	const at = text.indexOf(part);
-	if (at < 0 || text.indexOf(part, at + 1) >= 0)
-		throw new Error(`Not once in the shader: ${part}`);
-	return text.slice(0, at) + by + text.slice(at + part.length);
-}
 
 export const bendGlsl = /* glsl */ `
 /** The eye's x in the scene, the floor's height, the ring's radius. */

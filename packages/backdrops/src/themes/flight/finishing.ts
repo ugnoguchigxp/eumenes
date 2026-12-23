@@ -43,7 +43,12 @@ const leastCubes: Record<FlightCountry, number> = {
 	ocean: 3,
 	desert: 2,
 	glacier: 4,
+	volcano: 4,
 };
+
+/** Whether anything hangs in the country's air: clouds, or the craters' smoke, which is drawn as they are. */
+const clouded = (land: FlightCountry) =>
+	cloudLayers[land] !== undefined || land === "volcano";
 
 /** The last passes: the glow, then all of it put together and brought to the screen's range, or painted anew in a vision. */
 export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
@@ -96,12 +101,13 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 			{
 				scene,
 				clouds: clouds.texture,
-				clouded: layer !== undefined,
+				clouded: clouded(land),
 				deck: layer
 					? deckFrom(pose.y, above ? layer.top : layer.base, above, vision)
 					: 0,
 				sea:
 					land === "ocean" && vision === "voxel" ? ocean.surface - pose.y : 0,
+				molten: land === "volcano",
 				skyRay: view.skyRay,
 				eye: [
 					pose.tile[0] * TILE + pose.x,
@@ -158,7 +164,7 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 	function paintPlain(frame: Frame, { scene, glows, width, height }: Pictures) {
 		const { land, light, sunDir, seconds } = frame;
 		const own = airs[land];
-		const clouded = cloudLayers[land] ? 1 : 0;
+		const hung = clouded(land) ? 1 : 0;
 		// The glow.
 		gl.bindFramebuffer(gl.FRAMEBUFFER, glows[0]!.frame);
 		gl.viewport(0, 0, glows[0]!.width, glows[0]!.height);
@@ -169,7 +175,7 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, scene);
 		gl.uniform1i(bright.at.uScene!, 0);
-		gl.uniform1i(bright.at.uClouded!, clouded);
+		gl.uniform1i(bright.at.uClouded!, hung);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		soften(glows);
 
@@ -188,7 +194,7 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 		gl.bindTexture(gl.TEXTURE_2D, clouds.texture);
 		gl.uniform1i(post.at.uClouds!, 1);
 		gl.activeTexture(gl.TEXTURE0);
-		gl.uniform1i(post.at.uClouded!, clouded);
+		gl.uniform1i(post.at.uClouded!, hung);
 		gl.uniformMatrix4fv(post.at.uSkyRay!, false, frame.view.skyRay);
 		setLamp(frame);
 		gl.uniform1f(

@@ -9,6 +9,7 @@ import {
 } from "../src/parts/vision/blocks";
 import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
 import type { Vision } from "../src/parts/vision/kinds";
+import { sketchFollows } from "../src/parts/vision/manga";
 import { eyeParts } from "../src/parts/vision/picture";
 import { parseLabRoom } from "../src/themes/ai-lab/model";
 import { labCamera } from "../src/themes/ai-lab/camera";
@@ -203,4 +204,11 @@ test("the eye's pace is the same however long a picture took, so the seams keep 
 			expect(part).toBeCloseTo(pace[i]! / 24, 6),
 		);
 	}
+});
+
+test("a manga page goes on from the frame before only while time runs: a still one is always made alone", () => {
+	expect(sketchFollows(10 + 1 / 60, 10)).toBe(true);
+	// The first; the same moment again, as with reduced motion; another way begun anew; after a rest.
+	for (const last of [undefined, 10, 11, 9])
+		expect(sketchFollows(10, last), String(last)).toBe(false);
 });

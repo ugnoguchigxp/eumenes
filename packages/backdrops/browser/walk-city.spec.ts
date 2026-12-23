@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { beginningOf } from "../src/themes/walk/beginning";
 import { evidencePath } from "./evidence";
 import { fileAt, workers } from "./files";
 import {
@@ -76,6 +77,12 @@ async function open(page: Page) {
 	};
 }
 
+/** A walk just begun, the one of number `seed`: a little on from the place where that one sets out. */
+function expectBegun(walked: number, seed: number) {
+	expect(walked).toBeGreaterThanOrEqual(beginningOf(seed));
+	expect(walked).toBeLessThan(beginningOf(seed) + 30);
+}
+
 test("the walk goes into the city and out into the country again, on one canvas", async ({
 	page,
 }) => {
@@ -96,14 +103,14 @@ test("the walk goes into the city and out into the country again, on one canvas"
 	expect(night.light[3]).toBeGreaterThan(0.05);
 	expect(night.light[3]).toBeLessThan(0.4);
 
-	await page.evaluate(() => window.walkCity.choose({ land: "coast" }));
+	await page.evaluate(() => window.walkCity.choose({ land: "nature" }));
 	await page.evaluate(() => window.walkCity.go(14));
-	const coast = await look("coast");
-	expect(coast.walked).toBeLessThan(30);
+	const nature = await look("nature");
+	expectBegun(nature.walked, 6);
 	await page.evaluate(() => window.walkCity.choose({ land: "cyberpunk" }));
 	await page.evaluate(() => window.walkCity.go(14));
 	const again = await look("city-again");
-	// Nothing of the coast is kept.
+	// Nothing of nature is kept.
 	expect(again.held.textures).toBe(night.held.textures);
 	expect(
 		Math.abs(again.held.geometries! - night.held.geometries!),
@@ -139,7 +146,7 @@ test("the walk goes through the old town, on into the city and back, and keeps n
 	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
 	await page.evaluate(() => window.walkCity.go(14));
 	const again = await look("town-again");
-	expect(again.walked).toBeLessThan(30);
+	expectBegun(again.walked, 7);
 	expect(again.held.textures).toBe(dusk.held.textures);
 	expect(Math.abs(again.held.geometries! - dusk.held.geometries!)).toBeLessThan(
 		60,
@@ -176,11 +183,24 @@ test("the walk goes round the space station, whatever the weather on Earth, and 
 	await page.evaluate(() => window.walkCity.choose({ land: "spacestation" }));
 	await page.evaluate(() => window.walkCity.go(14));
 	const again = await look("station-again");
-	expect(again.walked).toBeLessThan(30);
-	expect(again.held.textures).toBe(day.held.textures);
-	expect(Math.abs(again.held.geometries! - day.held.geometries!)).toBeLessThan(
-		60,
+	expectBegun(again.walked, 7);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+	// What is held depends on what has come into view: one that sets out right there holds as much.
+	await page.evaluate(
+		(start) =>
+			window.walkCity.begin(
+				{ land: "spacestation", time: "night", weather: "snow" },
+				6,
+				start,
+				[1280, 720],
+			),
+		beginningOf(7),
 	);
+	const fresh = await look("station-fresh");
+	expect(again.held.textures).toBe(fresh.held.textures);
+	expect(
+		Math.abs(again.held.geometries! - fresh.held.geometries!),
+	).toBeLessThan(60);
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });
 
@@ -227,27 +247,27 @@ test("a land chosen while another one is still being made is the one that comes"
 	const look = await open(page);
 	await page.evaluate(() =>
 		window.walkCity.begin(
-			{ land: "coast", time: "day", weather: "clear" },
+			{ land: "nature", time: "day", weather: "clear" },
 			4,
 			60,
 			[640, 360],
 		),
 	);
-	const coast = await look("coast-first");
+	const nature = await look("nature-first");
 	await page.evaluate(() => {
 		window.walkCity.choose({ land: "steampunk" });
 		// (The old picture is out, and the town only begins to load.)
 		window.walkCity.go(14);
-		window.walkCity.choose({ land: "coast" });
+		window.walkCity.choose({ land: "nature" });
 		window.walkCity.go(2);
 	});
-	const again = await look("coast-instead");
-	expect(again.walked).toBeLessThan(30);
-	expect(again.held.textures).toBe(coast.held.textures);
+	const again = await look("nature-instead");
+	expectBegun(again.walked, 6);
+	expect(again.held.textures).toBe(nature.held.textures);
 	// The town, chosen once more, does come.
 	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
 	await page.evaluate(() => window.walkCity.go(14));
 	const town = await look("town-at-last");
-	expect(town.held.textures).not.toBe(coast.held.textures);
+	expect(town.held.textures).not.toBe(nature.held.textures);
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });

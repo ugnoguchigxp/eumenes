@@ -1,3 +1,4 @@
+import { markGlsl } from "../marks";
 import { shadowGlsl, type ShadowMap } from "../sun-shadows";
 import { common } from "../climate/glsl";
 
@@ -202,25 +203,7 @@ float side_shade(float fromFront, float kind) {
 	float open = kind == 2.0 ? 0.75 : 0.5;
 	return mix(open, 1.0, exp(-fromFront / 3.5));
 }
-/** Structured 8-variant glyph stroke for signage. */
-float glyphStroke(vec2 lc, float gType) {
-	float barH = step(abs(lc.y - 0.52), 0.11) * step(0.12, lc.x) * step(lc.x, 0.88);
-	float barT = step(abs(lc.y - 0.78), 0.09) * step(0.14, lc.x) * step(lc.x, 0.86);
-	float barB = step(abs(lc.y - 0.24), 0.09) * step(0.14, lc.x) * step(lc.x, 0.86);
-	float stemC = step(abs(lc.x - 0.50), 0.10) * step(0.14, lc.y) * step(lc.y, 0.86);
-	float stemL = step(abs(lc.x - 0.24), 0.09) * step(0.14, lc.y) * step(lc.y, 0.86);
-	float stemR = step(abs(lc.x - 0.76), 0.09) * step(0.14, lc.y) * step(lc.y, 0.86);
-	float diag = step(abs((lc.x + lc.y) - 1.0), 0.11) * step(0.14, lc.x) * step(lc.x, 0.86);
-	float ring = step(abs(length(lc - 0.5) - 0.29), 0.09);
-	if (gType < 0.125) return max(barH, stemC);
-	if (gType < 0.25) return max(max(barT, barB), stemL);
-	if (gType < 0.375) return max(max(barT, barH), max(stemL, stemR));
-	if (gType < 0.50) return max(max(barT, barB), stemC);
-	if (gType < 0.625) return max(barT, max(stemL, diag));
-	if (gType < 0.75) return max(ring, barH * step(0.45, lc.x));
-	if (gType < 0.875) return max(max(stemL, stemR), barH);
-	return max(max(barT, barB), max(stemL, stemR));
-}
+${markGlsl}
 void main() {
 	vec3 n = normalize(vNormal);
 	// Which face it is, the building tells by its own way round; the light, by the world's.
@@ -304,7 +287,7 @@ void main() {
 	}
 
 	if (kind == 6.0) {
-		// Signage: framed plate, tenant bands on tall vertical signs, 8-variant strokes, capped night glow.
+		// Signage: framed plate, tenant bands on tall vertical signs, marks of dots, capped night glow.
 		float wide = side ? vSize.z : vSize.x;
 		vec2 at = metres + vec2(0.5 * wide, 0.0);
 		float hSize = max(vSize.y, 0.01);
@@ -334,7 +317,7 @@ void main() {
 		float inRow = upright
 			? step(0.0, ch.x) * step(ch.x, 1.0) * step(0.0, ch.y) * step(lane.y, hSize - 0.45)
 			: step(0.0, ch.y) * step(ch.y, 1.0) * step(0.0, ch.x) * step(lane.x, wide - 0.45);
-		float glyph = glyphStroke(lc, hash(vec3(index, seed + 71.0)));
+		float glyph = markAt(lc, hash(vec3(index, seed + 71.0)), max(fm.x, fm.y) / max(size, 0.05));
 		// Lower width threshold (0.32 m) fixes blank front faces on narrow projecting signs.
 		float ink = inRow * glyph * step(0.32, wide) * (1.0 - smoothstep(0.08, 0.20, max(fm.x, fm.y) / max(size, 0.05)));
 		vec3 panelDay = mix(plateBase * light, plateBase * light * 0.68, max(frameRim * 0.85, tenantDiv * 0.55));

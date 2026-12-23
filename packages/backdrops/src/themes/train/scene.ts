@@ -44,7 +44,7 @@ import {
 	stationSignFragment,
 	stationSignVertex,
 } from "./station-signs";
-import { createTrainWater } from "./water";
+import { createOpenWater } from "../../parts/waters/open";
 
 /**
  * The camera looks level, so walls stand upright, over a field of view taller than the picture;
@@ -237,14 +237,14 @@ export function createTrainScene(
 	const skyRay = new Matrix4();
 	const turned = new Matrix4();
 	const forest = createForest(scene, renderer, shared, trees);
-	const water = createTrainWater(renderer, shared, sky.picture);
+	const water = createOpenWater(renderer, shared, sky.picture);
 	const ground = createGround(
 		scene,
 		landOf(route),
 		shared,
 		range.uniforms,
 		water.materials,
-		forest,
+		forest.count,
 	);
 	const shadows = createTrainShadows(renderer, shared, forest.draws);
 	const weather = createWeather(renderer, true, look);
@@ -346,7 +346,13 @@ export function createTrainScene(
 				Math.tan((FOV * Math.PI) / 360) * camera.aspect * CROP * 1.05;
 			range.aim(landOf(route).ranges, distance, 0, distance, 0);
 			ground.update(distance, spread, still);
-			water.update(distance, EYE + sway, clock, light, ground.waterNear);
+			water.update(
+				[distance, 0],
+				[0, EYE + sway, 0],
+				clock,
+				light,
+				ground.waterNear,
+			);
 			// The far trees' pictures are drawn again when the light has moved on (or the season: see the kit).
 			const r = (x: number) => Math.round(x * 20);
 			const signature = [

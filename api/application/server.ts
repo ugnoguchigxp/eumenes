@@ -1,5 +1,8 @@
 import { resolve } from "node:path";
-import { checkoutBuildRevision } from "../infrastructure/build-revision";
+import {
+	checkoutBuildRevision,
+	type BuildRevision,
+} from "../infrastructure/build-revision";
 import { configureLogging, getLogger } from "../infrastructure/logger";
 import { resolveApiToken } from "../infrastructure/auth-config";
 import { loadProcessConfig } from "../infrastructure/config";
@@ -22,10 +25,15 @@ import {
 
 const log = getLogger("server");
 
+type DevelopmentStartup = {
+	buildRevision: Promise<BuildRevision | undefined>;
+	moduleLoadMs: number;
+};
+
 // Resources that `buildServices` created before it threw are not registered
 // with the runner, so they cannot be closed here; the process exit releases the
 // flock and the files.
-async function main() {
+async function main(development?: DevelopmentStartup) {
 	const startupStarted = performance.now();
 	let phaseStarted = startupStarted;
 	function measured(phase: string) {
@@ -40,7 +48,9 @@ async function main() {
 	configureLogging({
 		file: config.logFile,
 		level: config.logLevel,
-		build: checkoutBuildRevision(resolve(import.meta.dir, "../..")),
+		build: development
+			? await development.buildRevision
+			: checkoutBuildRevision(resolve(import.meta.dir, "../..")),
 	});
 	// Resolved lazily: the guard is armed before the terminator exists.
 	let terminate: (cause: string) => void = () => process.exit(1);
@@ -81,6 +91,12 @@ async function main() {
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 		process.on(signal, () => terminate(signal));
 	log.info("server.starting");
+	if (development) {
+		log.info("server.startup_step", {
+			phase: "load_modules",
+			durationMs: development.moduleLoadMs,
+		});
+	}
 	measured("configure");
 	try {
 		if (config.host !== "127.0.0.1" && config.host !== "localhost")
@@ -216,12 +232,14 @@ export function startupFailureReason(error: unknown): string {
 	return "startup_failed";
 }
 
-// Importing this module only defines functions; the process starts when it is the entry point.
-if (import.meta.main) {
-	await main().catch((error) => {
+export async function startApiServer(development?: DevelopmentStartup) {
+	await main(development).catch((error) => {
 		const reason = startupFailureReason(error);
 		log.error("server.startup_failed", { reason }, error);
 		process.stderr.write(`[eumenes] startup failed: ${reason}\n`);
 		process.exit(1);
 	});
 }
+
+// The development launcher calls the same entry point after loading the modules.
+if (import.meta.main) await startApiServer();

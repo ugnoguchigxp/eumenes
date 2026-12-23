@@ -65,7 +65,7 @@ async function serve(page: Page) {
 test("a vision draws the figure and the theme alike, but for the fire that spares the figure, stands still with reduced motion, and leaves no trace", async ({
 	playwright,
 }) => {
-	test.setTimeout(100_000);
+	test.setTimeout(140_000);
 	const browser = await playwright.chromium.launch({
 		args: [
 			"--mute-audio",
@@ -142,7 +142,7 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				path: evidencePath(`avatar-vision/${name}.png`),
 			});
 		};
-		for (const theme of ["none", "submarine"] as const) {
+		for (const theme of ["none", "ribbons", "submarine"] as const) {
 			if (theme === "submarine") {
 				await page.evaluate(() =>
 					window.ribbonScene({ theme: "submarine", interactive: false }),
@@ -150,6 +150,15 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				await page.waitForFunction(
 					() => window.submarinePlace?.()?.stage === "floor",
 				);
+				// On a busy machine the sea's first picture takes its time: it is far lighter than the dark before it.
+				await expect
+					.poll(
+						async () => (await colours(await stage.screenshot(), true))[1],
+						{
+							timeout: 30_000,
+						},
+					)
+					.toBeGreaterThan(50);
 				await page.waitForTimeout(4000);
 			}
 			const plain = await show({ theme, vision: "none" }, `${theme}-none`);
@@ -160,6 +169,7 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				"flame",
 				"pixel",
 				"voxel",
+				"manga",
 			] as const) {
 				const picture = await show(
 					{ theme, vision },
@@ -183,6 +193,11 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 			const code = await colours(seen.code!);
 			expect(code[1]!).toBeGreaterThan(code[0]! * 1.5);
 			expect(code[1]!).toBeGreaterThan(code[2]! * 1.5);
+			// Ink and paper have no colour, on the figure and what it stands on as behind it; without a theme there is no page.
+			if (theme !== "none") {
+				const page = await colours(seen.manga!, true);
+				expect(Math.max(...page) - Math.min(...page)).toBeLessThan(9);
+			}
 			// A dot is of one colour, two pixels each way at this size; what shows round the figure is not in dots.
 			expect(await uneven(seen.pixel!)).toBeLessThan(0.1);
 			expect(await uneven(plain)).toBeGreaterThan(0.2);
@@ -201,7 +216,10 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				expect(flame[0]!).toBeGreaterThan(flame[2]! * 2);
 			}
 			const again = await show({ theme, vision: "none" }, `${theme}-again`);
-			expect(await difference(plain, again)).toBeLessThan(0.001);
+			// (The ribbons' colours still come in by a hair with every picture; tests/browser/avatar-ribbons-vision.spec.ts compares one moment.)
+			expect(await difference(plain, again)).toBeLessThan(
+				theme === "ribbons" ? 0.05 : 0.001,
+			);
 		}
 		expect(errors).toEqual([]);
 	} finally {

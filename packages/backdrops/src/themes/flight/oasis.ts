@@ -1,5 +1,5 @@
 import type { HeightAt } from "../../parts/dunes";
-import { cellHash } from "../../parts/mountains/erosion";
+import { cellHash } from "../../parts/mountains/roughness";
 import { smooth } from "../../parts/vector";
 
 /**

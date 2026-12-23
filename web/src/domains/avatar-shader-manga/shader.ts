@@ -114,6 +114,11 @@ const mangaBody = /* glsl */ `
 			paint = mix(paint, vec3(0.97, 0.97, 0.96), eyeCatch);
 		}
 		lightAmount = 1.0;
+	#elif defined(MANGA_PROP)
+		// The ship and the projector: flat faces of one colour each, and so of one sheet of tone each.
+		float propCov = 1.0 - 0.72 * pow(clamp(baseLuma, 0.0, 1.0), 0.4545) - 0.34 * smoothstep(-0.10, 0.60, key);
+		propCov = floor(clamp(propCov, 0.0, 0.84) * 6.0 + 0.5) / 6.0;
+		paint = mix(INK, PAPER, mangaHalftone(gl_FragCoord.xy, propCov, 1.0));
 	#elif defined(MANGA_SPARK)
 		paint = vec3(0.97, 0.98, 1.0) + totalEmissiveRadiance;
 		lightAmount = 1.0;
@@ -243,6 +248,8 @@ const mangaBody = /* glsl */ `
 const mangaOutput = /* glsl */ `
 	#if defined(MANGA_IRIS) || defined(MANGA_SPARK)
 		float tintWeight = 0.04;
+	#elif defined(MANGA_PROP)
+		float tintWeight = 0.0;
 	#else
 		float tintWeight = mix(0.12, 0.06, clamp(lightAmount, 0.0, 1.0));
 	#endif

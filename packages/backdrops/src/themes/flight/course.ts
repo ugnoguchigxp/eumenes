@@ -1,7 +1,10 @@
 import type { FlightCountry } from "./environment";
 import { TILE } from "../../parts/noise";
+import { cloudWind } from "../../parts/clouds/volume";
+import { molten, type Vent } from "../../parts/volcano";
 import {
 	clouds,
+	cratersNear,
 	desertOasis,
 	footing,
 	heightAt,
@@ -102,6 +105,17 @@ export const flying: Record<
 		ahead: 60,
 		lean: amongHorns,
 	},
+	volcano: {
+		speed: 75,
+		clearance: 130,
+		floor: 150,
+		look: -0.07,
+		climb: 0.47,
+		sink: 0.35,
+		settle: 6,
+		ahead: 42,
+		lean: amongPeaks,
+	},
 };
 
 /**
@@ -181,6 +195,35 @@ const forOasis = {
  * more), the most it turns for it, and how many cells of the islands round it that takes in.
  */
 const forIsles = { from: 6500, beside: [0.34, 420], rate: 0.055, cells: 2 };
+/**
+ * From one volcano it goes on to the next: metres from which the flight turns for a crater, how far
+ * off its middle and over what fills it the flight goes by, the farthest to the side it goes for
+ * (metres, and more for each metre still ahead), the most it turns for it, and from how far off it
+ * climbs to look into it. A crater counts as gone by once it lies behind, no farther off than `near`.
+ * How fast it takes up a turn for one, a second: a sudden one would throw it over on its side.
+ */
+const forVents = {
+	from: 9000,
+	beside: 850,
+	over: 330,
+	reach: [900, 1.6],
+	rate: 0.06,
+	climbs: 3000,
+	near: 1500,
+	cells: 2,
+	eases: 1.5,
+};
+/** Radians short of the farthest it turns from the general heading at which it has stopped turning. */
+const edge = 0.06;
+/**
+ * The turn `toward`, less and less as `off`, how far it is from the general heading, comes to the
+ * `most` it may be: leaning over with no turn left looks wrong.
+ */
+const easedOff = (toward: number, off: number, most: number) =>
+	Math.max(
+		(edge - most - off) * 0.4,
+		Math.min((most - edge - off) * 0.4, toward),
+	);
 /** Where a place lies: metres on along the heading, and to its right. */
 const from = (
 	x: number,
@@ -195,21 +238,37 @@ const from = (
 		side: dx * Math.cos(yaw) + dz * Math.sin(yaw),
 	};
 };
-/** The turn, at most `rate`, that takes the flight by a place `beside` metres off, on the side it already lies. */
-const turnBy = (on: number, side: number, beside: number, rate: number) =>
+/** The turn, at most `rate`, that takes the flight by a place `beside` metres off, on the side it already lies, or with it to the `right` or not. */
+const turnBy = (
+	on: number,
+	side: number,
+	beside: number,
+	rate: number,
+	right = side >= 0,
+) =>
 	Math.max(
 		-rate,
 		Math.min(
 			rate,
-			0.3 * Math.atan2(side - (side < 0 ? -beside : beside), Math.max(on, 900)),
+			0.3 * Math.atan2(side - (right ? beside : -beside), Math.max(on, 900)),
 		),
 	);
 /**
  * What the flight goes by on its way, if anything: the turn for it, how much that counts against
- * the lean toward lower ground (more the nearer it is, until it is passed), and how far the
- * flight has risen for it (0 to 1).
+ * the lean toward lower ground (more the nearer it is, until it is passed), how far the
+ * flight has risen for it (0 to 1), and the height it is to be passed at, if at any.
  */
-type Passing = { turn: number; share: number; near: number } | undefined;
+type Passing =
+	| {
+			turn: number;
+			share: number;
+			near: number;
+			height?: number;
+			craters?: Craters;
+	  }
+	| undefined;
+/** The crater gone by last, the one it is on its way to, and whether that is to lie to its right. */
+type Craters = { last?: Vent; next?: Vent; right?: boolean };
 function pastOasis(x: number, z: number, yaw: number) {
 	const i0 = Math.round(x / OASIS_CELL) - 1;
 	const j0 = Math.round(z / OASIS_CELL) - 1;
@@ -244,6 +303,77 @@ function pastIsle(x: number, z: number, yaw: number) {
 	}
 	return best;
 }
+const isHot = ({ stage }: Vent) => molten.includes(stage);
+/**
+ * The next crater ahead that lies within its reach of the general heading `middle`, farther
+ * off which the flight never turns: rather one at another stage than the one gone by last, and
+ * after one without lava one that has some. Once chosen it is kept to until it is passed, and so
+ * is the side: two as far on as each other would else take turns, picture by picture.
+ */
+function pastVent(
+	x: number,
+	z: number,
+	yaw: number,
+	{ last: before, next: chosen, right: chosenRight }: Craters,
+	middle: number,
+): Passing {
+	const vents = cratersNear(x, z, forVents.cells);
+	const [nearest] = vents;
+	const last =
+		nearest && nearest.off < forVents.near && from(x, z, yaw, nearest).on < 0
+			? nearest
+			: before;
+	const [close, wider] = forVents.reach as [number, number];
+	const ahead = vents
+		.map((vent) => ({ vent, ...from(x, z, yaw, vent) }))
+		.filter(
+			({ on, side }) =>
+				on >= 0 && on <= forVents.from && Math.abs(side) <= close + wider * on,
+		)
+		.sort((a, b) => a.on - b.on);
+	const kept =
+		last?.key === before?.key
+			? ahead.find(({ vent }) => vent.key === chosen?.key)
+			: undefined;
+	const open = ahead.filter(
+		({ on, side }) =>
+			Math.abs(yaw + Math.atan2(side, on) - middle) < flying.volcano.lean.most,
+	);
+	const best =
+		kept ??
+		open.find(
+			({ vent }) =>
+				vent.stage !== last?.stage && (!last || isHot(last) || isHot(vent)),
+		) ??
+		open[0];
+	if (!best) return { turn: 0, share: 0, near: 0, craters: { last } };
+	const { vent, on, side } = best;
+	// With the crater nearly ahead, by its side that the smoke does not come to.
+	const smokeGoesRight =
+		cloudWind[0] * Math.cos(yaw) + cloudWind[1] * Math.sin(yaw) > 0;
+	const right =
+		(kept && chosenRight) ?? (Math.abs(side) < 500 ? smokeGoesRight : side > 0);
+	return {
+		turn: turnBy(on, side, forVents.beside, forVents.rate, right),
+		share: Math.min(1, (forVents.from - on) / 1500),
+		near: 0,
+		height: on < forVents.climbs ? vent.y + forVents.over : undefined,
+		craters: { last, next: vent, right },
+	};
+}
+/** What each country has to go by. */
+const past: Partial<
+	Record<
+		FlightCountry,
+		(
+			x: number,
+			z: number,
+			yaw: number,
+			craters: Craters,
+			middle: number,
+		) => Passing
+	>
+> = { desert: pastOasis, ocean: pastIsle, volcano: pastVent };
 /** Metres between its looks at the ground ahead. */
 const lookStep = 40;
 /** The steepest climb, as a share of the speed. Far below the height wanted it may be the country's `climb`. */
@@ -320,12 +450,17 @@ export function createCourse(land: FlightCountry, seed: number) {
 	let held = 0;
 	/** How far it has risen for that oasis. */
 	let risen = 0;
+	/** The height it goes by a crater at; and the one it went by last and the next. */
+	let crest = -Infinity;
+	let craters: Craters = {};
 	let flown = 0;
 	// The heading is the slow wander plus a lean toward the lower ground ahead (round an island
 	// at sea), which is held to a little either side of the wander so the flight never circles.
 	let wander = yaw;
 	let off = 0;
 	let steer = 0;
+	/** What it steers toward: among the craters it comes to that little by little. */
+	let pull = 0;
 	// The wander swings about this heading: the integral of turnAt from 0, less its swing.
 	const centre = yaw + swung;
 	const drift: [number, number] = [0, 0];
@@ -384,6 +519,7 @@ export function createCourse(land: FlightCountry, seed: number) {
 		return Math.max(
 			floor,
 			over,
+			crest,
 			land === "clouds" ? clouds.top + overDeck(time, phase[2]) : -Infinity,
 			land === "ocean" ? overSea(time, phase[2]) : -Infinity,
 			land === "glacier"
@@ -474,16 +610,17 @@ export function createCourse(land: FlightCountry, seed: number) {
 					land === "glacier"
 						? Math.max(-valleyTurn, Math.min(valleyTurn, intoValley() * 0.3))
 						: leaning.rate * lean() - 0.06 * off;
-				const passing =
-					land === "desert"
-						? pastOasis(x, z, yaw)
-						: land === "ocean"
-							? pastIsle(x, z, yaw)
-							: undefined;
+				const passing = past[land]?.(x, z, yaw, craters, wander);
+				craters = passing?.craters ?? craters;
+				crest = passing?.height ?? -Infinity;
 				if (passing) toward += (passing.turn - toward) * passing.share;
+				if (land === "volcano") toward = easedOff(toward, off, leaning.most);
 				held += ((passing?.share ?? 0) - held) * (1 - Math.exp(-step * 0.6));
 				risen += ((passing?.near ?? 0) - risen) * (1 - Math.exp(-step * 0.25));
-				steer += (toward - steer) * (1 - Math.exp(-step * 0.8));
+				pull +=
+					(toward - pull) *
+					(land === "volcano" ? 1 - Math.exp(-step * forVents.eases) : 1);
+				steer += (pull - steer) * (1 - Math.exp(-step * 0.8));
 				off = Math.max(
 					-leaning.most,
 					Math.min(leaning.most, off + steer * step),
