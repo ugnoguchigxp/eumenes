@@ -29,6 +29,8 @@ type State = {
 	chosenFrom?: Spot;
 	/** Where the trees were last listed; there too if left out. */
 	listedFrom?: Spot;
+	/** Listed for a ride of so many metres along x, and not for the walk. */
+	ahead?: number;
 	/** 0 to 4 through the year. */
 	season: number;
 	/** PLANTED numbers for each tree. */
@@ -43,6 +45,8 @@ let camera: PerspectiveCamera;
 let kit: ReturnType<typeof createTreeKit>;
 let sprays: Uint8Array;
 let layers: readonly (readonly number[])[];
+/** The buffers there are on the card. */
+const buffers = new Set<WebGLBuffer>();
 const scene = new Scene();
 const chosenFrom = { value: new Vector3() };
 /** The walk lists its trees again after so many metres. */
@@ -56,7 +60,9 @@ function draw(state: State) {
 	camera.lookAt(...to);
 	chosenFrom.value.set(...from);
 	kit.season(season);
-	kit.plant(trees, listed[0], listed[2], { about: REFILL });
+	const until =
+		state.ahead === undefined ? { about: REFILL } : { ahead: state.ahead };
+	kit.plant(trees, listed[0], listed[2], until);
 	renderer.setRenderTarget(target);
 	renderer.render(scene, camera);
 	const pixels = new Uint8Array(W * H * 4);
@@ -89,6 +95,17 @@ const page = {
 		layers = stock.layers;
 		renderer = new WebGLRenderer({ antialias: false });
 		renderer.setSize(W, H, false);
+		const gl = renderer.getContext();
+		const { createBuffer, deleteBuffer } = gl;
+		gl.createBuffer = () => {
+			const made = createBuffer.call(gl);
+			buffers.add(made);
+			return made;
+		};
+		gl.deleteBuffer = (buffer) => {
+			if (buffer) buffers.delete(buffer);
+			deleteBuffer.call(gl, buffer);
+		};
 		target = new WebGLRenderTarget(W, H, { samples: 4 });
 		camera = new PerspectiveCamera(55, W / H, 0.1, 5000);
 		const climate = createClimateUniforms();
@@ -159,7 +176,10 @@ const page = {
 	 * How different the picture of `state` is with its finenesses chosen as `other` has them: the share of
 	 * its pixels that differ by more than 8 of 255, and the mean difference of 8 by 8 pixels together.
 	 */
-	change(state: State, other: Pick<State, "chosenFrom" | "listedFrom">) {
+	change(
+		state: State,
+		other: Pick<State, "chosenFrom" | "listedFrom" | "ahead">,
+	) {
 		const now = draw(state);
 		const then = draw({ ...state, ...other });
 		const across = W >> 3;
@@ -189,6 +209,15 @@ const page = {
 				Math.abs(cells[i + 2]!),
 			);
 		return { pixels: pixels / (W * H), mass: mass / (cells.length / 3) };
+	},
+	/** Has the trees go, for good: how many buffers they had on the card, and how many are left of them. */
+	leave(state: State) {
+		draw(state);
+		const all = buffers.size;
+		kit.dispose();
+		const left = buffers.size;
+		for (const { geometry } of scene.children as Mesh[]) geometry.dispose();
+		return { had: all - buffers.size, left: buffers.size, others: left };
 	},
 	/** The flowers' tiles of `model`: how full and how light each is, and what it looks like. */
 	flowers(model: number) {

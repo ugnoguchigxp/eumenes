@@ -20,7 +20,7 @@ import {
 import { barkLayerOf, barkTexture } from "./bark";
 import { createImpostorBaker } from "./impostor";
 import type { Surface } from "./mesh";
-import { barks, drawnAt, TWIG } from "./nearness";
+import { barks, drawnAt } from "./nearness";
 import { foliageAt } from "./seasons";
 import {
 	barkFragment,
@@ -85,7 +85,7 @@ type Slot = ReturnType<typeof roomFor> & {
 	count: number;
 };
 
-/** Disposes of `geometry`, but not of the surface it shares with others. */
+/** Disposes of `geometry`, but not of the surface that others go on drawing. */
 function letGo(geometry: InstancedBufferGeometry, surface: BufferGeometry) {
 	for (const name of Object.keys(surface.attributes))
 		geometry.deleteAttribute(name);
@@ -109,7 +109,7 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 		data[o + 2] = b;
 		data[o + 3] = a;
 	};
-	species.forEach(({ look, habit }, m) => {
+	species.forEach(({ look }, m) => {
 		const [lStart, lCount, fStart, fCount] = layers[m]!;
 		const { bark } = look;
 		setRow(m, 0, 0, 0, 0, 0);
@@ -123,7 +123,7 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 		setRow(m, 7, bark.dark[0], bark.dark[1], bark.dark[2], bark.foot);
 		setRow(m, 8, bark.pale[0], bark.pale[1], bark.pale[2], bark.above);
 		setRow(m, 9, bark.upper[0], bark.upper[1], bark.upper[2], bark.rings);
-		setRow(m, 10, bark.plates, bark.bands, habit.tip * TWIG, 0);
+		setRow(m, 10, bark.plates, bark.bands, 0, 0);
 	});
 	const tex = new DataTexture(
 		data,
@@ -148,7 +148,7 @@ function createMaterials(uniforms: Uniforms) {
 			fragmentShader: barkFragment,
 			side: FrontSide,
 		}),
-		/** For the trees on whose bark something is coming or going (./nearness.ts). */
+		/** For the trees whose bark is giving way to a finer or coarser one (./nearness.ts). */
 		dissolvingMats: finenesses.map((fineness) => {
 			const { from, to } = barks[fineness];
 			return new ShaderMaterial({
@@ -382,7 +382,8 @@ export function createTreeKit(
 		dispose() {
 			for (const { mesh, geometry, surface } of slots) {
 				scene.remove(mesh);
-				letGo(geometry, surface);
+				// With the surface's own attributes this time: nothing else has them let go on the card.
+				geometry.dispose();
 				surface.dispose();
 			}
 			for (const material of [

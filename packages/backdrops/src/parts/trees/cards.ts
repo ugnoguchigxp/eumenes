@@ -10,7 +10,6 @@ export type CardWriter = {
 		v: number,
 		four: readonly [number, number, number, number],
 		from: V,
-		last?: number,
 	): void;
 	index: number[];
 	build(): Surface;

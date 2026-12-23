@@ -18,6 +18,18 @@ const PICTURE = SECOND / 24;
 
 // (A picture of 1920 by 1080 is read back twice at each place on the way.)
 test.setTimeout(120_000);
+test.use({
+	launchOptions: {
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	},
+});
 
 let page: Page;
 test.beforeAll(async ({ browser }) => {
@@ -96,7 +108,7 @@ test("a tree in leaf hardly changes by itself as one walks past: nothing grows",
 	] as const) {
 		const most = await mostChange(model, season, SECOND, 44, 2, 1.5);
 		console.log(model, most);
-		expect.soft(most.pixels, `${model}`).toBeLessThan(0.0125);
+		expect.soft(most.pixels, `${model}`).toBeLessThan(0.01);
 		expect.soft(most.mass, `${model}`).toBeLessThan(0.3);
 	}
 });
@@ -104,8 +116,8 @@ test("a tree in leaf hardly changes by itself as one walks past: nothing grows",
 test("a bare tree's twigs come in bit by bit, never all in one picture", async () => {
 	for (const model of [OAK, CHERRY])
 		for (const [from, to] of [
-			[38.5, 29.5],
-			[16.5, 11.5],
+			[30.5, 22.5],
+			[12.5, 8.5],
 		] as const) {
 			const most = await mostChange(model, WINTER, PICTURE, from, to, 0.25);
 			console.log(model, from, most);
@@ -122,7 +134,26 @@ test("until the trees are listed again, none is drawn otherwise than its distanc
 				return window.trees.change(state, { listedFrom: [x - 1.9, y, z] })
 					.pixels;
 			}),
-		[39, 37.5, 36.5, 31, 29, 25, 23, 17, 15.5, 14.5, 13, 11].map((far) => ({
+		[35, 31, 29.5, 28.5, 25, 23, 13, 11.5, 10.5, 9].map((far) => ({
+			...at(far),
+			season: WINTER,
+			trees: one(CHERRY),
+		})),
+	);
+	expect(Math.max(...changes), `${changes}`).toBeLessThan(0.0001);
+});
+
+test("a ride's trees are listed for all of the way until they are listed again", async () => {
+	const changes = await page.evaluate(
+		(states) =>
+			states.map((state) => {
+				const [x, y, z] = state.eye;
+				return window.trees.change(state, {
+					listedFrom: [x - 9.9, y, z],
+					ahead: 10,
+				}).pixels;
+			}),
+		[35, 31, 29.5, 28.5, 25, 23, 13, 11.5, 10.5, 9, 3, -5].map((far) => ({
 			...at(far),
 			season: WINTER,
 			trees: one(CHERRY),
@@ -157,4 +188,28 @@ test("a cherry blooms in flowers of their real size, and from afar as full as ev
 			Buffer.from(url.split(",")[1]!, "base64"),
 		);
 	}
+});
+
+test("nothing of the trees stays on the graphics card once they are left", async () => {
+	const { had, others, left } = await page.evaluate(
+		(state) => window.trees.leave(state),
+		{
+			...at(9),
+			season: SPRING,
+			// Near and far ones, so that each fineness has been drawn.
+			trees: [0, -11, -20, -29, -45].flatMap((x) => [
+				CHERRY,
+				-x,
+				0,
+				0,
+				1,
+				0,
+				7,
+				1,
+			]),
+		},
+	);
+	console.log({ had, others, left });
+	expect(had).toBeGreaterThan(40);
+	expect(others).toBeLessThan(12);
 });

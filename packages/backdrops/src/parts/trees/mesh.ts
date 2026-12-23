@@ -45,7 +45,7 @@ export type Surface = {
 	normal: Float32Array;
 	uv: Float32Array;
 	/**
-	 * Bark: 0 (a spur: SPUR), branch seed, light, way along (metres, or nodes for a culm).
+	 * Bark: 0 (or TWIG or SPUR), branch seed, light, way along (metres, or nodes for a culm).
 	 * Sprays: 1 (on the card's crossed second plane 2), when its leaves go (0 first, 1 last), light,
 	 * spray seed.
 	 */
@@ -65,7 +65,7 @@ export type Build = {
 
 /**
  * One tree at three finenesses, `close` to `light` going away. Every spray is on all three, at one
- * place and one size: only its second plane is missing from the light one.
+ * place and of one size: only its second plane is missing from the light one.
  */
 export type TreeModel = {
 	close: Build;
@@ -80,10 +80,13 @@ export type TreeModel = {
 	exponent: number;
 };
 
-/** Marks a spur among the bark, in the first number of `part`. */
-export const SPUR = -1;
-/** A shadow needs no more than some of the sprays, so much larger. */
-const CAST = { share: 0.36, size: 1.64, crossed: 1.14 };
+/** What is thinned from afar among the bark (./nearness.ts), in the first number of `part`. */
+export const TWIG = -1;
+export const SPUR = -2;
+/** A branch is a twig where it is thinner than this many times the kind's thinnest. */
+const TWIG_WIDTH = 1.2;
+/** A shadow needs no more than some of the sprays, so much larger; more so for want of the second planes. */
+const CAST = { share: 0.36, size: 1.64, crossed: 1.87 };
 
 type Spray = {
 	at: V;
@@ -330,7 +333,7 @@ function tube(
 	culm: boolean,
 	collarBlend = 0,
 	collarDir?: V,
-	mark = 0,
+	mark: (radius: number) => number = () => 0,
 ) {
 	if (rings.length < 2) return;
 	let a: V | undefined;
@@ -363,7 +366,7 @@ function tube(
 				n,
 				(k / sides) * wraps,
 				v,
-				[mark, seed, ring.light, ring.along],
+				[mark(ring.radius), seed, ring.light, ring.along],
 				dir,
 				rad,
 			);
@@ -606,6 +609,7 @@ function branches(
 			culm,
 			collarBlend,
 			collarDir,
+			(r) => (r < habit.tip * TWIG_WIDTH ? TWIG : 0),
 		);
 	}
 }
@@ -649,7 +653,7 @@ function spurs(
 				false,
 				0,
 				undefined,
-				SPUR,
+				() => SPUR,
 			);
 		}
 	}
@@ -712,11 +716,7 @@ export function buildTree(
 			bark: lightBark,
 			foliage: leaves(
 				sprays.filter((s) => s.rank < CAST.share),
-				{
-					planes: 1,
-					size: CAST.size * (crossed ? CAST.crossed : 1),
-					flat: true,
-				},
+				{ planes: 1, size: crossed ? CAST.crossed : CAST.size, flat: true },
 			),
 		},
 		half,

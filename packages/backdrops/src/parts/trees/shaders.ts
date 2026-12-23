@@ -1,5 +1,5 @@
 import { common } from "../climate/glsl";
-import { SPUR } from "./mesh";
+import { SPUR, TWIG } from "./mesh";
 import { comes } from "./nearness";
 import { ATLAS_COLS, ATLAS_ROWS, SIDE } from "./sprays";
 
@@ -70,7 +70,7 @@ const comingIn = ([seen, whole]: readonly [number, number]) =>
 
 /**
  * Dissolving by coverage, in the quarters that four samples a pixel can show. The grain is fixed to the
- * tree, and near a pixel in size at any distance: it neither swims over the branches nor glitters.
+ * tree or the card, and near a pixel in size at any distance: it neither swims over the branches nor glitters.
  */
 const dissolving = /* glsl */ `
 float grainAt(vec3 at) {
@@ -101,37 +101,38 @@ vec4 sampleSpray(float tileIndex, vec2 localUv, float lod) {
 `;
 
 const leafColorFn = /* glsl */ `
-vec3 leafColour(float modelId, float seed, float due, float mine) {
+vec3 leafColour(float modelId, float turned, float treeVar, float due, float mine) {
 	vec4 phase = spRow(modelId, 0);
-	vec3 freshCol = spRow(modelId, 1).rgb;
-	vec3 fullCol = spRow(modelId, 2).rgb;
-	vec3 t0 = spRow(modelId, 3).rgb;
-	vec3 t1 = spRow(modelId, 4).rgb;
-	vec3 t2 = spRow(modelId, 5).rgb;
-	float apart = (own(seed + 0.37) - 0.5) * 1.1;
-	float turned = phase.y + apart * phase.y * (1.0 - phase.y);
-	#ifdef IMPOSTOR
-	turned = phase.y;
-	float treeVar = 0.5;
-	#else
-	float treeVar = own(seed);
-	#endif
-	vec3 green = mix(fullCol, freshCol, phase.z);
-	float at = turned * 1.5 - due * 0.5;
-	vec3 colour = mix(green, t0, smoothstep(0.0, 0.38, at));
-	colour = mix(colour, t1, smoothstep(0.3, 0.72, at));
-	colour = mix(colour, t2, smoothstep(0.92, 1.35, at));
+	vec3 colour = mix(spRow(modelId, 2).rgb, spRow(modelId, 1).rgb, phase.z);
+	if (turned > 0.0) {
+		float at = turned * 1.5 - due * 0.5;
+		colour = mix(colour, spRow(modelId, 3).rgb, smoothstep(0.0, 0.38, at));
+		colour = mix(colour, spRow(modelId, 4).rgb, smoothstep(0.3, 0.72, at));
+		colour = mix(colour, spRow(modelId, 5).rgb, smoothstep(0.92, 1.35, at));
+	}
 	float warm = (fract(mine * 11.0) - 0.5) * 0.16 + (treeVar - 0.5) * 0.14;
 	return colour * vec3(1.0 + warm, 1.0 + warm * 0.25, 1.0 - warm * 0.7);
 }
 `;
 
 /**
+ * How thick twigs and spurs are drawn, 0 to 1 of their radius. They are hardly a pixel wide where they come
+ * in: thinned about their middles, never shortened, they stay solid, which costs far less than dissolving.
+ */
+const thickness = /* glsl */ `
+float thicknessAt(float far) {
+	if (aPart.x > ${num(TWIG / 2)}) return 1.0;
+	return aPart.x > ${num((SPUR + TWIG) / 2)} ? ${comingIn(comes.twigs)} : ${comingIn(comes.spurs)};
+}
+`;
+
+/**
  * FrontSide bark surface (no spray texture). Solid, with no alpha and no discard, but for the few trees
- * where something is coming or going: those are drawn with DISSOLVE.
+ * where a finer bark is taking the place of a coarser one: those are drawn with DISSOLVE.
  */
 export const barkVertex = /* glsl */ `
 ${treeCommonVert}
+${thickness}
 #ifdef DISSOLVE
 // Beyond x metres and within y this bark is seen (./nearness.ts).
 uniform vec2 uSeen;
@@ -149,8 +150,9 @@ varying float vModel;
 void main() {
 	vec4 tree = aTree;
 	vec4 look = aLook;
+	float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
 	vec3 anchor = position - normal * aStem.w;
-	vec3 p = position + swaying(anchor, look.y);
+	vec3 p = anchor + normal * aStem.w * thicknessAt(far) + swaying(anchor, look.y);
 	vec3 st;
 	p = rotY(varyPoint(p, look.y, st), look.x);
 	vec4 world = modelMatrix * vec4(p * tree.w + tree.xyz, 1.0);
@@ -165,12 +167,9 @@ void main() {
 	vModel = look.w;
 	gl_Position = projectionMatrix * viewMatrix * world;
 	#ifdef DISSOLVE
-	float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
 	vSeen = clamp(uSeen.y - far, 0.0, 1.0) * clamp(far - uSeen.x, 0.0, 1.0);
-	if (aPart.x < ${num(SPUR / 2)}) vSeen *= ${comingIn(comes.spurs)};
-	// Nothing of this tree, or of this spur, is seen: no triangle of it is drawn.
+	// Nothing of this tree is seen: no triangle of it is drawn.
 	if (vSeen <= 0.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
-	if (aStem.w < spRow(look.w, 10).z) vSeen *= ${comingIn(comes.twigs)};
 	vOnTree = position;
 	#endif
 }
@@ -255,14 +254,12 @@ void main() {
 export const foliageVertex = /* glsl */ `
 ${treeCommonVert}
 varying vec3 vWorld;
-varying vec3 vOnTree;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying vec4 vPart;
 varying vec4 vSpray;
 varying float vShade;
 varying float vModel;
-varying float vSeen;
 void main() {
 	vec4 tree = aTree;
 	vec4 look = aLook;
@@ -287,18 +284,18 @@ void main() {
 	vWorld = world.xyz;
 	vNormal = rotY(n, look.x);
 	vUv = uv;
-	vPart = aPart;
-	vSpray = vec4((flower ? fStart : lStart) + variant, look.y, flower ? 0.0 : bare, flower ? -1.0 : turned);
+	vSpray = vec4((flower ? fStart : lStart) + variant, own(look.y), flower ? 0.0 : bare, flower ? -1.0 : turned);
 	vShade = look.z;
 	vModel = look.w;
-	vOnTree = position;
-	vSeen = 1.0;
+	float seen = 1.0;
 	gl_Position = projectionMatrix * viewMatrix * world;
 	if (aPart.x > 1.5) {
 		float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
-		vSeen = ${comingIn(comes.crossed)};
-		if (vSeen <= 0.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+		seen = ${comingIn(comes.crossed)};
+		if (seen <= 0.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
 	}
+	// What is the same all over a card is worked out here, not for each of its pixels.
+	vPart = vec4(seen, aPart.y, mix(pow(aPart.z, 0.7), 1.0, 0.55 * vSpray.z), aPart.w);
 }
 `;
 
@@ -307,17 +304,14 @@ ${common}
 ${speciesGlsl}
 ${spraySampling}
 ${dissolving}
-float own(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 ${leafColorFn}
 varying vec3 vWorld;
-varying vec3 vOnTree;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying vec4 vPart;
 varying vec4 vSpray;
 varying float vShade;
 varying float vModel;
-varying float vSeen;
 void main() {
 	float lod = levelOf(vUv);
 	vec4 pic = sampleSpray(floor(vSpray.x + 0.5), vUv, lod);
@@ -336,17 +330,17 @@ void main() {
 	vec3 view = toEye / max(dist, 0.001);
 	vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
 	alpha *= smoothstep(0.06, 0.18, abs(dot(face, view)));
-	if (vSeen < 0.999) alpha = dissolved(alpha * vSeen, vOnTree);
+	if (vPart.x < 0.999) alpha = dissolved(alpha * vPart.x, vec3(vUv, vPart.w));
 	if (alpha < 0.14) discard;
 	vec3 n = normalize(vNormal);
-	float lit = mix(pow(vPart.z, 0.7), 1.0, 0.55 * vSpray.z);
+	float lit = vPart.z;
 	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
 	float ndl = dot(n, uSunDir);
 	float wrap = max((ndl + 0.46) / 1.46, 0.0);
 	float sun = wrap * uSunStrength * mix(0.16, 1.0, lit);
 	float shade = 0.28 + 0.72 * lit;
 	bool flower = vSpray.w < 0.0;
-	vec3 baseCol = flower ? spRow(vModel, 6).rgb : leafColour(vModel, vSpray.y, due, pic.g);
+	vec3 baseCol = flower ? spRow(vModel, 6).rgb : leafColour(vModel, vSpray.w, vSpray.y, due, pic.g);
 	vec3 light = sky * shade + uSunColour * sun;
 	if (flower) {
 		// Calibrated sakura exposure: pale pink-white sunlit tops, warm blush-pink shaded valleys.
@@ -360,8 +354,8 @@ void main() {
 	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
 	float through = spRow(vModel, 1).w;
 	vec3 backDir = normalize(uSunDir + n * 0.35);
-	float trans = pow(clamp(dot(view, -backDir), 0.0, 1.0), 3.0);
-	float sss = through * uSunStrength * (0.14 + 0.72 * trans) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
+	float back = max(dot(view, -backDir), 0.0);
+	float sss = through * uSunStrength * (0.14 + 0.72 * back * back * back) * mix(0.28, 1.0, lit) * pic.r * (flower ? 0.18 : 1.0);
 	baseCol = baseCol * light + baseCol * uSunColour * vec3(1.12, 1.06, 0.68) * sss;
 	vec3 wood = spRow(vModel, 9).rgb * 0.7 * (sky * shade + uSunColour * sun * 0.75);
 	float snow = smoothstep(0.3, 0.8, n.y * 0.55 + pic.r * 0.35 + 0.3 * lit - 0.12) * uCover;
@@ -457,7 +451,6 @@ layout(location = 1) out vec4 gNormal;
 vec4 spRow(float m, int row) {
 	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
 }
-float own(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 ${leafColorFn}
 void main() {
 	vec3 n = normalize(vNormal);
@@ -475,7 +468,7 @@ void main() {
 		float twig = pic.b * (1.0 - smoothstep(0.6, 0.96, vSpray.z));
 		float alpha = max(leaf, twig);
 		if (alpha < 0.42) discard;
-		vec3 col = flower ? spRow(uModelId, 6).rgb : leafColour(uModelId, 0.5, due, pic.g);
+		vec3 col = flower ? spRow(uModelId, 6).rgb : leafColour(uModelId, vSpray.w, 0.5, due, pic.g);
 		if (flower) col *= mix(vec3(0.76, 0.54, 0.62), vec3(1.0, 0.94, 0.96), smoothstep(0.24, 0.82, pic.r));
 		else col *= 0.42 + 0.74 * pic.r;
 		vec3 wood = spRow(uModelId, 9).rgb * 0.7;

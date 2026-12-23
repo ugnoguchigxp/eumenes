@@ -294,20 +294,21 @@ test("every spray is there at any distance, in one place and of one size; from a
 	}
 });
 
-test("a tree is drawn solid but where something comes or goes, and always as some bark", () => {
+test("a tree's bark is solid but where a finer one takes its place, and always there", () => {
 	const drawn = (least: number, most = least) =>
 		drawnAt(least, most).bark.map(
 			({ fineness, dissolving }) => `${fineness}${dissolving ? "~" : ""}`,
 		);
 	expect(drawn(5)).toEqual(["close"]);
-	expect(drawn(13)).toEqual(["close~"]);
-	expect(drawn(14.5)).toEqual(["close~", "full~"]);
+	expect(drawn(9)).toEqual(["close"]);
+	expect(drawn(10.5)).toEqual(["close", "full~"]);
+	expect(drawn(11.5)).toEqual(["close~", "full"]);
 	expect(drawn(20)).toEqual(["full"]);
-	expect(drawn(33)).toEqual(["full~"]);
-	expect(drawn(37.5)).toEqual(["full~", "light"]);
+	expect(drawn(28.5)).toEqual(["full", "light~"]);
+	expect(drawn(29.5)).toEqual(["full~", "light"]);
 	expect(drawn(50)).toEqual(["light"]);
 	// What may come before the next listing is there already.
-	expect(drawn(11, 15)).toEqual(["close~", "full~"]);
+	expect(drawn(8, 11)).toEqual(["close", "full~"]);
 	expect(drawnAt(29.9, 40).crossed).toBe(true);
 	expect(drawnAt(30, 40).crossed).toBe(false);
 	// The bark that goes is whole until the one that comes is.
