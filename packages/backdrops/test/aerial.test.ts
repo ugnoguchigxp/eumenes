@@ -284,7 +284,7 @@ test("every country's clouds are one part: the same density and light, only the 
 });
 
 test("the ground's squares behind the eye or off the picture's sides are not drawn", async () => {
-	const { outOfSight } = await import("../src/themes/flight/scene");
+	const { outOfSight } = await import("../src/themes/flight/view");
 	// Looking down -z, a 90° view: clip x = x, clip y = y, w = -z.
 	const m = new Float32Array(16);
 	m[0] = 1;

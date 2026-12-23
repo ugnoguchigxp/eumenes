@@ -264,7 +264,12 @@ Apple M4、消音 Chromium（ANGLE Metal）、1920×1080・DPR 1 で、`EXT_disj
 | `clouds/volume.ts`・`clouds/march.ts` | 雲の部品（車窓・散歩と共通。[雲の共通部品](avatar-shared-clouds-2026-12-22.md)）：3つのノイズのテクスチャー・雲の密度・雲の光線の歩みと光 |
 | `flight/cloud-layers.ts` | 土地ごとの雲の層の数値 |
 | `flight/shaders.ts` | 地面・空・高さの地図・グロー・仕上げのシェーダー |
-| `flight/scene.ts` | WebGL2 の描画（描く順番、描き先、輪、行列、空気の値） |
+| `flight/scene.ts` | WebGL2 の描画の組み立てと、1コマの順番 |
+| `flight/painter.ts` | 地面・氷・ヤシ・鳥・空を描く（水に映る分も） |
+| `flight/finishing.ts` | グローと仕上げ、ビジョンへの受け渡し |
+| `flight/rings.ts`・`height-map.ts`・`standing.ts` | 地面の輪、影を探す高さの地図、山・島・砂丘のテクスチャー |
+| `flight/pictures.ts`・`programs.ts` | 描き先、シェーダーのプログラム |
+| `flight/view.ts`・`airs.ts`・`frame.ts` | 行列と画面の外の判定、飛ぶ所ごとの空気の値、1コマ分の値の型 |
 | `flight/course.ts` | 飛行経路（向き・傾き・高さ・雲海の潜り） |
 | `flight/index.ts` | 背景テーマの層（おまかせの移り変わり、フェード、人物への光） |
 | `flight/THIRD-PARTY-LICENSES.txt` | 取り入れた claude-3d-worlds の部分と MIT の表記 |
