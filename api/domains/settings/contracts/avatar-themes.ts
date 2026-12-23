@@ -21,7 +21,14 @@ export const avatarThemes = [
  * How the avatar and what moves behind it are both drawn: as they are, as lines, out of falling
  * signs, or as fire.
  */
-export const avatarVisions = ["none", "wireframe", "code", "flame"] as const;
+export const avatarVisions = [
+	"none",
+	"wireframe",
+	"code",
+	"flame",
+	"pixel",
+	"voxel",
+] as const;
 
 /** Hours shared by the scenery controls. */
 const sceneryTimes = [

@@ -1,3 +1,4 @@
+import { blockPictures, type Blocky } from "./blocks";
 import type { Vision } from "./kinds";
 import { fireColour, fireParts, fireShown } from "./fire";
 import { visionPatterns } from "./patterns";
@@ -206,11 +207,19 @@ vec4 vision(vec2 uv) {
 }
 `;
 
-/** The last picture of each vision; of them only the fire needs others made first. */
+/** What dots and cubes are painted from, small, in the order they are made. */
+export const blockSteps: Record<Blocky, readonly string[]> = {
+	pixel: [seen + blockPictures.gather],
+	voxel: [seen + blockPictures.gather, seen + blockPictures.planes],
+};
+
+/** The last picture of each vision; the fire, dots and cubes need others made first. */
 export const visionPictures: Record<Exclude<Vision, "none">, string> = {
 	wireframe,
 	code,
 	flame,
+	pixel: seen + blockPictures.pixel,
+	voxel: seen + blockPictures.voxel,
 };
 
 /** How each is brought to the screen: what glows of it, and from how bright on. */
@@ -221,6 +230,8 @@ export const visionBloom: Record<
 	wireframe: { bloomStrength: 0, bloomThreshold: 1 },
 	code: { bloomStrength: 0.5, bloomThreshold: 0.5 },
 	flame: { bloomStrength: 0.5, bloomThreshold: 0.45 },
+	pixel: { bloomStrength: 0, bloomThreshold: 1 },
+	voxel: { bloomStrength: 0, bloomThreshold: 1 },
 };
 
 /** As vOnNet has it (./patterns). */

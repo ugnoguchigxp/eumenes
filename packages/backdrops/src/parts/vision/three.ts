@@ -5,6 +5,7 @@ import {
 	Matrix3,
 	Matrix4,
 	NearestFilter,
+	OrthographicCamera,
 	RGBAFormat,
 	UnsignedIntType,
 	Vector2,
@@ -14,6 +15,8 @@ import {
 	type WebGLRenderer,
 } from "three";
 import { drawAhead } from "../compile-ahead";
+import { blockSight, isBlocky } from "./blocks";
+import { createBlocks, type Figure } from "./blocks-three";
 import { createBoards } from "./boards";
 import { createFire } from "./fire-three";
 import type { Vision } from "./kinds";
@@ -23,7 +26,7 @@ type Shown = Exclude<Vision, "none">;
 
 /** Where the picture was drawn from, for painting it anew. */
 export type VisionView = {
-	camera: PerspectiveCamera;
+	camera: PerspectiveCamera | OrthographicCamera;
 	/** The eye in the world, in metres, where the scene's own origin moves; the camera's place otherwise. */
 	eye?: ArrayLike<number>;
 	/** Seconds; the same for as long as the picture is to stand still. */
@@ -32,6 +35,8 @@ export type VisionView = {
 	pixels?: number;
 	/** How much of what has no depth of its own is outlined: on the sky, and on things. */
 	painted?: readonly [number, number];
+	/** Of a thing by itself. */
+	figure?: Omit<Figure, "level">;
 };
 
 /** The picture's depth back into places. */
@@ -42,9 +47,12 @@ uniform highp sampler2D uDepth;
 uniform vec2 uRange;
 uniform mat4 uUnproject;
 uniform mat3 uAxes;
+${blockSight}
 bool openAt(vec2 uv) {
 	return texture2D(uDepth, uv).r >= 0.9999999;
 }
+`;
+const whole = /* glsl */ `${host}
 vec3 reachAt(vec2 uv) {
 	float z = uRange.x * uRange.y / (uRange.y - texture2D(uDepth, uv).r * (uRange.y - uRange.x));
 	vec4 ray = uUnproject * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
@@ -54,9 +62,27 @@ vec3 shownAt(vec2 uv) {
 	return clamp(texture2D(uScene, uv).rgb, 0.0, 1.0);
 }
 `;
+/** Of a thing by itself, with nothing round it. */
+const apart = /* glsl */ `${host}
+vec3 reachAt(vec2 uv) {
+	float d = texture2D(uDepth, uv).r;
+	float z = mix(uRange.x * uRange.y / (uRange.y - d * (uRange.y - uRange.x)), mix(uRange.x, uRange.y, d), uLevel);
+	return uOut * vec3((uv * 2.0 - 1.0) * mix(z, 1.0, uLevel), z);
+}
+vec3 shownAt(vec2 uv) {
+	vec4 c = texture2D(uScene, uv);
+	return clamp(c.rgb / max(c.a, 0.01), 0.0, 1.0);
+}
+`;
 const paint = /* glsl */ `
 void main() {
 	gl_FragColor = vec4(vision(vUv), 1.0);
+}
+`;
+const paintApart = /* glsl */ `
+void main() {
+	vec3 colour = vision(vUv);
+	gl_FragColor = bare ? vec4(0.0) : vec4(colour, 1.0);
 }
 `;
 /** For what is not shown: all four channels say something. */
@@ -74,11 +100,17 @@ export function depthOf(width: number, height: number) {
 	return depth;
 }
 
-/** Paints a finished picture and its depth anew, in one of the visions (./kinds.ts). */
-export function createVisionPass(renderer: WebGLRenderer) {
+/**
+ * Paints a finished picture and its depth anew, in one of the visions (./kinds.ts). `alone`: the
+ * picture is of a thing by itself, to be laid over others in dots or in cubes.
+ */
+export function createVisionPass(renderer: WebGLRenderer, alone = false) {
+	const host = alone ? apart : whole;
 	const fire = createFire(renderer);
+	const blocks = createBlocks();
 	const uniforms = {
 		...fire.uniforms,
+		...blocks.uniforms,
 		uScene: { value: null as WebGLRenderTarget["texture"] | null },
 		uDepth: { value: null as DepthTexture | null },
 		uRange: { value: new Vector2(1, 2) },
@@ -112,6 +144,7 @@ export function createVisionPass(renderer: WebGLRenderer) {
 		full?.dispose();
 		full = undefined;
 		fire.rest();
+		blocks.rest();
 	}
 	const ahead = new Vector3();
 	const axes = new Matrix4();
@@ -124,7 +157,7 @@ export function createVisionPass(renderer: WebGLRenderer) {
 	function paintAs(
 		vision: Shown,
 		source: WebGLRenderTarget,
-		{ camera, eye, clock, painted, pixels = 1 }: VisionView,
+		{ camera, eye, clock, painted, pixels = 1, figure }: VisionView,
 	) {
 		const picture = pictureOf(source);
 		const u = uniforms;
@@ -137,6 +170,7 @@ export function createVisionPass(renderer: WebGLRenderer) {
 		u.uAngle.value = 2 / (camera.projectionMatrix.elements[5]! * source.height);
 		camera.getWorldDirection(ahead);
 		const eyeNow = eye ?? camera.position.toArray();
+		const level = camera instanceof OrthographicCamera;
 		const at = eyeParts(eyeNow, ahead.toArray());
 		u.uLow.value.fromArray(at.low);
 		u.uHigh.value.fromArray(at.high);
@@ -145,29 +179,34 @@ export function createVisionPass(renderer: WebGLRenderer) {
 		u.uMoment.value = clock;
 		u.uPixels.value = Math.max(1, pixels);
 		u.uPainted.value.set(...(painted ?? ([0, 0] as const)));
-		if (vision === "flame") {
-			// Out through the lens, then along the camera's own axes.
-			const e = camera.projectionMatrix.elements;
-			lens.set(
-				1 / e[0]!,
-				0,
-				e[8]! / e[0]!,
-				0,
-				1 / e[5]!,
-				e[9]! / e[5]!,
-				0,
-				0,
-				-1,
-			);
-			const sight = {
-				out: out.multiplyMatrices(u.uAxes.value, lens).toArray(),
-				eye: Array.from(eyeNow),
-			};
+		// Out through the lens, then along the camera's own axes.
+		const e = camera.projectionMatrix.elements;
+		const [aside, up] = level ? [0, 0] : [e[8]! / e[0]!, e[9]! / e[5]!];
+		lens.set(1 / e[0]!, 0, aside, 0, 1 / e[5]!, up, 0, 0, -1);
+		const sight = {
+			out: out.multiplyMatrices(u.uAxes.value, lens).toArray(),
+			eye: Array.from(eyeNow),
+		};
+		if (vision === "flame")
 			fire.burn(source, clock, sight, (onto) =>
 				boards.draw(host + fuelPicture + keep, onto),
 			);
-		} else if (pending !== "flame") fire.rest();
-		boards.draw(host + visionPictures[vision] + paint, picture);
+		else if (pending !== "flame") fire.rest();
+		if (isBlocky(vision))
+			blocks.gather(
+				vision,
+				host,
+				boards,
+				source,
+				u.uPixels.value,
+				sight.out,
+				figure && { ...figure, level },
+			);
+		else if (!isBlocky(pending)) blocks.rest();
+		boards.draw(
+			host + visionPictures[vision] + (alone ? paintApart : paint),
+			picture,
+		);
 		return picture;
 	}
 

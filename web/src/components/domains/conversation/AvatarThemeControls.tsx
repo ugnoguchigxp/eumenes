@@ -71,6 +71,8 @@ const visionChoices: readonly { id: AvatarVision; label: string }[] = [
 	{ id: "wireframe", label: "ワイヤーフレーム" },
 	{ id: "code", label: "Code" },
 	{ id: "flame", label: "Flame" },
+	{ id: "pixel", label: "ドット絵" },
+	{ id: "voxel", label: "ボクセル" },
 ];
 
 /** The themes with nothing behind the model that a vision could draw anew. */

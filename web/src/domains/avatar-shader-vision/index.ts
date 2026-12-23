@@ -18,7 +18,7 @@ import {
 	type AvatarShaderPlugin,
 	type AvatarShaderRenderArgs,
 } from "../avatar-shader-core";
-import { createVisionPost } from "./post";
+import { createBlocksPost, createGlowPost } from "./post";
 import { visionShaders } from "./shader";
 import { createWires } from "./wires";
 
@@ -27,16 +27,20 @@ export type FigureVision = Exclude<Vision, "none" | "flame">;
 const labels: Record<FigureVision, string> = {
 	wireframe: "ワイヤーフレーム",
 	code: "Code",
+	pixel: "ドット絵",
+	voxel: "ボクセル",
 };
 /** What a face is drawn with, dark on it as it is: light where the face itself is dark. */
 const strokes = /^(Lashes|Lower lash|Brows|Lip)\b|Brows and lashes|Mouth seam/;
-/** What of the figure falls on the ground under it: its light; of mere lines, nothing. */
+/** What of the figure falls on the ground under it: its light, or else its shadow; of mere lines, nothing. */
 const light: Record<
 	FigureVision,
-	readonly [inner: string, outer: string] | null
+	readonly [inner: string, outer: string] | null | undefined
 > = {
 	wireframe: null,
 	code: ["4fd37e", "1b7a3c"],
+	pixel: undefined,
+	voxel: undefined,
 };
 
 const place = new Vector3();
@@ -56,17 +60,25 @@ function metreAt(
 
 /** The figure in one of the visions, with all that belongs to it: its props are dressed alike. */
 function visionShader(vision: FigureVision): AvatarShaderPlugin {
+	const footShadow: AvatarShaderPlugin["footShadow"] = ({
+		rx,
+		ry,
+		x,
+		feet,
+		strength,
+	}) => {
+		const colours = light[vision];
+		if (!colours) return "none";
+		const at = `at ${x}% ${feet}%`;
+		const [inner, outer] = colours;
+		return `radial-gradient(ellipse ${rx * 1.2}% ${ry * 1.2}% ${at}, ${rgbaHex(inner, 0.34 * strength)}, ${rgbaHex(outer, 0.18 * strength)} 50%, transparent 78%)`;
+	};
 	return {
 		id: visionShaderId(vision),
 		label: labels[vision],
 		whole: true,
-		footShadow({ rx, ry, x, feet, strength }) {
-			const colours = light[vision];
-			if (!colours) return "none";
-			const at = `at ${x}% ${feet}%`;
-			const [inner, outer] = colours;
-			return `radial-gradient(ellipse ${rx * 1.2}% ${ry * 1.2}% ${at}, ${rgbaHex(inner, 0.34 * strength)}, ${rgbaHex(outer, 0.18 * strength)} 50%, transparent 78%)`;
-		},
+		// Without one it throws the shadow it always does.
+		...(light[vision] !== undefined && { footShadow }),
 		createSession({ roots, everything, materials, moodUniforms }) {
 			const { surface, body } = visionShaders[vision];
 			const uniforms = {
@@ -90,7 +102,7 @@ function visionShader(vision: FigureVision): AvatarShaderPlugin {
 			};
 			const wires = vision === "wireframe" ? createWires(roots) : undefined;
 			const offsets = new Map<Material, boolean>();
-			let post: ReturnType<typeof createVisionPost> | undefined;
+			let post: ReturnType<typeof createGlowPost> | undefined;
 			return {
 				activate() {
 					for (const [material, original] of everything) {
@@ -136,8 +148,11 @@ function visionShader(vision: FigureVision): AvatarShaderPlugin {
 						args.renderer.getPixelRatio(),
 					);
 					if (!wires) {
-						post ??= createVisionPost(args.renderer);
-						post.render(args);
+						post ??=
+							vision === "code"
+								? createGlowPost(args.renderer)
+								: createBlocksPost(args.renderer, vision as "pixel" | "voxel");
+						post.render(args, roots[0]!);
 						return;
 					}
 					wires.show(metreAt(roots[0]!, args));

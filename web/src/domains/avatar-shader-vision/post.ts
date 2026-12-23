@@ -4,9 +4,16 @@ import {
 	LinearFilter,
 	RGBAFormat,
 	Vector2,
+	Vector3,
 	WebGLRenderTarget,
+	type Object3D,
 } from "three";
 import { createBoards } from "@eumenes/backdrops/parts/vision/boards";
+import {
+	createVisionPass,
+	depthOf,
+	type VisionView,
+} from "@eumenes/backdrops/parts/vision/three";
 import type { AvatarShaderRenderArgs } from "../avatar-shader-core";
 
 /** The figure made soft, for its glow. */
@@ -44,7 +51,7 @@ const picture = (width: number, height: number, samples = 0) =>
 	});
 
 /** Draws the figure apart, then its glow, and puts them together over what is there. */
-export function createVisionPost(renderer: AvatarShaderRenderArgs["renderer"]) {
+export function createGlowPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 	const uniforms = {
 		uFrom: { value: null as WebGLRenderTarget["texture"] | null },
 		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
@@ -76,7 +83,7 @@ export function createVisionPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 	}
 
 	return {
-		render({ scene, camera }: AvatarShaderRenderArgs) {
+		render({ scene, camera }: AvatarShaderRenderArgs, _root: Object3D) {
 			renderer.getDrawingBufferSize(size);
 			const { figure, glow } = picturesOf(
 				size.x,
@@ -109,6 +116,91 @@ export function createVisionPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 			renderer.setClearColor(before, clearAlpha);
 		},
 		/** Gives its pictures back; they are made again when next drawn. */
+		rest: drop,
+		dispose() {
+			drop();
+			boards.dispose();
+		},
+	};
+}
+
+/** As it is, over what is there; where nothing is, nothing is laid. */
+const laid = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFigure;
+void main() {
+	gl_FragColor = texture2D(uFigure, vUv);
+}
+`;
+/** The edge of a cube, in metres: the figure stands about a hundred of them high. */
+const cube = 1 / 72;
+/** From how large a step in depth on there is an outline, in metres. */
+const step = 0.03;
+
+/** Draws the figure apart, and lays it over what is there anew, in dots or in cubes. */
+export function createBlocksPost(
+	renderer: AvatarShaderRenderArgs["renderer"],
+	vision: "pixel" | "voxel",
+) {
+	const uniforms = {
+		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
+	};
+	const boards = createBoards(renderer, uniforms);
+	let pass: ReturnType<typeof createVisionPass> | undefined;
+	let made: WebGLRenderTarget | undefined;
+	const size = new Vector2();
+	const before = new Color();
+	const place = new Vector3();
+	const eye = new Vector3();
+	const ahead = new Vector3();
+	function drop() {
+		pass?.dispose();
+		made?.depthTexture?.dispose();
+		made?.dispose();
+		pass = made = undefined;
+	}
+	function pictureOf(width: number, height: number) {
+		if (made?.width === width && made.height === height) return made;
+		made?.depthTexture?.dispose();
+		made?.dispose();
+		made = picture(
+			width,
+			height,
+			Math.min(4, renderer.capabilities.maxSamples),
+		);
+		made.depthTexture = depthOf(width, height);
+		return made;
+	}
+	return {
+		render({ scene, camera }: AvatarShaderRenderArgs, root: Object3D) {
+			renderer.getDrawingBufferSize(size);
+			const figure = pictureOf(size.x, size.y);
+			const target = renderer.getRenderTarget();
+			const { autoClear } = renderer;
+			renderer.getClearColor(before);
+			const clearAlpha = renderer.getClearAlpha();
+			renderer.autoClear = false;
+			renderer.setClearColor(0x000000, 0);
+			renderer.setRenderTarget(figure);
+			renderer.clear(true, true, false);
+			renderer.render(scene, camera);
+			const away = root
+				.getWorldPosition(place)
+				.sub(camera.getWorldPosition(eye))
+				.dot(camera.getWorldDirection(ahead));
+			pass ??= createVisionPass(renderer, true);
+			uniforms.uFigure.value = pass.paint(vision, figure, {
+				camera: camera as VisionView["camera"],
+				clock: 0,
+				pixels: renderer.getPixelRatio(),
+				figure: { cube, keen: (0.1 * away) / step, middle: away },
+			}).texture;
+			renderer.setRenderTarget(target);
+			if (autoClear) renderer.clear(true, true, false);
+			boards.draw(laid, target, !autoClear);
+			renderer.autoClear = autoClear;
+			renderer.setClearColor(before, clearAlpha);
+		},
 		rest: drop,
 		dispose() {
 			drop();

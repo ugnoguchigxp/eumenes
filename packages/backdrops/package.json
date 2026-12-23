@@ -15,6 +15,7 @@
 		"./parts/vision/boards": "./src/parts/vision/boards.ts",
 		"./parts/vision/kinds": "./src/parts/vision/kinds.ts",
 		"./parts/vision/patterns": "./src/parts/vision/patterns.ts",
+		"./parts/vision/three": "./src/parts/vision/three.ts",
 		"./testing": "./src/testing.ts",
 		"./testing/files": "./browser/files.ts"
 	},

@@ -5,6 +5,7 @@ import {
 	type Started,
 } from "../../parts/backdrop-gl";
 import { fullVertex } from "../../parts/clouds/volume";
+import { blocksOf, blockSight, isBlocky } from "../../parts/vision/blocks";
 import type { Vision } from "../../parts/vision/kinds";
 import {
 	broughtBack,
@@ -13,11 +14,13 @@ import {
 	fireSizes,
 	fireSteps,
 	fuelWays,
+	inverse,
 	metreIn,
 	spreadPicture,
 	type Sight,
 } from "../../parts/vision/fire";
 import {
+	blockSteps,
 	eyeParts,
 	fuelPicture,
 	visionBloom,
@@ -39,6 +42,7 @@ uniform float uDeck;
 uniform mat4 uSkyRay;
 uniform float uExposure;
 uniform vec3 uGrade;
+${blockSight}
 out vec4 colour;
 ${aces}
 ${cloudsOver}
@@ -127,6 +131,15 @@ const uniforms = [
 	"uGlow2",
 	"uStrength",
 	"uThreshold",
+	"uGathered",
+	"uPlanes",
+	"uBlock",
+	"uCube",
+	"uSize",
+	"uKeen",
+	"uLean",
+	"uOut",
+	"uInto",
 ];
 const fragments = {
 	fuel: host + fuelPicture + keep,
@@ -139,12 +152,18 @@ const fragments = {
 	wireframe: host + visionPictures.wireframe + paint,
 	code: host + visionPictures.code + paint,
 	flame: host + visionPictures.flame + paint,
+	pixel: host + visionPictures.pixel + paint,
+	voxel: host + visionPictures.voxel + paint,
+	gather: host + blockSteps.voxel[0]! + keep,
+	planes: host + blockSteps.voxel[1]! + keep,
 };
 type Name = keyof typeof fragments;
 const needed: Record<Shown, readonly Name[]> = {
 	wireframe: ["wireframe", "show"],
 	code: ["code", "show"],
 	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
+	pixel: ["gather", "pixel", "show"],
+	voxel: ["gather", "planes", "voxel", "show"],
 };
 
 export type FlightView = {
@@ -208,6 +227,8 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 	type Fire = { air: Pair; heat: Pair; fuel: Pair };
 	let full: Picture | undefined;
 	let fire: Fire | undefined;
+	/** What dots and cubes are painted from (../../parts/vision/blocks.ts). */
+	let blocks: Pair | undefined;
 	let last: { clock: number; sight: Sight } | undefined;
 	function forget(...gone: (Picture | undefined)[]) {
 		for (const one of gone) {
@@ -223,6 +244,17 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 		forget(full);
 		full = undefined;
 		putOut();
+		clearAway();
+	}
+	function clearAway() {
+		if (blocks) forget(...blocks);
+		blocks = undefined;
+	}
+	function blocksOfSize(width: number, height: number) {
+		if (blocks?.[0].width === width && blocks[0].height === height)
+			return blocks;
+		clearAway();
+		return (blocks = [picture(width, height), picture(width, height)]);
 	}
 	function picture(width: number, height: number): Picture {
 		const texture = gl.createTexture();
@@ -326,10 +358,12 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 				return at;
 			};
 			const cover = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+			// Right and up as far as the picture reaches, and ahead: the way out into the world.
+			const out = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => view.skyRay[i]!);
+			if (vision !== "flame") putOut();
+			if (!isBlocky(vision)) clearAway();
 			if (vision === "flame") {
 				const aspect = view.width / view.height;
-				// Right and up as far as the picture reaches, and ahead: the way out into the world.
-				const out = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => view.skyRay[i]!);
 				const sight = { out, eye: view.eye };
 				const { air, heat, fuel } = fireOf(view.width, view.height);
 				/** What each of the fire's pictures, and what shows it, is told of it. */
@@ -375,10 +409,37 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 				});
 				last = { clock: view.clock, sight };
 				tell(see(vision, picture));
-			} else {
-				putOut();
-				see(vision, picture);
-			}
+			} else if (isBlocky(vision)) {
+				const { block, size, cube } = blocksOf(
+					vision,
+					view.width,
+					view.height,
+					Math.max(1, view.pixels),
+				);
+				const [gathered, planes] = blocksOfSize(...size);
+				const into = inverse(out);
+				const tell = (
+					name: Name,
+					onto: Picture,
+					...known: (Picture | undefined)[]
+				) => {
+					const at = see(name, onto);
+					bind(at.uGathered!, 2, known[0]?.texture ?? null);
+					bind(at.uPlanes!, 3, known[1]?.texture ?? null);
+					gl.uniform2fv(at.uBlock!, block);
+					gl.uniform1f(at.uCube!, cube);
+					gl.uniform1f(at.uKeen!, 1);
+					gl.uniformMatrix3fv(at.uOut!, false, out);
+					gl.uniformMatrix3fv(at.uInto!, false, into);
+				};
+				tell("gather", gathered);
+				cover();
+				if (vision === "voxel") {
+					tell("planes", planes, gathered);
+					cover();
+				}
+				tell(vision, picture, gathered, planes);
+			} else see(vision, picture);
 			cover();
 			gl.activeTexture(gl.TEXTURE0);
 			const glows = glow(picture.texture);

@@ -1,5 +1,5 @@
 import { visionPatterns } from "@eumenes/backdrops/parts/vision/patterns";
-import { SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
+import { FACE_BLUSH_GLSL, SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
 
 /** `vBindPos`: millimetres on the body as it was modelled, so that nothing slides when it moves. */
 export const visionSurface = /* glsl */ `
@@ -60,6 +60,18 @@ const wireframe = /* glsl */ `
 	gl_FragColor = vec4(pow(fill, vec3(2.2)), diffuseColor.a);
 `;
 
+/**
+ * The thing's own colours in light and shade, each of one tone: for a picture of large pieces, which
+ * ./post.ts makes of it.
+ */
+const coloured = /* glsl */ `
+	${shaped}
+	${FACE_BLUSH_GLSL}
+	float day = mix(smoothstep(0.30, 0.42, lit), 1.0, plain * 0.7);
+	vec3 colour = base * mix(vec3(0.60, 0.58, 0.68), vec3(1.0), day) + base * rim * 0.12;
+	gl_FragColor = vec4(pow(clamp(colour, 0.0, 1.0), vec3(1.0 / 2.2)), diffuseColor.a);
+`;
+
 /** Of each vision: its own uniforms, and what replaces the material's light. */
 export const visionShaders = {
 	wireframe: { surface: visionSurface, body: wireframe },
@@ -67,4 +79,6 @@ export const visionShaders = {
 		surface: `uniform float uCodeTime;\nuniform float uCodePixel;\n${visionSurface}`,
 		body: code,
 	},
+	pixel: { surface: visionSurface, body: coloured },
+	voxel: { surface: visionSurface, body: coloured },
 };

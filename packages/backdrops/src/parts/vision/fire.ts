@@ -306,7 +306,8 @@ export type Sight = { out: Nine; eye: readonly number[] };
 
 const times = (a: Nine, [x, y, z]: readonly number[]) =>
 	[0, 1, 2].map((i) => a[i]! * x! + a[i + 3]! * y! + a[i + 6]! * z!);
-function inverse(m: Nine) {
+/** Of a matrix of three by three, column by column. */
+export function inverse(m: readonly number[]) {
 	const [a, b, c, d, e, f, g, h, i] = m as [
 		...[number, number, number, number, number, number, number, number, number],
 	];
