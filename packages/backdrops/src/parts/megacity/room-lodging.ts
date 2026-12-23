@@ -1,4 +1,4 @@
-/** The lodging's two back walls: the rack of keys by a framed picture; rows of sleeping capsules. */
+/** The lodging's two back walls: lockers by a window that is a screen; rows of sleeping capsules. */
 import {
 	halo,
 	oval,
@@ -8,7 +8,6 @@ import {
 	shines,
 	weather,
 	writing,
-	pick,
 	type Wall,
 } from "./room-brush";
 
@@ -17,62 +16,66 @@ export const lodging: readonly Wall[] = [
 		rect(g, 0, 0, 3, 3.2, "#7a4670");
 		weather(g, r);
 		for (let x = 0; x < 3; x += 0.25) rect(g, x, 0, 0.012, 3.2, "#3a1e38");
-		// The rack of keys: cubbies with a mark over each row.
-		rect(g, 0.14, 0.98, 1.74, 1.66, "#b8845a", 0.02);
+		// Lockers, each with its mark and a light that tells whether it is taken.
+		rect(g, 0.12, 0.96, 1.78, 1.68, "#241f2e", 0.06);
 		for (let col = 0; col < 6; col++)
 			for (let row = 0; row < 4; row++) {
-				const x = 0.19 + col * 0.28;
-				const y = 1.02 + row * 0.4;
-				rect(g, x, y, 0.24, 0.3, "#3a2228");
-				writing(g, x + 0.07, y + 0.31, 0.075, 1, "#f4dcb4", r);
-				if (r() < 0.7) {
-					path(g, "#d8b060", 0.012, [
-						[x + 0.08, y + 0.3],
-						[x + 0.08, y + 0.18],
-					]);
-					rect(
-						g,
-						x + 0.045,
-						y + 0.08,
-						0.07,
-						0.11,
-						pick(r, ["#e0b04c", "#d8d0c4", "#c05a50"]),
-						0.02,
-					);
-				}
-				if (r() < 0.35)
-					rect(g, x + 0.12, y + 0.02, 0.1, 0.17, "#e8e0d0", 0.005);
+				const x = 0.17 + col * 0.28;
+				const y = 1.01 + row * 0.4;
+				const taken = r() < 0.6;
+				rect(g, x, y, 0.255, 0.37, taken ? "#8d8494" : "#a79fae", 0.035);
+				rect(
+					g,
+					x + 0.02,
+					y + 0.02,
+					0.215,
+					0.33,
+					"rgba(255,255,255,0.1)",
+					0.025,
+				);
+				writing(g, x + 0.035, y + 0.22, 0.09, 1, "#2f2838", r);
+				rect(g, x + 0.05, y + 0.06, 0.155, 0.016, "#4a4256", 0.006);
+				rect(
+					g,
+					x + 0.16,
+					y + 0.27,
+					0.055,
+					0.018,
+					taken ? "#e8a070" : "#8fe0d0",
+					0.006,
+				);
+				shines(g, x + 0.16, y + 0.27, 0.055, 0.018);
 			}
 		rect(g, 0.14, 2.7, 1.74, 0.035, "#ff7ad0");
 		halo(g, 1, 2.72, 1.1, "#ff5ac0", 0.45);
 		shines(g, 0.14, 2.7, 1.74, 0.035);
-		// A framed picture: hills and a sun, in three colours.
-		rect(g, 2.1, 1.66, 0.74, 0.96, "#d8b47c");
-		rect(g, 2.15, 1.71, 0.64, 0.86, "#3c2a58");
-		oval(g, 2.55, 2.24, 0.14, 0.14, "#f0a05a");
+		// A window that is a screen: hills and a sun, in three colours.
+		rect(g, 2.06, 1.6, 0.82, 1.06, "#241f2e", 0.07);
+		rect(g, 2.1, 1.64, 0.74, 0.98, "#4a3a70", 0.05);
+		oval(g, 2.55, 2.28, 0.15, 0.15, "#f0b07a");
 		for (const [y, tone] of [
-			[2.04, "#8a3a70"],
-			[1.9, "#4e2a5c"],
+			[2.04, "#8a4a78"],
+			[1.9, "#54386a"],
 		] as const) {
 			g.fillStyle = tone;
 			g.beginPath();
-			g.moveTo(2.15, y);
-			g.quadraticCurveTo(2.35, y + 0.22, 2.5, y);
-			g.quadraticCurveTo(2.66, y + 0.14, 2.79, y - 0.02);
-			g.lineTo(2.79, 1.71);
-			g.lineTo(2.15, 1.71);
+			g.moveTo(2.1, y);
+			g.quadraticCurveTo(2.33, y + 0.24, 2.5, y);
+			g.quadraticCurveTo(2.68, y + 0.15, 2.84, y - 0.02);
+			g.lineTo(2.84, 1.68);
+			g.lineTo(2.1, 1.68);
 			g.fill();
 		}
-		halo(g, 2.47, 1.2, 0.55, "#ffcf90", 0.75);
-		g.fillStyle = "#f2cc8e";
-		g.beginPath();
-		g.moveTo(2.32, 1.22);
-		g.lineTo(2.62, 1.22);
-		g.lineTo(2.55, 1.46);
-		g.lineTo(2.39, 1.46);
-		g.fill();
-		shines(g, 2.3, 1.22, 0.34, 0.25);
-		rect(g, 2.455, 0.9, 0.03, 0.32, "#2a1a20");
+		shines(g, 2.1, 1.64, 0.74, 0.98);
+		// A slim lamp bent over the desk.
+		halo(g, 2.47, 1.24, 0.5, "#ffcf90", 0.7);
+		path(g, "#cfc8d4", 0.02, [
+			[2.7, 0.92],
+			[2.7, 1.4],
+			[2.36, 1.42],
+		]);
+		rect(g, 2.26, 1.4, 0.24, 0.022, "#ffe6bc", 0.008);
+		shines(g, 2.26, 1.395, 0.24, 0.03);
 		rect(g, 2.05, 0.62, 0.86, 0.3, "#5c3a4c", 0.02);
 		rect(g, 0.14, 0.08, 1.74, 0.76, "#52304a", 0.02);
 		for (let x = 0.22; x < 1.8; x += 0.42)

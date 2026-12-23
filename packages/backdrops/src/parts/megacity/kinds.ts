@@ -6,7 +6,16 @@
  * metres above its surface there. In the world x and z lie flat, y is up, and a heading turns from
  * +x to +z: the way on is (cos heading, sin heading), the right of it (-sin heading, cos heading).
  */
-export const districts = ["avenue", "backstreet", "market", "quay"] as const;
+export const districts = [
+	"avenue",
+	"backstreet",
+	"market",
+	"neon",
+	"quay",
+	"bridge",
+	"arcade",
+	"station",
+] as const;
 export type District = (typeof districts)[number];
 /** Left and right of the way on. */
 export type Side = -1 | 1;
@@ -19,22 +28,104 @@ export type Section = {
 	closed: number;
 	right: number;
 	far: number;
-	beyond: "wall" | "road" | "canal";
+	beyond: "wall" | "road" | "canal" | "square" | "track";
+	/** It lies open on both sides alike: the houses stand `far` off on either. */
+	both?: true;
+	/** Of a street within a building: metres up to its roof. It is always lit, and no rain or snow comes in. */
+	roof?: number;
+	/** What the shaders know it by (./light-glsl.ts, `sectionAt`). */
+	sort: number;
+	/** The houses' mean height in metres, for how much sky is left between them. */
+	eaves: number;
 };
 export const sections: Record<District, Section> = {
-	avenue: { closed: 4.6, right: 3.6, far: 27, beyond: "road" },
-	backstreet: { closed: 3.1, right: 3.1, far: 0, beyond: "wall" },
-	market: { closed: 5.4, right: 5.4, far: 0, beyond: "wall" },
-	quay: { closed: 4.2, right: 2.9, far: 32, beyond: "canal" },
+	avenue: {
+		closed: 4.6,
+		right: 3.6,
+		far: 31,
+		beyond: "road",
+		sort: 1,
+		eaves: 36,
+	},
+	quay: {
+		closed: 4.2,
+		right: 2.9,
+		far: 32,
+		beyond: "canal",
+		sort: 2,
+		eaves: 36,
+	},
+	backstreet: {
+		closed: 4.8,
+		right: 4.8,
+		far: 0,
+		beyond: "wall",
+		sort: 3,
+		eaves: 36,
+	},
+	neon: {
+		closed: 5.8,
+		right: 5.8,
+		far: 0,
+		beyond: "wall",
+		sort: 4,
+		eaves: 36,
+	},
+	market: {
+		closed: 6.4,
+		right: 6.4,
+		far: 0,
+		beyond: "wall",
+		sort: 5,
+		eaves: 36,
+	},
+	// Over the canal, from one bank to the other.
+	bridge: {
+		closed: 3.1,
+		right: 3.1,
+		far: 32,
+		beyond: "canal",
+		both: true,
+		sort: 7,
+		eaves: 36,
+	},
+	// Two streets within a building (./hall.ts): shops on three floors under a vault of glass,
+	arcade: {
+		closed: 7.2,
+		right: 7.2,
+		far: 0,
+		beyond: "wall",
+		roof: 17.4,
+		sort: 8,
+		eaves: 36,
+	},
+	// and a platform beside two tracks.
+	station: {
+		closed: 6.4,
+		right: 3.2,
+		far: 17,
+		beyond: "track",
+		roof: 11,
+		sort: 9,
+		eaves: 36,
+	},
 };
+/** Whether it lies open on `side`, over a road or water, with the houses `far` off. */
+export function liesOpen({ far, both }: Section, open: Side, side: Side) {
+	return far > 0 && (!!both || side === open);
+}
 /** Metres from the road's middle to the houses on `side`, where `open` is the open side. */
+export function across(section: Section, open: Side, side: Side) {
+	if (liesOpen(section, open, side)) return section.far;
+	return side === open ? section.right : section.closed;
+}
+/** The same in this city. */
 export function wallAt(district: District, open: Side, side: Side) {
-	const { closed, right, far } = sections[district];
-	return side === open ? far || right : closed;
+	return across(sections[district], open, side);
 }
 
 /** The road at `s`. `bend`: how much its heading turns to the right each metre. */
-export type RoadPoint = {
+export type RoadPoint<D extends string = District> = {
 	s: number;
 	x: number;
 	y: number;
@@ -42,26 +133,55 @@ export type RoadPoint = {
 	heading: number;
 	bend: number;
 	grade: number;
-	district: District;
+	district: D;
 	open: Side;
+	/** Metres that a bridge has risen there over the banks; the water and the houses keep their level. */
+	lift?: number;
 };
+/** Metres from the middle within which things stand on a bridge's deck, and not on the banks or the water. */
+export const DECK = 5;
 /** A length of road that bends evenly, or not at all. `begins`: a new district starts with it. */
-export type Stretch = {
+export type Stretch<D extends string = District> = {
 	from: number;
 	to: number;
 	bend: number;
-	district: District;
+	district: D;
 	open: Side;
 	begins: boolean;
 };
-/** What the city needs of the road it is built along. It goes on for as far as it is asked for. */
-export type Road = {
+/** What a town needs of the road it is built along. It goes on for as far as it is asked for. */
+export type Road<D extends string = District> = {
 	seed: number;
-	at(s: number): RoadPoint;
+	/** What lies across it, by its districts. */
+	sections: Readonly<Record<D, Section>>;
+	at(s: number): RoadPoint<D>;
 	/** Those that touch `from` to `to`, in order. */
-	stretches(from: number, to: number): readonly Stretch[];
+	stretches(from: number, to: number): readonly Stretch<D>[];
 	/** Metres from (x, z) to the road; more than `within` counts as Infinity. */
 	near(x: number, z: number, within: number): number;
+};
+
+/** What lies across `road` at one of its points or along one of its stretches. */
+export function sectionOf(
+	road: Pick<Road<string>, "sections">,
+	{ district }: { district: string },
+) {
+	return road.sections[district]!;
+}
+/** How a road goes through a town: which districts, in which order, and how straight and level in each. */
+export type Plan<D extends string = District> = {
+	sections: Readonly<Record<D, Section>>;
+	/** The districts of another round, in their order. */
+	round(random: () => number): D[];
+	/** Metres of a straight length. */
+	straight(district: D, random: () => number): number;
+	/** How much it climbs there by the metre, up or down; 0: it is level. */
+	steep(district: D, random: () => number): number;
+	/** Of a district that is one straight and level length, a bridge or a hall: its metres, and how high its middle rises. */
+	single?(
+		district: D,
+		random: () => number,
+	): { long: number; rise: number } | undefined;
 };
 
 /** The city is made in blocks of this many metres along the road. */
@@ -72,12 +192,40 @@ export const LOOP = 512;
 export const LAP = 9216;
 /** Metres between street lamps: they stand where `s` is a multiple of it. */
 export const LAMPS = 18;
+/** Metres from the road's middle to the middles of a station's two tracks. */
+export const TRACKS = [5.65, 10.65] as const;
+/** Metres from the road's middle to the elevated road beside it, in every district that has one. */
+export const VIADUCT = 17;
+/** How far a wharf, and the pavement over a road, comes out from the houses there. */
+export const WHARF = 4.2;
+/** Metres of a wharf to each floodlight on the wall behind it, and how high they hang. */
+export const FLOODS = 6;
+export const FLOOD = 5.7;
 /** Metres from the lamp's post to the middle of its light, towards the road's middle. */
 export const LAMP_ARM = 1.1;
+/** Where in a dark lane its one lamp hangs, as a share of its length. */
+export const LANE_LAMP = 0.4;
 /** Metres from the road's middle to the lamps' posts, on the open side. */
 export function lampAt(district: District) {
-	return sections[district].right - 0.45;
+	return sections[district].right - (district === "neon" ? 2.3 : 0.45);
 }
+/** The sides on which a street lies open. */
+export function openSides({
+	district,
+	open,
+}: {
+	district: District;
+	open: Side;
+}) {
+	return ([-1, 1] as const).filter((side) =>
+		liesOpen(sections[district], open, side),
+	);
+}
+/** Where the houses step back by as many metres where a district begins, a house beside the gate hides it. */
+export const STEP = 6;
+/** Metres between the walks overhead from house to house, and between lines of washing. */
+export const WALKS = 21;
+export const LINES = 11;
 
 /**
  * One box or cylinder is 19 numbers, read by the shaders (./box-glsl.ts) as four vec4s and a vec3.
@@ -91,13 +239,13 @@ export function lampAt(district: District) {
  */
 export const STRIDE = 19;
 export const Kind = {
-	/** Slabs, posts, small windows. */
+	/** Slabs, posts, small windows (none with the flag `BARE`). */
 	wall: 0,
 	/** Painted or bare metal: rails, frames, brackets. */
 	metal: 1,
 	/** A room built out from a wall, seen from afar; near by it is a prop. */
 	pod: 2,
-	/** Shines by itself while the lamps are on. */
+	/** Shines by itself while the lamps are on. With the flag `BARE`: the lit inside of a store. */
 	lamp: 3,
 	/** One of the far towers. */
 	tower: 4,
@@ -115,7 +263,17 @@ export const Kind = {
 	sign: 11,
 	/** Paper or paint on a wall (`Sign.poster`), or on the ground (`Sign.mark`, less than 5 cm high). */
 	paint: 12,
+	/** Hung up by its upper edge, thin along the road: it moves in the wind. */
+	cloth: 13,
+	/** The mouth of a tunnel, that one looks into. Its flag is what lies in it (`Bore`). */
+	tunnel: 14,
+	/** A pane of a glass roof, seen from below. */
+	glass: 15,
 } as const;
+/** What a tunnel is for (its flag). */
+export const Bore = { road: 0, canal: 1, track: 2, passage: 3 } as const;
+/** The flag of a wall that no one lives behind: pillars, gates, banks and the ground. */
+export const BARE = -1;
 /** How the marks on a board are laid out. None of them can be read. */
 export const Sign = {
 	/** A large advertisement: a picture, a few marks and lines. */
@@ -128,9 +286,24 @@ export const Sign = {
 	mark: 3,
 	/** Paper at eye level, or a scrawl. */
 	poster: 4,
+	/** Printed cloth hung over the street: it does not shine, and moves in the wind. */
+	cloth: 5,
 } as const;
-/** What a shop is within. Its colour is that of its lamps. Flag 1: no glass, a counter open to the street. */
-export const Shop = { eatery: 0, workshop: 1, clinic: 2, lodging: 3 } as const;
+/**
+ * What a shop is within. Its colour is that of its lamps. Flag 1: no glass, a counter open to the
+ * street. From `convenience` on they are the deep stores (./store-glsl.ts), and with flag 2 the board
+ * over one; a boutique has its board's stone in one piece with its front.
+ */
+export const Shop = {
+	eatery: 0,
+	workshop: 1,
+	clinic: 2,
+	lodging: 3,
+	convenience: 4,
+	boutique: 5,
+	cafe: 6,
+	drugstore: 7,
+} as const;
 export type ShopKind = (typeof Shop)[keyof typeof Shop];
 
 /** Things modelled by hand (./assets, made by scripts/megacity) and put out by the dozen. */
@@ -143,11 +316,27 @@ export const propNames = [
 	"bin",
 	"pipes",
 	"cables",
+	"stool",
+	"table",
+	"crate",
+	"produce",
+	"bollard",
+	"cabinet",
+	"rail",
+	"planter",
+	"potted",
+	"cargo",
+	"door",
+	"sconce",
+	"meter",
 ] as const;
 export type PropName = (typeof propNames)[number];
-/** One of them: its back to the wall and its front to the street, or its foot on the ground. */
+/**
+ * One of them: its back to the wall and its front to the street, or its foot on the ground. Stools,
+ * tables, crates, produce, bollards, rails, planters, pots and cargo stand about their middles, like the lamp.
+ */
 export type PropPlace = {
-	name: PropName;
+	name: string;
 	/** From the block's origin, y in the world. */
 	at: readonly [x: number, y: number, z: number];
 	/** Its front looks to x = sin(turn), z = cos(turn). */
@@ -233,7 +422,7 @@ export const inks = {
 	cold: [0.66, 0.78, 0.82],
 	concrete: [0.37, 0.345, 0.37],
 	dark: [0.25, 0.23, 0.255],
-	rail: [0.66, 0.47, 0.14],
+	rail: [0.6, 0.44, 0.19],
 	rust: [0.42, 0.25, 0.15],
 	cream: [0.5, 0.48, 0.45],
 	leaf: [0.3, 0.38, 0.27],

@@ -18,10 +18,11 @@ import { skyFragment, skyVertex } from "../src/parts/climate/glsl";
 import { createClimateUniforms } from "../src/parts/climate/three";
 import type { District } from "../src/parts/megacity/kinds";
 import { loadProps } from "../src/parts/megacity/load";
-import { createSceneMegacity } from "../src/parts/megacity/three";
+import { cityFinish, createSceneMegacity } from "../src/parts/megacity/three";
 import { createHalfSky } from "../src/parts/sky/half";
 import { createSceneSky } from "../src/parts/sky/three";
 import { createWeather } from "../src/parts/weather/three";
+import { cityFov } from "../src/themes/walk/city-scene";
 import { createStreet } from "../src/themes/walk/street";
 
 export type CityAsked = {
@@ -46,7 +47,6 @@ export type CityAsked = {
 	bare?: boolean;
 };
 
-const FOV = 55;
 /** The street under its sky and in its weather, seen by one who walks along it. */
 async function open(asked: CityAsked) {
 	const [width, height] = asked.size ?? [1920, 1080];
@@ -56,7 +56,7 @@ async function open(asked: CityAsked) {
 	renderer.setSize(width, height, false);
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(
-		asked.fov ?? FOV,
+		asked.fov ?? cityFov(width / height),
 		width / height,
 		0.2,
 		1600,
@@ -91,7 +91,7 @@ async function open(asked: CityAsked) {
 	const base = asked.base ?? [0, 0];
 	city.rebase(...base);
 	if (!asked.bare) scene.add(city.group);
-	const weather = createWeather(renderer, false);
+	const weather = createWeather(renderer, false, undefined, cityFinish);
 	weather.resize(width, height, 1);
 	const lightOf = (choice: Partial<SceneryChoice>): Atmosphere =>
 		atmosphere(

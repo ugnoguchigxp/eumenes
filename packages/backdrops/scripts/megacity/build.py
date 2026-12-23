@@ -8,19 +8,17 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import kerb  # noqa: E402
 import kit  # noqa: E402
-import street  # noqa: E402
+import market  # noqa: E402
+import stall  # noqa: E402
 import wall  # noqa: E402
 
 makers = {
-    "cooler": wall.cooler,
-    "pod": wall.pod,
-    "lamp": street.lamp,
-    "vending": street.vending,
-    "stall": street.stall,
-    "bin": street.bin_,
-    "pipes": wall.pipes,
-    "cables": wall.cables,
+    **wall.makers,
+    **kerb.makers,
+    **market.makers,
+    **stall.makers,
 }
 
 
@@ -40,19 +38,33 @@ def join_ends(mesh, values, axis, length):
             values[i] = values[j] = (values[i] + values[j]) / 2
 
 
-def build(name, far):
-    mesh, wear, shading = makers[name](far)
-    colours = kit.weathered(mesh, **wear)
-    open_ = kit.openness(mesh, **shading)
-    if "period" in wear:
-        join_ends(mesh, open_, *wear["period"])
-    return kit.dump(mesh, colours, open_)
+def finished(mesh, planes=(), reach=0.3, copies=(), ends=None, cool=0.0):
+    """Shaded and lit by its own lamps. `ends`: (axis, length) of a piece laid end to end."""
+    open_, lit = kit.openness(mesh, planes, reach, copies)
+    if ends:
+        join_ends(mesh, open_, *ends)
+    return kit.dump(mesh, open_, lit, cool)
+
+
+def build(name):
+    """Near by with the pieces that stand in it over and over, and plain for far off."""
+    near, about = makers[name](False)
+    far, far_about = makers[name](True)
+    pieces = []
+    for piece, places in near.repeats:
+        # Lit from above by one lamp; each place says how brightly.
+        piece.lamps.append(((0.1, 1.0, 0.25), 1.1, 3.0))
+        pieces.append({
+            "shape": finished(piece, cool=about.get("cool", 0.0)),
+            "places": [[*place, kit.light_at(near, place[:3])] for place in places],
+        })
+    return {"near": finished(near, **about), "far": finished(far, **far_about), "pieces": pieces}
 
 
 arguments = sys.argv[sys.argv.index("--") + 1:]
 out = Path(arguments[0])
 out.mkdir(parents=True, exist_ok=True)
 for name in arguments[1:] or list(makers):
-    shapes = {"near": build(name, False), "far": build(name, True)}
+    shapes = build(name)
     (out / f"{name}.json").write_text(json.dumps(shapes))
-    print(name, {k: len(v["index"]) // 3 for k, v in shapes.items()})
+    print(name, len(shapes["near"]["index"]) // 3, len(shapes["far"]["index"]) // 3)

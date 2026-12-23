@@ -3,6 +3,7 @@
  * and at a district's beginning a gate with the houses that close its wider side.
  */
 import {
+	BARE,
 	Kind,
 	Sign,
 	inks,
@@ -10,12 +11,23 @@ import {
 	wallAt,
 	type Side,
 	type Stretch,
+	type Tint,
+	LINES,
+	STEP,
+	VIADUCT,
+	WALKS,
+	liesOpen,
+	openSides,
 } from "./kinds";
+import { ENTRY, portal } from "./hall";
+import { gateBoard } from "./landmark";
+import { goesOn, throughHouses, tunnels } from "./tunnel";
 import { hash, randomOf, toneOf, type Draft, type Look } from "./writer";
 
 /** Sagging wires across the road, every 7 m or not at all. */
 export function wires(draft: Draft, seg: Stretch, from: number, to: number) {
-	if (draft.coarse) return;
+	// (Over a bridge there is nothing to hang them from.)
+	if (draft.coarse || seg.district === "bridge") return;
 	const far = sections[seg.district].far;
 	const right = sections[seg.district].right;
 	const left =
@@ -59,11 +71,12 @@ function underside(draft: Draft, s: number, y: number, across: number) {
 /** Walks from house to house over a closed street. */
 export function bridges(draft: Draft, seg: Stretch, from: number, to: number) {
 	const { closed, right, far } = sections[seg.district];
-	if (far) return;
+	// A neon street lies open to the sky over its boards.
+	if (far || seg.district === "neon") return;
 	const across = closed + right;
 	// (None within 5 m of where the district begins: a gate stands there.)
 	const first = Math.max(from, seg.from + 5);
-	for (let s = Math.ceil(first / 21) * 21; s < to; s += 21) {
+	for (let s = Math.ceil(first / WALKS) * WALKS; s < to; s += WALKS) {
 		const y = 7 + randomOf(draft.road.seed, s, 9)() * 5;
 		const thick = seg.district === "market" ? 0.12 : 0.35;
 		draft.box(s, 0, y, [2.2, thick, across], Kind.metal, inks.concrete);
@@ -79,6 +92,41 @@ export function bridges(draft: Draft, seg: Stretch, from: number, to: number) {
 			);
 		draft.box(s - 1.15, 0, y + 0.05, [0.08, 0.1, 1.6], Kind.lamp, inks.warm);
 		draft.cover(s - 1.2, s + 1.2, 0.7);
+	}
+}
+
+const cloths: Tint[] = [
+	[0.52, 0.5, 0.48],
+	[0.34, 0.38, 0.45],
+	[0.45, 0.31, 0.31],
+	[0.31, 0.32, 0.33],
+	[0.47, 0.43, 0.33],
+];
+/** Washing hung out across a back street. */
+export function washing(draft: Draft, seg: Stretch, from: number, to: number) {
+	if (seg.district !== "backstreet" || draft.coarse) return;
+	const { closed, right } = sections.backstreet;
+	for (let s = Math.ceil(from / LINES) * LINES; s < to; s += LINES) {
+		const random = randomOf(draft.road.seed, s, 45);
+		if (random() < 0.35) continue;
+		const y = 5.6 + random() * 5;
+		const across = closed + right;
+		draft.box(s, 0, y, [0.02, 0.02, across], Kind.cable, inks.dark);
+		let u = -closed + 0.5 + random() * 1.2;
+		while (u < right - 0.8) {
+			const wide = 0.35 + random() * 0.45;
+			const tall = 0.45 + random() * 0.6;
+			const cloth = cloths[Math.floor(random() * cloths.length)]!;
+			draft.box(
+				s,
+				u + wide / 2,
+				y - tall,
+				[0.03, tall, wide],
+				Kind.cloth,
+				cloth,
+			);
+			u += wide + 0.08 + (random() < 0.25 ? 0.9 : 0);
+		}
 	}
 }
 
@@ -143,7 +191,7 @@ export function trusses(draft: Draft, seg: Stretch, from: number, to: number) {
 export function viaduct(draft: Draft, seg: Stretch, from: number, to: number) {
 	const far = sections[seg.district].far;
 	if (!far) return;
-	const u = seg.open * far * 0.62;
+	const u = seg.open * VIADUCT;
 	const stretch = 1 - seg.bend * u;
 	const bend = seg.bend;
 	for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
@@ -155,7 +203,7 @@ export function viaduct(draft: Draft, seg: Stretch, from: number, to: number) {
 			[4.04 * stretch, 1.3, 7.5],
 			Kind.wall,
 			inks.concrete,
-			{ bend },
+			{ bend, flag: BARE },
 		);
 		for (const edge of [-3.7, 3.7])
 			draft.box(
@@ -165,11 +213,20 @@ export function viaduct(draft: Draft, seg: Stretch, from: number, to: number) {
 				[4.04 * (1 - bend * (u + edge)), 0.9, 0.22],
 				Kind.parapet,
 				inks.concrete,
-				{ bend, flag: 1 },
+				{ bend, flag: Math.sign(edge) },
 			);
 	}
+	// Beams under it, and lamps between them.
+	if (stretch > 0.2 && !draft.coarse)
+		for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
+			draft.box(s, u, 10.15, [0.5, 0.5, 7], Kind.metal, inks.dark);
+			if (s % 12 === 4)
+				draft.box(s + 2, u, 10.5, [1.6, 0.1, 0.3], Kind.lamp, inks.warm);
+		}
 	for (let s = Math.ceil(from / 28) * 28; s < to; s += 28)
-		draft.box(s, u, -3, [1.6, 13.8, 2.6], Kind.wall, inks.concrete);
+		draft.box(s, u, -3, [1.6, 13.8, 2.6], Kind.wall, inks.concrete, {
+			flag: BARE,
+		});
 }
 
 /** High roads that cross the whole city, a hundred and some metres apart. */
@@ -180,8 +237,14 @@ export function crossings(draft: Draft, from: number, to: number) {
 		const random = randomOf(road.seed, s, 21);
 		const y = 15.5 + random() * 3;
 		const yaw = Math.PI / 2 + (random() - 0.5) * 0.9;
+		// (None comes down into a hall, or through the houses at its ends.)
+		const near = road.stretches(Math.max(0, s - ENTRY), s + ENTRY);
+		if (near.some((seg) => sections[seg.district].roof)) continue;
 		const u = 10 * road.at(s).open;
-		draft.box(s, u, y, [110, 1.6, 9], Kind.wall, inks.concrete, { yaw });
+		draft.box(s, u, y, [110, 1.6, 9], Kind.wall, inks.concrete, {
+			yaw,
+			flag: BARE,
+		});
 		for (const edge of [-4.4, 4.4])
 			draft.box(
 				s + edge,
@@ -190,7 +253,7 @@ export function crossings(draft: Draft, from: number, to: number) {
 				[110, 0.9, 0.25],
 				Kind.parapet,
 				inks.concrete,
-				{ yaw, flag: 1, from: s },
+				{ yaw, flag: Math.sign(edge), from: s },
 			);
 		if (road.at(s).district === "market")
 			for (const [off, tint] of [
@@ -216,17 +279,66 @@ export function crossings(draft: Draft, from: number, to: number) {
 	}
 }
 
+/** Metres from the road's middle to where a gate's post stands at most: on the walk, at its edge. */
+function walkTo({ district, open }: Stretch, side: Side) {
+	const section = sections[district];
+	return liesOpen(section, open, side)
+		? section.right
+		: wallAt(district, open, side);
+}
 /**
- * Where a district begins, at `seg.from`: a gate over the road, and where the street's width steps
- * by much, a house across the wider side to hide the step.
+ * Where a district begins, at `seg.from`: a gate over the road; where the street's width steps by
+ * much, a house across the wider side to hide the step, and under it the ways on (./tunnel.ts).
  */
-export function gate(draft: Draft, before: Stretch, seg: Stretch) {
+export function gate(
+	draft: Draft,
+	before: Stretch,
+	seg: Stretch,
+	/** It stands in the block that is being written, and not only near it. */
+	own: boolean,
+) {
 	const { road } = draft;
 	const b = seg.from;
+	const [left, right] = ([-1, 1] as const).map((side) =>
+		Math.min(walkTo(before, side), walkTo(seg, side)),
+	) as [number, number];
+	const posts = [-left + 0.25, right - 0.25];
+	for (const u of posts) draft.hold(b, u, 3, 0.5);
+	if (!own) return;
+	for (const [g, other, into] of [
+		[before, seg, -1],
+		[seg, before, 1],
+	] as const) {
+		const { beyond, right: bank, far, roof } = sections[g.district];
+		// (A hall closes its own ends.)
+		if (roof) continue;
+		const { roof: hall } = sections[other.district];
+		for (const side of openSides(g)) {
+			if (goesOn(g, other, side)) continue;
+			// Under the houses across its end it goes on. Beside a road the water ends at a wall.
+			if (hall || !liesOpen(sections[other.district], other.open, side))
+				tunnels(draft, g, side, b, into);
+			else if (beyond === "canal")
+				draft.box(
+					b,
+					side * ((bank + far + 1) / 2),
+					-3,
+					[0.5, 3.9, far + 1 - bank],
+					Kind.wall,
+					inks.concrete,
+					{ flag: BARE },
+				);
+		}
+		if (
+			far &&
+			(hall || !liesOpen(sections[other.district], other.open, g.open))
+		)
+			throughHouses(draft, g, b, into);
+	}
 	for (const side of [-1, 1] as Side[]) {
 		const was = wallAt(before.district, before.open, side);
 		const is = wallAt(seg.district, seg.open, side);
-		if (Math.abs(was - is) < 6) continue;
+		if (Math.abs(was - is) < STEP) continue;
 		const [low, high] = was < is ? [was, is] : [is, was];
 		/** Metres past the gate, on the wider side of it. */
 		const past = is < was ? 5 : -5;
@@ -247,9 +359,10 @@ export function gate(draft: Draft, before: Stretch, seg: Stretch) {
 				(hash(road.seed, b, side, i + 2) % 97) / 97,
 			);
 			draft.box(
-				b + past + Math.sign(past) * 0.2,
-				side * (low + 12 + i * 11),
-				7 + i * 5,
+				b - Math.sign(past) * 0.2,
+				side * (low + (i ? 12 : 23)),
+				// One beside the elevated road that goes in there, one over it.
+				i ? 17.6 : 7.6,
 				[0.35, 4.6, 9.2],
 				Kind.sign,
 				board.colour,
@@ -257,20 +370,26 @@ export function gate(draft: Draft, before: Stretch, seg: Stretch) {
 			);
 		}
 	}
-	const wall = (side: Side) =>
-		Math.min(
-			wallAt(before.district, before.open, side),
-			wallAt(seg.district, seg.open, side),
-			6,
-		);
-	const [left, right] = [wall(-1), wall(1)];
+	for (const [hall, into] of [
+		[before, -1],
+		[seg, 1],
+	] as const)
+		if (sections[hall.district].roof)
+			return portal(draft, hall, b, into, [left, right]);
 	const middle = (right - left) / 2;
-	draft.box(b, middle, 5.4, [3.2, 1.5, left + right], Kind.wall, inks.concrete);
-	for (const end of [-1, 1]) {
-		const post = end < 0 ? -left + 0.25 : right - 0.25;
-		draft.box(b, post, 0, [3, 5.4, 0.5], Kind.wall, inks.concrete);
-		draft.box(b + end * 0.6, middle, 5.3, [0.2, 0.1, 3], Kind.lamp, inks.warm);
-	}
+	draft.box(
+		b,
+		middle,
+		5.4,
+		[3.2, 1.5, left + right],
+		Kind.wall,
+		inks.concrete,
+		{ flag: BARE },
+	);
+	for (const u of posts)
+		draft.box(b, u, 0, [3, 5.4, 0.5], Kind.wall, inks.concrete, { flag: BARE });
+	for (const off of [-0.6, 0.6])
+		draft.box(b + off, middle, 5.3, [0.2, 0.1, 3], Kind.lamp, inks.warm);
 	draft.box(
 		b - 1.66,
 		middle,
@@ -281,4 +400,5 @@ export function gate(draft: Draft, before: Stretch, seg: Stretch) {
 		{ sign: Sign.mark, flag: 1 },
 	);
 	draft.cover(b - 1.6, b + 1.6, 1);
+	gateBoard(draft, before, seg);
 }

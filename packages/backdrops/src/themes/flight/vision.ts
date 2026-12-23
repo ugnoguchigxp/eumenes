@@ -1,0 +1,403 @@
+import {
+	finish,
+	start,
+	type Program,
+	type Started,
+} from "../../parts/backdrop-gl";
+import { fullVertex } from "../../parts/clouds/volume";
+import type { Vision } from "../../parts/vision/kinds";
+import {
+	broughtBack,
+	fireDraws,
+	firePictures,
+	fireSizes,
+	fireSteps,
+	fuelWays,
+	metreIn,
+	spreadPicture,
+	type Sight,
+} from "../../parts/vision/fire";
+import {
+	eyeParts,
+	fuelPicture,
+	visionBloom,
+	visionPictures,
+} from "../../parts/vision/picture";
+import { aces, cloudsOver, header, SKY_DISTANCE } from "./shaders";
+
+type Shown = Exclude<Vision, "none">;
+
+/** The finished scene, with how far off all of it is in its alpha, and the clouds before it. */
+const host = /* glsl */ `${header}
+#define texture2D texture
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uClouds;
+uniform bool uClouded;
+/** How far above the eye the clouds' near side lies, in metres. */
+uniform float uDeck;
+uniform mat4 uSkyRay;
+uniform float uExposure;
+uniform vec3 uGrade;
+out vec4 colour;
+${aces}
+${cloudsOver}
+vec4 wayAt(vec2 uv) {
+	vec3 ray = normalize((uSkyRay * vec4(uv * 2.0 - 1.0, 1.0, 1.0)).xyz);
+	float far = texelFetch(uScene, ivec2(uv * vec2(textureSize(uScene, 0))), 0).a;
+	// The clouds themselves say nothing of how far they are: they lie on a level of their own.
+	float deck = uDeck / ray.y;
+	if (uClouded && deck > 0.0 && deck < far && cloudsPlain(uv).a < 0.5) far = min(deck, ${SKY_DISTANCE - 1000}.0);
+	return vec4(ray, far);
+}
+bool openAt(vec2 uv) {
+	return wayAt(uv).w > ${SKY_DISTANCE - 100}.0;
+}
+vec3 reachAt(vec2 uv) {
+	vec4 way = wayAt(clamp(uv, 0.0, 0.9999));
+	return way.xyz * way.w;
+}
+vec3 shownAt(vec2 uv) {
+	vec4 cl = cloudsPlain(uv);
+	return pow(aces((texture(uScene, uv).rgb * cl.a + cl.rgb) * uExposure * uGrade), vec3(1.0 / 2.2));
+}
+`;
+const plain = /* glsl */ `${header}
+#define texture2D texture
+in vec2 vUv;
+out vec4 colour;
+`;
+const paint = /* glsl */ `
+void main() {
+	colour = vec4(vision(vUv), 1.0);
+}
+`;
+/** For what is not shown: all four channels say something. */
+const keep = /* glsl */ `
+void main() {
+	colour = vision(vUv);
+}
+`;
+/** The picture and its glow, put on the screen. */
+const showPicture = /* glsl */ `
+uniform sampler2D uFrom;
+uniform sampler2D uGlow1;
+uniform sampler2D uGlow2;
+uniform float uStrength;
+uniform float uThreshold;
+vec3 vision(vec2 uv) {
+	vec3 glow = texture(uGlow1, uv).rgb * 0.6 + texture(uGlow2, uv).rgb * 0.4;
+	float peak = max(glow.r, max(glow.g, glow.b));
+	return min(texture(uFrom, uv).rgb + glow * smoothstep(uThreshold * 0.2, uThreshold, peak) * uStrength, 0.95);
+}
+`;
+
+const uniforms = [
+	"uScene",
+	"uClouds",
+	"uClouded",
+	"uDeck",
+	"uSkyRay",
+	"uExposure",
+	"uGrade",
+	"uTexel",
+	"uAngle",
+	"uPixels",
+	"uLow",
+	"uHigh",
+	"uAhead",
+	"uMoment",
+	"uPainted",
+	"uWide",
+	"uTurn",
+	"uAir",
+	"uHeat",
+	"uFuel",
+	"uAirTexel",
+	"uHeatTexel",
+	"uAspect",
+	"uSince",
+	"uBack",
+	"uShift",
+	"uMetre",
+	"uStride",
+	"uWay",
+	"uFrom",
+	"uGlow1",
+	"uGlow2",
+	"uStrength",
+	"uThreshold",
+];
+const fragments = {
+	fuel: host + fuelPicture + keep,
+	spread: plain + spreadPicture + keep,
+	air: plain + firePictures.air + keep,
+	press: plain + firePictures.press + keep,
+	settle: plain + firePictures.settle + keep,
+	heat: plain + firePictures.heat + keep,
+	show: plain + showPicture + paint,
+	wireframe: host + visionPictures.wireframe + paint,
+	code: host + visionPictures.code + paint,
+	flame: host + visionPictures.flame + paint,
+};
+type Name = keyof typeof fragments;
+const needed: Record<Shown, readonly Name[]> = {
+	wireframe: ["wireframe", "show"],
+	code: ["code", "show"],
+	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
+};
+
+export type FlightView = {
+	scene: WebGLTexture | null;
+	clouds: WebGLTexture | null;
+	clouded: boolean;
+	deck: number;
+	skyRay: Float32Array;
+	/** The eye in the world, metres, and the way it looks. */
+	eye: readonly number[];
+	ahead: readonly number[];
+	/** The height of the picture's angle of view, in radians. */
+	angle: number;
+	exposure: number;
+	grade: readonly number[];
+	clock: number;
+	width: number;
+	height: number;
+	/** Its pixels to one of the page's. */
+	pixels: number;
+};
+
+/** The flight's finished picture painted anew in one of the visions (../../parts/vision). */
+export function createFlightVision(gl: WebGL2RenderingContext) {
+	const parallel = gl.getExtension("KHR_parallel_shader_compile");
+	const started = new Map<Name, Started>();
+	const programs = new Map<Name, Program>();
+	let current: Vision = "none";
+	/** Sends off what `vision` needs; whether the card has all of it. */
+	function ready(vision: Shown) {
+		for (const name of needed[vision])
+			if (!programs.has(name) && !started.has(name))
+				started.set(name, start(gl, fullVertex, fragments[name]));
+		return needed[vision].every((name) => {
+			const own = started.get(name);
+			return (
+				!own ||
+				!parallel ||
+				gl.getProgramParameter(own.program, parallel.COMPLETION_STATUS_KHR)
+			);
+		});
+	}
+	function programOf(name: Name) {
+		let program = programs.get(name);
+		if (!program) {
+			program = finish(gl, started.get(name)!, uniforms);
+			started.delete(name);
+			programs.set(name, program);
+		}
+		return program;
+	}
+
+	type Picture = {
+		texture: WebGLTexture | null;
+		frame: WebGLFramebuffer | null;
+		width: number;
+		height: number;
+	};
+	type Pair = [Picture, Picture];
+	/** What the fire is kept in from one frame to the next (../../parts/vision/fire.ts). */
+	type Fire = { air: Pair; heat: Pair; fuel: Pair };
+	let full: Picture | undefined;
+	let fire: Fire | undefined;
+	let last: { clock: number; sight: Sight } | undefined;
+	function forget(...gone: (Picture | undefined)[]) {
+		for (const one of gone) {
+			gl.deleteTexture(one?.texture ?? null);
+			gl.deleteFramebuffer(one?.frame ?? null);
+		}
+	}
+	function putOut() {
+		if (fire) forget(...fire.air, ...fire.heat, ...fire.fuel);
+		fire = last = undefined;
+	}
+	function drop() {
+		forget(full);
+		full = undefined;
+		putOut();
+	}
+	function picture(width: number, height: number): Picture {
+		const texture = gl.createTexture();
+		const frame = gl.createFramebuffer();
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, width, height);
+		for (const [name, value] of [
+			[gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+			[gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+			[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+			[gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+		] as const)
+			gl.texParameteri(gl.TEXTURE_2D, name, value);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+		gl.framebufferTexture2D(
+			gl.FRAMEBUFFER,
+			gl.COLOR_ATTACHMENT0,
+			gl.TEXTURE_2D,
+			texture,
+			0,
+		);
+		return { texture, frame, width, height };
+	}
+	function pictureOf(width: number, height: number) {
+		if (full?.width === width && full.height === height) return full;
+		forget(full);
+		return (full = picture(width, height));
+	}
+	function fireOf(width: number, height: number) {
+		const { air, heat } = fireSizes(width, height);
+		if (fire?.heat[0].width === heat[0] && fire.heat[0].height === heat[1])
+			return fire;
+		putOut();
+		const pair = (size: readonly [number, number]): Pair => [
+			picture(...size),
+			picture(...size),
+		];
+		return (fire = { air: pair(air), heat: pair(heat), fuel: pair(heat) });
+	}
+	function bind(
+		at: WebGLUniformLocation | null,
+		unit: number,
+		texture: WebGLTexture | null,
+	) {
+		gl.activeTexture(gl.TEXTURE0 + unit);
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.uniform1i(at, unit);
+	}
+
+	return {
+		/** The vision to draw now: a newly chosen one once the card has it, or at once if nothing moves. */
+		turnTo(next: Vision, still: boolean): Vision {
+			if (next !== current && (next === "none" || ready(next) || still))
+				current = next;
+			if (current === "none" && next === "none" && full) drop();
+			return current;
+		},
+		/**
+		 * Paints it and its glow, for which `glow` draws a picture into the flight's own pyramid. The
+		 * caller has a vertex array for the full-screen triangle bound.
+		 */
+		paint(
+			vision: Shown,
+			view: FlightView,
+			glow: (from: WebGLTexture | null) => readonly (WebGLTexture | null)[],
+		) {
+			const picture = pictureOf(view.width, view.height);
+			const draw = (name: Name, onto: Picture | null) => {
+				const { program, at } = programOf(name);
+				gl.useProgram(program);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, onto?.frame ?? null);
+				gl.viewport(
+					0,
+					0,
+					onto?.width ?? view.width,
+					onto?.height ?? view.height,
+				);
+				return at;
+			};
+			const { low, high, turn } = eyeParts(view.eye, view.ahead);
+			const see = (name: Name, onto: Picture) => {
+				const at = draw(name, onto);
+				bind(at.uScene!, 0, view.scene);
+				bind(at.uClouds!, 1, view.clouds);
+				gl.uniform1i(at.uClouded!, view.clouded ? 1 : 0);
+				gl.uniform1f(at.uDeck!, view.deck);
+				gl.uniformMatrix4fv(at.uSkyRay!, false, view.skyRay);
+				gl.uniform1f(at.uExposure!, view.exposure);
+				gl.uniform3fv(at.uGrade!, view.grade);
+				gl.uniform2f(at.uTexel!, 1 / view.width, 1 / view.height);
+				gl.uniform1f(at.uAngle!, (2 * Math.tan(view.angle / 2)) / view.height);
+				gl.uniform1f(at.uPixels!, Math.max(1, view.pixels));
+				gl.uniform3fv(at.uLow!, low);
+				gl.uniform3fv(at.uHigh!, high);
+				gl.uniform3fv(at.uAhead!, view.ahead);
+				gl.uniform1f(at.uMoment!, view.clock);
+				gl.uniform1f(at.uTurn!, turn);
+				// Far ground fades into lines much later than along a road; the clouds have no edges.
+				gl.uniform1f(at.uWide!, 9000);
+				gl.uniform2f(at.uPainted!, 0.25, view.clouded ? 0.35 : 0);
+				return at;
+			};
+			const cover = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+			if (vision === "flame") {
+				const aspect = view.width / view.height;
+				// Right and up as far as the picture reaches, and ahead: the way out into the world.
+				const out = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => view.skyRay[i]!);
+				const sight = { out, eye: view.eye };
+				const { air, heat, fuel } = fireOf(view.width, view.height);
+				/** What each of the fire's pictures, and what shows it, is told of it. */
+				const tell = (at: Program["at"]) => {
+					bind(at.uAir!, 2, air[0].texture);
+					bind(at.uHeat!, 3, heat[0].texture);
+					bind(at.uFuel!, 4, fuel[0].texture);
+					gl.uniform1f(at.uAspect!, aspect);
+					gl.uniform1f(at.uMetre!, metreIn(sight));
+					return at;
+				};
+				see("fuel", fuel[0]);
+				cover();
+				for (const way of fuelWays) {
+					gl.uniform2fv(tell(draw("spread", fuel[1])).uWay!, way);
+					cover();
+					fuel.reverse();
+				}
+				const { anew, steps } = fireSteps(view.clock, last?.clock);
+				if (anew)
+					for (const one of [...air, ...heat]) {
+						gl.bindFramebuffer(gl.FRAMEBUFFER, one.frame);
+						gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+					}
+				const stays = { back: [1, 0, 0, 0, 1, 0, 0, 0, 1], shift: [0, 0, 0] };
+				steps.forEach(({ seconds, moment }, i) => {
+					// The eye has moved once, however many the steps.
+					const { back, shift } =
+						i === 0 && !anew && last ? broughtBack(sight, last.sight) : stays;
+					for (const { kind, stride } of fireDraws) {
+						const pair = kind === "heat" ? heat : air;
+						const at = tell(draw(kind, pair[1]));
+						gl.uniform2f(at.uAirTexel!, 1 / air[0].width, 1 / air[0].height);
+						gl.uniform2f(at.uHeatTexel!, 1 / heat[0].width, 1 / heat[0].height);
+						gl.uniform1f(at.uSince!, seconds);
+						gl.uniform1f(at.uMoment!, moment);
+						gl.uniform1f(at.uStride!, stride);
+						gl.uniformMatrix3fv(at.uBack!, false, back);
+						gl.uniform3fv(at.uShift!, shift);
+						cover();
+						pair.reverse();
+					}
+				});
+				last = { clock: view.clock, sight };
+				tell(see(vision, picture));
+			} else {
+				putOut();
+				see(vision, picture);
+			}
+			cover();
+			gl.activeTexture(gl.TEXTURE0);
+			const glows = glow(picture.texture);
+			const show = draw("show", null);
+			bind(show.uFrom!, 0, picture.texture);
+			bind(show.uGlow1!, 1, glows[0]!);
+			bind(show.uGlow2!, 2, glows[1]!);
+			gl.uniform1f(show.uStrength!, visionBloom[vision].bloomStrength);
+			gl.uniform1f(show.uThreshold!, visionBloom[vision].bloomThreshold);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			gl.activeTexture(gl.TEXTURE0);
+		},
+		dispose() {
+			drop();
+			for (const { program } of programs.values()) gl.deleteProgram(program);
+			for (const { program, shaders } of started.values()) {
+				for (const shader of shaders) gl.deleteShader(shader);
+				gl.deleteProgram(program);
+			}
+		},
+	};
+}

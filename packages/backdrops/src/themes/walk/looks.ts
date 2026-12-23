@@ -22,6 +22,7 @@ import { createMeadowUniforms } from "../../parts/grass/uniforms";
 import { createScenePaths } from "../../parts/paths/three";
 import { createHalfSky } from "../../parts/sky/half";
 import { createSceneSky } from "../../parts/sky/three";
+import type { Look } from "../../parts/vision/kinds";
 import { createWeather } from "../../parts/weather/three";
 import { createSceneMountains } from "../../parts/mountains/three";
 import { setWalkMassif, walkStock } from "./ranges";
@@ -53,6 +54,7 @@ export function createLooks(
 	scene: Scene,
 	renderer: WebGLRenderer,
 	trees: TreeStock,
+	look?: Readonly<Look>,
 ) {
 	/** The sky every scene shares; its map colours all that is far off or shines (../../parts/sky). */
 	const heaven = createSceneSky(renderer);
@@ -152,7 +154,7 @@ export function createLooks(
 		),
 	);
 	card.setIndex([0, 1, 2, 0, 2, 3]);
-	const weather = createWeather(renderer, false);
+	const weather = createWeather(renderer, false, look);
 
 	return {
 		shared,

@@ -1,6 +1,7 @@
-import { APRON, HALF, KERB, PAVEMENT, surfaceAt, type Road } from "./road";
+import { APRON, HALF, KERB, PAVEMENT } from "./road";
 import type { WalkPace } from "./environment";
 import { steps } from "../../parts/steps";
+import type { Way } from "./way";
 
 /** Where one walks or jogs: along the middle of the pavement on the road's right. */
 export const KEEP = HALF + APRON + KERB + (PAVEMENT - KERB) / 2;
@@ -102,7 +103,7 @@ export type Pose = {
  * the highland) they now and then turn their head to take it in. A change of pace comes in over
  * a few seconds: speeding up, and moving between the pavement and the road.
  */
-export function createWalker(road: Road, start = 0, pace: WalkPace = "walk") {
+export function createWalker(way: Way, start = 0, pace: WalkPace = "walk") {
 	let walked = start;
 	let target = gaits[pace];
 	const gait: Gait = { ...target };
@@ -114,32 +115,16 @@ export function createWalker(road: Road, start = 0, pace: WalkPace = "walk") {
 	let glanceAim = 0;
 	let lookedAt = Number.NEGATIVE_INFINITY;
 
-	/** How open the view is towards `way` from the eye: the ground falling away, or water. */
-	function openness(eye: Pose["eye"], way: number) {
-		let open = 0;
-		const world = road.world;
-		for (const d of [60, 160, 420, 1000]) {
-			const x = eye[0] + Math.cos(way) * d;
-			const z = eye[2] + Math.sin(way) * d;
-			const h = world.heightAt(x, z);
-			// The ground well below the eye's level, seen over a drop: the further the better.
-			const below = (eye[1] - Math.max(h, 0)) / d;
-			open += Math.min(1, Math.max(0, below * 5 + (h < 0.5 ? 0.35 : 0)));
-		}
-		return open / 4;
-	}
-
 	function look(eye: Pose["eye"], heading: number, hairpin: number) {
 		if (walked - lookedAt < LOOK_EVERY) return;
 		lookedAt = walked;
 		glanceAim = 0;
 		// In a hairpin the eyes are on the road; and the walker looks round only now and then.
 		if (hairpin) return;
-		const mood = road.world.noise(walked / 140, 4.5, 2);
-		if (mood < 1 - 0.5 * gait.glances) return;
-		const left = openness(eye, heading - 1.05);
-		const right = openness(eye, heading + 1.05);
-		const ahead = openness(eye, heading);
+		if (way.moodAt(walked) < 1 - 0.5 * gait.glances) return;
+		const left = way.opennessAt(walked, eye, heading - 1.05);
+		const right = way.opennessAt(walked, eye, heading + 1.05);
+		const ahead = way.opennessAt(walked, eye, heading);
 		const best = Math.max(left, right);
 		// Only a view that is wider to one side than ahead is worth turning for.
 		if (best < 0.3 || best < ahead + 0.05) return;
@@ -185,26 +170,29 @@ export function createWalker(road: Road, start = 0, pace: WalkPace = "walk") {
 		 * picture: no bobbing, and the eyes straight down the road).
 		 */
 		pose(seconds: number, still: boolean): Pose {
-			road.extend(walked + gait.ahead + 60);
-			const here = road.at(walked);
+			way.extend(walked + gait.ahead + 60);
+			const here = way.at(walked);
+			const keep = way.keepAt(walked, gait.keep);
 			const side = [-Math.sin(here.heading), Math.cos(here.heading)] as const;
 			const bob = still ? 0 : gait.bob * (1 - Math.cos(2 * phase)) * 0.5;
 			const sway = still ? 0 : gait.sway * Math.sin(phase);
 			const eye: Pose["eye"] = [
-				here.x + side[0] * (gait.keep + sway),
-				here.y + surfaceAt(here, gait.keep) + gait.eye + bob,
-				here.z + side[1] * (gait.keep + sway),
+				here.x + side[0] * (keep + sway),
+				here.y + way.surfaceAt(walked, keep) + gait.eye + bob,
+				here.z + side[1] * (keep + sway),
 			];
-			const there = road.at(walked + gait.ahead);
+			const rest = walked + way.aheadAt(walked, gait.ahead);
+			const there = way.at(rest);
+			const aim = way.aimAt(rest);
 			const tSide = [
 				-Math.sin(there.heading),
 				Math.cos(there.heading),
 			] as const;
-			const tx = there.x + tSide[0] * 0.8 - eye[0];
-			const tz = there.z + tSide[1] * 0.8 - eye[2];
+			const tx = there.x + tSide[0] * aim - eye[0];
+			const tz = there.z + tSide[1] * aim - eye[2];
 			const ty = there.y + gait.eye - 0.25 - eye[1];
 			const aimYaw = Math.atan2(tz, tx);
-			const aimPitch = Math.atan2(ty, Math.hypot(tx, tz)) - 0.03;
+			const aimPitch = Math.atan2(ty, Math.hypot(tx, tz)) - 0.03 + way.lift;
 			const settle =
 				still || Number.isNaN(yaw) ? 1 : 1 - Math.exp(-seconds / 0.9);
 			yaw = Number.isNaN(yaw) ? aimYaw : yaw + wrap(aimYaw - yaw) * settle;
@@ -230,7 +218,7 @@ export function createWalker(road: Road, start = 0, pace: WalkPace = "walk") {
 			return {
 				eye,
 				yaw: viewYaw,
-				roadYaw: wrap(road.at(walked + COMPANION_AHEAD).heading - viewYaw),
+				roadYaw: wrap(way.at(walked + COMPANION_AHEAD).heading - viewYaw),
 				phase,
 				bob,
 				sway,

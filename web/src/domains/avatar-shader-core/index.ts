@@ -22,4 +22,5 @@ export {
 	type AvatarShaderLighting,
 	type AvatarShaderPlugin,
 	type AvatarShaderRenderArgs,
+	type AvatarShadingController,
 } from "./runner";

@@ -60,6 +60,7 @@ const settings: Settings = {
 		theme: "system",
 		avatarBackdropImageId: null,
 		avatarTheme: "ribbons",
+		avatarVision: "none",
 		avatarRibbons: "subtle",
 		trainTime: "auto",
 		trainSeason: "auto",

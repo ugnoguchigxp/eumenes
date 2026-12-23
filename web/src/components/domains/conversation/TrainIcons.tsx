@@ -183,6 +183,20 @@ const lands: Record<string, ReactNode> = {
 	mountain: (
 		<path d="M2.5 19.5 9 8l3.5 6 2.5-4 6.5 9.5ZM7.2 11.2 9 12.5l1.8-1.3" />
 	),
+	cyberpunk: (
+		<>
+			<path d="M3 20V7h5v13M16 20V4h5v16M8 11h8M10 20l1.2-6M14 20l-1.2-6" />
+			<path d="M10.5 3.5h3v5h-3zM5.5 10.5v2M5.5 15.5v2M18.5 7.5v2M18.5 12.5v2" />
+		</>
+	),
+	steampunk: (
+		<>
+			<path d="M6 21V10M4 21h4M4 10h4l-.6-4.5H4.6zM5 5.5 6 3.5l1 2" />
+			<circle cx="15.5" cy="13" r="3.6" />
+			<circle cx="15.5" cy="13" r="0.9" />
+			<path d="M15.5 9.4V7.4M15.5 18.6v-2M19.1 13h2M9.9 13h2M18 10.5l1.5-1.5M11.5 17l1.5-1.5M18 15.5l1.5 1.5M11.5 9l1.5 1.5" />
+		</>
+	),
 };
 
 /** The train window's landscape: chance (a die), skyline, houses, peaks, fields, waves. */

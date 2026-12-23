@@ -1,6 +1,6 @@
 # 背景テーマの部品
 
-会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪があり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
+会話背景のテーマ（車窓・散歩・海中探索など）を組み立てるための、three.js 向けの部品です。空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪・ビジョンがあり、新しいテーマはこの中から要るものだけを使います。テーマの見え方は[アバター](avatar.md#背景テーマ)、部品化の設計と今後の段は[設計書](../spec/avatar-scenery-parts-2026-12-22.md)にあります。
 
 場所は `packages/backdrops/src/parts/` です。この文書のファイル名は、断りがなければここから数えます。パッケージの構成と、外から読める入口は[パッケージの説明](../packages/backdrops/README.md)にあります。
 
@@ -36,6 +36,7 @@
 | 巨大都市の通り | `megacity/three.ts` の `createSceneMegacity(...)`、`megacity/load.ts` の `loadProps()` | 道（`Road`：場所・向き・勾配・地区）、空（`SceneSky`） | [巨大都市の通り](#巨大都市の通り) |
 | 宇宙船と施設 | `craft/three.ts` の `buildCraft(kind, design)` | 種類と番号 | [宇宙船と施設](#宇宙船と施設) |
 | 錆と付着 | `corrosion/three.ts` の `createCorrosion(...)`・`createBarnacles(...)`、`corrosion/glsl.ts` の `corrosionGlsl(...)` | 機能の入切と量 | [錆と付着](#錆と付着) |
+| ビジョン | `post.ts` の `createBackdropPost(renderer, look)`、`weather/three.ts` の `createWeather(renderer, glass, look)`、`vision/three.ts` の `createVisionPass(renderer)`、three.js を使わないテーマは `vision/picture.ts` | いまのビジョン（`Look`）、カメラ、目の場所 | [ビジョン](#ビジョン) |
 | 影 | `sun-shadows.ts` の `createSunShadows(renderer, uniforms, map)` | 影の地図の大きさ | 影を落とすものを入れる `casters` |
 
 ## 岩
@@ -377,7 +378,7 @@ birds.update(
 
 ## 巨大都市の通り
 
-道なりに歩きながら作り続ける、高い建物に挟まれた通りです。**いまは夜市まで作り込んであり、どのテーマからもまだ使っていません。** ほかの地区（大通り・裏通り・岸壁）は並びだけがあります。設計と確認の記録は[設計書](../spec/avatar-walk-cyberpunk-2026-12-23.md)にあります。
+道なりに歩きながら作り続ける、高い建物に挟まれた通りです。散歩の地形「[サイバーパンク](avatar.md#地形サイバーパンク)」が使います。地区は、大通り・裏通り・夜市・ネオン街・岸壁・橋と、屋内の繁華街・駅の8つです。設計と確認の記録は[設計書](../spec/avatar-walk-cyberpunk-2026-12-23.md)にあります。
 
 ```ts
 const city = createSceneMegacity(renderer, heaven, await loadProps(), road);
@@ -392,9 +393,65 @@ weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(
 - 街は 24 m ごとの街区で、`keep` は1コマに1街区まで作ります。前 190 m は細かい形、480 m までは外形、その先 1,300 m までは塔です。同じ番号からは同じ街になり、戻っても変わりません。
 - 看板・貼り紙・路面の文字は、読めない記号（`marks.ts`）です。車窓の駅名標と同じ画から組みます。
 - 灯りは光源として置かず、左右の壁の光り方を道沿いの絵2枚（`strip.ts`）に書き、壁・床・濡れた床の映り込みがそこから引きます。看板が増えても画素の負荷は増えません。
-- 濡れ・雪・灯り・影は `Atmosphere` の値だけで決まります。晴れの日の床は乾いていて、映り込みはありません。
-- 繰り返す小物8点（室外機・突き出した部屋・街灯・自動販売機・屋台・ごみ箱・配管の束・ケーブル）は Blender で作った `megacity/assets/*.glb` です。1点 40,000 バイトまでで、`test/megacity-props.test.ts` が守ります。作り直すスクリプトは `packages/backdrops/scripts/megacity/` にあります。
+- 濡れ・雪・灯り・影は `Atmosphere` の値だけで決まります。晴れの日の床は乾いていて、夜だけ看板の色を鈍く返します。
+- 床は地区ごとに違います（`floor-glsl.ts` の `laid`）。シェーダーは、断面の絵の値（`light-glsl.ts` の `sectionAt(s).w`。符号が開いた側、絶対値が地区の番号）で地区を見分けます。
+- 目印になる大きな広告は `landmark.ts` です。`sightEnd` が、まっすぐ見て突き当たる家を求め、`facingBoard` がそこに、`gateBoard` が地区の境の門の上に掛けます。
+- 橋は `bridge.ts` です。道の点の `lift` が、橋で路面が持ち上がった高さです。道の中央から `DECK`（5 m）より外に置いた物は、岸の高さに置かれます。シェーダーでは `groundAt(s, u)` がその高さを返します。
+- 広い地区が狭い地区に変わる所では、`tunnel.ts` が車道・運河・高架の入る口を置きます。奥は `Kind.tunnel` の面に描くので、裏の家と重なりません。両側が開いた地区は `Section.both`、片側ずつの判定は `liesOpen`・`openSides` を使います。
+- 屋内の2つは `arcade.ts`（繁華街）と `station.ts`（駅）です。長さ・出入口・手すり・エスカレーターは `hall.ts` にまとめてあります。断面の `Section.roof`（天井の高さ）がある地区は屋内とみなし、端から端まで雨と雪を止めます。シェーダーでは、各 `main()` の初めに `indoors = indoorsAt(s, h)` を入れます。灯りの強さは `uLamps` ではなく `lampsOn()` で読みます。屋内ではどの時刻も灯りが点くためです。
+- まっすぐな一区間だけの地区（橋と屋内）は、道筋の `Plan.single` が長さと高さを返します。
+- 頭上の灯りの列と布の幕は `festoon.ts` です。布は `Kind.cloth`（無地）と `Sign.cloth`（柄付き）で、`box-glsl.ts` が揺らします。
+- 看板の絵は12種です。6種は `signs.ts`、残り6種は `sign-pictures.ts` が起動時に描きます。順に灯る板・色が移る板・絵が入れ替わる広告は、`sign-glsl.ts` の `waking`・`turning`・`advertisement` です。
+- 店は8種類です。間口の広い所には、奥行き 8.6〜13 m のコンビニ・洋服店・コーヒーショップ・ドラッグストアが出ます。描き方は `megacity/store-glsl.ts`、棚や服の絵は `store-goods.ts`・`store-wear.ts`・`store-cafe.ts`、絵の置き場所は `store-sheet.ts`、どの店になるかは `shops.ts` の `nextKind` です。
+- 繰り返す小物21点（屋台・椅子・テーブル・自動販売機・ごみ箱・輸送ケース・果物の箱・街灯・車止め・配電盤・柵・植え込み・鉢植え・パレットの荷・室外機・突き出した部屋・配管の束・ケーブル・扉・戸の上の灯り・配線の箱）は Blender で作った `megacity/assets/*.glb` です。1点 40,000 バイトまでで、`test/megacity-props.test.ts` が守ります。材質・木目・錆・映り込みは `megacity/prop-glsl.ts`、ラベルや画面の絵は `megacity/prop-art.ts` がその場で描きます。
+- 小物を作り直すのは `bun packages/backdrops/scripts/megacity/make.ts [名前…]`、街の中で近くから撮るのは `look.ts [名前…]` です。新しい小物は、`.glb` を書き出してから `kinds.ts` の `propNames` と `load.ts` に名前を足します。名前だけを先に足すと、街全体が読み込めません。
+- 地面に立つ物は、置く前に `draft.claim(s, u, 幅, 奥行き)` で場所を取ります。先に取った物があれば `false` が返り、後の物は置きません。必ず立つ物（門・屋台・通路の入口）は `draft.hold(...)` で、ほかに関係なく登録します。順は、門・暗い通路の入口・街灯・屋台・自動販売機・植え込み・車止め・店先の物です。
 - 描く場所の原点を移したときは `rebase(x, z)`、道を替えるときは `along(road)`、終わりは `dispose()` です。`loadProps()` の形も一緒に消えます。
+
+## 石造りの古い町
+
+1900年ごろにも、もっと後にも見えるヨーロッパの町です。散歩の地形「[スチームパンク](avatar.md#地形スチームパンク)」が使います。通りは、石の商店街 `galerie`・門の続く通り `portes`・坂の路地 `ruelle`・機械の広場 `place`・運河岸 `quai` の5つです。設計と確認の記録は[設計書](../spec/avatar-walk-steampunk-2026-12-23.md)にあります。
+
+```ts
+const road = createTownStreet(plan, seed); // plan は steamtown/kinds.ts
+const town = createSceneSteamtown(renderer, heaven, await loadTownProps(), road);
+// 雨と後処理。townFinish が墨の線を持つ
+const weather = createWeather(renderer, glass, look, townFinish);
+```
+
+- 使い方は[巨大都市の通り](#巨大都市の通り)と同じです。街区を作る・捨てる・原点を移す・影を落とす本体（`megacity/town.ts`）と、道・灯りの帯・床の式を共通に使います。`steamtown/` にあるのは、この町に立つ物と、その描き方だけです。
+- 町に出る通りは `kinds.ts` の `districts` に名前のあるものだけです。作りかけの通りは、ここに足すまで歩く道に現れません。
+- 家の高さは勘で決めず、道幅から決まります（`heights.ts`。パリの1784〜1884年の規則）。軒の高さは `Section.eaves` にも書き、日と空の光の式が読みます。
+- 丸屋根・塔・街灯・煙突・軒・日よけは、箱か筒に輪郭を与えて作ります。輪郭は `moulds.ts` の表（高さと張り出しの組、最大12片）です。遠くでは片を2つずつまとめるので、平らな蓋の前には片を1対そろえます。そろえないと、遠くで円錐に見えます（`test/steamtown.test.ts` が確かめます）。
+- 窓・石積み・手すり・歯車・時計・蔦は、絵を使わず画素ごとの式で描きます（`house-glsl.ts`・`works-glsl.ts`・`wall-glsl.ts`）。1階の柱間が何かは、`house.ts` が1つの数に詰めて渡します（`BAY_KINDS`・`PER_BAY`・`TIMBER`）。
+- 坂では、1階の扉と店の足元だけを柱間ごとに路面へ合わせ、上の階は水平のままです。壁は地面の下へ `FOOTING`（0.6 m）伸びています。
+- 突き当たりの塔は `vista.ts`、遠い町は `far.ts`、広場は `square.ts`、運河は `quay.ts`、広場と運河の端を閉じる家は `ends.ts`、飛行船2隻は `airship.ts` です。
+- 灯りのまわりの光の玉は `orbs.ts` です。見通しが悪いほど濃くなります。
+- 小物13点（樽・木箱・鉢植え・花台・長椅子・カフェの机と椅子・水栓・投函箱・手押しポンプ・石の欄干・扉・係留の腕木）は Blender で作った `steamtown/assets/*.glb` です。作り直すのは `bun packages/backdrops/scripts/steamtown/make.ts [名前…]` です。1点 40,000 バイトまでで、`test/steamtown-props.test.ts` が守ります。
+- 墨の線は `Finish.ink`（`post.ts`）です。奥行きの折れ目に線を引きます。渡さないテーマでは、奥行きも計算も増えません。
+
+## ビジョン
+
+描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
+
+```ts
+const look: Look = { vision: "none" }; // 選び直しは、この値を書き換えるだけ
+const weather = createWeather(renderer, glass, look); // 雨と雪のあるテーマ
+const post = createBackdropPost(renderer, look); // ないテーマ。描くたびに view（VisionView）を渡す
+// 光のにじみの広さと強さ・薄いにじみを消す度合い・白の上限をテーマで変えるときは、最後に `Finish`（post.ts）を渡す。例：街の `cityFinish`
+```
+
+| 渡すもの | 中身 |
+| --- | --- |
+| `eye`（世界での目の場所。`createWeather` では `origin`） | 場面の原点を動かしながら描くテーマは必ず渡す。無いと、進むにつれて模様が面を滑る |
+| `painted`（明るさの差を輪郭にする割合） | 奥行きに現れない物（板に描いた惑星、看板の絵）があるテーマだけ渡す。1つ目が遠く、2つ目が近く。0〜1 |
+
+- `none` の間は、奥行きも残さず、段も足しません。絵はこの部品が無いときと同じです。
+- 新しいビジョンは、シェーダーの用意ができてから出ます。それまでは前の見え方のままです。実際に描いたビジョンは `weather.vision`・`post.vision` で読めます。
+- 模様の大きさは、距離が2倍になるごとに切り替わり、画面の上ではほぼ同じ大きさに保たれます。
+- 炎は、空気と熱の2枚の小さな絵を1コマごとに進めて描きます（`parts/vision/fire.ts`）。前のコマから続くので、時計（`clock`）は秒で進めてください。同じ時計でもう一度描くと、点け直した同じ絵になります。
+- 炎は、目の場所と向きが変わっても燃えている物の上に残ります。three.js のテーマでは `fire-three.ts`、飛行では `themes/flight/vision.ts` が、同じ式と手順（`fireSteps`・`fireDraws`）で進めます。
+- 絵1枚だけのテーマには使えません。AI研究室は、ふだんは描かない部屋の形（`room.glb`）を、ビジョンの間だけ描いています。
 
 ## 宇宙船と施設
 
@@ -523,9 +580,17 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | `dunes.test.ts` | 砂丘の形、つなぎ目、計算側の高さ |
 | `shoal.test.ts` | 群れの動き方、驚きの伝わり方、同じ番号で同じ群れ、水面から出ないこと、個体ごとのモデルと細かさの振り分け、尾の波の向き |
 | `creatures.test.ts` | 海の生き物のモデルが上限に収まること、動きの間も形が崩れないこと、骨の絵が three.js の骨と同じ位置になること、合わないファイルを断ること |
-| `megacity-street.test.ts`・`megacity-block.test.ts` | 道の曲がりと勾配、建物が道へ食い込まないこと、すき間、歩く線の空き、街区の境をまたぐ屋根と光、渡り廊下の数、同じ番号から同じ街 |
-| `megacity-props.test.ts` | 小物8点の大きさ・容量・粗い形、置いた数と後始末 |
-| `browser/megacity.spec.ts`（`cd packages/backdrops && bunx playwright test browser/megacity.spec.ts`） | 小雨・昼・夜・雪の夜市が描けて GPU の誤りがないこと、歩いても捨てても残り物がないこと、原点を移しても同じ絵になること |
+| `megacity-street.test.ts`・`megacity-block.test.ts` | 道の曲がりと勾配、建物が道へ食い込まないこと、すき間、歩く線の空き、街区の境をまたぐ屋根と光、渡り廊下の数、部品どうしの重なり0組、同じ番号から同じ街 |
+| `browser/vision.spec.ts` | 目の場所が 512 m の境目を越えても、遠くの網と記号が飛ばないこと |
+| `vision.test.ts` | 目の場所を2つの数に分けても誤差が出ないこと、地面の記号の向きがなめらかに変わること、目が動いても炎が燃える物の上に残ること、炎の進み方がコマの間隔に合うこと、AI研究室の部屋の形の大きさと床の高さ |
+| `megacity-ground.test.ts` | 地面に立つ物どうしが重ならないこと、地区の境の看板が壁の表に出ること、運河の端がふさがること、路地の床、家の間の暗い通路が奥まで通ること、水の上に店が無く、車道の向こうの店の前に歩道があること、車道・運河・線路が行き止まりにならずトンネルに入ること |
+| `megacity-landmark.test.ts` | 門の上の広告が1枚ずつあって頭より高いこと、突き当たりの広告が曲がりの外側に出ること、灯りの列と布が歩く人に掛からないこと、ネオン街の壁際の物と湯気が歩く線から離れていること、同じ番号で同じ街 |
+| `megacity-bridge.test.ts` | 橋が岸壁の隣に出て、上がって同じ高さに下りること、橋の下も水が続くこと、対岸が岸の高さのままなこと、2種類の橋が出ること |
+| `megacity-halls.test.ts` | 屋内の繁華街と駅の出る割合、まっすぐで平らなこと、端から端まで雨が入らないこと、歩く線に物がないこと、両側の壁にすき間がないこと |
+| `megacity-boats.test.ts` | 運河の荷船が岸・柱・岸壁の端に当たらず、飛ばずに行き来すること |
+| `megacity-props.test.ts` | 小物21点の大きさ・容量・3段の形、距離ごとに置いた数と後始末 |
+| `browser/megacity.spec.ts`（`cd packages/backdrops && bunx playwright test browser/megacity.spec.ts`） | 夜市の小雨・昼・夜・雪と、ほかの7地区の小雨・夜・昼・雪が描けて GPU の誤りがないこと、夜の明暗の幅、歩いても捨てても残り物がないこと、原点を移しても同じ絵になること |
+| `walk-way.test.ts`・`browser/walk-city.spec.ts` | 街を歩く位置と見る先、壁の光がアバターへ移ること。散歩で街と自然を行き来しても、1つの画面のまま残り物が出ないこと |
 | `birds.test.ts` | 鳥のファイルの大きさと羽ばたき、近づきすぎないこと、画面の外から入って跳ばないこと、下の物を越えること、夜と雨、土地ごとの種類 |
 | `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |

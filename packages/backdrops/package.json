@@ -12,6 +12,9 @@
 		"./parts/climate/choice": "./src/parts/climate/choice.ts",
 		"./parts/compile-ahead": "./src/parts/compile-ahead.ts",
 		"./parts/pixels": "./src/parts/pixels.ts",
+		"./parts/vision/boards": "./src/parts/vision/boards.ts",
+		"./parts/vision/kinds": "./src/parts/vision/kinds.ts",
+		"./parts/vision/patterns": "./src/parts/vision/patterns.ts",
 		"./testing": "./src/testing.ts",
 		"./testing/files": "./browser/files.ts"
 	},

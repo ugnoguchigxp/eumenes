@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+from array import array
 from pathlib import Path
 
 import bmesh
@@ -190,6 +191,52 @@ def export_geometry():
     (out / "model.json").write_text(json.dumps(result))
 
 
+def export_room():
+    # The room itself, for the visions that paint it anew: under the standard lens, in the
+    # frame of export_geometry. The glazing is left out: one looks through it. The planks
+    # lie apart with nothing below them, so the floor is one sheet as wide as all of them.
+    compose()
+    extend_floor()
+    eye = camera.matrix_world.translation
+    right = camera.matrix_world.col[0].xyz.normalized()
+    back = Vector((right.y, -right.x, 0))
+    graph = bpy.context.evaluated_depsgraph_get()
+    corners = array("f")
+    planks = []
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.hide_render or projection(obj):
+            continue
+        if part(obj) in ("city", "sky", "arm"):
+            continue
+        shape = obj.evaluated_get(graph)
+        data = shape.to_mesh()
+        data.calc_loop_triangles()
+        clear = {i for i, slot in enumerate(obj.material_slots)
+                 if slot.material and slot.material.name in ("Glazing", "Crystal")}
+        floor = {i for i, slot in enumerate(obj.material_slots)
+                 if slot.material and slot.material.name.startswith("Plank")}
+        for face in data.loop_triangles:
+            if face.material_index in clear:
+                continue
+            for index in face.vertices:
+                v = obj.matrix_world @ data.vertices[index].co - eye
+                place = (right.dot(v), v.z, back.dot(v))
+                if face.material_index in floor:
+                    planks.append(place)
+                else:
+                    corners.extend(place)
+        shape.to_mesh_clear()
+    x, y, z = zip(*planks)
+    left, top, far, near = min(x), max(y), min(z), max(z)
+    for a, b in ((left, far), (left, near), (max(x), near),
+                 (left, far), (max(x), near), (max(x), far)):
+        corners.extend((a, top, b))
+    (out / "room.f32").write_bytes(corners.tobytes())
+
+
 if __name__ == "__main__":
-    export_geometry()
-    bake_room()
+    if sys.argv[-1] == "room":
+        export_room()
+    else:
+        export_geometry()
+        bake_room()

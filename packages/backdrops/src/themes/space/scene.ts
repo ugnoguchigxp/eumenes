@@ -13,6 +13,8 @@ import {
 	type TextureDataType,
 } from "three";
 import { createBackdropPost } from "../../parts/post";
+import type { Look } from "../../parts/vision/kinds";
+import type { VisionView } from "../../parts/vision/three";
 import { SPACE_FOV, unit, type SpaceCamera, type Vec3 } from "./camera";
 import type { Bridge } from "./bridge";
 import { drawAhead } from "../../parts/compile-ahead";
@@ -51,7 +53,10 @@ function gloomOf({ sky }: StarSystem): Vec3 {
  * tunnel, drawn in that order into one target with room for light brighter than the screen, and
  * brought to the screen by the backdrops' common last step.
  */
-export function createSpaceScene(canvas: HTMLCanvasElement) {
+export function createSpaceScene(
+	canvas: HTMLCanvasElement,
+	look?: Readonly<Look>,
+) {
 	const renderer = new WebGLRenderer({
 		canvas,
 		alpha: false,
@@ -63,7 +68,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 	// The colours are the screen's own throughout: nothing converts them on the way.
 	renderer.outputColorSpace = LinearSRGBColorSpace;
 	renderer.autoClear = false;
-	const post = createBackdropPost(renderer);
+	const post = createBackdropPost(renderer, look);
 	/** For what is worked out flat: it looks at nothing. */
 	const flat = new Camera();
 	const camera = new PerspectiveCamera(
@@ -96,6 +101,15 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 	let width = 1;
 	let height = 1;
 	let ratio = 1;
+	/**
+	 * For a vision: only the ship keeps its depth to the end, under the camera of its own. All that
+	 * lies outside is outlined as if painted on the sky.
+	 */
+	const seenFrom = (aboard: boolean, clock: number): VisionView => ({
+		camera: aboard ? ship.camera : camera,
+		clock,
+		painted: [1, 0],
+	});
 
 	return {
 		/**
@@ -132,10 +146,13 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 					renderer.render(board, flat);
 				}
 				renderer.setRenderTarget(null);
-				post.render(() => {
-					renderer.render(scene, camera);
-					renderer.render(ship.scene, ship.camera);
-				}, bloom);
+				post.render(
+					() => {
+						renderer.render(scene, camera);
+						renderer.render(ship.scene, ship.camera);
+					},
+					{ ...bloom, still: true, view: seenFrom(true, 0) },
+				);
 			});
 			for (const { target } of easels) target.dispose();
 			fleet.prepared();
@@ -145,7 +162,7 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 			width = Math.max(1, Math.round(across * pixels));
 			height = Math.max(1, Math.round(up * pixels));
 			renderer.setSize(width, height, false);
-			post.resize(width, height, 1);
+			post.resize(across, up, pixels);
 		},
 		draw(
 			frame: SpaceFrame,
@@ -216,20 +233,27 @@ export function createSpaceScene(canvas: HTMLCanvasElement) {
 			camera.updateProjectionMatrix();
 			fleet.draw(frame, system, layout, traffic, view, from, sunlight, height);
 			tunnel.draw(frame, view, width, height);
-			post.render(() => {
-				renderer.render(scene, camera);
-				if (bridge)
-					ship.draw(
-						renderer,
-						bridge,
-						frame,
-						system,
-						layout,
-						from,
-						sunlight,
-						gloom,
-					);
-			}, bloom);
+			post.render(
+				() => {
+					renderer.render(scene, camera);
+					if (bridge)
+						ship.draw(
+							renderer,
+							bridge,
+							frame,
+							system,
+							layout,
+							from,
+							sunlight,
+							gloom,
+						);
+				},
+				{
+					...bloom,
+					still: !frame.moving,
+					view: seenFrom(!!bridge, frame.moving ? frame.clock : 0),
+				},
+			);
 		},
 		dispose() {
 			for (const part of [

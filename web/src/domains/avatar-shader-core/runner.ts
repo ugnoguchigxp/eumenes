@@ -1,5 +1,6 @@
 import {
 	Mesh,
+	MeshBasicMaterial,
 	MeshStandardMaterial,
 	type Camera,
 	type Color,
@@ -33,9 +34,14 @@ export type OriginalMaterialState = Pick<
 	"defines" | "onBeforeCompile"
 >;
 
+type DressedMaterial = MeshStandardMaterial | MeshBasicMaterial;
+
 export type AvatarShaderContext = {
 	model: Object3D;
 	materials: ReadonlyMap<MeshStandardMaterial, OriginalMaterialState>;
+	/** The model and its props, and all their materials, lit or not: for a shader that dresses the whole. */
+	roots: readonly Object3D[];
+	everything: ReadonlyMap<DressedMaterial, OriginalMaterialState>;
 	moodUniforms: AvatarShaderMoodUniforms;
 	readLighting?: () => AvatarShaderLighting;
 };
@@ -53,12 +59,16 @@ export type AvatarShaderRenderArgs = {
 export type AvatarShaderSession = {
 	activate(): void;
 	deactivate(): void;
+	/** What takes long to make, a little at a time; to be waited for before it is first shown. */
+	prepare?(): Promise<unknown>;
 	render?(args: AvatarShaderRenderArgs): void;
 	resize?(width: number, height: number): void;
 	dispose?(): void;
 };
 
 export type AvatarShaderPlugin = AvatarShaderOption & {
+	/** Dresses the model's props as well, which then belong in the scene it draws. */
+	whole?: true;
 	footShadow?(params: FootShadowParams): string;
 	createSession(context: AvatarShaderContext): AvatarShaderSession;
 };
@@ -66,6 +76,8 @@ export type AvatarShaderPlugin = AvatarShaderOption & {
 export type AvatarShadingController = ((shading?: AvatarShaderId) => void) & {
 	setMood(pulse: number, warmth: number): void;
 	resolve(shading?: AvatarShaderId): AvatarShaderPlugin;
+	/** Has made what the shader needs, without showing it. */
+	prepare(shading: AvatarShaderId): Promise<void>;
 	render(args: AvatarShaderRenderArgs): void;
 	resize(width: number, height: number): void;
 	dispose(): void;
@@ -150,22 +162,31 @@ export function createAvatarShading(
 	model: Object3D,
 	plugins: readonly AvatarShaderPlugin[],
 	readLighting?: () => AvatarShaderLighting,
+	/** What stands with the model in its scene and belongs to it. */
+	props: readonly Object3D[] = [],
 ): AvatarShadingController {
 	const moodUniforms: AvatarShaderMoodUniforms = {
 		uAvatarPulse: { value: 0 },
 		uAvatarWarmth: { value: 0 },
 	};
 	const materials = new Map<MeshStandardMaterial, OriginalMaterialState>();
+	const everything = new Map<DressedMaterial, OriginalMaterialState>();
+	const roots = [model, ...props];
 	markFacePale(model);
-	model.traverse((mesh) => {
-		if (!(mesh instanceof Mesh)) return;
-		for (const material of [mesh.material].flat())
-			if (material instanceof MeshStandardMaterial)
-				materials.set(material, {
+	for (const root of roots)
+		root.traverse((mesh) => {
+			if (!(mesh instanceof Mesh)) return;
+			for (const material of [mesh.material].flat()) {
+				const lit = material instanceof MeshStandardMaterial;
+				if (!lit && !(material instanceof MeshBasicMaterial)) continue;
+				const original = {
 					defines: material.defines,
 					onBeforeCompile: material.onBeforeCompile,
-				});
-	});
+				};
+				everything.set(material, original);
+				if (lit && root === model) materials.set(material, original);
+			}
+		});
 
 	const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]));
 	const fallback = byId.get(DEFAULT_AVATAR_SHADER_ID) ?? plugins[0];
@@ -178,6 +199,8 @@ export function createAvatarShading(
 	const context: AvatarShaderContext = {
 		model,
 		materials,
+		roots,
+		everything,
 		moodUniforms,
 		readLighting,
 	};
@@ -205,9 +228,12 @@ export function createAvatarShading(
 		moodUniforms.uAvatarWarmth.value = warmth;
 	};
 	setShading.resolve = resolve;
+	setShading.prepare = async (shading) => {
+		await sessionOf(resolve(shading)).prepare?.();
+	};
 	const cacheUniforms = preserveProgramUniforms();
 	const cacheFaceUniforms = preserveProgramUniforms(injectMaidCheekBias);
-	const surfaces = [...materials.keys()].map((material) => ({
+	const surfaces = [...everything.keys()].map((material) => ({
 		material,
 		wrap:
 			classifyAvatarMaterial(material.name) === "maid-skin"

@@ -183,7 +183,7 @@ function scrawl(g: C, i: number) {
 			disc(g, -54 + r() * 108, -48 + r() * 96, 0.8 + r() * 2.2);
 }
 
-/** 54 a road arrow that forks three ways, 55 one straight on, 56 a code of bars, 57 a ringed target. */
+/** 54 a road arrow that forks three ways, 55 one straight on, 56 a code of bars, 57 a ringed target, 58 a cup, 59 a basket. */
 const signals: readonly ((g: C) => void)[] = [
 	(g) => {
 		g.fillRect(-9, -34, 18, 96);
@@ -246,6 +246,40 @@ const signals: readonly ((g: C) => void)[] = [
 		}
 		disc(g, 0, 0, 8);
 	},
+	(g) => {
+		g.beginPath();
+		g.moveTo(-34, -14);
+		g.lineTo(26, -14);
+		g.lineTo(18, 40);
+		g.lineTo(-26, 40);
+		g.fill();
+		g.lineWidth = 8;
+		g.beginPath();
+		g.arc(27, 8, 13, -1.4, 1.7);
+		g.stroke();
+		g.fillRect(-40, 45, 74, 7);
+		g.lineWidth = 6;
+		for (const x of [-18, 6]) {
+			g.beginPath();
+			g.moveTo(x, -22);
+			g.bezierCurveTo(x + 13, -32, x - 13, -40, x, -52);
+			g.stroke();
+		}
+	},
+	(g) => {
+		g.beginPath();
+		g.moveTo(-46, -8);
+		g.lineTo(46, -8);
+		g.lineTo(34, 44);
+		g.lineTo(-34, 44);
+		g.fill();
+		g.lineWidth = 9;
+		g.beginPath();
+		g.arc(0, -8, 32, Math.PI, 0);
+		g.stroke();
+		g.fillStyle = "#000";
+		for (const x of [-20, 0, 20]) g.fillRect(x - 4, 6, 8, 26);
+	},
 ];
 
 /**
@@ -259,7 +293,7 @@ export function drawSigns(): HTMLCanvasElement {
 	const g = canvas.getContext("2d")!;
 	g.fillStyle = "#000";
 	g.fillRect(0, 0, canvas.width, canvas.height);
-	for (let i = 0; i < 58; i++) {
+	for (let i = 0; i < 54 + signals.length; i++) {
 		g.save();
 		g.translate(((i % 8) + 0.5) * CELL, ((i >> 3) + 0.5) * CELL);
 		g.fillStyle = g.strokeStyle = WHITE;

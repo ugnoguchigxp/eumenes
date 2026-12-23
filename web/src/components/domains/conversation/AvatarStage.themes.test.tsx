@@ -94,6 +94,7 @@ async function ribbonFixture(reduced = false) {
 		lost: false,
 		light: new Float32Array(4),
 		render: vi.fn(() => false),
+		vision: vi.fn(),
 		depart: vi.fn(),
 		dispose: vi.fn(),
 	};
@@ -105,6 +106,7 @@ async function ribbonFixture(reduced = false) {
 		light: new Float32Array(4),
 		render: vi.fn(() => false),
 		environment: vi.fn(),
+		vision: vi.fn(),
 		dispose: vi.fn(),
 	};
 	const createTrainLayer = vi.fn(() => train);
@@ -114,6 +116,7 @@ async function ribbonFixture(reduced = false) {
 		light: new Float32Array(4),
 		render: vi.fn(() => false),
 		environment: vi.fn(),
+		vision: vi.fn(),
 		place: {
 			time: 0,
 			dive: 0,
@@ -136,6 +139,7 @@ async function ribbonFixture(reduced = false) {
 		} as AvatarGait | null,
 		render: vi.fn(() => false),
 		environment: vi.fn(),
+		vision: vi.fn(),
 		dispose: vi.fn(),
 	};
 	const createWalkLayer = vi.fn(() => walk as never);
@@ -145,6 +149,7 @@ async function ribbonFixture(reduced = false) {
 		light: new Float32Array(4),
 		render: vi.fn(() => false),
 		environment: vi.fn(),
+		vision: vi.fn(),
 		dispose: vi.fn(),
 	};
 	const createFlightLayer = vi.fn(() => aerial as never);

@@ -101,7 +101,7 @@
 		max-height: min(40%, calc(100% - 54px));
 	}
 	.avatar-theme-controls > .avatar-view-fields {
-		max-height: min(55%, calc(100% - 54px));
+		max-height: min(63%, calc(100% - 54px));
 	}
 }
 .avatar-view-fields label {
@@ -168,6 +168,10 @@
 .avatar-view-section button:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+.avatar-view-note {
+	margin: 0;
+	color: #b9c3d5;
 }
 /* While the figure walks, its turn and focus are its own: shown, not to be set. */
 .avatar-view-section:disabled > label,

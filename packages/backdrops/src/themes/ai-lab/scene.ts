@@ -11,14 +11,17 @@ import {
 	Texture,
 	Vector3,
 	WebGLRenderer,
+	Vector4,
 	type BufferGeometry,
 	type Group,
+	type Object3D,
 	type Material,
 } from "three";
 import { createSceneSkyline } from "../../parts/mountains/three";
 import { skyFragment } from "../../parts/climate/glsl";
+import type { Look, Vision } from "../../parts/vision/kinds";
 import { createWeather } from "../../parts/weather/three";
-import { parseLabModel } from "./model";
+import { parseLabModel, parseLabRoom } from "./model";
 import { createLabPerformance } from "./performance";
 import { createLabView } from "./view";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
@@ -35,6 +38,8 @@ import {
 	roomFragment,
 	roomMaskFragment,
 	roomVertex,
+	solidFragment,
+	solidVertex,
 } from "./shaders";
 
 async function asset(url: URL, signal: AbortSignal) {
@@ -60,12 +65,28 @@ async function exposure(url: URL, signal: AbortSignal) {
 	return texture;
 }
 
+/** The projection's one colour in each vision, that of its lines there. */
+const projected: Record<Exclude<Vision, "none">, readonly number[]> = {
+	wireframe: [0.6, 0.82, 0.88],
+	code: [0.42, 0.88, 0.56],
+	flame: [0.96, 0.66, 0.28],
+};
+
 export async function loadLab(
 	canvas: HTMLCanvasElement,
 	signal: AbortSignal,
-	/** Asks for another frame: the far mountains have just been made. */
+	/** Asks for another frame: the far mountains or the room's shape have just come. */
 	wake: () => void,
+	look: Readonly<Look> = { vision: "none" },
 ) {
+	/** The room's own shape: read once a vision is first chosen, which its picture alone cannot show. */
+	const shapeOf = async () => {
+		const url = new URL("./assets/room.glb?no-inline", import.meta.url);
+		return parseLabRoom(await (await asset(url, signal)).arrayBuffer());
+	};
+	// (Without it the lab still shows, as it is.)
+	const first =
+		look.vision === "none" ? undefined : shapeOf().catch(() => undefined);
 	const modelUrl = new URL("./assets/outlook.glb?no-inline", import.meta.url);
 	const bytes = asset(modelUrl, signal).then((r) => r.arrayBuffer());
 	const geometry = bytes.then(parseLabModel);
@@ -87,12 +108,82 @@ export async function loadLab(
 		throw new Error("AI lab assets unavailable");
 	}
 	try {
-		return createScene(canvas, model.value, day.value, night.value, wake);
+		const scene = createScene(
+			canvas,
+			model.value,
+			day.value,
+			night.value,
+			wake,
+			look,
+			shapeOf,
+		);
+		const shape = await first;
+		if (shape) scene.takeRoom(shape);
+		return scene;
 	} catch (error) {
 		day.value.dispose();
 		night.value.dispose();
 		throw error;
 	}
+}
+
+/** The room as things and not as a picture, with its arm: only there, and only loaded, for a vision. */
+function keepRoom(
+	scene: Scene,
+	arm: Object3D,
+	uniforms: ShaderMaterial["uniforms"],
+	shapeOf: () => Promise<BufferGeometry>,
+	wake: () => void,
+) {
+	let solid: Mesh<BufferGeometry, ShaderMaterial> | undefined;
+	let asked = false;
+	let gone = false;
+	const standing = arm.clone();
+	standing.visible = false;
+	scene.add(standing);
+	function take(shape: BufferGeometry) {
+		asked = true;
+		if (gone) return shape.dispose();
+		const material = new ShaderMaterial({
+			uniforms,
+			vertexShader: solidVertex,
+			fragmentShader: solidFragment,
+			side: DoubleSide,
+		});
+		solid = new Mesh(shape, material);
+		solid.visible = false;
+		solid.renderOrder = -1;
+		scene.add(solid);
+	}
+	return {
+		take,
+		get there() {
+			return !!solid;
+		},
+		need() {
+			if (asked) return;
+			asked = true;
+			void shapeOf().then(
+				(shape) => {
+					take(shape);
+					if (!gone) wake();
+				},
+				() => {},
+			);
+		},
+		show(on: boolean) {
+			if (solid) solid.visible = on;
+			standing.visible = on;
+		},
+		turn(angle: number) {
+			standing.rotation.y = angle;
+		},
+		dispose() {
+			gone = true;
+			solid?.geometry.dispose();
+			solid?.material.dispose();
+		},
+	};
 }
 
 function createScene(
@@ -101,6 +192,8 @@ function createScene(
 	day: Texture<ImageBitmap>,
 	night: Texture<ImageBitmap>,
 	wake: () => void,
+	look: Readonly<Look>,
+	shapeOf: () => Promise<BufferGeometry>,
 ) {
 	const { pitch, tanHalfWidth } = model.userData;
 	const sphere = model.getObjectByName("sphere")!;
@@ -162,6 +255,7 @@ function createScene(
 		uCover: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
+		uOneColour: { value: new Vector4() },
 	};
 	const quad = new PlaneGeometry(2, 2);
 	const materials = new Set<Material>();
@@ -198,7 +292,7 @@ function createScene(
 	roomMask.renderOrder = -2;
 	// After the room's mask and the city, so that only the open windows shade the sky.
 	plane(outside, roomVertex, skyFragment, true).renderOrder = 10;
-	plane(inside, roomVertex, roomFragment);
+	const picture = plane(inside, roomVertex, roomFragment);
 	for (const scene of [model.getObjectByName("skyline")!, sphere, arm]) {
 		for (const part of scene.children) {
 			if (!(
@@ -242,9 +336,27 @@ function createScene(
 			geometries.add(part.geometry);
 		}
 	}
-	const weather = createWeather(renderer);
+	/** The vision drawn: none until the room's shape is there. */
+	const shown: Look = { vision: "none" };
+	const weather = createWeather(renderer, true, shown);
 	skyline.make(wake);
+	const room = keepRoom(outside, arm, uniforms, shapeOf, wake);
+	const near = view.exterior.near;
+	let dry = true;
+	// Which vision a picture is drawn in is known only as it begins (../../parts/post.ts).
+	outside.onBeforeRender = () => {
+		const anew = weather.vision !== "none";
+		room.show(anew);
+		// Drops on the glass refract the picture around them, the part behind the room included.
+		roomMask.visible = !anew && dry;
+		const from = anew ? view.room.near : near;
+		if (view.exterior.near !== from) {
+			view.exterior.near = from;
+			view.exterior.updateProjectionMatrix();
+		}
+	};
 	return {
+		takeRoom: room.take,
 		perform(time: number, engaged: boolean) {
 			return { pose: work.step(time, engaged), view: view.room };
 		},
@@ -261,6 +373,8 @@ function createScene(
 		},
 		draw(sky: Atmosphere, clock: number, dt: number, still: boolean) {
 			const u = uniforms;
+			if (look.vision !== "none") room.need();
+			shown.vision = room.there ? look.vision : "none";
 			const cloud = sky.cloud * sky.thick;
 			const day = (1 - sky.night) * (1 - 0.53 * cloud);
 			u.uDay.value = day;
@@ -302,15 +416,27 @@ function createScene(
 				sky.skyAmbient[1] + reflected,
 				sky.skyAmbient[2] + reflected,
 			];
-			// Drops on the glass refract the picture around them, the part behind the room included.
-			roomMask.visible = sky.rain <= 0.01 && !weather.activeDrops;
-			weather.render(outside, view.exterior, { ...sky, skyAmbient }, clock, {
-				origin: [0, 0, 0],
-				velocity: [0, 0, 0],
-				speed: 0,
-				dt,
-				still,
-			});
+			dry = sky.rain <= 0.01 && !weather.activeDrops;
+			room.turn(arm.rotation.y);
+			weather.render(
+				outside,
+				view.exterior,
+				{ ...sky, skyAmbient },
+				clock,
+				{
+					origin: [0, 0, 0],
+					velocity: [0, 0, 0],
+					speed: 0,
+					dt,
+					still,
+				},
+				// The screens, the board and the windows of the city are only painted.
+				[0.35, 0.5],
+			);
+			const { vision } = weather;
+			picture.visible = arm.visible = vision === "none";
+			if (vision === "none") u.uOneColour.value.w = 0;
+			else u.uOneColour.value.fromArray([...projected[vision], 1]);
 			// Refraction and precipitation finish before the mullions, screens and projector.
 			renderer.autoClear = false;
 			renderer.clearDepth();
@@ -318,6 +444,7 @@ function createScene(
 			renderer.autoClear = true;
 		},
 		dispose() {
+			room.dispose();
 			skyline.dispose();
 			heaven.dispose();
 			weather.dispose();

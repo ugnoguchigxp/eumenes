@@ -11,6 +11,8 @@ export const signFragment = /* glsl */ `
 ${streetLight}
 ${boxVaryings}
 uniform sampler2D uSigns;
+/** Six pictures more (./sign-pictures.ts). */
+uniform sampler2D uPictures;
 
 const vec3 darkInk = vec3(0.09, 0.075, 0.095);
 const vec3 paleInk = vec3(0.92, 0.89, 0.9);
@@ -24,13 +26,22 @@ void faceDerivatives(vec2 q) {
 	gDy = dFdy(q);
 	gPx = max(max(length(gDx), length(gDy)), 1e-4);
 }
+/** Whether the board's large marks are bent out of glass tubes: only their outlines burn. */
+bool gTubes = false;
 /** Cell i of the sheet, size metres square, its lower left at lo. */
 float mark(float i, vec2 q, vec2 lo, float size) {
 	vec2 p = (q - lo) / size;
 	if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) return 0.0;
 	float row = floor(i / 8.0);
 	vec2 at = vec2(i - row * 8.0, 7.0 - row) + clamp(p, 0.02, 0.98);
-	return textureGrad(uSigns, at / vec2(16.0, 8.0), gDx / size / vec2(16.0, 8.0), gDy / size / vec2(16.0, 8.0)).r;
+	vec2 cells = size * vec2(16.0, 8.0);
+	float px = gPx / size;
+	if (!gTubes || size < 0.28 || px > 0.07) return textureGrad(uSigns, at / vec2(16.0, 8.0), gDx / cells, gDy / cells).r;
+	// Blurred on purpose: where it is half there runs the outline.
+	float wide = max(1.0, 0.036 / px);
+	float v = textureGrad(uSigns, at / vec2(16.0, 8.0), gDx * wide / cells, gDy * wide / cells).r;
+	float tube = smoothstep(0.1, 0.36, v) * (1.0 - smoothstep(0.56, 0.86, v));
+	return mix(tube, v, smoothstep(0.035, 0.07, px));
 }
 /** n marks in a line from lo, one to each 'step' metres. */
 float line(vec2 q, vec2 lo, float size, float step_, float n, float seed) {
@@ -71,16 +82,20 @@ vec4 dirt(vec2 q, float seed) {
 	return texture(uGrime, q / 3.7 + vec2(seed * 0.137, seed * 0.071));
 }
 
-/** Picture k of the sheet, laid over the rectangle from lo to hi without stretching it. */
+/** Picture k of the twelve, laid over the rectangle from lo to hi without stretching it. */
 float picture(float k, vec2 q, vec2 lo, vec2 hi) {
 	vec2 room = hi - lo;
 	float tall = max(room.y, room.x / 1.5);
 	vec2 frame = vec2(1.5 * tall, tall);
 	vec2 p = clamp((q - 0.5 * (lo + hi)) / frame + 0.5, 0.004, 0.996);
+	bool more = k > 5.5;
+	k -= more ? 6.0 : 0.0;
 	float row = floor(k / 2.0);
-	vec2 at = vec2(0.5 + (k - row * 2.0 + p.x) * 0.25, (2.0 - row + p.y) / 3.0);
-	vec2 part = vec2(0.25, 1.0 / 3.0) / frame;
-	return textureGrad(uSigns, at, gDx * part, gDy * part).r;
+	vec2 at = vec2((k - row * 2.0 + p.x) * 0.5, (2.0 - row + p.y) / 3.0);
+	vec2 part = vec2(0.5, 1.0 / 3.0) / frame;
+	if (more) return textureGrad(uPictures, at, gDx * part, gDy * part).r;
+	const vec2 half_ = vec2(0.5, 1.0);
+	return textureGrad(uSigns, vec2(0.5, 0.0) + at * half_, gDx * part * half_, gDy * part * half_).r;
 }
 /** A picture in the board's colour: mostly dark as the ground, its white nearly white. */
 vec3 toned(float v, vec3 ground, vec3 tint) {
@@ -88,7 +103,19 @@ vec3 toned(float v, vec3 ground, vec3 tint) {
 }
 /** Only the writing of a dark board is bright enough to bleed into the air round it. */
 float burning() {
-	return mix(1.0, 1.34, uLamps);
+	return mix(1.0, gTubes ? 2.3 : 1.8, lampsOn());
+}
+
+/** The marks on a board all of which shines: dark or pale as it is itself; on a light-box red, blue or black on what is pale. */
+vec3 inkOn(vec3 base, float seed) {
+	if (vBend.y > 1.5) {
+		float least = min(base.r, min(base.g, base.b));
+		if (least < 0.5 && base.g < 0.6) return paleInk * 1.05;
+		float roll = hash(vec3(seed, 12.0, 4.0));
+		vec3 red = vec3(0.66, 0.13, 0.13);
+		return roll < 0.45 ? red : roll < 0.7 && least > 0.5 ? vec3(0.15, 0.27, 0.52) : darkInk;
+	}
+	return dot(base, vec3(0.3, 0.55, 0.15)) > 0.36 ? darkInk : paleInk;
 }
 
 /** A large advertisement: a picture, a headline, a line under it, a rule and small writing. */
@@ -101,8 +128,7 @@ vec3 advertisement(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 	float slope = clamp(0.5 + 0.55 * (q.x / w - q.y / h), 0.0, 1.0);
 	vec3 night = mix(vec3(0.04, 0.034, 0.062), base * 0.24, slope * slope);
 	vec3 plate = solid ? base * mix(0.82, 1.04, slope) : night;
-	float bright = dot(base, vec3(0.3, 0.55, 0.15));
-	vec3 headInk = !solid ? mix(base * 1.3, paleInk, 0.72) * burning() : bright > 0.36 ? darkInk : paleInk;
+	vec3 headInk = !solid ? mix(base * 1.3, paleInk, 0.72) * burning() : inkOn(base, seed);
 	vec3 subInk = !solid ? mix(base * 1.45, paleInk, 0.18) * burning() : headInk;
 
 	// Where the picture and the writing stand.
@@ -115,13 +141,22 @@ vec3 advertisement(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 	float th = broad ? h : h - ph;
 
 	vec3 col = plate;
-	float k = floor(hash(vec3(seed, 9.0, 1.0)) * 5.99);
+	float turn = 0.0;
+	float edge = 0.0;
+	if (solid && w > 5.0) {
+		// The largest are screens: every ten seconds or so another picture comes in from one side.
+		float t = uClock / (9.0 + 5.0 * hash(vec3(seed, 9.0, 2.0))) + hash(vec3(seed, 9.0, 3.0));
+		float behind = (q.x - lo.x) / pw - fract(t) * 8.0;
+		turn = mod(floor(t) + step(behind, 0.0), 97.0);
+		edge = smoothstep(0.03, 0.0, abs(behind));
+	}
+	float k = floor(hash(vec3(seed, 9.0, 1.0 + 0.37 * turn)) * 11.99);
 	if (solid) {
 		// A dark window in the lit board.
 		lo += margin;
 		hi -= margin;
 		float inside = box(q, lo, hi);
-		if (inside > 0.0) col = mix(col, toned(picture(k, q, lo, hi), darkInk, base), inside);
+		if (inside > 0.0) col = mix(col, toned(picture(k, q, lo, hi), darkInk, base) + 0.5 * edge, inside);
 	} else {
 		float inner = broad ? (flip ? (hi.x - q.x) / (pw * 0.32) : (q.x - lo.x) / (pw * 0.32)) : (q.y - lo.y) / (ph * 0.3);
 		float shown = clamp(inner, 0.0, 1.0);
@@ -164,16 +199,17 @@ vec3 shopBand(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 	float w = size.x;
 	float h = size.y;
 	float margin = h * 0.14;
-	float bright = dot(base, vec3(0.3, 0.55, 0.15));
 	vec3 night = vec3(0.065, 0.058, 0.088) + base * 0.08;
 	vec3 plate = solid ? base * (0.96 + 0.08 * q.y / h) : night;
-	vec3 ink = !solid ? mix(base * 1.34, paleInk, 0.1) * burning() : bright > 0.36 ? darkInk : paleInk;
+	vec3 ink = !solid ? mix(base * 1.34, paleInk, 0.1) * burning() : inkOn(base, seed);
 	vec3 second = !solid ? paleInk * 0.82 : ink;
 	vec3 col = plate;
 
 	// The pictogram, in a disc of the other colour on some.
 	float badge = h - margin * 2.0;
-	float icon = 40.0 + floor(hash(vec3(seed, 1.0, 6.0)) * 5.99);
+	// Over a shop that shows one, the pictogram of its trade (./shop-front.ts).
+	float trade = floor(fract(vBend.y) * 20.0 + 0.5);
+	float icon = trade > 0.5 ? 39.0 + trade : 41.0 + floor(hash(vec3(seed, 1.0, 6.0)) * 4.99);
 	bool round_ = hash(vec3(seed, 1.0, 9.0)) < 0.5;
 	vec2 centre = vec2(margin * 1.5 + badge * 0.5, h * 0.5);
 	float disc = round_ ? 1.0 - smoothstep(badge * 0.5 - gPx, badge * 0.5 + gPx, length(q - centre)) : 0.0;
@@ -206,12 +242,13 @@ vec3 shopBand(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 vec3 upright(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 	float w = size.x;
 	float h = size.y;
-	float bright = dot(base, vec3(0.3, 0.55, 0.15));
 	vec3 night = mix(vec3(0.06, 0.054, 0.085), base * 0.2, q.y / h);
 	vec3 plate = solid ? base * (0.94 + 0.1 * q.y / h) : night;
-	vec3 ink = !solid ? mix(base * 1.34, paleInk, 0.2) * burning() : bright > 0.36 ? darkInk : paleInk;
+	vec3 ink = !solid ? mix(base * 1.34, paleInk, 0.2) * burning() : inkOn(base, seed);
+	float make = hash(vec3(seed, 15.0, 2.0));
+	bool crowned = h > w * 2.6 && make < 0.24;
 	float foot = w * 0.78;
-	float top = h - w * 0.16;
+	float top = h - w * (crowned ? 1.02 : 0.16);
 	float room = top - foot;
 	float n = clamp(floor(room / (w * 0.72)), 1.0, 6.0);
 	float pitch = room / n;
@@ -223,8 +260,82 @@ vec3 upright(vec2 q, vec2 size, vec3 base, bool solid, float seed) {
 	float edge = min(min(q.x, w - q.x), min(q.y, h - q.y));
 	float border = smoothstep(w * 0.075 - gPx, w * 0.075 + gPx, edge) * (1.0 - smoothstep(w * 0.095 - gPx, w * 0.095 + gPx, edge));
 	float divider = box(q, vec2(w * 0.18, foot - w * 0.05), vec2(w * 0.82, foot - w * 0.025));
-	vec3 col = mix(plate, ink, max(max(text, icon), max(border, divider) * 0.8));
+	float shown = max(max(text, icon), max(border, divider) * 0.8);
+	if (crowned) {
+		// Its emblem, in a disc of the marks' colour.
+		vec2 middle = vec2(w * 0.5, h - w * 0.56);
+		float disc = 1.0 - smoothstep(w * 0.36 - gPx, w * 0.36 + gPx, length(q - middle));
+		float glyph = mark(40.0 + floor(hash(vec3(seed, 15.0, 4.0)) * 5.99), q, middle - w * 0.25, w * 0.5);
+		shown = max(shown, disc * (1.0 - glyph));
+	}
+	// Some are of two colours, the one the other's marks.
+	if (solid && make > 0.76 && q.y < h * 0.36) shown = 1.0 - shown;
+	vec3 col = mix(plate, ink, shown);
 	return mix(col, mix(plate, ink, 0.22), smoothstep(w * 0.09, w * 0.22, gPx));
+}
+
+/** A small board near as wide as high: one great mark, an emblem in a ring, or a bill of fare; make says which. */
+vec3 plaque(vec2 q, vec2 size, vec3 base, bool solid, float seed, float make) {
+	float w = size.x;
+	float h = size.y;
+	float side = min(w, h);
+	vec3 plate = solid ? base : mix(vec3(0.06, 0.054, 0.085), base * 0.2, q.y / h);
+	vec3 ink = !solid ? mix(base * 1.34, paleInk, 0.2) * burning() : inkOn(base, seed);
+	vec2 middle = size * 0.5;
+	float shown;
+	if (make < 0.3) {
+		float a = side * 0.74;
+		shown = mark(floor(hash(vec3(seed, 16.0, 1.0)) * 39.99), q, vec2(middle.x - a * 0.5, h * 0.55 - a * 0.5), a);
+		float small = side * 0.1;
+		float n = floor(w * 0.7 / small);
+		shown = max(shown, line(q, vec2(middle.x - n * small * 0.5, h * 0.06), small, small, n, seed + 2.0));
+	} else if (make < 0.52) {
+		float r = length(q - middle) / side;
+		float ring = (1.0 - smoothstep(0.42 - gPx / side, 0.42 + gPx / side, r)) * smoothstep(0.37 - gPx / side, 0.37 + gPx / side, r);
+		float a = side * 0.52;
+		shown = max(ring, mark(40.0 + floor(hash(vec3(seed, 16.0, 3.0)) * 5.99), q, middle - a * 0.5, a));
+	} else {
+		// A heading, and under it two by two what there is, each with its price.
+		float head = h * 0.2;
+		float bar = step(h - head, q.y);
+		float a = head * 0.74;
+		float n = floor(w * 0.84 / a);
+		shown = bar * (1.0 - line(q, vec2(w * 0.08, h - head * 0.88), a, a, n, seed));
+		vec2 cell = vec2(w * 0.5, (h - head) * 0.5);
+		vec2 id = floor(q / cell);
+		if (id.y < 1.5) {
+			vec2 at = q - id * cell;
+			float b = min(cell.x, cell.y) * 0.52;
+			float own = seed + id.x * 3.0 + id.y * 7.0;
+			shown = max(shown, mark(40.0 + floor(hash(vec3(own, 16.0, 5.0)) * 5.99), at, vec2(cell.x * 0.5 - b * 0.5, cell.y * 0.38), b));
+			float c = cell.y * 0.17;
+			shown = max(shown, line(at, vec2(cell.x * 0.14, cell.y * 0.12), c, c, floor(cell.x * 0.72 / c), own));
+		}
+	}
+	return mix(mix(plate, ink, shown), mix(plate, ink, 0.24), smoothstep(side * 0.09, side * 0.2, gPx));
+}
+
+/**
+ * One board in eight comes on part after part, a few seconds each, stays, and goes slowly dim: how
+ * bright it is at q.
+ */
+float waking(vec2 q, vec2 size, float seed) {
+	if (hash(vec3(seed, 14.0, 3.0)) > 0.125) return 1.0;
+	bool tall = size.y > size.x;
+	float n = clamp(floor((tall ? size.y / size.x : size.x / size.y) * 1.2) + 1.0, 3.0, 6.0);
+	float part = floor(clamp(tall ? 1.0 - q.y / size.y : q.x / size.x, 0.0, 0.999) * n) / n;
+	float t = fract(uClock / (10.0 + 6.0 * hash(vec3(seed, 14.0, 5.0))) + hash(vec3(seed, 14.0, 7.0)));
+	return mix(0.3, 1.0, smoothstep(part * 0.5, part * 0.5 + 0.09, t) * (1.0 - smoothstep(0.86, 1.0, t)));
+}
+/** And one in ten goes over into another colour and back, slowly. */
+vec3 turning(vec3 colour, float seed) {
+	float roll = hash(vec3(seed, 14.0, 9.0));
+	if (roll > 0.1) return colour;
+	float t = 0.5 + 0.5 * sin(uClock * (0.35 + 1.5 * roll) + seed);
+	// (With grey in it: turned about, a red or an amber would be a mere primary.)
+	vec3 other = roll < 0.05 ? colour.brg : colour.gbr;
+	other = mix(vec3(dot(colour, vec3(0.4, 0.4, 0.2))), other, 0.55);
+	return mix(colour, other, smoothstep(0.15, 0.85, t));
 }
 
 /** Large painted numbers on a wall plate, small writing and a band of warning stripes. */
@@ -256,15 +367,33 @@ vec3 face(vec2 q, vec2 size, float sort, float seed, vec3 lit) {
 	float edge = min(min(q.x, size.x - q.x), min(q.y, size.y - q.y));
 	float frame = min(0.075, min(size.x, size.y) * 0.06);
 	bool painted = sort > ${Sign.mark - 0.5};
-	vec3 col = sort < ${Sign.wide + 0.5} ? advertisement(q, size, base, solid, seed)
+	bool box_ = solid && !painted;
+	if (sort > ${Sign.cloth - 0.5}) {
+		// Printed cloth: its folds, and no frame.
+		float fold = sin(q.x / size.x * 9.0 + uClock * 0.8 + seed) * (1.0 - q.y / size.y);
+		return upright(q, size, base, true, seed) * (0.9 + 0.2 * grime.r + 0.1 * fold) * lit;
+	}
+	gTubes = !solid && hash(vec3(seed, 17.0, 1.0)) < 0.3;
+	float make = hash(vec3(seed, 15.0, 1.0));
+	bool plaque_ = sort < ${Sign.wide + 0.5} && size.x < 2.4 && size.y < size.x * 1.9 && make < 0.72;
+	vec3 col = plaque_ ? plaque(q, size, base, solid, seed, make) : sort < ${Sign.wide + 0.5} ? advertisement(q, size, base, solid, seed)
 		: sort < ${Sign.head + 0.5} ? shopBand(q, size, base, solid, seed)
 		: sort < ${Sign.tall + 0.5} ? upright(q, size, base, solid, seed)
 		: numbered(q, size, base, seed, grime);
 	// Broad boards are made of sheets.
 	float seam = abs(fract(q.x / 1.6 + 0.5) - 0.5) * 1.6;
 	if (size.x > 3.0 && sort < ${Sign.head + 0.5}) col *= 1.0 - 0.22 * fine * (1.0 - smoothstep(0.006, 0.006 + gPx, seam));
-	col *= 1.0 - 0.3 * smoothstep(0.54, 0.86, grime.r) - 0.22 * smoothstep(0.55, 0.9, grime.b) * smoothstep(0.1, 0.9, q.y / size.y);
-	col += (grime.g - 0.5) * 0.07 + (grime.a - 0.5) * 0.14;
+	// On a light-box little of the dirt shows: it is lit from behind, most of all in its middle.
+	float soiled = box_ ? mix(0.6, 0.18, lampsOn()) : 1.0;
+	col *= 1.0 - soiled * (0.3 * smoothstep(0.54, 0.86, grime.r) + 0.22 * smoothstep(0.55, 0.9, grime.b) * smoothstep(0.1, 0.9, q.y / size.y));
+	col += soiled * ((grime.g - 0.5) * 0.07 + (grime.a - 0.5) * 0.14);
+	if (box_) {
+		vec2 off = abs(q / size - 0.5) * 2.0;
+		off *= off;
+		// (So much light bleaches its colour a little.)
+		col = (col + 0.06 * lampsOn()) * mix(1.0, 1.08 - 0.26 * max(off.x * off.x, off.y * off.y), lampsOn());
+	}
+	if (!painted && size.x < 5.0) col = turning(col, seed) * waking(q, size, seed);
 	// The frame, a fine light edge inside it, and a screw in each corner.
 	float rim = 1.0 - smoothstep(frame - gPx, frame + gPx, edge);
 	float shine = (1.0 - smoothstep(frame + 0.012, frame + 0.012 + gPx, edge)) * (1.0 - rim);
@@ -272,7 +401,7 @@ vec3 face(vec2 q, vec2 size, float sort, float seed, vec3 lit) {
 	col = mix(col, vec3(0.12, 0.108, 0.122) * (0.75 + 0.5 * grime.r) * (q.y > size.y - frame ? 1.6 : 1.0), rim);
 	float screw = length(min(q, size - q) - vec2(frame * 0.5 + 0.004));
 	col = mix(col, vec3(0.36, 0.34, 0.34), fine * (1.0 - smoothstep(0.014, 0.014 + gPx, screw)));
-	float glow = painted ? 1.0 : mix(0.8, 1.0, uLamps) * (1.0 + 0.05 * sin(uClock * 0.7 + seed));
+	float glow = painted ? 1.0 : (1.0 + 0.05 * sin(uClock * 0.7 + seed));
 	col *= painted ? lit : vec3(glow);
 	float snow = uCover * smoothstep(size.y - 0.1, size.y - 0.04, q.y + 0.08 * (grime.r - 0.5));
 	return mix(col, vec3(0.78, 0.8, 0.85) * (painted ? lit : vec3(0.9)), snow);
@@ -358,7 +487,8 @@ void main() {
 	float s = vPath.x;
 	float u = vPath.y;
 	float dist = length(cameraPosition - vWorld);
-	float up = vWorld.y - groundAt(s);
+	float up = vWorld.y - groundAt(s, u);
+	indoors = indoorsAt(s, up);
 	vec3 n = vNormal;
 	bool front = vRoad.y < 0.0 ? n.z > 0.5 : n.z < -0.5;
 	// The face's own place: across as the reader sees it, and up.
@@ -388,13 +518,17 @@ void main() {
 	bool sides = abs(sort - ${Sign.tall}.0) < 0.5 || vSize.x < 0.5;
 	bool shown = sides ? abs(n.x) > 0.5 : front;
 	if (!shown) {
-		gl_FragColor = vec4(hazed(vec3(0.19, 0.175, 0.2) * lightAt(s, u, up, vFace), dist * 0.75), 1.0);
+		// A light-box shines a little through its sides too.
+		vec3 through = vBend.y > 0.5 && sort < ${Sign.mark - 0.5} ? vTint.rgb * mix(0.12, 0.62, lampsOn()) : vec3(0.0);
+		vec3 side = sort > ${Sign.cloth - 0.5} ? vTint.rgb : vec3(0.19, 0.175, 0.2);
+		gl_FragColor = vec4(hazed(side * lightAt(s, u, up, vFace) + through, dist * 0.75), 1.0);
 		return;
 	}
 	vec3 lit = sort > ${Sign.mark - 0.5} ? lightAt(s, u, up, vFace) : vec3(1.0);
+	if (sort > ${Sign.cloth - 0.5}) lit = max(lit, lightAt(s, u, up, -vFace));
 	vec3 board = face(q, size, sort, seed, lit);
 	// Among the lamps the lit ones are the strongest light there is.
-	if (sort < ${Sign.mark - 0.5}) board *= 1.0 + 0.26 * uLamps;
+	if (sort < ${Sign.mark - 0.5}) board *= 1.0 + (vBend.y > 0.5 ? 1.0 : 0.26) * lampsOn();
 	gl_FragColor = vec4(hazed(board, dist * 0.75), 1.0);
 }
 `;

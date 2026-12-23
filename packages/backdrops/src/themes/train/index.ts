@@ -3,6 +3,7 @@ import { defaultTrainChoice, type TrainChoice } from "./environment";
 import { CRUISE, createRide, createRoute } from "./route";
 import type { TrainScene } from "./scene";
 import { createSceneryClock } from "../../parts/climate/clock";
+import type { Look, Vision } from "../../parts/vision/kinds";
 
 /** The light that falls through the window on the figure: the day's, or the tunnel lamps'. */
 const dayShare = 0.36;
@@ -48,6 +49,8 @@ export function createTrain(
 	const daylight = createSceneryClock(options.now);
 	const light = new Float32Array(8);
 	light[7] = 1;
+	/** How the picture is drawn; the scene's last pass reads it each frame. */
+	const look: Look = { vision: "none" };
 	let lost = false;
 	let disposed = false;
 	let scene: TrainScene | undefined;
@@ -84,7 +87,7 @@ export function createTrain(
 		.then(async ([{ createTrainScene }, { treeStock }]) => {
 			const trees = await treeStock();
 			if (disposed || lost) return;
-			scene = createTrainScene(canvas, route, trees);
+			scene = createTrainScene(canvas, route, trees, look);
 			size();
 			// A loop resting under reduced motion would never draw the town.
 			onLost?.();
@@ -221,6 +224,10 @@ export function createTrain(
 				else goElsewhere();
 			}
 			daylight.environment(next);
+		},
+		/** How the picture is drawn (../../parts/vision). Cheap to call every frame. */
+		vision(next: Vision) {
+			look.vision = next;
 		},
 		/** The light the window throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,

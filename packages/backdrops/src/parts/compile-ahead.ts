@@ -20,6 +20,12 @@ const long = 40;
 /** A layer nothing else is on. */
 const alone = 31;
 
+/** Those that at the moment draw nothing and only prepare what they are asked to draw. */
+const preparing = new WeakSet<WebGLRenderer>();
+/** Whether what is drawn now is only prepared (compileAhead): once each is enough then, and nothing is there after. */
+export const onlyPrepares = (renderer: WebGLRenderer) =>
+	preparing.has(renderer);
+
 type Pass = {
 	scene: Scene | Object3D;
 	camera: Camera;
@@ -122,11 +128,13 @@ export async function compileAhead(
 		passes.push({ scene, camera, target: renderer.getRenderTarget() });
 	};
 	renderer.clear = () => {};
+	preparing.add(renderer);
 	try {
 		draw();
 	} finally {
 		renderer.render = render;
 		renderer.clear = clear;
+		preparing.delete(renderer);
 	}
 	const made = (renderer.info.programs ?? []).filter(
 		(program) => !known.has(program),

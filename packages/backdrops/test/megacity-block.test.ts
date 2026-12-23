@@ -9,6 +9,9 @@ import {
 	STRIDE,
 	Shop,
 	Sign,
+	districts,
+	sections,
+	wallAt,
 	type Block,
 	type PropName,
 	type Road,
@@ -26,17 +29,43 @@ const FAR = 1440;
 /** Metres from the middle that nothing may stand in, below this height. */
 const CLEAR = 1.2;
 const HEAD = 2.2;
-const sizes: Record<PropName, [number, number, number]> = {
+const sizes: Record<string, [number, number, number]> = {
 	cooler: [1.1, 0.95, 0.55],
 	pod: [2.6, 2.5, 1.3],
 	// Only its post comes down to where one walks.
 	lamp: [0.4, 5.4, 0.4],
-	vending: [1.05, 1.85, 0.8],
+	vending: [1, 1.83, 0.55],
 	stall: [3.2, 2.7, 1.7],
 	bin: [0.7, 1.05, 0.6],
 	pipes: [1.2, 3.4, 0.4],
 	cables: [3.2, 0.9, 0.25],
+	stool: [0.39, 0.66, 0.39],
+	table: [0.62, 0.86, 0.62],
+	crate: [0.62, 0.34, 0.7],
+	produce: [0.62, 0.36, 0.7],
+	bollard: [0.27, 0.95, 0.27],
+	cabinet: [0.95, 1.72, 0.48],
+	rail: [2.08, 1.08, 0.18],
+	planter: [1.75, 0.98, 0.76],
+	potted: [0.72, 0.92, 0.78],
+	cargo: [1.05, 1.16, 0.85],
+	door: [1, 2.15, 0.13],
+	sconce: [1.1, 0.2, 0.29],
+	meter: [0.25, 0.42, 0.16],
 };
+/** What stands about its middle; all else stands from its back on. */
+const centred: ReadonlySet<string> = new Set([
+	"lamp",
+	"stool",
+	"table",
+	"crate",
+	"produce",
+	"bollard",
+	"rail",
+	"planter",
+	"potted",
+	"cargo",
+]);
 
 const cities = [1, 1007, 54330].map((seed) => {
 	const road = createStreet(seed);
@@ -142,14 +171,16 @@ test("the lists are whole, in range and within their shares", () => {
 			must(block.feet.length <= 40, `${where}: ${block.feet.length} feet`);
 			const made = everything(block).length;
 			must(made <= 450, `${where}: ${made} boxes`);
-			must(block.props.length <= 80, `${where}: ${block.props.length} props`);
+			must(block.props.length <= 120, `${where}: ${block.props.length} props`);
 			must(block.vents.length <= 4, `${where}: ${block.vents.length} vents`);
 			for (const p of block.props) {
 				must(
 					[...p.at, p.turn, ...p.size].every(Number.isFinite),
 					`${where}: a ${p.name} nowhere`,
 				);
-				const [low, high] = p.name === "pod" ? [0.59, 1.41] : [0.84, 1.21];
+				// (A fence is as long as the bend makes it.)
+				const [low, high] =
+					p.name === "pod" || p.name === "rail" ? [0.59, 1.53] : [0.84, 1.21];
 				must(
 					p.size.every((v) => v > low && v < high),
 					`${where}: a ${p.name} of size ${p.size}`,
@@ -248,6 +279,79 @@ test("a bent house's body covers its plot and no more", () => {
 	expect(alone / bent).toBeGreaterThan(0.6);
 });
 
+test("no part stands in another: a machine in an air conditioner, a cabinet in a door", () => {
+	/** What hangs behind the others on purpose. */
+	const flat = new Set<string>(["pipes", "cables", "rail", "lamp", "pod"]);
+	const pairs = new Map<string, string[]>();
+	const streets = [
+		...cities,
+		...districts.map((only) => {
+			const road = createStreet(9, only);
+			const blocks = Array.from({ length: 30 }, (_, i) =>
+				buildBlock(road, i, false),
+			);
+			return { seed: 9, road, blocks };
+		}),
+	];
+	for (const { seed, road, blocks } of streets) {
+		const all = blocks.flatMap(({ origin, props }) =>
+			props
+				.filter(({ name }) => !flat.has(name))
+				.map((p) => {
+					const [wide, high, deep] = sizes[p.name]!.map(
+						(v, i) => v * p.size[i]!,
+					) as [number, number, number];
+					const [c, t] = [Math.cos(p.turn), Math.sin(p.turn)];
+					// What hangs on the wall right behind a machine looks grown together with it.
+					const behind = p.name === "vending" ? 0.55 : 0;
+					const off = centred.has(p.name) ? 0 : (deep - behind) / 2;
+					return {
+						name: p.name,
+						s: p.s,
+						x: origin[0] + p.at[0] + t * off,
+						y: p.at[1],
+						z: origin[1] + p.at[2] + c * off,
+						half: [wide / 2, (deep + behind) / 2] as const,
+						high,
+						c,
+						t,
+					};
+				}),
+		);
+		for (const [i, a] of all.entries())
+			for (const b of all.slice(i + 1)) {
+				const [dx, dz] = [b.x - a.x, b.z - a.z];
+				if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
+				if (Math.min(a.y + a.high, b.y + b.high) - Math.max(a.y, b.y) < 0.06)
+					continue;
+				// (They stand along the same wall: what one is turned against the other hardly counts.)
+				if (
+					Math.abs(
+						Math.cos(
+							2 * Math.atan2(a.t * b.c - a.c * b.t, a.c * b.c + a.t * b.t),
+						),
+					) < 0.9
+				)
+					continue;
+				const along = Math.abs(dx * a.c - dz * a.t);
+				const across = Math.abs(dx * a.t + dz * a.c);
+				if (
+					along > a.half[0] + b.half[0] - 0.05 ||
+					across > a.half[1] + b.half[1] - 0.04
+				)
+					continue;
+				const pair = [a.name, b.name].sort().join(" in ");
+				// (Stools stand under a stall's own counter.)
+				if (pair === "stall in stool") continue;
+				const where = `seed ${seed} ${road.at(a.s).district} s ${a.s.toFixed(1)}`;
+				pairs.set(pair, [...(pairs.get(pair) ?? []), where]);
+			}
+	}
+	expect(
+		[...pairs].map(([pair, at]) => `${pair}: ${at.length}, ${at[0]}`).sort(),
+	).toEqual([]);
+});
+
 test("nothing stands where one walks", () => {
 	let props = 0;
 	let closest = Infinity;
@@ -295,7 +399,7 @@ test("nothing stands where one walks", () => {
 			for (const p of block.props) {
 				props++;
 				const [x, y, z] = p.at;
-				const [width, height, depth] = sizes[p.name].map(
+				const [width, height, depth] = sizes[p.name]!.map(
 					(v, i) => v * p.size[i]!,
 				) as [number, number, number];
 				found(
@@ -306,8 +410,7 @@ test("nothing stands where one walks", () => {
 						// Its front looks to (sin turn, cos turn), and its width runs across that.
 						[-Math.cos(p.turn), Math.sin(p.turn)],
 						width,
-						// A post's foot is its middle; all else stands from its back.
-						p.name === "lamp" ? [-depth / 2, depth / 2] : [0, depth],
+						centred.has(p.name) ? [-depth / 2, depth / 2] : [0, depth],
 						[y, y + height],
 					),
 					`seed ${road.seed} ${p.name} at ${p.s.toFixed(0)}, ${p.u.toFixed(1)}`,
@@ -328,7 +431,11 @@ test("far off, the walls, shops and boards are those of near by", () => {
 			expect(kept(far.signs)).toEqual(kept(near.signs, Kind.sign));
 			expect(kept(far.boxes, Kind.wall)).toEqual(kept(near.boxes, Kind.wall));
 			expect(
-				kept(far.boxes).every((r) => r[7] === Kind.wall || r[7] === Kind.pod),
+				kept(far.boxes).every(({ 7: kind }) =>
+					[Kind.wall, Kind.pod, Kind.tunnel, Kind.glass].some(
+						(one) => one === kind,
+					),
+				),
 			).toBe(true);
 			expect(far.covers).toEqual(near.covers);
 			expect(far.fronts).toEqual(near.fronts);
@@ -341,13 +448,21 @@ test("far off, the walls, shops and boards are those of near by", () => {
 		}
 });
 
+/** Whether a shop is one that the walk leads past. */
+function onTheWalk(road: Road, row: number[]) {
+	const s = row[12]!;
+	const { district, open, y } = road.at(s);
+	const wall = wallAt(district, open, row[13]! < 0 ? -1 : 1);
+	return Math.abs(row[1]! - y) < 0.5 && Math.abs(row[13]!) < wall + 2;
+}
 test("along a side no three shops of a kind come in a row", () => {
 	let shops = 0;
 	for (const { road, blocks } of cities)
 		for (const side of [-1, 1]) {
 			const list = blocks
 				.flatMap((b) => rows(b.shops))
-				.filter((r) => Math.sign(r[13]!) === side)
+				// (Not those of the floors above, nor one at the other end of a lane.)
+				.filter((r) => Math.sign(r[13]!) === side && onTheWalk(road, r))
 				.sort((a, b) => a[12]! - b[12]!);
 			shops += list.length;
 			const districts = road
@@ -369,12 +484,16 @@ test("along a side no three shops of a kind come in a row", () => {
 test("gates keep all rain off, walks and high roads most of it", () => {
 	for (const { road, blocks } of cities) {
 		const covers = blocks.flatMap((b) => b.covers);
-		for (const seg of road.stretches(30, FAR - 30).filter((g) => g.begins))
+		const roofed = (s: number) => sections[road.at(s).district].roof;
+		for (const seg of road.stretches(30, FAR - 30).filter((g) => g.begins)) {
+			// (A hall's roof is no gate's: test/megacity-halls.test.ts.)
+			if (roofed(seg.from + 1) || roofed(seg.from - 1)) continue;
 			expect(covers).toContainEqual({
 				from: seg.from - 1.6,
 				to: seg.from + 1.6,
 				share: 1,
 			});
+		}
 		for (const c of covers) {
 			expect([0.7, 1]).toContain(c.share);
 			expect(c.to).toBeGreaterThan(c.from);
@@ -475,7 +594,12 @@ test("no side of a market stays dark for long", () => {
 	].map((b) => [b[12]!, b[13]!]);
 	for (const block of blocks)
 		for (const p of block.props)
-			if (p.name === "stall" || p.name === "vending") lit.push([p.s, p.u]);
+			if (
+				p.name === "stall" ||
+				p.name === "vending" ||
+				(p.name === "sconce" && p.at[1] - road.at(p.s).y < 4.5)
+			)
+				lit.push([p.s, p.u]);
 	for (const side of [-1, 1]) {
 		const places = lit
 			.filter(([, u]) => Math.sign(u!) === side)
@@ -490,4 +614,27 @@ test("no side of a market stays dark for long", () => {
 		}
 		expect(widest).toBeLessThan(12);
 	}
+});
+
+test("the deep stores all come, each where there is room for one and in a street that has them", () => {
+	const deep = new Map<number, number>();
+	for (const { road, blocks } of cities)
+		for (const row of blocks.flatMap((b) => rows(b.shops))) {
+			const kind = row[7]!;
+			// (Flag 2: the board over one, which is drawn as a shop of its kind.)
+			if (kind < Shop.convenience || row[17]! > 1.5) continue;
+			deep.set(kind, (deep.get(kind) ?? 0) + 1);
+			expect(row[4]).toBeGreaterThanOrEqual(5.6);
+			if (kind === Shop.boutique)
+				expect(["avenue", "neon", "arcade"]).toContain(
+					road.at(row[12]!).district,
+				);
+		}
+	for (const kind of [
+		Shop.convenience,
+		Shop.boutique,
+		Shop.cafe,
+		Shop.drugstore,
+	])
+		expect(deep.get(kind) ?? 0).toBeGreaterThan(10);
 });

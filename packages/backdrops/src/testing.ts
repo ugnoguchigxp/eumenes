@@ -16,4 +16,5 @@ export { createJourney } from "./themes/submarine/journey";
 export { shoalsMet } from "./themes/submarine/shoal/plan";
 export { createRoad } from "./themes/walk/road";
 export { createWalker } from "./themes/walk/walker";
+export { countryWay } from "./themes/walk/way";
 export { createWorld } from "./themes/walk/world";

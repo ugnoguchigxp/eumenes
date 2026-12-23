@@ -1,21 +1,67 @@
 /**
- * The walk's way through the city: straight lengths and even bends by turns, and the districts one
+ * The walk's way through a town: straight lengths and even bends by turns, and the districts one
  * after another. It goes on for as far as it is asked for, and the same seed makes the same way.
  */
 import {
-	districts,
+	liesOpen,
 	sections,
 	type District,
+	type Plan,
 	type Road,
 	type RoadPoint,
 	type Side,
 	type Stretch,
 } from "../../parts/megacity/kinds";
+import { hallLong } from "../../parts/megacity/hall";
 import { randomOf } from "../../parts/megacity/writer";
 
-export type Street = Road & {
+export type Street<D extends string = District> = Road<D> & {
 	/** Lets go of what lies before `before`, long passed. */
 	forget(before: number): void;
+};
+/** One of the two and then the other, either way round. */
+const either = <T>(random: () => number, a: T, b: T) =>
+	random() < 0.5 ? ([a, b] as const) : ([b, a] as const);
+/** The share of rounds that have a hall, one of the two. */
+const HALLS = 0.5;
+/**
+ * The megacity's: round by round in an order of their own, a neon street and one that lies open on a
+ * side, then one closed in; the same again with the other two. One comes to the quay, or leaves it,
+ * by a bridge. In some rounds the first neon street leads into a hall.
+ */
+const cityPlan: Plan = {
+	sections,
+	round(random) {
+		const [wide, later] = either<District>(random, "avenue", "quay");
+		const [narrow, last] = either<District>(random, "backstreet", "market");
+		const round = [
+			...either<District>(random, "neon", wide),
+			narrow,
+			...either<District>(random, "neon", later),
+			last,
+		];
+		const quay = round.indexOf("quay");
+		round.splice(round[quay + 1] === "neon" ? quay : quay + 1, 0, "bridge");
+		const roll = random() / HALLS;
+		if (roll < 1)
+			round.splice(
+				round.indexOf("neon") + 1,
+				0,
+				roll < 0.5 ? "arcade" : "station",
+			);
+		return round;
+	},
+	straight: (district, random) =>
+		34 + random() * (sections[district].far ? 60 : 34),
+	steep: (district, random) =>
+		district === "backstreet" ? 0.03 + random() * 0.05 : 0,
+	single(district, random) {
+		if (sections[district].roof)
+			return { long: hallLong(district, random()), rise: 0 };
+		if (district !== "bridge") return;
+		const long = 74 + Math.round(random() * 18);
+		return { long, rise: long * 0.03 };
+	},
 };
 /** The furthest the way turns from where it set out, so that it never comes back upon itself. */
 const TURNED = 1.05;
@@ -24,16 +70,30 @@ const EASE = 0.006;
 /** Metres kept behind what is let go: the far towers and a district's beginning still look back. */
 const MEMORY = 500;
 
-export function createStreet(seed: number, only?: District): Street {
+/** The way through the megacity; with `only`, through one of its districts from end to end. */
+export const createStreet = (seed: number, only?: District) =>
+	createTownStreet(cityPlan, seed, only);
+/** The way through any town, as its `plan` has it. */
+export function createTownStreet<D extends string>(
+	plan: Plan<D>,
+	seed: number,
+	only?: D,
+): Street<D> {
 	const random = randomOf(seed, 77);
-	let district = only ?? districts[Math.floor(random() * districts.length)]!;
+	/** The districts still to come of this round. */
+	let round: D[] = [];
+	const following = () => {
+		if (!round.length) round = plan.round(random);
+		return round.shift()!;
+	};
+	let district = only ?? following();
 	let open: Side = random() < 0.5 ? 1 : -1;
 	/** Metres left of the district. */
-	let left = 150 + random() * 120;
+	let left = 20 + random() * 50;
 	let climb = random() < 0.5 ? 1 : -1;
 	let begins = false;
 	/** One point a metre; the first of them is at `s` = `base`. */
-	let points: RoadPoint[] = [
+	let points: RoadPoint<D>[] = [
 		{
 			s: 0,
 			x: 0,
@@ -47,11 +107,14 @@ export function createStreet(seed: number, only?: District): Street {
 		},
 	];
 	let base = 0;
-	let made: Stretch[] = [];
+	let made: Stretch<D>[] = [];
 	const last = () => points[points.length - 1]!;
 
-	const lay = (length: number, bend: number, grade: number) => {
+	const lay = (length: number, bend: number, grade: number, rise = 0) => {
 		const first = last();
+		/** A bridge's way up and down again, on top of the ground's own. */
+		const lift = (i: number) => rise * Math.sin((Math.PI * i) / length) ** 2;
+		let slope = first.grade;
 		made.push({
 			from: first.s,
 			to: first.s + length,
@@ -64,18 +127,20 @@ export function createStreet(seed: number, only?: District): Street {
 		Object.assign(first, { bend, district, open });
 		for (let i = 0; i < length; i++) {
 			const p = last();
-			const rise = p.grade + Math.max(-EASE, Math.min(EASE, grade - p.grade));
+			slope += Math.max(-EASE, Math.min(EASE, grade - slope));
+			const step = slope + lift(i + 1) - lift(i);
 			const along = p.heading + bend / 2;
 			points.push({
 				s: p.s + 1,
 				x: p.x + Math.cos(along),
-				y: p.y + rise,
+				y: p.y + step,
 				z: p.z + Math.sin(along),
 				heading: p.heading + bend,
 				bend,
-				grade: rise,
+				grade: step,
 				district,
 				open,
+				lift: lift(i + 1),
 			});
 		}
 		left -= length;
@@ -83,31 +148,33 @@ export function createStreet(seed: number, only?: District): Street {
 	/** Another straight length and the bend after it. */
 	const grow = () => {
 		if (left < 0) {
-			const next =
-				(districts.indexOf(district) + 1 + Math.floor(random() * 3)) %
-				districts.length;
-			district = only ?? districts[next]!;
+			district = only ?? following();
 			open = random() < 0.5 ? 1 : -1;
-			left = 150 + random() * 150;
+			left = 40 + random() * 70;
 			climb = random() < 0.5 ? 1 : -1;
 			begins = true;
 		}
-		const section = sections[district];
+		const section = plan.sections[district];
 		const p = last();
+		const single = plan.single?.(district, random);
+		if (single) {
+			lay(single.long, 0, 0, single.rise);
+			// (It is the whole of its district.)
+			left = -1;
+			return;
+		}
 		// Past five metres up or down it turns back.
 		if (p.y > 5) climb = -1;
 		if (p.y < -5) climb = 1;
-		const grade =
-			district === "backstreet" ? climb * (0.03 + random() * 0.05) : 0;
-		lay(Math.round(34 + random() * (section.far ? 60 : 34)), 0, grade);
+		const grade = climb * plan.steep(district, random);
+		lay(Math.round(plan.straight(district, random)), 0, grade);
 		let turn = (random() < 0.5 ? -1 : 1) * (0.35 + random() * 0.75);
 		if (p.heading + turn > TURNED) turn = -Math.abs(turn);
 		if (p.heading + turn < -TURNED) turn = Math.abs(turn);
 		// Turning towards water or road, the houses over there must not come across the way.
-		const radius =
-			section.far && Math.sign(turn) === open
-				? section.far + 22
-				: 15 + random() * 8;
+		const radius = liesOpen(section, open, turn > 0 ? 1 : -1)
+			? section.far + 22
+			: 18 + random() * 9;
 		const length = Math.max(4, Math.round(Math.abs(turn) * radius));
 		lay(length, turn / length, grade);
 	};
@@ -127,6 +194,7 @@ export function createStreet(seed: number, only?: District): Street {
 
 	return {
 		seed,
+		sections: plan.sections,
 		at(s) {
 			reach(s + 2);
 			const i = Math.max(0, Math.floor(s) - base);
@@ -144,11 +212,12 @@ export function createStreet(seed: number, only?: District): Street {
 				grade: a.grade,
 				district: a.district,
 				open: a.open,
+				lift: mix(a.lift ?? 0, b.lift ?? 0),
 			};
 		},
 		stretches(from, to) {
 			reach(to + 2);
-			const found: Stretch[] = [];
+			const found: Stretch<D>[] = [];
 			for (let i = first(made, (g) => g.to > from); i < made.length; i++) {
 				if (made[i]!.from >= to) break;
 				found.push(made[i]!);

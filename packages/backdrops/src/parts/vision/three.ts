@@ -1,0 +1,210 @@
+import {
+	DepthFormat,
+	DepthTexture,
+	LinearFilter,
+	Matrix3,
+	Matrix4,
+	NearestFilter,
+	RGBAFormat,
+	UnsignedIntType,
+	Vector2,
+	Vector3,
+	WebGLRenderTarget,
+	type PerspectiveCamera,
+	type WebGLRenderer,
+} from "three";
+import { drawAhead } from "../compile-ahead";
+import { createBoards } from "./boards";
+import { createFire } from "./fire-three";
+import type { Vision } from "./kinds";
+import { eyeParts, fuelPicture, visionPictures } from "./picture";
+
+type Shown = Exclude<Vision, "none">;
+
+/** Where the picture was drawn from, for painting it anew. */
+export type VisionView = {
+	camera: PerspectiveCamera;
+	/** The eye in the world, in metres, where the scene's own origin moves; the camera's place otherwise. */
+	eye?: ArrayLike<number>;
+	/** Seconds; the same for as long as the picture is to stand still. */
+	clock: number;
+	/** The picture's pixels to one of the page's; 1 if not said. */
+	pixels?: number;
+	/** How much of what has no depth of its own is outlined: on the sky, and on things. */
+	painted?: readonly [number, number];
+};
+
+/** The picture's depth back into places. */
+const host = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uScene;
+uniform highp sampler2D uDepth;
+uniform vec2 uRange;
+uniform mat4 uUnproject;
+uniform mat3 uAxes;
+bool openAt(vec2 uv) {
+	return texture2D(uDepth, uv).r >= 0.9999999;
+}
+vec3 reachAt(vec2 uv) {
+	float z = uRange.x * uRange.y / (uRange.y - texture2D(uDepth, uv).r * (uRange.y - uRange.x));
+	vec4 ray = uUnproject * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	return uAxes * (ray.xyz / -ray.z * z);
+}
+vec3 shownAt(vec2 uv) {
+	return clamp(texture2D(uScene, uv).rgb, 0.0, 1.0);
+}
+`;
+const paint = /* glsl */ `
+void main() {
+	gl_FragColor = vec4(vision(vUv), 1.0);
+}
+`;
+/** For what is not shown: all four channels say something. */
+const keep = /* glsl */ `
+void main() {
+	gl_FragColor = vision(vUv);
+}
+`;
+
+/** A picture's own depth, to be read back once it is drawn. */
+export function depthOf(width: number, height: number) {
+	const depth = new DepthTexture(width, height, UnsignedIntType);
+	depth.format = DepthFormat;
+	depth.minFilter = depth.magFilter = NearestFilter;
+	return depth;
+}
+
+/** Paints a finished picture and its depth anew, in one of the visions (./kinds.ts). */
+export function createVisionPass(renderer: WebGLRenderer) {
+	const fire = createFire(renderer);
+	const uniforms = {
+		...fire.uniforms,
+		uScene: { value: null as WebGLRenderTarget["texture"] | null },
+		uDepth: { value: null as DepthTexture | null },
+		uRange: { value: new Vector2(1, 2) },
+		uUnproject: { value: new Matrix4() },
+		uAxes: { value: new Matrix3() },
+		uTexel: { value: new Vector2(1, 1) },
+		uAngle: { value: 0.001 },
+		uPixels: { value: 1 },
+		uLow: { value: new Vector3() },
+		uHigh: { value: new Vector3() },
+		uAhead: { value: new Vector3(0, 0, -1) },
+		uTurn: { value: 0 },
+		uPainted: { value: new Vector2() },
+		uWide: { value: 900 },
+	};
+	const boards = createBoards(renderer, uniforms);
+	let full: WebGLRenderTarget | undefined;
+	/** Of the size and the kind of what is painted anew: not every card draws onto half floats. */
+	function pictureOf({ width, height, texture: { type } }: WebGLRenderTarget) {
+		if (full?.width === width && full.height === height) return full;
+		full?.dispose();
+		return (full = new WebGLRenderTarget(width, height, {
+			type,
+			format: RGBAFormat,
+			minFilter: LinearFilter,
+			magFilter: LinearFilter,
+			depthBuffer: false,
+		}));
+	}
+	function drop() {
+		full?.dispose();
+		full = undefined;
+		fire.rest();
+	}
+	const ahead = new Vector3();
+	const axes = new Matrix4();
+	const out = new Matrix3();
+	const lens = new Matrix3();
+	let current: Vision = "none";
+	let pending: Vision = "none";
+	let disposed = false;
+
+	function paintAs(
+		vision: Shown,
+		source: WebGLRenderTarget,
+		{ camera, eye, clock, painted, pixels = 1 }: VisionView,
+	) {
+		const picture = pictureOf(source);
+		const u = uniforms;
+		u.uScene.value = source.texture;
+		u.uDepth.value = source.depthTexture;
+		u.uRange.value.set(camera.near, camera.far);
+		u.uUnproject.value.copy(camera.projectionMatrixInverse);
+		u.uAxes.value.setFromMatrix4(axes.extractRotation(camera.matrixWorld));
+		u.uTexel.value.set(1 / source.width, 1 / source.height);
+		u.uAngle.value = 2 / (camera.projectionMatrix.elements[5]! * source.height);
+		camera.getWorldDirection(ahead);
+		const eyeNow = eye ?? camera.position.toArray();
+		const at = eyeParts(eyeNow, ahead.toArray());
+		u.uLow.value.fromArray(at.low);
+		u.uHigh.value.fromArray(at.high);
+		u.uTurn.value = at.turn;
+		u.uAhead.value.copy(ahead);
+		u.uMoment.value = clock;
+		u.uPixels.value = Math.max(1, pixels);
+		u.uPainted.value.set(...(painted ?? ([0, 0] as const)));
+		if (vision === "flame") {
+			// Out through the lens, then along the camera's own axes.
+			const e = camera.projectionMatrix.elements;
+			lens.set(
+				1 / e[0]!,
+				0,
+				e[8]! / e[0]!,
+				0,
+				1 / e[5]!,
+				e[9]! / e[5]!,
+				0,
+				0,
+				-1,
+			);
+			const sight = {
+				out: out.multiplyMatrices(u.uAxes.value, lens).toArray(),
+				eye: Array.from(eyeNow),
+			};
+			fire.burn(source, clock, sight, (onto) =>
+				boards.draw(host + fuelPicture + keep, onto),
+			);
+		} else if (pending !== "flame") fire.rest();
+		boards.draw(host + visionPictures[vision] + paint, picture);
+		return picture;
+	}
+
+	return {
+		/**
+		 * The vision to draw now. A newly chosen one waits until the card has its programs, and the
+		 * one before it stays; a still picture has nothing to hold up and shows it at once.
+		 */
+		turnTo(
+			next: Vision,
+			still: boolean,
+			source: WebGLRenderTarget,
+			view: VisionView,
+		): Vision {
+			if (next === current) {
+				pending = next;
+				// Also what a vision left behind that was given up while it was made ready.
+				if (next === "none") drop();
+				return current;
+			}
+			if (next === "none" || still) current = pending = next;
+			else if (pending !== next) {
+				pending = next;
+				void drawAhead(renderer, () => paintAs(next, source, view)).then(() => {
+					if (!disposed && pending === next) current = next;
+				});
+			}
+			if (next === "none") drop();
+			return current;
+		},
+		/** `source`, which keeps its depth (depthOf), painted anew. */
+		paint: paintAs,
+		dispose() {
+			disposed = true;
+			drop();
+			fire.dispose();
+			boards.dispose();
+		},
+	};
+}

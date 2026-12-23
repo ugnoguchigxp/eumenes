@@ -102,6 +102,10 @@ export const avatarThemes = [
 	"flight",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];
+export {
+	visions as avatarVisions,
+	type Vision as AvatarVision,
+} from "@eumenes/backdrops/parts/vision/kinds";
 export const loadGlbMotions = () => import("./glb/motion");
 export type { AvatarGait } from "./glb/gait";
 

@@ -1,4 +1,4 @@
-/** The eating house's two back walls: the stove under its lit menus; bottles, a curtain and paper lamps. */
+/** The eating house's two back walls: an arm at the stove under lit menus; bottles before fields of light. */
 import {
 	type C,
 	halo,
@@ -10,8 +10,6 @@ import {
 	weather,
 	writing,
 	pick,
-	board,
-	jar,
 	type Wall,
 	type Roll,
 } from "./room-brush";
@@ -64,116 +62,186 @@ function menu(g: C, x: number, y: number, w: number, h: number, r: Roll) {
 	);
 	shines(g, x, y, w, h);
 }
-function bowls(g: C, x: number, y: number, r: Roll) {
-	const tone = pick(r, ["#e9e1d0", "#b8503a", "#4f7a80", "#d8c9a8"]);
-	for (let i = 0; i < 2 + Math.floor(r() * 4); i++) {
-		g.fillStyle = tone;
+function bowls(g: C, x: number, y: number, n: number) {
+	for (let i = 0; i < n; i++) {
+		g.fillStyle = "#a4a8aa";
 		g.beginPath();
 		g.ellipse(x, y + 0.07 + i * 0.035, 0.1, 0.07, 0, Math.PI, Math.PI * 2);
 		g.fill();
-		rect(g, x - 0.1, y + 0.065 + i * 0.035, 0.2, 0.012, "#fff3df");
+		rect(g, x - 0.1, y + 0.065 + i * 0.035, 0.2, 0.012, "#c9cac6");
 	}
+}
+/** Broad fields of composite with dark joints, a line of light along each of `lines`. */
+function panels(
+	g: C,
+	tone: string,
+	joint: string,
+	wide: number,
+	lines: readonly (readonly [y: number, colour: string])[],
+) {
+	rect(g, 0, 0, 3, 3.2, tone);
+	for (let x = 0; x <= 3; x += wide) {
+		rect(g, x, 0, 0.014, 3.2, joint);
+		rect(g, x + 0.014, 0, 0.01, 3.2, "rgba(255,255,255,0.12)");
+	}
+	for (const [y, colour] of lines) {
+		halo(g, 1.5, y, 1.7, colour, 0.22);
+		rect(g, 0, y, 3, 0.03, colour);
+		shines(g, 0, y, 3, 0.03);
+	}
+}
+/** A ring of light on a wire. */
+function ring(g: C, x: number, y: number) {
+	halo(g, x, y, 0.4, "#ffe0b0", 0.5);
+	rect(g, x - 0.005, y, 0.01, 3.2 - y, "#23262e");
+	oval(g, x, y + 0.012, 0.19, 0.045, "#2b2f39");
+	oval(g, x, y - 0.006, 0.18, 0.036, "#ffeccb");
+	oval(g, x, y - 0.002, 0.11, 0.018, "#6e6a68");
+	shines(g, x - 0.19, y - 0.05, 0.38, 0.07);
 }
 export const eatery: readonly Wall[] = [
 	(g, r) => {
-		rect(g, 0, 0, 3, 3.2, "#9c6c46");
-		weather(g, r);
-		// White tiles behind the stove.
-		rect(g, 0, 0, 3, 1.38, "#a89e8e");
-		for (let x = 0; x <= 3; x += 0.15) rect(g, x, 0, 0.008, 1.38, "#8e8270");
-		for (let y = 0.08; y < 1.38; y += 0.15) rect(g, 0, y, 3, 0.008, "#8e8270");
-		rect(g, 0, 1.38, 3, 0.05, "#7a4c30");
+		panels(g, "#4e535d", "#23262e", 0.75, [[2.2, "#ffdca4"]]);
+		weather(g, r, 0.6);
+		// Steel behind the stove.
+		const steel = g.createLinearGradient(0, 0, 3, 0);
+		for (const [at, tone] of [
+			[0, "#474c55"],
+			[0.3, "#6f757d"],
+			[0.45, "#545a63"],
+			[0.8, "#787e86"],
+			[1, "#4c515a"],
+		] as const)
+			steel.addColorStop(at, tone);
+		rect(g, 0, 0, 3, 1.5, steel);
+		rect(g, 0, 1.49, 3, 0.02, "#33373f");
 		for (const [i, x] of [0.1, 1.08, 2.06].entries())
-			menu(g, x, 2.3 - (i % 2) * 0.02, 0.84, 0.56, r);
-		board(g, 0.08, 1.78, 1.6);
-		for (let x = 0.24; x < 1.66; x += 0.24)
-			if (r() < 0.55) bowls(g, x, 1.825, r);
-			else jar(g, x, 1.825, r);
-		path(g, "#4a3a36", 0.025, [
-			[1.82, 2.14],
-			[2.94, 2.14],
+			menu(g, x, 2.36 - (i % 2) * 0.02, 0.84, 0.56, r);
+		// What goes into the bowls, in canisters on a rail.
+		rect(g, 0.1, 2.02, 1.72, 0.05, "#2b2f39", 0.02);
+		for (let i = 0; i < 10; i++) {
+			const x = 0.14 + i * 0.17;
+			rect(g, x, 1.72, 0.12, 0.32, "#aab4ba", 0.02);
+			rect(
+				g,
+				x,
+				1.72,
+				0.12,
+				0.14 + r() * 0.12,
+				["#a08464", "#7d8f70", "#b4ada0"][i % 3]!,
+				0.02,
+			);
+			rect(g, x + 0.015, 1.74, 0.018, 0.27, "rgba(255,255,255,0.4)");
+			rect(g, x - 0.006, 2.02, 0.132, 0.05, "#d3d6d8", 0.012);
+			rect(g, x + 0.035, 1.66, 0.05, 0.07, "#2b2f39", 0.012);
+		}
+		// An arm on its rail over the pot.
+		rect(g, 1.96, 2.06, 0.98, 0.05, "#2b2f39", 0.01);
+		rect(g, 2.12, 1.95, 0.24, 0.13, "#3a3f4a", 0.03);
+		path(g, "#a9adb2", 0.09, [
+			[2.24, 1.95],
+			[2.66, 1.78],
 		]);
-		for (let x = 1.92; x < 2.9; x += 0.19) {
-			const long = 0.2 + r() * 0.2;
-			path(g, "#d5d0ca", 0.022, [
-				[x, 2.14],
-				[x, 2.14 - long],
-			]);
-			if (r() < 0.6) oval(g, x, 2.1 - long, 0.065, 0.045, "#b9b4b0");
-			else rect(g, x - 0.04, 1.98 - long, 0.08, 0.14, "#8c8682", 0.02);
+		path(g, "#a9adb2", 0.065, [
+			[2.66, 1.78],
+			[2.5, 1.52],
+		]);
+		for (const [x, y, size] of [
+			[2.66, 1.78, 0.07],
+			[2.5, 1.52, 0.045],
+		] as const) {
+			oval(g, x, y, size, size, "#2b2f39");
+			oval(g, x, y, size * 0.55, size * 0.55, "#8fd0de");
+			oval(g, x, y, size * 0.38, size * 0.38, "#2b2f39");
 		}
-		// Steamers and a great pot on the stove, and a lit warmer.
-		rect(g, 0.1, 0.78, 1.3, 0.22, "#4a4347");
-		for (let i = 0; i < 4; i++) {
-			rect(g, 0.2, 1 + i * 0.15, 0.46, 0.14, "#c79a5a", 0.02);
-			rect(g, 0.2, 1.1 + i * 0.15, 0.46, 0.035, "#8c6434");
+		path(g, "#c9cdd0", 0.02, [
+			[2.5, 1.5],
+			[2.47, 1.36],
+		]);
+		// The stove's glass, a pot, two steamers with round windows.
+		rect(g, 0.1, 0.9, 2.8, 0.08, "#1f222a", 0.01);
+		for (const x of [0.62, 2.44]) {
+			rect(g, x - 0.24, 0.965, 0.48, 0.014, "#ffb27a");
+			shines(g, x - 0.24, 0.965, 0.48, 0.014);
 		}
-		rect(g, 0.86, 1, 0.46, 0.4, "#9aa0a4", 0.05);
-		rect(g, 0.83, 1.38, 0.52, 0.05, "#d8dcdc", 0.02);
-		rect(g, 0.92, 1.03, 0.07, 0.32, "rgba(255,255,255,0.5)");
-		rect(g, 1.85, 0.6, 1.0, 0.95, "#a9adaf", 0.03);
-		rect(g, 1.92, 1.0, 0.86, 0.46, "#c8703a", 0.02);
-		halo(g, 2.35, 1.2, 0.45, "#ffd08a", 0.9);
-		for (let i = 0; i < 6; i++)
-			oval(g, 2.05 + i * 0.12, 1.1 + (i % 2) * 0.04, 0.05, 0.035, "#f0c060");
-		shines(g, 1.92, 1.0, 0.86, 0.46);
+		rect(g, 2.22, 0.99, 0.46, 0.38, "#a4aab0", 0.04);
+		rect(g, 2.2, 1.35, 0.5, 0.04, "#dfe2e4", 0.015);
+		rect(g, 2.29, 1.03, 0.06, 0.29, "rgba(255,255,255,0.5)");
+		rect(g, 2.22, 1.05, 0.46, 0.012, "#ffcf98");
+		bowls(g, 0.34, 0.985, 5);
+		bowls(g, 0.6, 0.985, 4);
+		bowls(g, 0.86, 0.985, 5);
+		for (const x of [1.12, 1.62]) {
+			rect(g, x, 0.98, 0.46, 0.46, "#8b9097", 0.07);
+			oval(g, x + 0.2, 1.21, 0.15, 0.15, "#2b2f39");
+			oval(g, x + 0.2, 1.21, 0.125, 0.125, "#e0a468");
+			halo(g, x + 0.2, 1.21, 0.24, "#ffd08a", 0.6);
+			shines(g, x + 0.075, 1.085, 0.25, 0.25);
+			rect(g, x + 0.375, 1.14, 0.05, 0.16, "#2b2f39", 0.015);
+			rect(g, x + 0.385, 1.26, 0.03, 0.012, "#8fd0de");
+		}
 		shade(g);
 	},
 	(g, r) => {
-		rect(g, 0, 0, 3, 3.2, "#8a5c38");
-		for (let x = 0; x < 3; x += 0.19) {
-			rect(g, x, 0, 0.016, 3.2, "#452a1c");
-			rect(g, x + 0.03, 0, 0.05, 3.2, "rgba(255,214,160,0.12)");
-		}
-		weather(g, r);
-		// Bottles before lit shelves.
-		for (const y of [0.95, 1.38, 1.81]) {
+		panels(g, "#373c46", "#1b1e25", 0.5, [
+			[2.78, "#ffdca4"],
+			[0.84, "#8fd0de"],
+		]);
+		weather(g, r, 0.6);
+		// Bottles on glass before fields of light, round at their corners.
+		for (const [i, y] of [0.98, 1.42, 1.86].entries()) {
 			const glow = g.createLinearGradient(0, y, 0, y + 0.38);
-			glow.addColorStop(0, "#f2bd6a");
-			glow.addColorStop(1, "#8a5a34");
-			rect(g, 0.16, y + 0.04, 1.78, 0.36, glow);
-			shines(g, 0.16, y + 0.04, 1.78, 0.36);
-			for (let x = 0.27; x < 1.9; x += 0.14 + r() * 0.04) {
-				const h = 0.2 + r() * 0.12;
+			glow.addColorStop(0, i % 2 ? "#7fa0ae" : "#bfa98a");
+			glow.addColorStop(1, i % 2 ? "#3f5866" : "#6f5f4e");
+			rect(g, 0.1, y - 0.02, 1.88, 0.42, "#23262e", 0.05);
+			rect(g, 0.13, y + 0.01, 1.82, 0.36, glow, 0.035);
+			shines(g, 0.13, y + 0.01, 1.82, 0.36);
+			for (let x = 0.24; x < 1.88; x += 0.13 + r() * 0.03) {
+				const h = 0.2 + r() * 0.09;
 				const tone = pick(r, [
-					"#35583c",
-					"#6d2f28",
-					"#2f4a62",
-					"#8a6a2a",
-					"#3a2a3c",
+					"#4c6a5c",
+					"#6a4a58",
+					"#47627c",
+					"#8a7a58",
+					"#30343e",
 				]);
-				rect(g, x - 0.045, y + 0.045, 0.09, h * 0.7, tone, 0.025);
-				rect(g, x - 0.018, y + 0.045 + h * 0.66, 0.036, h * 0.34, tone, 0.01);
-				rect(g, x - 0.035, y + 0.045 + h * 0.24, 0.07, h * 0.2, "#ecdcb8");
-				rect(g, x - 0.03, y + 0.06, 0.012, h * 0.6, "rgba(255,255,255,0.45)");
+				rect(g, x - 0.042, y + 0.03, 0.084, h * 0.78, tone, 0.012);
+				rect(
+					g,
+					x - 0.02,
+					y + 0.03 + h * 0.78,
+					0.04,
+					h * 0.22,
+					"#d5d8da",
+					0.006,
+				);
+				rect(g, x - 0.042, y + 0.03 + h * 0.3, 0.084, h * 0.16, "#e6e4dc");
+				rect(g, x - 0.03, y + 0.045, 0.01, h * 0.66, "rgba(255,255,255,0.5)");
 			}
-			board(g, 0.12, y, 1.86);
+			rect(g, 0.13, y + 0.012, 1.82, 0.02, "#dfe8ec");
 		}
-		// Wooden tags with what is to be had.
-		for (let i = 0; i < 5; i++) {
-			const x = 2.08 + i * 0.17;
-			rect(g, x, 1.18, 0.14, 0.8, "#d8b47c", 0.01);
-			for (let k = 0; k < 4; k++)
-				writing(g, x + 0.02, 1.8 - k * 0.15, 0.1, 1, "#3a2218", r);
+		// What is to be had, on upright strips of light.
+		for (let i = 0; i < 3; i++) {
+			const x = 2.14 + i * 0.27;
+			rect(g, x - 0.02, 1.06, 0.23, 1.2, "#1f222a", 0.04);
+			rect(g, x, 1.08, 0.19, 1.16, ["#5a4a7a", "#3f6a78", "#7a4a62"][i]!, 0.03);
+			for (let k = 0; k < 5; k++)
+				writing(g, x + 0.02, 2.04 - k * 0.2, 0.135, 1, "#f2ead8", r);
+			shines(g, x, 1.08, 0.19, 1.16);
 		}
-		// A short curtain across the top, and two paper lamps.
-		for (let i = 0; i < 6; i++) {
-			const x = 0.03 + i * 0.5;
-			rect(g, x, 2.34 + (i % 2) * 0.015, 0.47, 0.54, "#9c3a30");
-			writing(g, x + 0.09, 2.46, 0.27, 1, "#f2e2c4", r);
-		}
-		rect(g, 0, 2.86, 3, 0.06, "#3a2418");
-		for (const x of [2.3, 2.72]) {
-			halo(g, x, 2.16, 0.42, "#ffd08a", 0.7);
-			oval(g, x, 2.16, 0.16, 0.21, "#f6cf8c");
-			for (let k = -3; k <= 3; k++)
-				rect(g, x - 0.155, 2.16 + k * 0.055, 0.31, 0.008, "#c48848");
-			rect(g, x - 0.07, 2.35, 0.14, 0.04, "#33221c");
-			rect(g, x - 0.07, 1.93, 0.14, 0.04, "#33221c");
-			shines(g, x - 0.17, 1.95, 0.34, 0.42);
-		}
-		rect(g, 2.1, 0.4, 0.8, 0.62, "#c9c2b4", 0.03);
-		rect(g, 2.16, 0.82, 0.68, 0.14, "#4a4044");
+		// The board across the top.
+		rect(g, 0.08, 2.4, 2.84, 0.32, "#1f222a", 0.04);
+		writing(g, 0.2, 2.46, 0.2, 5, "#ffd9a0", r);
+		writing(g, 1.52, 2.5, 0.11, 8, "#9ad4de", r);
+		shines(g, 0.1, 2.42, 2.8, 0.28);
+		ring(g, 0.6, 2.98);
+		ring(g, 2.4, 2.98);
+		// A cold box with a glass door.
+		rect(g, 2.1, 0.12, 0.8, 0.66, "#8b9097", 0.05);
+		rect(g, 2.16, 0.18, 0.68, 0.5, "#6f93a2", 0.03);
+		for (let i = 0; i < 6; i++)
+			rect(g, 2.2 + i * 0.105, 0.2, 0.07, 0.24 + r() * 0.12, "#e4e6e6", 0.015);
+		shines(g, 2.16, 0.18, 0.68, 0.5);
 		shade(g);
 	},
 ];

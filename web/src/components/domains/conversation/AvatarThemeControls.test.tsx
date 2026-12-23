@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import {
 	defaultTrainChoice,
 	type AvatarThemeKind,
+	type AvatarVision,
 } from "../../../domains/avatar";
 import { AvatarStage } from "./AvatarStage";
 
@@ -106,4 +107,60 @@ test("the snow globe's season, shake and pause are in the theme menu; pulling ba
 	// While the model is being framed the scene takes none.
 	view();
 	expect(button("視点を引く")).toBeNull();
+});
+
+test("the vision is a section of its own right after the themes, whichever theme is chosen", () => {
+	const onVision = vi.fn();
+	const envisioned = (kind: AvatarThemeKind, vision: AvatarVision) => {
+		const base = stage(kind);
+		return {
+			...base,
+			props: {
+				...base.props,
+				theme: { ...base.props.theme, vision, onVision },
+			},
+		};
+	};
+	const section = () => screen.queryByRole("group", { name: "ビジョン" });
+	const note = () => section()!.querySelector("p")?.textContent;
+	const hook = render(stage("train"));
+	theme();
+	expect(section()).toBeNull();
+	hook.rerender(envisioned("train", "none"));
+	const themes = screen.getByRole("group", { name: "背景テーマ" });
+	expect(themes.nextElementSibling).toBe(section());
+	expect(section()!.nextElementSibling).toBe(options());
+	const buttons = () =>
+		Array.from(section()!.querySelectorAll("button"), (button) => [
+			button.textContent,
+			button.getAttribute("aria-pressed"),
+		]);
+	expect(buttons()).toEqual([
+		["通常", "true"],
+		["ワイヤーフレーム", "false"],
+		["Code", "false"],
+		["Flame", "false"],
+	]);
+	fireEvent.click(screen.getByRole("button", { name: "ワイヤーフレーム" }));
+	expect(onVision).toHaveBeenCalledExactlyOnceWith("wireframe");
+	expect(note()).toBeUndefined();
+	hook.rerender(envisioned("none", "flame"));
+	expect(buttons().map(([, pressed]) => pressed)).toEqual([
+		"false",
+		"false",
+		"false",
+		"true",
+	]);
+	// The snow globe's own scene is left as it is, and the menu says so.
+	hook.rerender(envisioned("snow-globe", "code"));
+	expect(note()).toBe("スノードームでは人物だけが変わります");
+	// The fire leaves the model as it is: with nothing else to burn, nothing changes.
+	for (const kind of ["none", "ribbons", "snow-globe"] as const) {
+		hook.rerender(envisioned(kind, "flame"));
+		expect(note(), kind).toBe(
+			"Flameは背景だけに効くので、このテーマでは変わりません",
+		);
+	}
+	hook.rerender(envisioned("walk", "flame"));
+	expect(note()).toBe("Flameは背景だけが変わります");
 });

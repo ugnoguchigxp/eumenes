@@ -55,13 +55,14 @@
 | `avatar-shader-manga` | 1 | なし | `web/src/domains/avatar-shader-manga/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-hologram` | 1 | なし | `web/src/domains/avatar-shader-hologram/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-clay` | 1 | なし | `web/src/domains/avatar-shader-clay/index.ts` | なし | なし | `avatar-shader-core` | なし |
+| `avatar-shader-vision` | 1 | なし | `web/src/domains/avatar-shader-vision/index.ts` | なし | なし | `avatar-shader-core`、`backdrops` | なし |
 | `backdrops` | 0 | なし | `packages/backdrops/src/` | なし | なし | なし | なし |
 | `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `audio`、`avatar-shader-core`、`backdrops`、`delivery` | なし |
 | `settings` | 0 | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx` | なし | なし | なし | なし |
 | `live-voice` | 3 | `api/domains/live-voice/index.ts` | `web/src/domains/live-voice/index.ts` | なし | `settings` | `audio`、`settings` | `conversation` |
 | `inference` | 2 | `api/domains/inference/index.ts` | なし | なし | `attitude-dataset`、`delivery`、`larm`、`settings` | なし | なし |
 | `tts-dictionary` | 0 | `api/domains/tts-dictionary/index.ts` | なし | なし | なし | なし | なし |
-| `conversation` | 2 | `api/domains/conversation/index.ts` | `web/src/domains/conversation/index.ts` | `web/src/components/domains/conversation/index.ts` | `delivery` | `avatar`、`avatar-shader-core`、`avatar-shader-standard`、`avatar-shader-anime`、`avatar-shader-plush`、`avatar-shader-manga`、`avatar-shader-hologram`、`avatar-shader-clay`、`audio`、`delivery` | なし |
+| `conversation` | 2 | `api/domains/conversation/index.ts` | `web/src/domains/conversation/index.ts` | `web/src/components/domains/conversation/index.ts` | `delivery` | `avatar`、`avatar-shader-core`、`avatar-shader-standard`、`avatar-shader-anime`、`avatar-shader-plush`、`avatar-shader-manga`、`avatar-shader-hologram`、`avatar-shader-clay`、`avatar-shader-vision`、`audio`、`delivery` | なし |
 | `resources` | 0 | `api/domains/resources/index.ts` | `web/src/domains/resources/index.ts` | なし | なし | なし | なし |
 | `continuity` | 0 | `api/domains/continuity/index.ts` | なし | なし | なし | なし | なし |
 | `goals` | 0 | `api/domains/goals/index.ts` | なし | なし | なし | なし | なし |

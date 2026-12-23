@@ -27,10 +27,17 @@ const scene = vi.hoisted(() => {
 		draw: (...all: unknown[]) => state.drawn.push(all[still] as boolean),
 		restart: () => state.restarted++,
 		dispose: () => {},
-		renderer: { forceContextLoss: () => state.released++ },
+		renderer,
 	});
-	return { state, make };
+	const renderer = {
+		dispose: () => {},
+		forceContextLoss: () => state.released++,
+	};
+	return { state, make, renderer };
 });
+vi.mock("../src/themes/walk/renderer", () => ({
+	createWalkRenderer: () => scene.renderer,
+}));
 vi.mock("../src/themes/walk/scene", () => ({ createWalkScene: scene.make(3) }));
 vi.mock("../src/parts/trees/stock", () => ({ treeStock: async () => ({}) }));
 vi.mock("../src/themes/train/scene", () => ({
@@ -61,6 +68,8 @@ async function begun(create: (typeof themes)[number][1]) {
 	document.body.append(host);
 	const wake = vi.fn();
 	const layer = create(host, wake, { seed: 3 })!;
+	// (The walk loads its scene for the land chosen by its first picture.)
+	layer.render(0, true);
 	await vi.waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
 	return { layer, wake, canvas: host.querySelector("canvas")! };
 }

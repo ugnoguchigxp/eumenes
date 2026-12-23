@@ -1,5 +1,5 @@
 /**
- * What a market hangs on its houses: stacks of pipes and runs of cables, and about each large board
+ * What hangs on the houses one walks by: stacks of pipes and runs of cables, and about each large board
  * ledges, visors, pipes and strip lamps.
  */
 import { Kind, inks, type Tint } from "./kinds";
@@ -13,7 +13,7 @@ import { randomOf } from "./writer";
  */
 export function services(
 	front: Front,
-	{ cols, wide }: Ground,
+	{ cols, wide, cell, bays }: Ground,
 	take: (col: number, row: number, across: number, up: number) => void,
 	random: () => number,
 ) {
@@ -39,14 +39,24 @@ export function services(
 	if (random() < 0.55 && runs >= 2) {
 		const from = random() * (wide - runs * 3.2);
 		const tint = lineTint(random());
-		for (let i = 0; i < runs; i++)
+		const lane = bays.find((bay) => bay.as === "lane");
+		for (let i = 0; i < runs; i++) {
+			const start = from + i * 3.2;
+			// None hangs in the mouth of a lane.
+			if (
+				lane &&
+				start < (lane.col + lane.cols) * cell &&
+				start + 3.2 > lane.col * cell
+			)
+				continue;
 			draft.prop(
 				"cables",
-				middle + (from + (i + 0.5) * 3.2 - wide / 2) / lot.stretch,
+				middle + (start + 1.6 - wide / 2) / lot.stretch,
 				out(0.02),
 				floor + 1.45,
 				{ tint, spare: () => {} },
 			);
+		}
 	}
 }
 

@@ -26,6 +26,7 @@ import { createSceneRocks, type SceneRocks } from "../../parts/rocks/three";
 import { createHalfSky } from "../../parts/sky/half";
 import { createSceneSky } from "../../parts/sky/three";
 import type { TreeStock } from "../../parts/trees/stock";
+import type { Look } from "../../parts/vision/kinds";
 import { createWeather } from "../../parts/weather/three";
 import { trainHaunt, trainPassage } from "./birds";
 import { createBreakwaters } from "./breakwater";
@@ -173,6 +174,7 @@ export function createTrainScene(
 	canvas: HTMLCanvasElement,
 	initialRoute: Route,
 	trees: TreeStock,
+	look?: Readonly<Look>,
 ) {
 	let route = initialRoute;
 	const renderer = new WebGLRenderer({
@@ -245,7 +247,7 @@ export function createTrainScene(
 		forest,
 	);
 	const shadows = createTrainShadows(renderer, shared, forest.draws);
-	const weather = createWeather(renderer);
+	const weather = createWeather(renderer, true, look);
 
 	const breakwaters = createBreakwaters(shared);
 	const rocks = createSceneRocks({ uniforms: shared, light: shoreLight });

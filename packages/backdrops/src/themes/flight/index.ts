@@ -1,6 +1,7 @@
 import { drawingRatio } from "../../parts/pixels";
 import { createSceneryClock } from "../../parts/climate/clock";
 import type { SceneryChoice } from "../../parts/climate/choice";
+import type { Look, Vision } from "../../parts/vision/kinds";
 import { createCourse, type Course, type FlightPose } from "./course";
 import {
 	defaultFlightChoice,
@@ -86,6 +87,8 @@ export function createAerial(
 	daylight.environment(climate(choice.time));
 	const light = new Float32Array(8);
 	light[7] = 1;
+	/** How the picture is drawn; the scene reads it each frame. */
+	const look: Look = { vision: "none" };
 	let lost = false;
 	let disposed = false;
 	let scene: FlightScene | undefined;
@@ -123,7 +126,7 @@ export function createAerial(
 		.then(({ createFlightScene }) => {
 			if (disposed || lost) return;
 			try {
-				scene = createFlightScene(canvas, seed);
+				scene = createFlightScene(canvas, seed, look);
 			} catch {
 				// What was made before the failure goes with the context.
 				canvas
@@ -279,6 +282,10 @@ export function createAerial(
 			}
 			if (next.time !== choice.time) choice = { ...choice, time: next.time };
 			daylight.environment(climate(choice.time));
+		},
+		/** How the picture is drawn (../../parts/vision). Cheap to call every frame. */
+		vision(next: Vision) {
+			look.vision = next;
 		},
 		/** The light of the day on the figure in front: r, g, b, amount, dirX, dirY, darkness, floorShadow. */
 		light,

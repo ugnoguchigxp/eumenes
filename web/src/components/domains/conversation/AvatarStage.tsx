@@ -31,6 +31,7 @@ import {
 	type AvatarCue,
 	type AvatarGait,
 	type AvatarThemeKind,
+	type AvatarVision,
 	type Bridge,
 	type RibbonStrength,
 	type Ribbons,
@@ -76,6 +77,10 @@ export type AvatarTheme = {
 	ribbons: RibbonStrength;
 	onKind(kind: AvatarThemeKind): void;
 	onRibbons(strength: RibbonStrength): void;
+	/** How the figure and the theme are both drawn, whichever theme is chosen; absent: as they are. */
+	vision?: AvatarVision;
+	/** Without it there is no control for the vision. */
+	onVision?(vision: AvatarVision): void;
 	/** The train window's time, season and weather; kept while another theme is chosen. */
 	train?: TrainChoice;
 	/** Saves the parts given. Without it and `train` the window has no control. */
@@ -132,6 +137,8 @@ type AvatarModel = {
 	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
 	/** Shows the figure as a hologram whatever shading is chosen; `redraw` once it can be shown. */
 	setHologram?(on: boolean, redraw: () => void): void;
+	/** Draws the figure in a vision, whatever shading is chosen; `redraw` once it can be shown. */
+	setVision?(vision: AvatarVision, redraw: () => void): void;
 	/** How the voyage's own ship lies under the figure; null for a figure without a cockpit. */
 	bridge?(view: AvatarView): Bridge | null;
 	setLab?(frame: LabFrame | undefined): void;
@@ -198,7 +205,11 @@ function keepScenery(
 	const layers = [space, train, submarine, walk, aiLab, flight, globe];
 	const paint =
 		(seconds: number, still: boolean) =>
-		(layer: Train | Submarine | Walk | AiLab | Aerial) => {
+		(
+			layer: Train | Submarine | Walk | AiLab | Aerial,
+			vision: AvatarVision,
+		) => {
+			layer.vision(vision);
 			const moving = layer.render(seconds, still);
 			lend(layer.light);
 			return moving;
@@ -215,12 +226,9 @@ function keepScenery(
 			for (const layer of layers) layer.drop();
 		},
 		/** Draws the chosen one and lets the other go; says whether it is still moving. */
-		draw(
-			inputs: ReturnType<typeof useStageInputs>["inputs"],
-			seconds: number,
-			still: boolean,
-		) {
+		draw(inputs: StageInputs, seconds: number, still: boolean) {
 			const chosen = inputs.scenery;
+			const { vision } = inputs;
 			if (chosen !== "space") space.drop();
 			if (chosen !== "train") train.drop();
 			if (chosen !== "submarine") submarine.drop();
@@ -241,6 +249,7 @@ function keepScenery(
 				});
 			if (chosen === "space")
 				return space.draw((layer) => {
+					layer.vision(vision);
 					const moving = layer.render(seconds, still, bridge());
 					lend(layer.light);
 					return moving;
@@ -248,31 +257,31 @@ function keepScenery(
 			if (chosen === "ai-lab")
 				return aiLab.draw((layer) => {
 					layer.environment(inputs.aiLab);
-					return paint(seconds, still)(layer);
+					return paint(seconds, still)(layer, vision);
 				});
 			if (chosen === "flight")
 				return flight.draw((layer) => {
 					layer.environment(inputs.flight);
-					return paint(seconds, still)(layer);
+					return paint(seconds, still)(layer, vision);
 				});
 			if (chosen === "walk")
 				return walk.draw((layer) => {
 					layer.environment(inputs.walk);
-					const moving = paint(seconds, still)(layer);
+					const moving = paint(seconds, still)(layer, vision);
 					walkAlong(layer.gait);
 					return moving;
 				});
 			if (chosen === "submarine")
 				return submarine.draw((layer) => {
 					layer.environment(inputs.submarine);
-					return paint(seconds, still)(layer);
+					return paint(seconds, still)(layer, vision);
 				});
 			return (
 				chosen === "train" &&
 				train.draw((layer) => {
 					// Cheap and idempotent: only a changed choice starts the window's slow turn.
 					layer.environment(inputs.train);
-					return paint(seconds, still)(layer);
+					return paint(seconds, still)(layer, vision);
 				})
 			);
 		},
@@ -376,6 +385,7 @@ function useStageInputs(
 	// null: the ribbons are not the chosen theme.
 	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
 	const scenery = sceneryOf(theme?.kind);
+	const vision = theme?.vision ?? "none";
 	const { globe, changeGlobe } = useSnowGlobeView();
 	const globeInteractive = interactive && scenery === "snow-globe";
 	const { time, season, weather, landscape } =
@@ -390,6 +400,7 @@ function useStageInputs(
 			phase,
 			strength,
 			scenery,
+			vision,
 			globe,
 			globeInteractive,
 			train: { time, season, weather, landscape },
@@ -409,6 +420,7 @@ function useStageInputs(
 			phase,
 			strength,
 			scenery,
+			vision,
 			time,
 			season,
 			weather,
@@ -432,6 +444,38 @@ function useStageInputs(
 	);
 
 	return { inputs, changeGlobe };
+}
+
+type StageInputs = ReturnType<typeof useStageInputs>["inputs"];
+
+/** How the figure was last asked to look: aboard its ship, as the hologram of the craft under the sea, in a vision. */
+function keepLook() {
+	type Inputs = Pick<StageInputs, "scenery" | "vision">;
+	let projected = false;
+	let envisioned: AvatarVision = "none";
+	return {
+		ask(
+			model: AvatarModel,
+			inputs: Inputs,
+			flight: FlightFrame | undefined,
+			redraw: () => void,
+		) {
+			model.setFlight?.(flight, redraw);
+			projected = inputs.scenery === "submarine";
+			model.setHologram?.(projected, redraw);
+			envisioned = inputs.vision;
+			model.setVision?.(envisioned, redraw);
+		},
+		/** Whether a still figure has to be drawn anew for what is chosen now. */
+		changed: (
+			model: AvatarModel,
+			{ scenery, vision }: Inputs,
+			flying: boolean,
+		) =>
+			(!!model.setVision && envisioned !== vision) ||
+			(!!model.setFlight && (scenery === "space" || flying)) ||
+			(!!model.setHologram && projected !== (scenery === "submarine")),
+	};
 }
 
 type AvatarStageProps = {
@@ -520,8 +564,7 @@ export function AvatarStage({
 		let mouth = 0;
 		const articulation: MouthArticulation = {};
 		let glowing = false;
-		/** Whether the figure was last drawn as the hologram of the craft under the sea. */
-		let projected = false;
+		const look = keepLook();
 		let stale = true;
 		const origin = performance.now();
 		const stop = () => {
@@ -610,9 +653,8 @@ export function AvatarStage({
 						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
 						const { scenery, phase, cue } = latest.current;
 						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
-						model.setFlight?.(inSpace ? scenes.flight() : undefined, sync);
-						projected = scenery === "submarine";
-						model.setHologram?.(projected, sync);
+						const flight = inSpace ? scenes.flight() : undefined;
+						look.ask(model, latest.current, flight, sync);
 						model.setLab?.(
 							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
 								? scenes.perform?.(time, engage)
@@ -655,17 +697,13 @@ export function AvatarStage({
 		wake.current = () => {
 			const { strength, scenery } = latest.current;
 			const made = ribbonLayer.made || scenes.made;
+			if (!model) return;
+			const anew = look.changed(model, latest.current, !!scenes.flight());
 			// Turning a layer off also needs one frame, to take it away.
-			if (!model || !(made || strength || scenery)) return;
+			if (!(made || strength || scenery || anew)) return;
 			// Kept until a frame has shown the change: one inside the frame-rate limit must not end the loop.
 			glowing = true;
-			// A still figure is drawn anew where a theme changes how it looks.
-			if (
-				reduced.matches &&
-				((model.setFlight && (scenery === "space" || scenes.flight())) ||
-					(model.setHologram && projected !== (scenery === "submarine")))
-			)
-				stale = true;
+			if (reduced.matches && anew) stale = true;
 			if (!frame) frame = requestAnimationFrame(draw);
 		};
 		element.dataset.avatarState = "loading";

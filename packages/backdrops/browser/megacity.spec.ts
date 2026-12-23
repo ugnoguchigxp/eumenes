@@ -74,13 +74,33 @@ async function show(page: Page) {
 }
 const pixels = (url: string) => Buffer.from(url.split(",")[1]!, "base64");
 const size: [number, number] = [1280, 720];
+/** How bright a picture is, 0 to 1: on the whole, how far that spreads, and its darkest and brightest twentieth. */
+async function lightOf(picture: Buffer) {
+	const { data, info } = await sharp(picture)
+		.removeAlpha()
+		.resize(418)
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	const seen = Array.from(
+		{ length: info.width * info.height },
+		(_, i) =>
+			(0.2126 * data[i * 3]! +
+				0.7152 * data[i * 3 + 1]! +
+				0.0722 * data[i * 3 + 2]!) /
+			255,
+	).sort((a, b) => a - b);
+	const mean = seen.reduce((a, b) => a + b) / seen.length;
+	const off = seen.reduce((a, b) => a + (b - mean) ** 2, 0) / seen.length;
+	const at = (share: number) => seen[Math.floor(share * (seen.length - 1))]!;
+	return { mean, spread: Math.sqrt(off), dark: at(0.05), bright: at(0.95) };
+}
 
 test("the night market is drawn in every light, and leaves nothing behind", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
 	const complaints = await show(page);
-	const brightness: Record<string, number> = {};
+	const light: Record<string, Awaited<ReturnType<typeof lightOf>>> = {};
 	for (const [name, ask] of Object.entries(asked)) {
 		const shown = await page.evaluate((ask) => window.city.cityShot(ask), {
 			...ask,
@@ -94,17 +114,67 @@ test("the night market is drawn in every light, and leaves nothing behind", asyn
 		const file = evidencePath(`megacity/${name}.png`);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, picture);
-		const { channels } = await sharp(picture).stats();
-		brightness[name] =
-			(0.2126 * channels[0]!.mean +
-				0.7152 * channels[1]!.mean +
-				0.0722 * channels[2]!.mean) /
-			255;
+		light[name] = await lightOf(picture);
 	}
-	// What the pictures the street is made after have (spec/avatar-walk-cyberpunk-2026-12-23.md).
-	expect(brightness.drizzle).toBeGreaterThan(0.25);
-	expect(brightness.drizzle).toBeLessThan(0.32);
-	expect(brightness.day).toBeGreaterThan(brightness.night!);
+	// By night the lamps stand out from the dark; by day all of it is lighter, and evener.
+	for (const name of ["drizzle", "night"]) {
+		expect(light[name]!.dark).toBeLessThan(0.1);
+		expect(light[name]!.bright).toBeGreaterThan(0.45);
+	}
+	expect(light.night!.mean).toBeGreaterThan(0.14);
+	expect(light.day!.mean).toBeGreaterThan(light.night!.mean);
+	expect(light.day!.dark).toBeGreaterThan(light.night!.dark);
+});
+
+test("the other districts are drawn by night and by day, their lamps bright in a dark street", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const complaints = await show(page);
+	for (const only of [
+		"avenue",
+		"backstreet",
+		"neon",
+		"quay",
+		"bridge",
+		"arcade",
+		"station",
+	] as const)
+		for (const name of ["drizzle", "night", "day", "snow"] as const) {
+			const { choice } = asked[name]!;
+			const shown = await page.evaluate((ask) => window.city.cityShot(ask), {
+				seed: 2,
+				at: 60,
+				look: 0.08,
+				only,
+				choice,
+				size,
+			});
+			expect(complaints).toEqual([]);
+			expect(shown.error).toBe(0);
+			expect(shown.district).toBe(only);
+			expect(shown.left).toEqual({ geometries: 0, textures: 0 });
+			const picture = pixels(shown.url);
+			writeFileSync(evidencePath(`megacity/${only}-${name}.png`), picture);
+			const light = await lightOf(picture);
+			if (name === "day") expect(light.mean).toBeGreaterThan(0.24);
+			if (name !== "night") continue;
+			if (only === "arcade" || only === "station") {
+				// (Within a building the lamps are on at any hour, and no corner is as dark as a street's.)
+				expect(light.mean).toBeGreaterThan(0.24);
+				expect(light.mean).toBeLessThan(0.5);
+				expect(light.dark).toBeGreaterThan(0.1);
+				expect(light.bright).toBeGreaterThan(0.6);
+				continue;
+			}
+			// (spec/avatar-walk-cyberpunk-2026-12-23.md: a photograph of such a street has 0.27, 0.05 and 0.94.)
+			const neon = only === "neon";
+			// (One place alone may have few lamps: seen as a whole, the districts have 0.12 to 0.23.)
+			expect(light.spread).toBeGreaterThan(neon ? 0.18 : 0.09);
+			expect(light.dark).toBeLessThan(neon ? 0.1 : 0.08);
+			expect(light.bright).toBeGreaterThan(neon ? 0.74 : 0.27);
+			expect(light.mean).toBeLessThan(neon ? 0.42 : 0.3);
+		}
 });
 
 test("walking on, the card holds no more than at the start", async ({

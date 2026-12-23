@@ -59,6 +59,29 @@ void main() {
 }
 `;
 
+/**
+ * The room's own shape under its picture, for the visions: they paint it anew from its depth
+ * (../../parts/vision).
+ */
+export const solidVertex = /* glsl */ `
+varying vec4 vClip;
+void main() {
+	vClip = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+	gl_Position = vClip;
+}
+`;
+export const solidFragment = /* glsl */ `
+uniform sampler2D uRoomDay;
+uniform sampler2D uRoomNight;
+uniform vec2 uCropUV;
+uniform float uDay;
+varying vec4 vClip;
+void main() {
+	vec2 uv = .5 + .5 * vClip.xy / vClip.w * uCropUV;
+	gl_FragColor = vec4(mix(texture2D(uRoomNight, uv).rgb, texture2D(uRoomDay, uv).rgb, uDay), 1.);
+}
+`;
+
 /** The original buildings change colour with the sky. Fog hides the farthest blocks first. */
 export const cityVertex = /* glsl */ `
 varying vec3 vPosition;
@@ -158,8 +181,11 @@ void main() {
 `;
 export const projectionFragment = /* glsl */ `
 varying vec4 vTint;
+/** The one colour it has in a vision, and 1; 0 for its own colours. */
+uniform vec4 uOneColour;
 void main() {
 	vec4 tint = vTint;
+	if (uOneColour.a > 0.) tint.rgb = uOneColour.rgb * max(max(tint.r, tint.g), tint.b);
 	#ifdef PARTICLES
 	float r = length(gl_PointCoord - .5);
 	tint.a *= 1. - smoothstep(.08, .235, r) + .24 * (1. - smoothstep(.12, .5, r));

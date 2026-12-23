@@ -7,10 +7,13 @@ import {
 	createSpace,
 	createSubmarine,
 	createTrain,
+	createWalk,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	defaultSceneryChoice,
 	defaultFlightChoice,
+	defaultWalkChoice,
+	type AvatarVision,
 	type FlightChoice,
 	type SceneryChoice,
 	type SubmarineChoice,
@@ -20,6 +23,7 @@ import {
 	type RibbonStrength,
 	type Space,
 	type Submarine,
+	type WalkChoice,
 } from "../../web/src/domains/avatar";
 import { createJourney, jump, shoalsMet } from "@eumenes/backdrops/testing";
 import "../../web/src/app.css";
@@ -36,6 +40,8 @@ type Scene = {
 	aiLab: SceneryChoice;
 	submarine: SubmarineChoice;
 	flight: FlightChoice;
+	walk: WalkChoice;
+	vision: AvatarVision;
 };
 
 declare global {
@@ -124,6 +130,18 @@ function createFlightLayer(host: HTMLElement, onLost?: () => void) {
 	});
 }
 
+/** The same walk every time; "?start=" the place on the road, "?hour=" fixes the local time. */
+function createWalkLayer(host: HTMLElement, onLost?: () => void) {
+	const query = new URLSearchParams(location.search);
+	const hour = Number(query.get("hour") ?? 12);
+	const now = new Date(2026, 6, 1, Math.floor(hour), (hour % 1) * 60);
+	return createWalk(host, onLost, {
+		seed: Number(query.get("seed") ?? 7),
+		start: Number(query.get("start") ?? 0),
+		now: () => now,
+	});
+}
+
 window.submarineDives = (count) => {
 	const journey = createJourney(
 		Number(new URLSearchParams(location.search).get("seed") ?? 7),
@@ -158,13 +176,21 @@ window.submarineDives = (count) => {
 };
 
 type Props = Parameters<typeof GlbAvatarBackground>[0];
-/** "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in. */
+/**
+ * "?glb": the real 3D figure in front of the ribbons, instead of the transparent stand-in; with
+ * "&fixed" the train, the walk and the flight are the same every time behind it, too.
+ */
 const Background = new URLSearchParams(location.search).has("glb")
 	? (props: Props) => (
 			<GlbAvatarBackground
 				{...props}
 				createSpaceLayer={createSpaceLayer}
 				createSubmarineLayer={createSubmarineLayer}
+				{...(new URLSearchParams(location.search).has("fixed") && {
+					createTrainLayer,
+					createWalkLayer,
+					createFlightLayer,
+				})}
 			/>
 		)
 	: (props: Props) => (
@@ -174,6 +200,7 @@ const Background = new URLSearchParams(location.search).has("glb")
 				createSpaceLayer={createSpaceLayer}
 				createTrainLayer={createTrainLayer}
 				createSubmarineLayer={createSubmarineLayer}
+				createWalkLayer={createWalkLayer}
 				createFlightLayer={createFlightLayer}
 			/>
 		);
@@ -190,6 +217,8 @@ function Shell() {
 		aiLab: defaultSceneryChoice,
 		submarine: defaultSubmarineChoice,
 		flight: defaultFlightChoice,
+		walk: defaultWalkChoice,
+		vision: "none",
 	});
 	useEffect(() => {
 		window.ribbonScene = (next) => setScene((now) => ({ ...now, ...next }));
@@ -227,6 +256,13 @@ function Shell() {
 					theme={{
 						kind: scene.theme,
 						ribbons: scene.strength,
+						vision: scene.vision,
+						onVision: (vision) => setScene((now) => ({ ...now, vision })),
+						walk: scene.walk,
+						onWalk: (next) =>
+							setScene((now) => ({ ...now, walk: { ...now.walk, ...next } })),
+						onWalkReset: () =>
+							setScene((now) => ({ ...now, walk: defaultWalkChoice })),
 						onKind: (theme) => setScene((now) => ({ ...now, theme })),
 						onRibbons: (strength) => setScene((now) => ({ ...now, strength })),
 						aiLab: scene.aiLab,

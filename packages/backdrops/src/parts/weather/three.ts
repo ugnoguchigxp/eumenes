@@ -1,8 +1,9 @@
 import type { PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import { createBackdropPost } from "../post";
+import { createBackdropPost, type Finish } from "../post";
 import { createGlassDrops } from "./glass-drops";
 import { createPrecipitation, type WeatherMotion } from "./precipitation";
 import type { Atmosphere } from "../climate/atmosphere";
+import type { Look } from "../vision/kinds";
 
 export type { WeatherMotion };
 
@@ -10,11 +11,17 @@ export type { WeatherMotion };
  * World-space 3D rain and snow occluded by scene depth and tilted by viewer velocity,
  * routed through the shared selective-bloom + filmic tone-mapping post pass, plus
  * (for the train window) dt-integrated raindrops on the glass that race backward under wind,
- * drip downward when stopped, and refract the live tone-mapped backdrop.
+ * drip downward when stopped, and refract the live tone-mapped backdrop. In a vision (`look`)
+ * neither falls: only the scene is painted anew.
  */
-export function createWeather(renderer: WebGLRenderer, glass = true) {
+export function createWeather(
+	renderer: WebGLRenderer,
+	glass = true,
+	look?: Readonly<Look>,
+	finish?: Readonly<Finish>,
+) {
 	const precipitation = createPrecipitation();
-	const post = createBackdropPost(renderer);
+	const post = createBackdropPost(renderer, look, finish);
 	const glassDrops = glass ? createGlassDrops(renderer) : null;
 
 	return {
@@ -22,6 +29,10 @@ export function createWeather(renderer: WebGLRenderer, glass = true) {
 			precipitation.resize(width, height, pixels);
 			post.resize(width, height, pixels);
 			glassDrops?.resize(width, height);
+		},
+		/** The vision of the last picture. */
+		get vision() {
+			return post.vision;
 		},
 		/** True while raindrops remain on the glass after rain stops. */
 		get activeDrops() {
@@ -34,6 +45,8 @@ export function createWeather(renderer: WebGLRenderer, glass = true) {
 			light: Atmosphere,
 			clock: number,
 			motion: WeatherMotion,
+			/** How much of what has no depth is outlined in a vision (../vision/three.ts). */
+			painted?: readonly [number, number],
 		) {
 			const golden =
 				(1 - light.cloud) *
@@ -45,11 +58,26 @@ export function createWeather(renderer: WebGLRenderer, glass = true) {
 				() => {
 					renderer.autoClear = true;
 					renderer.render(scene, camera);
-					precipitation.render(renderer, camera, light, clock, motion);
+					if (post.vision === "none")
+						precipitation.render(renderer, camera, light, clock, motion);
 				},
-				{ bloomStrength, bloomThreshold },
+				{
+					bloomStrength,
+					bloomThreshold,
+					still: motion.still,
+					view: {
+						camera,
+						eye: motion.origin,
+						clock: motion.still ? 0 : clock,
+						painted,
+					},
+				},
 			);
-			if (glassDrops && (light.rain > 0.01 || glassDrops.active)) {
+			if (
+				glassDrops &&
+				post.vision === "none" &&
+				(light.rain > 0.01 || glassDrops.active)
+			) {
 				glassDrops.render(light, motion);
 			}
 			renderer.autoClear = true;

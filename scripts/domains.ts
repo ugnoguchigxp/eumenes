@@ -430,6 +430,14 @@ export const domains = {
 		components: null,
 		depends: { api: [], web: ["avatar-shader-core"], test: [] },
 	},
+	/** The figure's side of the visions; the backdrops' is a part of their package. */
+	"avatar-shader-vision": {
+		tier: 1,
+		backend: null,
+		web: "web/src/domains/avatar-shader-vision",
+		components: null,
+		depends: { api: [], web: ["avatar-shader-core", "backdrops"], test: [] },
+	},
 	/** The themes behind the avatar and the parts they are made of: a package that knows nothing of Eumenes. */
 	backdrops: {
 		tier: 0,
@@ -509,6 +517,7 @@ export const domains = {
 				"avatar-shader-manga",
 				"avatar-shader-hologram",
 				"avatar-shader-clay",
+				"avatar-shader-vision",
 				"audio",
 				"delivery",
 			],

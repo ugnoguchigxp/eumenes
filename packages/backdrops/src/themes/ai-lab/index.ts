@@ -1,5 +1,6 @@
 import { drawingRatio } from "../../parts/pixels";
 import { createSceneryClock } from "../../parts/climate/clock";
+import type { Look, Vision } from "../../parts/vision/kinds";
 import type { LabScene } from "./scene";
 
 /** The camera stays centred on the hologram. The stage owns the only frame loop. */
@@ -12,6 +13,8 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 	const daylight = createSceneryClock();
 	const light = new Float32Array(8);
 	light[7] = 1;
+	/** How the picture is drawn; the scene reads it each frame. */
+	const look: Look = { vision: "none" };
 	let scene: LabScene | undefined;
 	let lost = false;
 	let previous: number | undefined;
@@ -32,9 +35,14 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 	void import("./scene")
 		.then(async ({ loadLab }) => {
 			if (controller.signal.aborted || lost) return;
-			const ready = await loadLab(canvas, controller.signal, () => {
-				if (!controller.signal.aborted && !lost) wake?.();
-			});
+			const ready = await loadLab(
+				canvas,
+				controller.signal,
+				() => {
+					if (!controller.signal.aborted && !lost) wake?.();
+				},
+				look,
+			);
 			if (controller.signal.aborted || lost) {
 				ready.dispose();
 				return;
@@ -55,6 +63,10 @@ export function createAiLab(host: HTMLElement, wake?: () => void) {
 			return lost;
 		},
 		environment: daylight.environment,
+		/** How the picture is drawn (../../parts/vision). Cheap to call every frame. */
+		vision(next: Vision) {
+			look.vision = next;
+		},
 		render(seconds: number, still: boolean) {
 			if (!scene || lost) return false;
 			const step = previous === undefined ? 0 : Math.max(0, seconds - previous);

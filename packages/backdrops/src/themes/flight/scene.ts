@@ -59,6 +59,8 @@ import {
 	shadeVertex,
 } from "./palms";
 import { lampOf, moonOf, opened, sunOf } from "./sun";
+import { createFlightVision } from "./vision";
+import type { Look } from "../../parts/vision/kinds";
 import {
 	MAP_SIZE,
 	MAP_SPAN,
@@ -344,7 +346,11 @@ export type FlightScene = ReturnType<typeof createFlightScene>;
  * pixel, and the sky behind, into a multisampled picture in linear light; then the clouds, marched
  * through at half the size; then both put together and brought to the screen's range.
  */
-export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
+export function createFlightScene(
+	canvas: HTMLCanvasElement,
+	seed = 0,
+	look: Readonly<Look> = { vision: "none" },
+) {
 	const context = canvas.getContext("webgl2", {
 		antialias: false,
 		alpha: false,
@@ -414,6 +420,7 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 		"uClouds",
 		"uClouded",
 	]);
+	const visions = createFlightVision(gl);
 	const kawase = finish(gl, start(gl, fullVertex, kawaseFragment), ["uSource"]);
 	const post = finish(gl, start(gl, fullVertex, postFragment), [
 		"uScene",
@@ -494,6 +501,7 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 		height: 1,
 	}));
 	let width = 1;
+	let finer = 1;
 	let height = 1;
 	let cloudWidth = 1;
 	let cloudHeight = 1;
@@ -647,6 +655,7 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 		ready: (land: FlightCountry) => groundReady(land) && groundsOf[land].whole,
 		/** `pixels`: device pixels per CSS pixel. */
 		resize(cssWidth: number, cssHeight: number, pixels: number) {
+			finer = pixels;
 			width = Math.max(1, Math.round(cssWidth * pixels));
 			height = Math.max(1, Math.round(cssHeight * pixels));
 			cloudWidth = Math.max(1, Math.ceil(width / 2));
@@ -1008,6 +1017,58 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 				gl.bindVertexArray(empty);
 			}
 
+			const softened = () => {
+				gl.useProgram(kawase.program);
+				gl.uniform1i(kawase.at.uSource!, 0);
+				for (let i = 1; i < glows.length; i++) {
+					gl.bindFramebuffer(gl.FRAMEBUFFER, glows[i]!.frame);
+					gl.viewport(0, 0, glows[i]!.width, glows[i]!.height);
+					gl.bindTexture(gl.TEXTURE_2D, glows[i - 1]!.texture);
+					gl.drawArrays(gl.TRIANGLES, 0, 3);
+				}
+			};
+			const vision = visions.turnTo(look.vision, still);
+			if (vision !== "none") {
+				const above = layer ? pose.y > (layer.base + layer.top) / 2 : false;
+				const level = layer ? (above ? layer.top : layer.base) - pose.y : 0;
+				visions.paint(
+					vision,
+					{
+						scene: sceneTexture,
+						clouds: clouds.texture,
+						clouded,
+						// Never so near that all of it is one flat sheet before the eye.
+						deck: above ? Math.min(-80, level) : Math.max(80, level),
+						skyRay,
+						eye: [
+							pose.tile[0] * TILE + pose.x,
+							pose.y,
+							pose.tile[1] * TILE + pose.z,
+						],
+						ahead: forward,
+						angle: VIEW,
+						exposure: airs[land].exposure * opened(light),
+						grade: airs[land].grade,
+						clock: still ? 0 : seconds,
+						width,
+						height,
+						pixels: finer,
+					},
+					(from) => {
+						gl.bindFramebuffer(gl.FRAMEBUFFER, glows[0]!.frame);
+						gl.viewport(0, 0, glows[0]!.width, glows[0]!.height);
+						gl.useProgram(kawase.program);
+						gl.uniform1i(kawase.at.uSource!, 0);
+						gl.bindTexture(gl.TEXTURE_2D, from);
+						gl.drawArrays(gl.TRIANGLES, 0, 3);
+						softened();
+						return [glows[1]!.texture, glows[2]!.texture];
+					},
+				);
+				gl.bindVertexArray(null);
+				return;
+			}
+
 			// The glow.
 			gl.bindFramebuffer(gl.FRAMEBUFFER, glows[0]!.frame);
 			gl.viewport(0, 0, glows[0]!.width, glows[0]!.height);
@@ -1020,14 +1081,7 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 			gl.uniform1i(bright.at.uScene!, 0);
 			gl.uniform1i(bright.at.uClouded!, clouded ? 1 : 0);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			gl.useProgram(kawase.program);
-			gl.uniform1i(kawase.at.uSource!, 0);
-			for (let i = 1; i < glows.length; i++) {
-				gl.bindFramebuffer(gl.FRAMEBUFFER, glows[i]!.frame);
-				gl.viewport(0, 0, glows[i]!.width, glows[i]!.height);
-				gl.bindTexture(gl.TEXTURE_2D, glows[i - 1]!.texture);
-				gl.drawArrays(gl.TRIANGLES, 0, 3);
-			}
+			softened();
 
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 			gl.viewport(0, 0, width, height);
@@ -1100,6 +1154,7 @@ export function createFlightScene(canvas: HTMLCanvasElement, seed = 0) {
 				for (const shader of shaders) gl.deleteShader(shader);
 				gl.deleteProgram(program);
 			}
+			visions.dispose();
 			clouds.dispose();
 			dome.dispose();
 			stars.dispose();

@@ -11,7 +11,7 @@ import type { Block } from "./kinds";
 import { steamFragment, steamVertex } from "./prop-glsl";
 
 /** So many clouds of steam at the most, and only so near, in metres. */
-const MOST = 12;
+const MOST = 20;
 const REACH = 60;
 
 /** Steam over the vents nearest to the eye. */

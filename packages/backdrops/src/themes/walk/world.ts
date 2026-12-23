@@ -222,7 +222,7 @@ export type Place = Character & {
  * Which country the walk keeps to: any, as the land goes (auto), or one kind all the way: the
  * coast, hills, forest, plain, or the mountains (their climbs and highlands with them).
  */
-export const walkLands = [
+export const countries = [
 	"auto",
 	"coast",
 	"hills",
@@ -230,6 +230,12 @@ export const walkLands = [
 	"plain",
 	"mountain",
 ] as const;
+export type Country = (typeof countries)[number];
+/**
+ * Or a town without end, which is no country's and never comes by itself: a megacity
+ * (../../parts/megacity) or an old European town (../../parts/steamtown).
+ */
+export const walkLands = [...countries, "cyberpunk", "steampunk"] as const;
 export type WalkLand = (typeof walkLands)[number];
 
 /** What makes the regions: adds one, draws a number between two, picks among weighted options. */
@@ -242,7 +248,7 @@ type Making = {
 /** The next region after `last` in the one country chosen: more of it, the mountains up and down. */
 function keep(
 	last: Region,
-	chosen: Exclude<WalkLand, "auto">,
+	chosen: Exclude<Country, "auto">,
 	{ push, between, pick }: Making,
 ) {
 	const at = last.end;
@@ -310,7 +316,7 @@ function ramp(t: number, ease: number) {
  * The land for a seed, keeping to `land`. The same seed and land make the same country, read in
  * any order.
  */
-export function createWorld(seed: number, land: WalkLand = "auto") {
+export function createWorld(seed: number, land: Country = "auto") {
 	const draw = random(mixSeed(seed, 0x5a17));
 	const seeds = Array.from({ length: 12 }, (_, i) => mixSeed(seed, i + 1));
 	const regions: Region[] = [];

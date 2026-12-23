@@ -51,6 +51,37 @@ test("its stretches follow one another and agree with its points", () => {
 	expect(list.filter((g) => g.begins).length).toBeGreaterThan(3);
 });
 
+test("every district comes soon, never a closed one after another, and no two walks alike", () => {
+	const orders = new Set<string>();
+	for (let seed = 1; seed <= 40; seed++) {
+		const road = createStreet(seed);
+		const order = road
+			.stretches(0, 2000)
+			.filter((g, i) => i === 0 || g.begins)
+			.map((g) => g);
+		orders.add(
+			order
+				.slice(0, 6)
+				.map((g) => g.district)
+				.join(),
+		);
+		const narrow = (i: number) =>
+			["backstreet", "market"].includes(order[i]!.district);
+		expect(narrow(0)).toBe(false);
+		for (let i = 1; i < order.length; i++) {
+			expect(order[i]!.district).not.toBe(order[i - 1]!.district);
+			expect(narrow(i) && narrow(i - 1)).toBe(false);
+			expect(order[i]!.from - order[i - 1]!.from).toBeLessThan(260);
+		}
+		// (Beside them now and then one of the two halls: test/megacity-halls.test.ts.)
+		const usual = order.filter(
+			(g) => g.district !== "arcade" && g.district !== "station",
+		);
+		expect(new Set(usual.slice(0, 7).map((g) => g.district)).size).toBe(6);
+	}
+	expect(orders.size).toBeGreaterThan(10);
+});
+
 test("a street of one district is only that", () => {
 	const road = createStreet(3, "market");
 	for (const seg of road.stretches(0, 600)) expect(seg.district).toBe("market");

@@ -2,19 +2,28 @@
 
 Everything is in glTF's axes and metres: +y up, +z the front, x = 0 the middle. A wall prop has its
 back at z = 0, a floor prop stands on y = 0. A corner carries its colour (linear), how much of the
-placer's tint it takes, how much it shines, and (worked out at the end) how open it is to the sky.
+placer's tint it takes, what it is made of (`Stuff`), how much it shines, and, worked out at the
+end, how open it is to the sky and how much of the prop's own lamps falls on it.
 """
 import math
 from typing import NamedTuple
 
-from mathutils import Matrix, Vector, noise
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+
+TAU = math.tau
+
+
+class Stuff:
+    """What a face is made of: ../../src/parts/megacity/load.ts has the same list."""
+    PAINT, METAL, STEEL, WOOD, WOOD_UP, CLOTH, PLASTIC, RUBBER, GLASS, LEAF, PICTURE, STONE = range(12)
 
 
 class Paint(NamedTuple):
     rgb: tuple
     tint: float = 0.0
     glow: float = 0.0
+    stuff: int = Stuff.PAINT
 
 
 def linear(value):
@@ -22,36 +31,44 @@ def linear(value):
     return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
 
 
-def ink(r, g, b, tint=0.0, glow=0.0):
+def ink(r, g, b, tint=0.0, glow=0.0, stuff=Stuff.PAINT):
     """A paint from sRGB numbers."""
-    return Paint((linear(r), linear(g), linear(b)), tint, glow)
+    return Paint((linear(r), linear(g), linear(b)), tint, glow, stuff)
 
 
 def shade(paint, by, glow=None):
-    return Paint(tuple(min(1.0, c * by) for c in paint.rgb), paint.tint,
-                 paint.glow if glow is None else glow)
+    return paint._replace(rgb=tuple(min(1.0, c * by) for c in paint.rgb),
+                          glow=paint.glow if glow is None else glow)
 
 
-def painted(level=0.9, tint=1.0):
+def painted(level=0.9, tint=1.0, stuff=Stuff.PAINT):
     """A face for the placer's paint: light grey that only keeps the dirt."""
-    return Paint((level, level, level), tint, 0.0)
+    return Paint((level, level, level), tint, 0.0, stuff)
 
 
-steel = ink(92, 88, 94)
-steel_dark = ink(58, 55, 62)
-steel_light = ink(138, 134, 134)
-black = ink(30, 28, 34)
-rubber = ink(42, 40, 44)
-rust = ink(128, 84, 62)
-ochre = ink(178, 142, 76)
-brick = ink(136, 68, 62)
-teal = ink(84, 124, 126)
-plum = ink(132, 90, 124)
-sage = ink(108, 122, 96)
-cream = ink(178, 170, 156)
-warm_light = ink(236, 188, 116, glow=0.85)
-lamp_light = ink(244, 218, 176, glow=1.0)
-cool_light = ink(150, 204, 214, glow=0.8)
+def art(u, v, glow=0.0):
+    """A corner of a picture: its place on the sheet (../../src/parts/megacity/prop-art.ts), 0 to 255."""
+    return Paint((u / 255, v / 255, 0.0), 0.0, glow, Stuff.PICTURE)
+
+
+steel = ink(112, 108, 114, stuff=Stuff.METAL)
+steel_dark = ink(66, 63, 70, stuff=Stuff.METAL)
+steel_light = ink(158, 154, 154, stuff=Stuff.METAL)
+chrome = ink(186, 184, 184, stuff=Stuff.STEEL)
+chrome_dark = ink(120, 118, 122, stuff=Stuff.STEEL)
+copper = ink(172, 112, 82, stuff=Stuff.STEEL)
+black = ink(30, 28, 34, stuff=Stuff.PLASTIC)
+grey = ink(96, 94, 100, stuff=Stuff.PLASTIC)
+rubber = ink(38, 36, 40, stuff=Stuff.RUBBER)
+ochre = ink(186, 144, 70)
+warm_light = ink(240, 196, 124, glow=0.87)
+lamp_light = ink(246, 222, 182, glow=1.0)
+# The city's own make: shells of pale or dark composite, thin lines of light.
+shell = ink(186, 188, 190, stuff=Stuff.PLASTIC)
+graphite = ink(58, 60, 68, stuff=Stuff.PLASTIC)
+line_cool = ink(132, 200, 218, glow=0.93)
+line_warm = ink(240, 186, 116, glow=0.93)
+cool_light = ink(166, 212, 220, glow=0.8)
 
 AXES = "xyz"
 
@@ -63,6 +80,10 @@ def V(p):
 class Mesh:
     def __init__(self):
         self.p, self.n, self.paint, self.tris = [], [], [], []
+        # Its own lamps: (place, strength, metres to half of it).
+        self.lamps = []
+        # Pieces that stand in it many times over: (Mesh, [(x, y, z, turn, lean, size, open)]).
+        self.repeats = []
 
     # ---- corners and faces -------------------------------------------------------------------
     def vert(self, p, n, paint):
@@ -237,7 +258,7 @@ class Mesh:
             v = dirs[i].cross(u)
             ring = []
             for k in range(sides):
-                t = math.tau * (k + turn) / sides
+                t = TAU * (k + turn) / sides
                 n = u * math.cos(t) + v * math.sin(t)
                 ring.append(self.vert(pts[i] + n * radii[i], n, paints[i]))
             rings.append(ring)
@@ -253,7 +274,7 @@ class Mesh:
         """Turned about an upright line: `profile` is (radius, y) from the bottom up, hard between
         its pieces. `top`: the paint of a lid at the last radius."""
         c = V(centre)
-        angles = [math.tau * (k + turn) / sides for k in range(sides)]
+        angles = [TAU * (k + turn) / sides for k in range(sides)]
         paints = paint if isinstance(paint, list) else [paint] * (len(profile) - 1)
         for (r0, y0), (r1, y1), col in zip(profile, profile[1:], paints):
             slope = Vector((y1 - y0, r0 - r1)).normalized()
@@ -278,7 +299,7 @@ class Mesh:
         u = Vector((1, 0, 0)) if abs(n.x) < 0.9 else Vector((0, 1, 0))
         u = (u - n * u.dot(n)).normalized()
         v = n.cross(u)
-        angles = [math.tau * (k + turn) / sides for k in range(sides)]
+        angles = [TAU * (k + turn) / sides for k in range(sides)]
         outer = [c + (u * math.cos(t) + v * math.sin(t)) * radius for t in angles]
         if not inner:
             self.face(outer, paint, n)
@@ -288,6 +309,236 @@ class Mesh:
         for k in range(sides):
             j = (k + 1) % sides
             self.quad_i(o[k], o[j], i[j], i[k], n)
+
+    def slab(self, lo, hi, paint, radius, axis="y", steps=4, edge=0.0, skip="", rows=(), rings=1):
+        """A box whose four edges along `axis` are round, its two ends rounded by `edge` in `rings`
+        pieces. `skip`: "lo" and "hi" leave an end away, "front" the flat of its +z side. `rows`: where
+        along the axis (0 to 1) to cut its sides."""
+        lo, hi = V(lo), V(hi)
+        a = AXES.index(axis)
+        b, c = [k for k in range(3) if k != a]
+        mid, half = (lo + hi) / 2, (hi - lo) / 2
+        radius = min(radius, half[b] - 1e-4, half[c] - 1e-4)
+        outline = []  # (offset b, offset c, normal b, normal c)
+        for sb, sc, from_ in ((1, 1, 0), (-1, 1, 1), (-1, -1, 2), (1, -1, 3)):
+            for i in range(steps + 1):
+                t = (from_ + i / steps) * math.pi / 2
+                nb, nc = math.cos(t), math.sin(t)
+                outline.append((sb * (half[b] - radius) + nb * radius,
+                                sc * (half[c] - radius) + nc * radius, nb, nc))
+
+        def ring(at, inset, lean):
+            """`lean`: how far the rounding has turned to the end, -1 to 1."""
+            ids = []
+            for ob, oc, nb, nc in outline:
+                p, n = [0, 0, 0], [0, 0, 0]
+                p[a], p[b], p[c] = at, mid[b] + ob - nb * inset, mid[c] + oc - nc * inset
+                side = math.cos(lean * math.pi / 2)
+                n[a], n[b], n[c] = math.sin(lean * math.pi / 2), nb * side, nc * side
+                ids.append(self.vert(p, n, paint))
+            return ids
+
+        skips = skip.split()
+        cut_lo = 0.0 if "lo" in skips else edge
+        cut_hi = 0.0 if "hi" in skips else edge
+        first, last = lo[a] + cut_lo, hi[a] - cut_hi
+        count = len(outline)
+
+        def join(low, high, sides=False):
+            for k in range(count):
+                j = (k + 1) % count
+                if sides and "front" in skips and outline[k][3] > 0.999 and outline[j][3] > 0.999:
+                    continue
+                self.quad_i(low[k], low[j], high[j], high[k])
+
+        around = [ring(first + (last - first) * t, 0, 0) for t in (0.0, *rows, 1.0)]
+        for low, high in zip(around, around[1:]):
+            join(low, high, True)
+        for name, at, end, side in (("lo", first, -1, around[0]), ("hi", last, 1, around[-1])):
+            if name in skips:
+                continue
+            cap = side
+            if edge:
+                for i in range(1, rings + 1):
+                    t = i / rings * math.pi / 2
+                    after = ring(at + end * edge * math.sin(t), edge * (1 - math.cos(t)), end * i / rings)
+                    join(cap, after)
+                    cap = after
+            else:
+                cap = ring(at, 0, end)
+            out = [0, 0, 0]
+            out[a] = end
+            # (From two sides at once: no fan of slivers.)
+            i, j = 0, count - 1
+            while j - i > 1:
+                self.tri(cap[i], cap[i + 1], cap[j], out)
+                i += 1
+                if j - i > 1:
+                    self.tri(cap[i], cap[j - 1], cap[j], out)
+                    j -= 1
+
+    def turned(self, centre, profile, sides, paint, axis=(0, 1, 0), smooth=42, turn=0.0, arc=1.0,
+               inward=False):
+        """Turned about a line through `centre` along `axis`: `profile` is (radius, along) from one end
+        to the other, its outside to the right of the way it goes up. Pieces that meet at less than
+        `smooth` degrees share their corners. `paint`: one, or one to each piece. `arc`: the share of
+        the round."""
+        c, way = V(centre), V(axis).normalized()
+        u = Vector((1, 0, 0)) if abs(way.x) < 0.9 else Vector((0, 0, 1))
+        u = (u - way * u.dot(way)).normalized()
+        v = way.cross(u)
+        whole = arc >= 1.0
+        stops = sides if whole else sides + 1
+        angles = [TAU * arc * (k + turn) / sides for k in range(stops)]
+        rays = [u * math.cos(t) - v * math.sin(t) for t in angles]
+        pieces = len(profile) - 1
+        paints = paint if isinstance(paint, list) else [paint] * pieces
+        normals = []
+        for (r0, y0), (r1, y1) in zip(profile, profile[1:]):
+            n = Vector((y1 - y0, r0 - r1))
+            normals.append((n.normalized() if n.length > 1e-9 else Vector((1, 0))) * (-1 if inward else 1))
+        limit = math.cos(math.radians(smooth))
+
+        def ring(at, n, col):
+            r, y = profile[at]
+            if r < 1e-6:
+                return [self.vert(c + way * y, way * (1 if n.y >= 0 else -1), col)] * stops
+            return [self.vert(c + ray * r + way * y, ray * n.x + way * n.y, col) for ray in rays]
+
+        before = None
+        for i in range(pieces):
+            n = normals[i]
+            low = before
+            if low is None:
+                low = ring(i, n, paints[i])
+            joined = i + 1 < pieces and n.dot(normals[i + 1]) >= limit
+            top = (n + normals[i + 1]).normalized() if joined else n
+            high = ring(i + 1, top, paints[i])
+            out = 1 if not inward else -1
+            for k in range(stops if whole else stops - 1):
+                j = (k + 1) % stops
+                middle = rays[k] + rays[j]
+                face = (middle.normalized() * n.x + way * n.y)
+                self.quad_i(low[k], low[j], high[j], high[k], face)
+            if joined and paints[i + 1] == paints[i]:
+                before = high
+            elif joined:
+                before = ring(i + 1, top, paints[i + 1])
+            else:
+                before = None
+
+    def drawn(self, profile, x0, x1, paint, smooth=35, caps=True):
+        """A bar along x with the convex outline `profile`, (y, z) by (y, z) round it. Sides that meet at
+        less than `smooth` degrees share their corners."""
+        count = len(profile)
+        middle = V((0, sum(p[0] for p in profile) / count, sum(p[1] for p in profile) / count))
+        normals = []
+        for (ya, za), (yb, zb) in zip(profile, profile[1:] + profile[:1]):
+            n = V((0, zb - za, ya - yb)).normalized()
+            if n.dot(V((0, (ya + yb) / 2, (za + zb) / 2)) - middle) < 0:
+                n = -n
+            normals.append(n)
+        limit = math.cos(math.radians(smooth))
+        for i in range(count):
+            j = (i + 1) % count
+            n = normals[i]
+            before, after = normals[i - 1], normals[j]
+            na = (n + before).normalized() if n.dot(before) >= limit else n
+            nb = (n + after).normalized() if n.dot(after) >= limit else n
+            (ya, za), (yb, zb) = profile[i], profile[j]
+            ids = [self.vert((x0, ya, za), na, paint), self.vert((x1, ya, za), na, paint),
+                   self.vert((x1, yb, zb), nb, paint), self.vert((x0, yb, zb), nb, paint)]
+            self.quad_i(*ids, out=n)
+        if caps:
+            for x, s in ((x0, -1), (x1, 1)):
+                self.face([(x, y, z) for y, z in profile], paint, (s, 0, 0))
+
+    def torus(self, centre, radius, thick, around, sides, paint, axis=(0, 0, 1), arc=1.0, turn=0.0):
+        """A ring of round bar about `axis`."""
+        c, way = V(centre), V(axis).normalized()
+        u = Vector((1, 0, 0)) if abs(way.x) < 0.9 else Vector((0, 0, 1))
+        u = (u - way * u.dot(way)).normalized()
+        v = way.cross(u)
+        whole = arc >= 1.0
+        stops = around if whole else around + 1
+        rings = []
+        for i in range(stops):
+            t = TAU * (arc * i / around + turn)
+            ray = u * math.cos(t) + v * math.sin(t)
+            rings.append([self.vert(c + ray * (radius + math.cos(q) * thick) + way * math.sin(q) * thick,
+                                    ray * math.cos(q) + way * math.sin(q), paint)
+                          for q in (TAU * k / sides for k in range(sides))])
+        for i in range(stops if whole else stops - 1):
+            j = (i + 1) % stops
+            for k in range(sides):
+                m = (k + 1) % sides
+                self.quad_i(rings[i][k], rings[i][m], rings[j][m], rings[j][k])
+
+    def sheet(self, at, nu, nv, paint, back=None, thick=0.0, out=None):
+        """A bent sheet: `at(u, v)` for u and v from 0 to 1 is its place. Seen from both sides when
+        `back` is a paint for the other one, `thick` metres behind. `out`: which way its front looks."""
+        e = 1e-3
+
+        def normal(u, v):
+            a, b = V(at(min(1, u + e), v)) - V(at(max(0, u - e), v)), V(at(u, min(1, v + e))) - V(
+                at(u, max(0, v - e)))
+            n = a.cross(b)
+            return n.normalized() if n.length > 1e-12 else Vector((0, 1, 0))
+
+        flip = 1.0
+        if out is not None and normal(0.5, 0.5).dot(V(out)) < 0:
+            flip = -1.0
+        for sign, col in ((1, paint), (-1, back)):
+            if col is None:
+                continue
+            ids = []
+            for j in range(nv + 1):
+                row = []
+                for i in range(nu + 1):
+                    n = normal(i / nu, j / nv) * flip * sign
+                    p = V(at(i / nu, j / nv))
+                    if sign < 0:
+                        p += n * thick
+                    row.append(self.vert(p, n, col(i, j) if callable(col) else col))
+                ids.append(row)
+            for j in range(nv):
+                for i in range(nu):
+                    self.quad_i(ids[j][i], ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i])
+
+    def picture(self, corners, rect, glow=0.0, out=(0, 0, 1)):
+        """A picture from the sheet on a flat quad: `corners` from its lower left round to the upper
+        left, `rect` (left, top, width, height) on the sheet."""
+        x, y, w, h = rect
+        paints = [art(x, y + h, glow), art(x + w, y + h, glow), art(x + w, y, glow), art(x, y, glow)]
+        self.face(corners, paints, out)
+
+    def picture_z(self, x0, x1, y0, y1, z, rect, glow=0.0):
+        """A picture facing the front."""
+        self.picture([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], rect, glow)
+
+    def wrap(self, centre, radius, y0, y1, sides, rect, glow=0.0, from_=0.0, arc=1.0):
+        """A label round an upright cylinder, its middle to the front."""
+        c = V(centre)
+        x, y, w, h = rect
+        low, high = [], []
+        for k in range(sides + 1):
+            t = from_ + (k / sides - 0.5) * TAU * arc
+            n = (math.sin(t), 0, math.cos(t))
+            at = x + w * k / sides
+            low.append(self.vert(c + Vector((n[0] * radius, y0, n[2] * radius)), n, art(at, y + h, glow)))
+            high.append(self.vert(c + Vector((n[0] * radius, y1, n[2] * radius)), n, art(at, y, glow)))
+        for k in range(sides):
+            self.quad_i(low[k], low[k + 1], high[k + 1], high[k])
+
+    def bolt(self, at, radius, paint=None, axis=(0, 0, 1), high=0.6):
+        """A bolt's head, six-sided and rounded."""
+        self.turned(at, [(radius, 0.0), (radius, radius * high * 0.6), (radius * 0.6, radius * high),
+                         (0.0, radius * high)], 6, paint or steel_light, axis=axis, smooth=60)
+
+    def repeat(self, piece, places):
+        """`piece` stands at each of `places` (x, y, z, turn about y, lean, size, how open), kept once in
+        the file. It is lit as brightly as the prop's own lamps light the place."""
+        self.repeats.append((piece, places))
 
     def placed(self, start, matrix):
         """Moves and turns all corners made since `start`."""
@@ -309,58 +560,19 @@ def arc(centre, a, b, steps):
             for t in (math.pi / 2 * i / steps for i in range(steps + 1))]
 
 
-def drip(mesh, x, y, z, length, width, under):
-    """A run of rust on a face towards +z at `z`, fading into the paint `under` it."""
-    head = Paint(mix(rust.rgb, under.rgb, 0.08), under.tint * 0.06, 0.0)
-    out = (0, 0, 1)
-    z += 0.003
-    mesh.face([(x - width / 2, y, z), (x + width / 2, y, z), (x + width * 0.12, y - length, z)],
-              [head, head, under], out)
-
-
-# ---- weathering ------------------------------------------------------------------------------
-def smooth(edge0, edge1, x):
-    t = min(1.0, max(0.0, (x - edge0) / (edge1 - edge0)))
-    return t * t * (3 - 2 * t)
-
-
-def mix(a, b, t):
-    return tuple(x + (y - x) * t for x, y in zip(a, b))
-
-
-def weathered(mesh, grime=0.0, grime_height=0.5, blotch=0.12, streaks=(), top_rust=0.0,
-              period=None):
-    """Colours after use: dirt from below, broad blotches, rust on what faces up and runs of it down.
-    `streaks`: (x, y of its top, z, length, half width, strength). Nothing that shines is touched."""
-    colours = []
-    for p, n, paint in zip(mesh.p, mesh.n, mesh.paint):
-        rgb = paint.rgb
-        if paint.glow == 0:
-            at = p.copy()
-            if period:
-                axis, length = period
-                # (The same at both ends, so copies laid end to end show no seam.)
-                t = math.tau * at[axis] / length
-                at = at.copy()
-                at[axis] = math.sin(t) * length / math.tau
-                if axis == 1:
-                    at.x += math.cos(t) * length / math.tau * 0.7
-                else:
-                    at.y += math.cos(t) * length / math.tau * 0.7
-            wave = noise.noise(at * 2.3)
-            rgb = tuple(c * (1 - blotch * max(0.0, wave + 0.25)) for c in rgb)
-            if grime:
-                k = grime * (1 - smooth(0.0, grime_height, p.y))
-                rgb = mix(rgb, tuple(c * 0.55 for c in (rgb[0], rgb[1] * 0.93, rgb[2] * 0.86)), k)
-            if top_rust and n.y > 0.7:
-                k = top_rust * smooth(-0.15, 0.35, noise.noise(at * 4.1 + Vector((7, 3, 1))))
-                rgb = mix(rgb, rust.rgb, k)
-            for x, y, z, length, half, strength in streaks:
-                if abs(p.z - z) < 0.06 and y - length - 0.01 <= p.y <= y + 0.01:
-                    k = max(0.0, 1 - abs(p.x - x) / half) * (1 - 0.7 * (y - p.y) / length)
-                    rgb = mix(rgb, rust.rgb, strength * max(0.0, k))
-        colours.append(tuple(min(1.0, max(0.0, c)) for c in rgb))
-    return colours
+def bent(points, radius, steps=4):
+    """A path through `points` with its corners made round."""
+    pts = [V(p) for p in points]
+    out = [pts[0]]
+    for before, at, after in zip(pts, pts[1:], pts[2:]):
+        a, b = (before - at), (after - at)
+        r = min(radius, a.length * 0.49, b.length * 0.49)
+        from_, to = at + a.normalized() * r, at + b.normalized() * r
+        for i in range(steps + 1):
+            t = i / steps
+            out.append(from_ * (1 - t) ** 2 + at * 2 * t * (1 - t) + to * t * t)
+    out.append(pts[-1])
+    return out
 
 
 # ---- how open each corner is -------------------------------------------------------------------
@@ -375,8 +587,8 @@ def directions(count):
     return out
 
 
-def openness(mesh, planes, reach, copies=(), rays=64, lowest=0.16):
-    """For every corner: 1 open, 0 shut in. `planes`: "wall" (z = 0) and "floor" (y = 0) shade too.
+def openness(mesh, planes, reach, copies=(), rays=56, lowest=0.12):
+    """For every corner: 1 open, 0 shut in, and how much of the prop's own lamps falls there. `planes`: "wall" (z = 0) and "floor" (y = 0) shade too.
     `copies`: offsets at which the shape stands again (for pieces laid end to end)."""
     verts, tris = [], []
     for offset in [(0, 0, 0), *copies]:
@@ -405,9 +617,25 @@ def openness(mesh, planes, reach, copies=(), rays=64, lowest=0.16):
             to = middle - mesh.p[i]
             step = min(0.45, 0.035 / max(to.length, 1e-6))
             spots[i].append((mesh.p[i] + to * step + face * 0.006, face, area))
-    result = []
+    result, lit = [], []
     for i, found in enumerate(spots):
         total, weight = 0.0, 0.0
+        shine = 0.0
+        if mesh.lamps and found:
+            for origin, face, area in sorted(found, key=lambda s: -s[2])[:3]:
+                here = 0.0
+                for lamp, strength, half in mesh.lamps:
+                    to = V(lamp) - origin
+                    away = to.length
+                    facing = max(0.0, (to / away).dot(face if len(found) == 1 else mesh.n[i]))
+                    if facing <= 0 or strength / (1 + (away / half) ** 2) < 0.004:
+                        continue
+                    hit = tree.ray_cast(origin, to / away, away - 0.03)[0]
+                    if hit is None:
+                        here += strength * facing / (1 + (away / half) ** 2)
+                shine += here * area
+        near = sum(s[2] for s in sorted(found, key=lambda s: -s[2])[:3])
+        lit.append(min(1.0, shine / near) if near else 0.0)
         for origin, face, area in sorted(found, key=lambda s: -s[2])[:3]:
             u = face.orthogonal().normalized()
             v = face.cross(u)
@@ -422,16 +650,27 @@ def openness(mesh, planes, reach, copies=(), rays=64, lowest=0.16):
             weight += area
         value = total / weight if weight else 1.0
         result.append(max(lowest, min(1.0, value)))
-    return result
+    return result, lit
 
 
-def dump(mesh, colours, open_):
-    """The shape as plain lists, for make.ts to pack. Openness in 31 steps packs much better."""
+def light_at(mesh, at):
+    """How much of its own lamps comes to a place, whatever stands between."""
+    return min(1.5, sum(strength / (1 + ((V(lamp) - V(at)).length / half) ** 2)
+                        for lamp, strength, half in mesh.lamps))
+
+
+def dump(mesh, open_, lit, cool=0.0):
+    """The shape as plain lists, for make.ts to pack: `look` is what it is made of, how much it shines
+    (15 steps), how open it is and how much its own lamps light it (20 steps, which pack better), and
+    how cool their light is."""
+    look = []
+    for paint, o, l in zip(mesh.paint, open_, lit):
+        look += [paint.stuff * 16 + round(paint.glow * 15), round(round(o * 20) * 255 / 20),
+                 round(round(l * 20) * 255 / 20), round(cool * 255)]
     return {
         "position": [round(v, 5) for p in mesh.p for v in p],
         "normal": [round(v, 4) for n in mesh.n for v in n],
-        "color": [v for c, paint in zip(colours, mesh.paint) for v in (*c, paint.tint)],
-        "uv": [v for paint, o in zip(mesh.paint, open_)
-               for v in (paint.glow, round(o * 31) / 31)],
+        "color": [round(v * 255) for paint in mesh.paint for v in (*paint.rgb, paint.tint)],
+        "look": look,
         "index": [i for t in mesh.tris for i in t],
     }

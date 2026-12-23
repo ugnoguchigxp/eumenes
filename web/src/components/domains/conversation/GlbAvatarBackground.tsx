@@ -26,6 +26,7 @@ import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
 import { createStudioLighting } from "../studioLighting";
 import { avatarShaderOptions, avatarShaders } from "./avatarShaderRegistry";
+import { createFigureLook } from "./figureLook";
 import { AvatarStage } from "./AvatarStage";
 
 const assets = {
@@ -134,8 +135,8 @@ async function createModel(
 	const flight =
 		kind === "glb-maid" &&
 		animations.some((c) => c.name === "motion_cockpit_voyage")
-			? createFlightStage(asset, avatarShaders, async (draw) =>
-					rehearse?.(draw),
+			? createFlightStage(asset, avatarShaders, async (draw, shade) =>
+					rehearse?.(draw, shade),
 				)
 			: undefined;
 	const model = flight ? maidInstance(asset.scene) : asset.scene;
@@ -215,29 +216,26 @@ async function createModel(
 			bridgeUnder(host, figure, (aspect) =>
 				projectionFrame(view, aspect, figure),
 			);
-		let seen = defaultAvatarView;
-		const rehearseHologram = () => {
-			setShading("hologram");
-			setShading.render({
-				renderer: gl,
-				scene,
-				camera,
-				time: 0,
-				pulse: 0,
-				warmth: 0,
-				zoom: 1,
-			});
-			setShading(seen.shading);
-		};
-		// The cockpit and the hologram appear together, and only once nothing has to wait for them.
-		rehearse = (draw) =>
-			compileAhead(gl, () => {
-				draw(gl, incident ?? [1, 1, 1, 0], seen.shading, bridgeFor(seen));
-				rehearseHologram();
-			});
-		/** A hologram whatever the viewer's own choice of shading: asked for, and ready to be shown. */
-		let projected = false;
-		let projector: "none" | "warming" | "ready" = "none";
+		const look = createFigureLook({
+			gl,
+			signal,
+			setShading,
+			flight,
+			compileAhead,
+			paint: () =>
+				setShading.render({
+					renderer: gl,
+					scene,
+					camera,
+					time: 0,
+					pulse: 0,
+					warmth: 0,
+					zoom: 1,
+				}),
+			light: () => incident ?? [1, 1, 1, 0],
+			bridgeFor,
+		});
+		rehearse = look.rehearse;
 		return {
 			canvas,
 			resize,
@@ -252,18 +250,8 @@ async function createModel(
 				return activeLights.setBackdropGlow(light);
 			},
 			setFlight: flight?.setFlight,
-			/** Under the sea the figure is a hologram in the craft; the saved shading stays as it is. */
-			setHologram(on: boolean, redraw: () => void) {
-				if (on === projected) return;
-				projected = on;
-				if (on && projector === "none") {
-					projector = "warming";
-					void compileAhead(gl, rehearseHologram).then(() => {
-						projector = "ready";
-						if (projected && !signal.aborted) redraw();
-					});
-				}
-			},
+			setHologram: look.setHologram,
+			setVision: look.setVision,
 			bridge: flight
 				? (view: AvatarView) => (flight.missing ? null : bridgeFor(view))
 				: undefined,
@@ -283,13 +271,8 @@ async function createModel(
 				cue?: AvatarCue | null,
 				vowels?: VowelMix,
 			) {
-				seen = view;
 				const aboard = flight?.active && incident;
-				const resolved = setShading.resolve(
-					aboard || (projected && projector === "ready")
-						? "hologram"
-						: view.shading,
-				);
+				const resolved = look.figure(view, !!aboard);
 				setShading(resolved.id);
 				const { pulse, warmth } = avatarMood(
 					time,
@@ -379,7 +362,7 @@ async function createModel(
 				if (aboard && flight) {
 					canvas.style.backgroundImage = "none";
 					lastShadowKey = "flight";
-					flight.draw(gl, aboard, view.shading, bridgeFor(view), pulse);
+					flight.draw(gl, aboard, look.shadingOf(view), bridgeFor(view), pulse);
 					const clear = gl.autoClear;
 					gl.autoClear = false;
 					try {

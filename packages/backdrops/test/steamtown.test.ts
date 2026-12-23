@@ -1,0 +1,425 @@
+import { expect, test } from "bun:test";
+import {
+	BLOCK,
+	LAMP_ARM,
+	STRIDE,
+	across,
+	lampAt as cityLampAt,
+	sectionOf,
+} from "../src/parts/megacity/kinds";
+import type { Atmosphere } from "../src/parts/climate/atmosphere";
+import { createAirships } from "../src/parts/steamtown/airship";
+import { buildTown } from "../src/parts/steamtown/block";
+import { farTown } from "../src/parts/steamtown/far";
+import {
+	heightOf,
+	ruleFor,
+	storeysWithin,
+} from "../src/parts/steamtown/heights";
+import { isDoor } from "../src/parts/steamtown/front";
+import { baysOf } from "../src/parts/steamtown/house";
+import {
+	BAYS,
+	BAY_KINDS,
+	Bay,
+	Kind,
+	PER_BAY,
+	TIMBER,
+	districts,
+	lampAt,
+	plan,
+	sections,
+} from "../src/parts/steamtown/kinds";
+import {
+	COLUMNS,
+	DEPTH,
+	layMoulds,
+	mouldedUnit,
+	turnedUnit,
+} from "../src/parts/steamtown/moulds";
+import { createTownStreet } from "../src/themes/walk/street";
+import { createWalker } from "../src/themes/walk/walker";
+import { cityWay } from "../src/themes/walk/way";
+
+const seeds = [1, 7, 42];
+const rowsOf = (values: readonly number[]) =>
+	Array.from({ length: values.length / STRIDE }, (_, i) =>
+		values.slice(i * STRIDE, (i + 1) * STRIDE),
+	);
+
+test("a street's width says how high its houses are, and whole storeys fit under it", () => {
+	expect(ruleFor(7).wall).toBeLessThan(ruleFor(9).wall);
+	expect(ruleFor(11.6).wall).toBeCloseTo(17.54);
+	for (const across of [6, 9, 11.6, 33]) {
+		const { wall } = ruleFor(across);
+		expect(heightOf(storeysWithin(wall))).toBeLessThanOrEqual(wall + 0.05);
+	}
+});
+
+test("the outlines lie within their picture, and the unit shapes within the outlines", () => {
+	const { values, rows } = layMoulds();
+	expect(rows).toBe(Object.keys(Kind).length);
+	expect(values.length).toBe(rows * COLUMNS * DEPTH);
+	for (let i = 0; i < values.length; i += DEPTH) {
+		const [high, out, ...normal] = values.slice(i, i + DEPTH);
+		expect(high).toBeGreaterThanOrEqual(0);
+		expect(high).toBeLessThanOrEqual(1);
+		expect(out).toBeGreaterThanOrEqual(0);
+		expect(out).toBeLessThan(1.3);
+		expect(Math.hypot(...normal)).toBeGreaterThan(0);
+	}
+	for (const unit of [
+		turnedUnit(9, 2),
+		turnedUnit(16),
+		mouldedUnit(2),
+		mouldedUnit(),
+	]) {
+		const corners = unit.position.length / 3;
+		expect(Math.max(...unit.index)).toBeLessThan(corners);
+		expect(unit.normal.length).toBe(unit.position.length);
+	}
+});
+
+test("an outline seen from afar keeps to the one near by", () => {
+	const { values } = layMoulds();
+	for (const [name, row] of Object.entries(Kind)) {
+		const corners = Array.from({ length: COLUMNS }, (_, i) => {
+			const at = (row * COLUMNS + i) * DEPTH;
+			return [values[at]!, values[at + 1]!] as const;
+		});
+		/** What it covers from its foot to its top, seen from the side. */
+		const covers = (outline: typeof corners) =>
+			outline.slice(1).reduce((sum, [high, out], i) => {
+				const [low, before] = outline[i]!;
+				return sum + ((high - low) * (out + before)) / 2;
+			}, 0);
+		/** How wide its top is. */
+		const lid = (outline: typeof corners) => {
+			const top = Math.max(...outline.map(([high]) => high));
+			return Math.max(
+				...outline.map(([high, out]) => (high === top ? out : 0)),
+			);
+		};
+		const far = corners.filter((_, i) => i % 4 === 0 || i % 4 === 3);
+		expect(lid(far), name).toBe(lid(corners));
+		expect(Math.abs(covers(far) / covers(corners) - 1), name).toBeLessThan(
+			0.16,
+		);
+	}
+});
+
+test("every house has a door, and no more bays than its number holds", () => {
+	for (let i = 0; i < 200; i++) {
+		let n = i;
+		const random = () => ((n = (n * 16807 + 11) % 2147483647) % 1000) / 1000;
+		for (let count = 2; count <= BAYS; count++) {
+			const bays = baysOf(count, random);
+			expect(bays).toHaveLength(count);
+			expect(bays.some(isDoor)).toBe(true);
+		}
+	}
+	// (Read again by a shader that counts exactly this far.)
+	expect(BAY_KINDS ** BAYS).toBeLessThan(2 ** 24);
+});
+
+test("the lamps stand where the ground is lit by them", () => {
+	// As ../src/parts/megacity/light-glsl.ts, `lampRow`, has it for the sorts of street.
+	const { galerie, portes, place, ruelle, quai } = sections;
+	for (const [name, street] of Object.entries({ galerie, portes })) {
+		expect(street.sort).toBe(4);
+		expect(lampAt[name as "galerie"]).toBeCloseTo(street.right - 2.3);
+	}
+	expect(ruelle.sort).toBe(3);
+	expect(lampAt.ruelle).toBeCloseTo(ruelle.right - 0.45 - LAMP_ARM);
+	expect(quai.sort).toBe(2);
+	expect(lampAt.quai).toBeCloseTo(cityLampAt("quay") - LAMP_ARM);
+	expect(lampAt.place).toBeCloseTo(
+		Math.min(place.closed, place.far) - 0.45 - LAMP_ARM,
+	);
+});
+
+test.each(seeds)(
+	"town %i: every block is of whole rows of numbers, the same each time, and leaves the way free",
+	(seed) => {
+		const road = createTownStreet(plan, seed);
+		const way = cityWay(road);
+		const met = new Set<string>();
+		for (let index = 0; index < 40; index++) {
+			const block = buildTown(road, index, false);
+			met.add(road.at((index + 0.5) * BLOCK).district);
+			expect(buildTown(road, index, false)).toEqual(block);
+			for (const list of [block.boxes, block.rounds, block.shops]) {
+				expect(list.length % STRIDE).toBe(0);
+				expect(list.every(Number.isFinite)).toBe(true);
+			}
+			const rows = [
+				...rowsOf(block.boxes),
+				...rowsOf(block.rounds),
+				...rowsOf(block.shops),
+			];
+			for (const row of rows) {
+				const [x, y, z] = [row[0]!, row[1]!, row[2]!];
+				const [wide, high, deep, kind] = row.slice(4, 8) as [
+					number,
+					number,
+					number,
+					number,
+				];
+				expect(Math.min(wide, high, deep)).toBeGreaterThan(0);
+				// What goes through an arch stands to its sides.
+				if (kind === Kind.gate || kind === Kind.viaduct) continue;
+				const s = index * BLOCK;
+				const at = [x + block.origin[0], z + block.origin[1]] as const;
+				const near = road.near(at[0], at[1], 40);
+				if (near > 20) continue;
+				const ground = nearestHeight(road, at, s);
+				if (y - ground > 2.4 || y + high < ground + 0.05) continue;
+				// As far as it reaches towards the middle, whichever way it is turned there.
+				const reach = kind === Kind.facade ? deep / 2 : Math.max(deep, 0) / 2;
+				expect(near - reach).toBeGreaterThan(1.6);
+			}
+			for (const row of rowsOf(block.boxes))
+				if (row[7] === Kind.facade) {
+					const coded = row[17]! % TIMBER;
+					const floors = coded % PER_BAY;
+					expect(floors).toBeGreaterThanOrEqual(3);
+					expect(Math.floor(coded / PER_BAY)).toBeLessThanOrEqual(BAYS);
+				}
+		}
+		expect([...met].sort()).toEqual([...districts].sort());
+		const walker = createWalker(way);
+		expect(walker.pose(0, true).eye.every(Number.isFinite)).toBe(true);
+	},
+);
+function nearestHeight(
+	road: ReturnType<typeof createTownStreet>,
+	[x, z]: readonly [number, number],
+	from: number,
+) {
+	let best = { away: Infinity, y: 0 };
+	for (let s = Math.max(0, from - 40); s < from + 80; s += 2) {
+		const p = road.at(s);
+		const away = Math.hypot(p.x - x, p.z - z);
+		if (away < best.away) best = { away, y: p.y };
+	}
+	return best.y;
+}
+
+test("streets that lie open come between those closed in, and none comes twice running", () => {
+	for (const seed of seeds) {
+		const road = createTownStreet(plan, seed);
+		const met = road
+			.stretches(0, 6000)
+			.filter(({ begins }) => begins)
+			.map(({ district }) => district);
+		expect(met.length).toBeGreaterThan(30);
+		met.forEach((district, i) => {
+			expect(district).not.toBe(met[i + 1]);
+			if (i + 3 > met.length) return;
+			const open = met.slice(i, i + 3).filter((d) => sections[d].far);
+			expect(open.length).toBeGreaterThan(0);
+		});
+	}
+});
+
+/** All the blocks of one district's `count` first. */
+const blocksOf = (only: "portes" | "quai", count: number) => {
+	const road = createTownStreet(plan, 7, only);
+	return {
+		road,
+		blocks: Array.from({ length: count }, (_, i) => buildTown(road, i, false)),
+	};
+};
+test("a street of gates has one every 36 metres", () => {
+	const { road, blocks } = blocksOf("portes", 6);
+	expect(road.stretches(0, 1)[0]).toMatchObject({ from: 0, to: 144, bend: 0 });
+	const gates = blocks
+		.flatMap(({ boxes }) => rowsOf(boxes))
+		.filter((row) => row[7] === Kind.gate);
+	expect(gates.map((row) => row[12])).toEqual([9, 45, 81, 117]);
+});
+test("nobody keeps a shop over the canal, and one can walk under what crosses it", () => {
+	const { road, blocks } = blocksOf("quai", 12);
+	const rows = blocks.flatMap(({ boxes }) => rowsOf(boxes));
+	const over = rows.filter(
+		(row) => row[7] === Kind.facade && Math.abs(row[13]!) > 20,
+	);
+	expect(over.length).toBeGreaterThan(5);
+	for (const row of over)
+		for (let code = row[15]!, i = 0; i < BAYS; i++) {
+			expect(code % BAY_KINDS).not.toBe(Bay.shop);
+			code = Math.floor(code / BAY_KINDS);
+		}
+	const arches = rows.filter(
+		(row) => row[7] === Kind.viaduct && Math.abs(row[13]!) < 1,
+	);
+	expect(arches.length).toBeGreaterThan(0);
+	for (const row of arches) {
+		// (../src/parts/steamtown/wall-glsl.ts has the arch 1.3 m from its sides.)
+		const half = row[4]! / 2 - 1.3;
+		const keeps = Math.abs(row[13]! - cityWay(road).keepAt(row[12]!, 0));
+		expect(half - keeps).toBeGreaterThan(1.2);
+	}
+});
+
+test("the lanterns hang where the wall is lit by them: at every other joint of the bays, from the left as one faces it", () => {
+	let met = 0;
+	const road = createTownStreet(plan, 3);
+	for (let index = 0; index < 60; index++) {
+		const block = buildTown(road, index, false);
+		const houses = rowsOf(block.boxes).filter(
+			(row) => row[7] === Kind.facade && !row[16] && !row[18],
+		);
+		const low = rowsOf(block.rounds).filter(
+			(row) => row[7] === Kind.lantern && Math.abs(row[4]! - 0.3) < 1e-6,
+		);
+		for (const house of houses) {
+			const [side, long] = [Math.sign(house[13]!), house[4]! - 0.02];
+			const cell = long / Math.floor((house[17]! % TIMBER) / PER_BAY);
+			for (const lantern of low) {
+				const x = lantern[12]! - house[12]!;
+				if (Math.sign(lantern[13]!) !== side) continue;
+				if (Math.abs(x) > long / 2 || Math.abs(house[13]!) > 20) continue;
+				const joint = (long / 2 - side * x) / cell;
+				expect(Math.abs(joint - Math.round(joint))).toBeLessThan(0.02);
+				expect(Math.round(joint) % 2).toBe(1);
+				met++;
+			}
+		}
+	}
+	expect(met).toBeGreaterThan(100);
+});
+
+test("a tower beyond the houses neither comes nor goes while it is near and before the eye", () => {
+	const road = createTownStreet(plan, 1);
+	const towers = (here: number) => {
+		const { origin, rounds } = farTown(road, here);
+		return rowsOf(rounds).map(
+			(row) => [row[0]! + origin[0], row[2]! + origin[1]] as const,
+		);
+	};
+	let before = towers(0);
+	for (let here = 60; here < 2400; here += 60) {
+		const now = towers(here);
+		const eye = road.at(here);
+		const seen = ([x, z]: readonly [number, number]) => {
+			const [dx, dz] = [x - eye.x, z - eye.z];
+			const aside = Math.abs(Math.atan2(dz, dx) - eye.heading);
+			return aside < 0.78 && Math.hypot(dx, dz) < 300;
+		};
+		const missing = (these: typeof now, those: typeof now) =>
+			these.filter(
+				(one) =>
+					seen(one) &&
+					!those.some(
+						(two) => Math.hypot(one[0] - two[0], one[1] - two[1]) < 1,
+					),
+			);
+		expect(missing(now, before)).toEqual([]);
+		expect(missing(before, now)).toEqual([]);
+		before = now;
+	}
+});
+
+test("no tower at a street's end stands in a canal or on a square", () => {
+	let met = 0;
+	for (const seed of seeds) {
+		const road = createTownStreet(plan, seed);
+		for (let index = 0; index < 120; index++) {
+			const { origin, rounds } = buildTown(road, index, true);
+			for (const row of rowsOf(rounds)) {
+				// (Only they are so wide and so high.)
+				if (row[7] !== Kind.turret || row[4]! < 11 || row[5]! < 30) continue;
+				met++;
+				const [x, z] = [row[0]! + origin[0], row[2]! + origin[1]];
+				for (let s = index * BLOCK; s < (index + 1) * BLOCK + 200; s += 2) {
+					const p = road.at(s);
+					const section = sectionOf(road, p);
+					if (!section.far) continue;
+					const [c, t] = [Math.cos(p.heading), Math.sin(p.heading)];
+					const on = (x - p.x) * c + (z - p.z) * t;
+					const u = (z - p.z) * c - (x - p.x) * t;
+					if (Math.abs(on) > 2 || Math.sign(u) !== p.open) continue;
+					expect(Math.abs(u)).toBeGreaterThan(section.far + 9);
+				}
+			}
+		}
+	}
+	expect(met).toBeGreaterThan(40);
+});
+
+test("the airship over the town goes on smoothly, and keeps ahead", () => {
+	const road = createTownStreet(plan, 7);
+	const ships = createAirships({}, road);
+	const [ship] = ships.objects;
+	let before: readonly [number, number, number] | undefined;
+	for (let i = 0; i < 4000; i++) {
+		const here = i * 0.5;
+		const { x, z } = road.at(here);
+		ships.light!({} as Atmosphere, i * 0.5, {
+			here,
+			eye: [x, z],
+			base: [0, 0],
+		});
+		const now = ship!.position.toArray();
+		if (before) {
+			expect(Math.hypot(...now.map((v, k) => v - before![k]!))).toBeLessThan(2);
+		}
+		const away = Math.hypot(now[0] - x, now[2] - z);
+		expect(away).toBeGreaterThan(120);
+		expect(away).toBeLessThan(700);
+		before = now;
+	}
+	ships.dispose();
+});
+
+test("nothing stands within the piers of a gate", () => {
+	for (const seed of seeds) {
+		const road = createTownStreet(plan, seed);
+		for (let index = 0; index < 60; index++) {
+			const { boxes, props } = buildTown(road, index, false);
+			const gates = rowsOf(boxes).filter((row) => row[7] === Kind.gate);
+			for (const gate of gates)
+				for (const { at, name } of props) {
+					if (name === "entrance") continue;
+					const [c, t] = [Math.cos(gate[3]!), Math.sin(gate[3]!)];
+					const [dx, dz] = [at[0] - gate[0]!, at[2] - gate[2]!];
+					if (Math.abs(dx * c + dz * t) > gate[4]! / 2) continue;
+					expect(Math.abs(dz * c - dx * t)).toBeLessThan(gate[6]! / 2 - 1.5);
+				}
+		}
+	}
+});
+
+test("far off a block is built in outline: its houses and towers, nothing on the ground", () => {
+	const road = createTownStreet(plan, 7);
+	for (let index = 0; index < 12; index++) {
+		const whole = buildTown(road, index, false);
+		const coarse = buildTown(road, index, true);
+		const fronts = (values: number[]) =>
+			rowsOf(values).filter((row) => row[7] === Kind.facade);
+		expect(fronts(coarse.boxes)).toEqual(fronts(whole.boxes));
+		expect(coarse.rounds.length).toBeLessThan(whole.rounds.length);
+		expect(coarse.feet).toEqual([]);
+		expect(coarse.vents).toEqual([]);
+	}
+});
+
+test("the towers beyond the street stand clear of the road and of its houses", () => {
+	const road = createTownStreet(plan, 7);
+	for (const here of [0, 400, 900]) {
+		const { origin, boxes, rounds } = farTown(road, here);
+		const rows = [...rowsOf(boxes), ...rowsOf(rounds)];
+		expect(rows.length).toBeGreaterThan(20);
+		const p = road.at(here);
+		const section = sectionOf(road, p);
+		const most = Math.max(
+			across(section, p.open, 1),
+			across(section, p.open, -1),
+		);
+		for (const row of rows)
+			expect(
+				road.near(row[0]! + origin[0], row[2]! + origin[1], 200),
+			).toBeGreaterThan(most + 9);
+	}
+});

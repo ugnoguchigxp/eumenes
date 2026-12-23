@@ -49,7 +49,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 	settings.general.walkSeason = "autumn";
 	settings.general.walkWeather = "auto";
 	settings.general.walkPace = "bike";
-	settings.general.walkLand = "mountain";
+	settings.general.walkLand = "cyberpunk";
 	await h.settings.apply({
 		requestId: crypto.randomUUID(),
 		expectedRevision: settings.revision,
@@ -66,7 +66,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		walkSeason: "autumn",
 		walkWeather: "auto",
 		walkPace: "bike",
-		walkLand: "mountain",
+		walkLand: "cyberpunk",
 		trainTime: "auto",
 		trainSeason: "auto",
 		trainWeather: "fine",

@@ -47,7 +47,12 @@ function createDeck(
 		120,
 	);
 	const cockpit = new Group();
-	const paint = createAvatarShading(rig.pilot, shaders);
+	// A shader that dresses the whole ship draws both scenes as one.
+	const ship = new Scene().add(stage, projection);
+	const paint = createAvatarShading(rig.pilot, shaders, undefined, [
+		controls.scene,
+		base.scene,
+	]);
 	// The ship's own lamps lie low: the cockpit is lit from the floor more than from above, and the
 	// less the higher a part of it is.
 	const cabin = new HemisphereLight(0x7d87a2, 0xa9cdd2, 0.55);
@@ -92,6 +97,7 @@ function createDeck(
 			glow.add(node.material);
 	});
 	return {
+		prepare: paint.prepare,
 		draw(
 			renderer: WebGLRenderer,
 			sample: FlightFrame,
@@ -121,10 +127,11 @@ function createDeck(
 			panels.intensity = 0.07 + 0.11 * tunnel;
 			if (beam instanceof SpotLight) beam.intensity = 0.041 * (1 + pulse);
 			for (const m of glow) m.opacity = 0.83 + 0.17 * pulse;
+			const { whole } = paint.resolve(shading);
 			paint(shading === "hologram" ? "standard" : shading);
 			paint.render({
 				renderer,
-				scene: stage,
+				scene: whole ? ship : stage,
 				camera,
 				time: clock,
 				zoom: 1,
@@ -134,7 +141,7 @@ function createDeck(
 			const clear = renderer.autoClear;
 			renderer.autoClear = false;
 			try {
-				renderer.render(projection, camera);
+				if (!whole) renderer.render(projection, camera);
 				// The hologram has a camera of its own and hangs before all of it.
 				renderer.clearDepth();
 			} finally {
@@ -161,8 +168,11 @@ type Rehearsal = (
 export function createFlightStage(
 	maid: FlightAsset,
 	shaders: readonly AvatarShaderPlugin[],
-	/** Has the programs of what `draw` draws made before the cockpit is first shown. */
-	prepare: (draw: Rehearsal) => Promise<unknown> = async () => {},
+	/** Has the programs of what `draw` draws made before the cockpit is first shown, and the shading. */
+	prepare: (
+		draw: Rehearsal,
+		shade: (shading: string) => Promise<void>,
+	) => Promise<unknown> = async () => {},
 ) {
 	let controller: AbortController | undefined;
 	let deck: ReturnType<typeof createDeck> | undefined;
@@ -200,6 +210,10 @@ export function createFlightStage(
 		get missing() {
 			return missing;
 		},
+		/** Has made what a shading needs of the ship, if there is one. */
+		async prepare(shading: string) {
+			await deck?.prepare(shading);
+		},
 		setFlight(next: FlightFrame | undefined, redraw: () => void) {
 			const previous = frame;
 			frame = next;
@@ -216,8 +230,10 @@ export function createFlightStage(
 				.then(async ([controls, base]) => {
 					if (signal.aborted) return;
 					const made = (deck = createDeck(maid, controls, base, shaders));
-					await prepare((renderer, light, shading, bridge) =>
-						made.draw(renderer, next, light, shading, bridge, 0),
+					await prepare(
+						(renderer, light, shading, bridge) =>
+							made.draw(renderer, next, light, shading, bridge, 0),
+						made.prepare,
 					);
 					if (signal.aborted) return;
 					seated = true;

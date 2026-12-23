@@ -8,12 +8,12 @@
 
 | 場所 | 中身 | 読んでよいもの |
 | --- | --- | --- |
-| `src/parts/` | 部品18種（空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・宇宙船・時刻と天候・雨と雪）と、共通のファイル | 部品、three.js |
+| `src/parts/` | 部品20種（空・雲・山・水・木・岩・建物・錆と付着・草と花・道・砂丘・魚群・海の生き物・鳥・巨大都市の通り・石造りの古い町・宇宙船・時刻と天候・雨と雪・ビジョン）と、共通のファイル | 部品、three.js |
 | `src/themes/` | テーマ7つ（`ai-lab`・`flight`・`snow-globe`・`space`・`submarine`・`train`・`walk`） | 自分のフォルダ、部品、three.js |
 | `src/testing.ts` | 人物と背景を合わせて試すときに使うもの。画面のコードからは読まない | テーマ、部品 |
 | `test/` | 固定試験（`bun test`） | このパッケージの中 |
 | `browser/` | 部品とテーマを1つずつ描く見本のページと、そのブラウザー試験 | このパッケージの中 |
-| `scripts/` | モデルと絵の[作り元](scripts/README.md)（海の生き物、鳥、AI研究室、巨大都市の通り） | このパッケージの中 |
+| `scripts/` | モデルと絵の[作り元](scripts/README.md)（海の生き物、鳥、AI研究室、巨大都市の通り、石造りの古い町） | このパッケージの中 |
 
 モデルと絵は、使う部品やテーマの `assets/` にあります。境界は `test/parts-boundary.test.ts` と、Eumenes の `scripts/boundaries.ts` が確かめます（読めるのは `scripts/domains.ts` で依存を宣言したドメインだけ。`testing` は試験だけ）。
 
@@ -27,6 +27,7 @@
 | `@eumenes/backdrops/parts/climate/choice` | 時刻・季節・天候の選択肢 |
 | `@eumenes/backdrops/parts/pixels` | 描く画素数の決め方 |
 | `@eumenes/backdrops/parts/compile-ahead` | 描く前のシェーダーの準備 |
+| `@eumenes/backdrops/parts/vision/kinds`・`/patterns`・`/boards` | ビジョンの名前、模様の式、画面いっぱいに式を描く道具（人物を同じ見え方で描くため） |
 | `@eumenes/backdrops/parts/backdrop-gl` | three.js なしの WebGL2 の道具（光のリボンが使う） |
 | `@eumenes/backdrops/testing`・`/testing/files` | 試験用。後者は、別スレッドと素材を試験のページへ渡す |
 

@@ -20,15 +20,19 @@ import {
 	RepeatWrapping,
 	RGBAFormat,
 	ShaderMaterial,
+	Vector2,
 	Vector3,
+	Vector4,
 	type IUniform,
 	type WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "../climate/atmosphere";
 import { createClimateUniforms } from "../climate/three";
 import type { SceneSky } from "../sky/three";
+import type { Finish } from "../post";
 import { createSunShadows } from "../sun-shadows";
 import { buildBlock } from "./block";
+import { BARGE, createBoats } from "./boats";
 import { boxVertex, casterFragment } from "./box-glsl";
 import { layFloor } from "./floor";
 import { createFeet } from "./feet";
@@ -37,11 +41,13 @@ import { GRIME, paintGrime } from "./grime";
 import { BLOCK, LAP, LOOP, STRIDE, type Block, type Road } from "./kinds";
 import { streetShadowMap } from "./light-glsl";
 import type { PropShapes } from "./load";
+import { drawPropArt } from "./prop-art";
 import { urbanFragment, urbanVertex } from "./prop-glsl";
 import { createSceneProps } from "./props";
 import { drawRooms } from "./rooms";
 import { shopFragment } from "./shop-glsl";
 import { signFragment } from "./sign-glsl";
+import { drawPictures } from "./sign-pictures";
 import { drawSigns } from "./signs";
 import { createSteam } from "./steam";
 import { createStrip } from "./strip";
@@ -58,6 +64,16 @@ const TOWERS_EVERY = 60;
 const PUT_EVERY = 6;
 /** Metres from the eye within which a block throws shadows. */
 const CASTS = 60;
+/** Metres ahead at which a barge is put on the water. */
+const BOATS = 240;
+/** For `createWeather` (../weather/three.ts): its boards and lamps burn white, and bleed far into the air. */
+export const cityFinish: Finish = {
+	knee: 0.62,
+	peak: 1,
+	halvings: 4,
+	glow: 1.7,
+	veil: 0.1,
+};
 const slots = ["aPlace", "aSize", "aTint", "aRoad", "aBend"];
 
 type Piece = { block: Block; meshes: Mesh[]; casters: Mesh[] };
@@ -96,14 +112,18 @@ export function createSceneMegacity(
 	const strip = createStrip();
 	const grime = grimeTexture();
 	const signs = pictured(drawSigns());
+	const pictures = pictured(drawPictures());
 	const rooms = pictured(drawRooms());
+	const art = pictured(drawPropArt());
 	const uniforms: Record<string, IUniform> = {
 		...heaven.map,
 		...climate.uniforms,
 		...strip.uniforms,
 		uGrime: { value: grime },
 		uSigns: { value: signs },
+		uPictures: { value: pictures },
 		uRooms: { value: rooms },
+		uArt: { value: art },
 		uHere: { value: 0 },
 		uMade: { value: 0 },
 		uFloor: { value: 0 },
@@ -114,6 +134,9 @@ export function createSceneMegacity(
 		uFill: { value: new Color() },
 		uSunlight: { value: new Color() },
 		uSteam: { value: new Color() },
+		// (From 27 to 53 m up, over houses of 36.)
+		uRoofs: { value: new Vector2(-9, 26) },
+		uBoat: { value: new Vector4() },
 		uShadowMap: { value: null },
 		uShadowMatrix: { value: new Matrix4() },
 		uShadowStrength: { value: 0 },
@@ -145,7 +168,7 @@ export function createSceneMegacity(
 	const urban = new Mesh(quad, looks.urban);
 	urban.frustumCulled = false;
 	urban.renderOrder = 12;
-	const props = createSceneProps(shapes, uniforms);
+	const props = createSceneProps(shapes, uniforms, ["rail"]);
 	const steam = createSteam(uniforms);
 	const feet = createFeet(uniforms);
 	group.add(urban, ...props.meshes, feet.mesh, steam.mesh);
@@ -192,6 +215,9 @@ export function createSceneMegacity(
 		mesh.position.set(x - base[0], 0, z - base[1]);
 		return mesh;
 	};
+	let boats = createBoats(road);
+	const boat = new Mesh<BufferGeometry>(undefined, looks.walls);
+	group.add(standing(boat, [0, 0]));
 	function floorOf(index: number) {
 		const { position, path, corners } = layFloor(road, index);
 		const geometry = new BufferGeometry();
@@ -237,6 +263,32 @@ export function createSceneMegacity(
 		moved = true;
 	}
 
+	/** Where the eye is along the road, and what the barge's places count from. */
+	let at = 0;
+	let boatFrom: readonly [number, number] = [0, 0];
+	/** Moves the barge under way on the quay near by. */
+	function sail(clock: number) {
+		const found = boats.at(at, BOATS, clock);
+		boat.visible = !!found;
+		const seen = uniforms.uBoat!.value as Vector4;
+		if (!found) return seen.set(0, 0, 0, 0);
+		const { block, s, u } = found;
+		const data = (
+			boat.geometry.getAttribute(slots[0]!) as
+				InterleavedBufferAttribute | undefined
+		)?.data;
+		if (data?.array.length === block.boxes.length) {
+			data.array.set(block.boxes);
+			data.needsUpdate = true;
+		} else {
+			boat.geometry.dispose();
+			boat.geometry = instanced(box, block.boxes);
+		}
+		boatFrom = block.origin;
+		standing(boat, boatFrom);
+		return seen.set(s - at, u, ...BARGE);
+	}
+
 	const focus = new Vector3();
 	const origin = new Vector3();
 	return {
@@ -246,6 +298,7 @@ export function createSceneMegacity(
 			for (const index of pieces.keys()) drop(index);
 			road = next;
 			towers = towersOf(road);
+			boats = createBoats(road);
 			moved = true;
 		},
 		/**
@@ -289,6 +342,7 @@ export function createSceneMegacity(
 			let made = first;
 			while (pieces.has(made)) made++;
 			uniforms.uHere!.value = here % LAP;
+			at = here;
 			uniforms.uMade!.value = made * BLOCK - here;
 			uniforms.uFloor!.value = road.at(here).y;
 		},
@@ -300,14 +354,16 @@ export function createSceneMegacity(
 				for (const mesh of [...meshes, ...casters])
 					standing(mesh, block.origin);
 			standing(skyline, towers.origin);
+			standing(boat, boatFrom);
 			moved = true;
 		},
 		/** The light then. `eye` and `forward` are in the scene. Draws the sun's map of shadows. */
 		light(light: Atmosphere, clock: number, eye: Vector3, forward: Vector3) {
 			climate.set(light, clock);
+			sail(clock);
 			const day = 1 - light.night;
 			const lamps = Math.min(1, light.night * 1.15);
-			const urbanLight = [0.23, 0.19, 0.34].map((c) => c * lamps);
+			const urbanLight = [0.27, 0.225, 0.37].map((c) => c * lamps);
 			const set = (name: string, of: (i: number) => number) =>
 				(uniforms[name]!.value as Color).setRGB(of(0), of(1), of(2));
 			uniforms.uLamps!.value = lamps;
@@ -316,11 +372,11 @@ export function createSceneMegacity(
 			set("uUrban", (i) => urbanLight[i]!);
 			set(
 				"uHaze",
-				(i) => light.horizon[i]! * (0.88 + 0.1 * day) + urbanLight[i]!,
+				(i) => light.horizon[i]! * (0.88 + 0.1 * day) + urbanLight[i]! * 1.35,
 			);
 			// What comes down between the houses has been thrown from wall to wall: less blue than the sky.
 			const pale = light.skyAmbient.reduce((sum, c) => sum + c / 3, 0);
-			const strong = 6.4 * (1 + 0.68 * day + 0.08 * lamps);
+			const strong = 6.4 * (1 + 0.62 * day - 0.24 * lamps);
 			set(
 				"uFill",
 				(i) =>
@@ -348,12 +404,16 @@ export function createSceneMegacity(
 		},
 		/** 0 to 1: how far the road is roofed over at `here`; as much rain and snow is kept off. */
 		coveredAt: strip.coveredAt,
+		/** What the walls on the `side` there throw on one who walks by. */
+		lightAt: strip.lightAt,
 		dispose() {
 			for (const index of pieces.keys()) drop(index);
 			skyline.geometry.dispose();
+			boat.geometry.dispose();
 			for (const look of Object.values(looks)) look.dispose();
 			for (const geometry of [box, round, quad]) geometry.dispose();
-			for (const texture of [grime, signs, rooms]) texture.dispose();
+			for (const texture of [grime, signs, pictures, rooms, art])
+				texture.dispose();
 			props.dispose();
 			steam.dispose();
 			feet.dispose();

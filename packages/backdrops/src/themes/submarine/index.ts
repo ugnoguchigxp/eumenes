@@ -8,6 +8,7 @@ import {
 	type Inputs,
 } from "../../parts/climate/atmosphere";
 import { defaultSubmarineChoice, type SubmarineChoice } from "./environment";
+import type { Look, Vision } from "../../parts/vision/kinds";
 import { floorAt } from "./ground";
 import {
 	createJourney,
@@ -60,6 +61,8 @@ export function createSubmarine(
 	const now = options.now ?? (() => new Date());
 	const light = new Float32Array(8);
 	let time = options.start ?? 0;
+	/** How the picture is drawn; the scene's last pass reads it each frame. */
+	const look: Look = { vision: "none" };
 	let lost = false;
 	let disposed = false;
 	/** Calls off the wait for the hills. */
@@ -123,7 +126,7 @@ export function createSubmarine(
 			// in one go.
 			await breath();
 			if (disposed || lost) return;
-			const made = createSeaScene(canvas, seed);
+			const made = createSeaScene(canvas, seed, look);
 			made.resize(16, 16, 1);
 			const gone = () => disposed || lost;
 			/** Everything it needs before its first picture; whether it is to be shown. */
@@ -228,6 +231,10 @@ export function createSubmarine(
 			choice = { ...next };
 			target = inputs();
 			turning = 0;
+		},
+		/** How the picture is drawn (../../parts/vision). Cheap to call every frame. */
+		vision(next: Vision) {
+			look.vision = next;
 		},
 		/** The light the water throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,

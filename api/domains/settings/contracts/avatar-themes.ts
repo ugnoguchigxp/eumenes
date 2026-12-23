@@ -17,6 +17,12 @@ export const avatarThemes = [
 	"flight",
 ] as const;
 
+/**
+ * How the avatar and what moves behind it are both drawn: as they are, as lines, out of falling
+ * signs, or as fire.
+ */
+export const avatarVisions = ["none", "wireframe", "code", "flame"] as const;
+
 /** Hours shared by the scenery controls. */
 const sceneryTimes = [
 	"auto",
@@ -91,9 +97,18 @@ export const walkSettingsShape = {
 	walkWeather: weather,
 	/** How the walk goes: on foot, jogging, or on a road bike. */
 	walkPace: z.enum(["walk", "jog", "bike"]).default("walk"),
-	/** The country walked through: any as it comes, or one kind all the way. */
+	/** The country walked through: any as it comes, or one kind all the way; or a town. */
 	walkLand: z
-		.enum(["auto", "coast", "hills", "forest", "plain", "mountain"])
+		.enum([
+			"auto",
+			"coast",
+			"hills",
+			"forest",
+			"plain",
+			"mountain",
+			"cyberpunk",
+			"steampunk",
+		])
 		.default("auto"),
 };
 
@@ -116,8 +131,9 @@ export const trainSettingsShape = {
 	trainLandscape: z.enum(trainLandscapes).default("auto"),
 };
 
-/** Every theme's own choices in the general settings. */
+/** The vision, whichever theme is chosen, and every theme's own choices in the general settings. */
 export const themeSettingsShape = {
+	avatarVision: z.enum(avatarVisions).default("none"),
 	...trainSettingsShape,
 	...submarineSettingsShape,
 	...walkSettingsShape,

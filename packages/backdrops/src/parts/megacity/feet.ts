@@ -17,21 +17,27 @@ import type { Block, Foot, PropName, Tint } from "./kinds";
 
 const STRIDE = 11;
 const MOST = 160;
-/** What stands on the ground: how wide, deep and high it is there, how far its middle is before its own place, and its colour from afar. */
-const standing: Partial<
-	Record<
-		PropName,
-		{ size: readonly [number, number, number]; off: number; tint: Tint }
-	>
-> = {
+/** How wide, deep and high a prop is on the ground, how far its middle is before its own place (0 if not said), and its colour from afar. */
+export type Standing = {
+	size: readonly [width: number, depth: number, height: number];
+	off?: number;
+	tint: Tint;
+};
+/** The city's props that stand on the ground. */
+const cityStanding: Partial<Record<PropName, Standing>> = {
 	lamp: { size: [0.34, 0.34, 5], off: 0, tint: [0.1, 0.09, 0.1] },
-	vending: { size: [1.05, 0.8, 1.85], off: 0.4, tint: [0.32, 0.34, 0.34] },
+	vending: { size: [1, 0.55, 1.83], off: 0.28, tint: [0.36, 0.4, 0.42] },
 	stall: { size: [3.2, 1.7, 2.6], off: 0.85, tint: [0.32, 0.23, 0.15] },
 	bin: { size: [0.7, 0.6, 1.05], off: 0.3, tint: [0.11, 0.09, 0.08] },
+	table: { size: [0.5, 0.5, 0.72], off: 0, tint: [0.16, 0.14, 0.12] },
+	stool: { size: [0.36, 0.36, 0.6], off: 0, tint: [0.16, 0.12, 0.11] },
 };
 
 /** The dark at the feet of what stands in the blocks near by, and its image in the wet ground. */
-export function createFeet(uniforms: Record<string, IUniform>) {
+export function createFeet(
+	uniforms: Record<string, IUniform>,
+	standing: Readonly<Record<string, Standing | undefined>> = cityStanding,
+) {
 	const geometry = new InstancedBufferGeometry();
 	const corners = [0, 1].flatMap((which) =>
 		[-0.5, 0.5].flatMap((y) => [-0.5, 0.5].flatMap((x) => [x, y, which])),
@@ -92,7 +98,7 @@ export function createFeet(uniforms: Record<string, IUniform>) {
 					const foot = standing[name];
 					if (!foot) continue;
 					const [w, d, h] = foot.size;
-					const off = foot.off * size[2];
+					const off = (foot.off ?? 0) * size[2];
 					add({
 						at: [
 							at[0] + Math.sin(turn) * off,

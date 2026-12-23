@@ -491,6 +491,7 @@ export function useAvatarTheme(client: EumenesClient) {
 	const { general, busy, error, save } = change;
 	const kind = general?.avatarTheme ?? "none";
 	const ribbons = general?.avatarRibbons ?? "subtle";
+	const vision = general?.avatarVision ?? "none";
 	async function selectKind(next: Settings["general"]["avatarTheme"]) {
 		if (next === kind) return;
 		await save((general) => {
@@ -501,6 +502,12 @@ export function useAvatarTheme(client: EumenesClient) {
 		if (next === ribbons) return;
 		await save((general) => {
 			general.avatarRibbons = next;
+		});
+	}
+	async function selectVision(next: Settings["general"]["avatarVision"]) {
+		if (next === vision) return;
+		await save((general) => {
+			general.avatarVision = next;
 		});
 	}
 	const aiLab = useHeldChoice(
@@ -576,6 +583,7 @@ export function useAvatarTheme(client: EumenesClient) {
 		ready: !!general,
 		kind,
 		ribbons,
+		vision,
 		aiLab: aiLab.choice,
 		flight: flight.choice,
 		train: train.choice,
@@ -585,6 +593,7 @@ export function useAvatarTheme(client: EumenesClient) {
 		error,
 		selectKind,
 		selectRibbons,
+		selectVision,
 		/** Saves the parts given; the others stay as they are. */
 		async selectTrain(next: Partial<TrainChoice>) {
 			train.select(next);

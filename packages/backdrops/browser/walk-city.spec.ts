@@ -1,0 +1,174 @@
+import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { evidencePath } from "./evidence";
+import { fileAt, workers } from "./files";
+
+test.use({
+	launchOptions: {
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	},
+});
+let directory: string;
+test.beforeAll(() => {
+	directory = mkdtempSync(join(tmpdir(), "eumenes-walk-city-"));
+	execFileSync(
+		"bun",
+		[
+			"build",
+			join(import.meta.dirname, "walk-city.fixture.ts"),
+			...workers,
+			`--outdir=${directory}`,
+			"--entry-naming=[name].js",
+			"--target=browser",
+		],
+		{ stdio: "pipe" },
+	);
+});
+test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+/** Opens the page; what it gives back waits for the picture, keeps it, and says what is known of the walk. */
+async function open(page: Page) {
+	const complaints: string[] = [];
+	page.on("pageerror", (e) => complaints.push(e.message));
+	page.on("console", (e) => {
+		if (e.type() === "error" || /GL_INVALID|WebGL:/.test(e.text()))
+			complaints.push(e.text());
+	});
+	await page.route("http://127.0.0.1/**", (route) => {
+		const path = new URL(route.request().url()).pathname;
+		if (path === "/walk-city.js")
+			return route.fulfill({ path: join(directory, "walk-city.fixture.js") });
+		const own = fileAt(directory, path);
+		if (own) return route.fulfill(own);
+		return route.fulfill({
+			contentType: "text/html; charset=utf-8",
+			body: '<body></body><script type="module" src="/walk-city.js"></script>',
+		});
+	});
+	await page.goto("http://127.0.0.1/");
+	await page.waitForFunction(() => "walkCity" in window);
+	return async (name: string) => {
+		expect(await page.evaluate(() => window.walkCity.shown())).toBe(true);
+		const { url, ...seen } = await page.evaluate(() => window.walkCity.look());
+		const file = evidencePath(`walk-city/${name}.png`);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, Buffer.from(url.split(",")[1]!, "base64"));
+		expect(complaints).toEqual([]);
+		expect(seen.error).toBe(0);
+		expect(seen.lost).toBe(false);
+		return seen;
+	};
+}
+
+test("the walk goes into the city and out into the country again, on one canvas", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	await page.evaluate(() =>
+		window.walkCity.begin(
+			{ land: "cyberpunk", time: "night", weather: "drizzle" },
+			4,
+			60,
+			[1280, 720],
+		),
+	);
+	const night = await look("city-night");
+	expect(night.walked).toBeGreaterThan(60);
+	expect(night.gait!.speed).toBeGreaterThan(0.5);
+	// The lamps fall on the figure, dimly and not in the sun's place.
+	expect(night.light[3]).toBeGreaterThan(0.05);
+	expect(night.light[3]).toBeLessThan(0.4);
+
+	await page.evaluate(() => window.walkCity.choose({ land: "coast" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const coast = await look("coast");
+	expect(coast.walked).toBeLessThan(30);
+	await page.evaluate(() => window.walkCity.choose({ land: "cyberpunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const again = await look("city-again");
+	// Nothing of the coast is kept.
+	expect(again.held.textures).toBe(night.held.textures);
+	expect(
+		Math.abs(again.held.geometries! - night.held.geometries!),
+	).toBeLessThan(30);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});
+
+test("the walk goes through the old town, on into the city and back, and keeps nothing of either", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	await page.evaluate(() =>
+		window.walkCity.begin(
+			{ land: "steampunk", time: "dusk", weather: "drizzle" },
+			4,
+			60,
+			[1280, 720],
+		),
+	);
+	const dusk = await look("town-dusk");
+	expect(dusk.walked).toBeGreaterThan(60);
+	expect(dusk.gait!.speed).toBeGreaterThan(0.5);
+	expect(dusk.light[3]).toBeGreaterThan(0.05);
+	await page.evaluate(() =>
+		window.walkCity.choose({ time: "day", weather: "fine" }),
+	);
+	await page.evaluate(() => window.walkCity.go(200));
+	await look("town-day");
+	await page.evaluate(() => window.walkCity.choose({ land: "cyberpunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	await look("city-after-town");
+	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const again = await look("town-again");
+	expect(again.walked).toBeLessThan(30);
+	expect(again.held.textures).toBe(dusk.held.textures);
+	expect(Math.abs(again.held.geometries! - dusk.held.geometries!)).toBeLessThan(
+		60,
+	);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});
+
+test("a land chosen while another one is still being made is the one that comes", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	await page.evaluate(() =>
+		window.walkCity.begin(
+			{ land: "coast", time: "day", weather: "clear" },
+			4,
+			60,
+			[640, 360],
+		),
+	);
+	const coast = await look("coast-first");
+	await page.evaluate(() => {
+		window.walkCity.choose({ land: "steampunk" });
+		// (The old picture is out, and the town only begins to load.)
+		window.walkCity.go(14);
+		window.walkCity.choose({ land: "coast" });
+		window.walkCity.go(2);
+	});
+	const again = await look("coast-instead");
+	expect(again.walked).toBeLessThan(30);
+	expect(again.held.textures).toBe(coast.held.textures);
+	// The town, chosen once more, does come.
+	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const town = await look("town-at-last");
+	expect(town.held.textures).not.toBe(coast.held.textures);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});

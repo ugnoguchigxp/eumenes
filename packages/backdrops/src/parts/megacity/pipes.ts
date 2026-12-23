@@ -12,6 +12,7 @@ export type Grid = {
 	/** A cell's width along the wall. */
 	cell: number;
 	free(col: number, row: number, cols: number, rows: number): boolean;
+	take(col: number, row: number, cols: number, rows: number): void;
 	/** The `s` of the middle of `cols` cells from `col`, moved `off` metres along the wall. */
 	sAt(col: number, cols: number, off?: number): number;
 	/** The height a row of cells begins at. */
@@ -35,6 +36,7 @@ export function pipes(
 		const tint = random() < 0.5 ? inks.rust : scale(inks.dark, 1.25);
 		const off = 0.12 + random() * 0.2;
 		const jog = (random() - 0.5) * cell * 0.8;
+		if (!free(col, row, 1, 1)) continue;
 		let top = row;
 		const down = (from: number, to: number) => {
 			if (to <= from) return;

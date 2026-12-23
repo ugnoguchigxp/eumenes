@@ -1,0 +1,135 @@
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
+import { eyeParts } from "../src/parts/vision/picture";
+import { parseLabRoom } from "../src/themes/ai-lab/model";
+import { labCamera } from "../src/themes/ai-lab/camera";
+
+test("the eye's place is split so that both parts stay exact, on either side of nought", () => {
+	for (const eye of [
+		[0, 1.6, 0],
+		[131_072.25, 1500, -98_304.5],
+		[-3.5, 0, 511.75],
+		[99.99, 611.99, -0.01],
+	]) {
+		const { low, high } = eyeParts(eye, [0, 0, -1]);
+		low.forEach((part, i) => {
+			expect(part).toBeGreaterThanOrEqual(0);
+			expect(part).toBeLessThan(512);
+			// To the last digit: a hair less, and the net far off jumps by a square.
+			expect(Number.isInteger(high[i]! / 512)).toBe(true);
+			expect(part + high[i]!).toBeCloseTo(eye[i]!, 9);
+		});
+	}
+});
+
+test("the ground's columns run away from the eye: they turn with it, gradually", () => {
+	const turn = (degrees: number) => {
+		const a = (degrees * Math.PI) / 180;
+		return eyeParts([0, 0, 0], [Math.sin(a), 0, -Math.cos(a)]).turn;
+	};
+	expect([turn(0), turn(30), turn(180)]).toEqual([0, 0, 0]);
+	expect([turn(90), turn(-70)]).toEqual([1, 1]);
+	expect(turn(46)).toBeGreaterThan(0);
+	expect(turn(46)).toBeLessThan(1);
+	// Straight down there is no way ahead: the columns stay as they are.
+	expect(eyeParts([0, 0, 0], [0, -1, 0]).turn).toBe(0);
+});
+
+/** An eye that looks along `heading` and up by `pitch`, both in radians, a little off its middle. */
+function sightOf(eye: number[], heading: number, pitch: number, angle = 0.9) {
+	const [s, c, u, v] = [heading, pitch].flatMap((a) => [
+		Math.sin(a),
+		Math.cos(a),
+	]) as [number, number, number, number];
+	const right = [c, 0, s];
+	const up = [-s * u, v, c * u];
+	const ahead = [s * v, u, -c * v];
+	const high = Math.tan(angle / 2);
+	const across = [
+		...right.map((r) => r * high * 1.7),
+		...up.map((r) => r * high),
+	];
+	return {
+		sight: {
+			out: [...across, ...ahead.map((a, i) => a + 0.1 * right[i]!)],
+			eye,
+		},
+		/** Where a place is seen, -1 to 1 each way, and one over how far ahead it lies. */
+		seen(place: number[]) {
+			const to = place.map((p, i) => p - eye[i]!);
+			const along = (way: number[]) =>
+				way.reduce((sum, w, i) => sum + w * to[i]!, 0);
+			const far = along(ahead);
+			return [
+				(along(right) / far - 0.1) / (high * 1.7),
+				along(up) / far / high,
+				1 / far,
+			] as const;
+		},
+	};
+}
+
+test("a flame stays over what burns as the eye walks on and turns", () => {
+	const before = sightOf([120.4, 1.6, -40], 0.4, -0.05);
+	const now = sightOf([120.9, 1.7, -40.6], 0.52, 0.02, 0.8);
+	const { back, shift } = broughtBack(now.sight, before.sight);
+	for (const place of [
+		[124, 0, -52],
+		[121.5, 2.5, -44],
+		[160, 30, -140],
+	]) {
+		const [x, y, near] = now.seen(place);
+		const [a, b, w] = [0, 1, 2].map(
+			(i) => back[i]! * x + back[i + 3]! * y + back[i + 6]! + shift[i]! * near,
+		) as [number, number, number];
+		const [wasX, wasY] = before.seen(place);
+		expect(a / w).toBeCloseTo(wasX, 9);
+		expect(b / w).toBeCloseTo(wasY, 9);
+	}
+	// 0.9 radians of view hold a metre, one metre off, about once.
+	expect(metreIn(before.sight)).toBeCloseTo(0.5 / Math.tan(0.45), 9);
+});
+
+test("the fire is lit anew where the clock stands, and burns on with it otherwise", () => {
+	const sum = (steps: { seconds: number }[]) =>
+		steps.reduce((all, { seconds }) => all + seconds, 0);
+	for (const [clock, before] of [
+		[7, undefined],
+		[7, 7],
+		[2, 7],
+	] as const) {
+		const { anew, steps } = fireSteps(clock, before);
+		expect(anew).toBe(true);
+		// Long enough for the flames to have grown to their height.
+		expect(sum(steps)).toBeGreaterThan(1);
+		expect(steps.at(-1)!.moment).toBe(clock);
+	}
+	expect(fireSteps(7)).toEqual(fireSteps(7, 7));
+	for (const rate of [24, 30, 60]) {
+		const { anew, steps } = fireSteps(5 + 1 / rate, 5);
+		expect(anew).toBe(false);
+		expect(sum(steps)).toBeCloseTo(1 / rate, 9);
+		for (const { seconds } of steps) expect(seconds).toBeLessThan(1 / 28);
+	}
+	// After the page has slept it goes on slowly, and does not leap.
+	expect(sum(fireSteps(65, 5).steps)).toBeCloseTo(1 / 12, 9);
+});
+
+test("the lab's room is there as a shape, floor and all, in under 160 KB", async () => {
+	const file = join(
+		import.meta.dirname,
+		"../src/themes/ai-lab/assets/room.glb",
+	);
+	expect(statSync(file).size).toBeLessThan(160_000);
+	const shape = await parseLabRoom(new Uint8Array(readFileSync(file)).buffer);
+	expect(shape.index!.count / 3).toBeGreaterThan(30_000);
+	const place = shape.getAttribute("position");
+	const lowest = Math.min(
+		...Array.from({ length: place.count }, (_, i) => place.getY(i)),
+	);
+	// It stands in the frame of the eye: the floor lies the eye's height below it.
+	expect(lowest).toBeCloseTo(-labCamera.height, 1);
+	expect(shape.boundingSphere!.radius).toBeLessThan(40);
+});

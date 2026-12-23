@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
-import type { AvatarBackground, SnowGlobeView } from "../../../domains/avatar";
+import type {
+	AvatarBackground,
+	AvatarVision,
+	SnowGlobeView,
+} from "../../../domains/avatar";
 import type { AvatarBackdrop, AvatarTheme } from "./AvatarStage";
 import { SceneryChoice } from "./SceneryChoice";
 import { StageMenu } from "./StageMenu";
@@ -58,6 +62,53 @@ function ThemeChoice({ theme }: { theme: AvatarTheme }) {
 					</div>
 				</fieldset>
 			)}
+		</fieldset>
+	);
+}
+
+const visionChoices: readonly { id: AvatarVision; label: string }[] = [
+	{ id: "none", label: "通常" },
+	{ id: "wireframe", label: "ワイヤーフレーム" },
+	{ id: "code", label: "Code" },
+	{ id: "flame", label: "Flame" },
+];
+
+/** The themes with nothing behind the model that a vision could draw anew. */
+const plainKinds: readonly AvatarTheme["kind"][] = [
+	"none",
+	"ribbons",
+	"snow-globe",
+];
+/** What of the picture stays as it is, where one might not expect it. */
+function visionNote({ kind, vision }: AvatarTheme) {
+	if (vision === "flame")
+		return plainKinds.includes(kind)
+			? "Flameは背景だけに効くので、このテーマでは変わりません"
+			: "Flameは背景だけが変わります";
+	return kind === "snow-globe" ? "スノードームでは人物だけが変わります" : "";
+}
+
+/** How the model and the theme are both drawn; kept whichever theme is chosen. */
+function VisionChoice({ theme }: { theme: AvatarTheme }) {
+	const { vision = "none", onVision } = theme;
+	if (!onVision) return null;
+	const note = visionNote(theme);
+	return (
+		<fieldset className="avatar-view-section">
+			<legend>ビジョン</legend>
+			<div className="avatar-view-actions avatar-shaders">
+				{visionChoices.map(({ id, label }) => (
+					<button
+						key={id}
+						type="button"
+						aria-pressed={vision === id}
+						onClick={() => onVision(id)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+			{note && <p className="avatar-view-note">{note}</p>}
 		</fieldset>
 	);
 }
@@ -125,6 +176,7 @@ export function AvatarThemeControls({
 			{theme && (
 				<>
 					<ThemeChoice theme={theme} />
+					<VisionChoice theme={theme} />
 					<SceneryChoice
 						theme={theme}
 						globe={globe}

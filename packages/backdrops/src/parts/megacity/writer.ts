@@ -1,15 +1,16 @@
 /** Numbers in their places: the random numbers of the city, and what writes a block's lists. */
 import {
 	BLOCK,
+	DECK,
 	Kind,
 	LAP,
 	inks,
 	type Block,
+	type District,
 	type PropName,
 	type PropPlace,
 	type Road,
 	type RoadPoint,
-	type ShopKind,
 	type Side,
 	type Tint,
 } from "./kinds";
@@ -40,10 +41,11 @@ export function scale(tint: Tint, by: number): Tint {
 	return [tint[0] * by, tint[1] * by, tint[2] * by];
 }
 /**
- * A board's colour: the whole board shines in it, or a dark board carries marks of it. `mean` is
- * what its light comes to.
+ * A board's colour: the whole board shines in it (`Look.flag`), or a dark board carries marks of it.
+ * `mean` is what its light comes to.
  */
-export function toneOf(roll: number, solid: number) {
+export type Tone = { colour: Tint; flag: number; mean: Tint };
+export function toneOf(roll: number, solid: number): Tone {
 	const [colour, often] =
 		roll < 0.22
 			? ([inks.violet, 0.1] as const)
@@ -76,11 +78,18 @@ export type Look = {
 	sign?: number;
 	/** The road's bend that it is bent along. */
 	bend?: number;
+	/**
+	 * Of a board, 1 or 2: all of it shines; over a shop, twentieths besides say its trade's pictogram
+	 * (1 for the first, ./shop-front.ts). Of what lies in a lane between houses, the metres from
+	 * their front to its other end. Of a wall, `BARE`: it has no windows.
+	 */
 	flag?: number;
 	/** A turn of its own on top of the heading; it is then not bent. */
 	yaw?: number;
 	/** Set out straight from the road at this `s`, not along the road. */
 	from?: number;
+	/** What its stains and lamps are drawn by, for what moves: else its place says. */
+	seed?: number;
 };
 type PropLook = {
 	size?: Size;
@@ -93,11 +102,32 @@ type PropLook = {
 	spare?: () => void;
 };
 
-/** Props one block may put out. */
-const PROPS = 80;
+/** Which of a town's kinds of boxes are boards, in a list of their own, and what of it is still built far off. */
+export type Sorts = {
+	board(kind: number): boolean;
+	far(kind: number): boolean;
+	farRound(kind: number): boolean;
+};
+const citySorts: Sorts = {
+	board: (kind) => kind === Kind.sign || kind === Kind.paint,
+	far: (kind) =>
+		kind === Kind.wall ||
+		kind === Kind.pod ||
+		kind === Kind.sign ||
+		kind === Kind.tunnel ||
+		kind === Kind.glass,
+	farRound: () => false,
+};
 
-/** A block being written. Far off (`coarse`) only walls, shops, boards and rooms are kept. */
-export function createDraft(road: Road, index: number, coarse: boolean) {
+/** Props one block may put out. */
+const PROPS = 120;
+
+/** A block being written. Far off (`coarse`) only shops are kept, and what `sorts` says: of the city walls, boards and rooms. */
+export function createDraft<
+	D extends string,
+	/** What it may put out: the city its own things, another town what it has. */
+	N extends string = District extends D ? PropName : string,
+>(road: Road<D>, index: number, coarse: boolean, sorts = citySorts) {
 	const start = road.at(index * BLOCK);
 	const block: Block = {
 		index,
@@ -117,16 +147,34 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 	const spares: { place: PropPlace; h: number; spare: () => void }[] = [];
 	/** Where `s`, `u` lie, from the block's origin, on the road or straight on from its point `from`. */
 	const spot = (s: number, u: number, from = s) => {
-		const p: RoadPoint = road.at(from);
+		const p: RoadPoint<D> = road.at(from);
 		const [c, t] = [Math.cos(p.heading), Math.sin(p.heading)];
 		const on = s - from;
 		return {
 			x: p.x + c * on - t * u - start.x,
-			y: p.y,
+			y: p.y - (Math.abs(u) > DECK ? (p.lift ?? 0) : 0),
 			z: p.z + t * on + c * u - start.z,
 			heading: p.heading,
 		};
 	};
+	/** From which `s` to which, and from which `u`, something straight on the ground reaches. */
+	const extent = (s: number, u: number, wide: number, deep: number) => {
+		// (A bend may begin or end under it.)
+		const bends = [s - wide / 2, s + wide / 2].map(
+			(at) => road.at(Math.max(0, at)).bend,
+		);
+		// The road bends away under it.
+		const most = Math.max(...bends.map(Math.abs));
+		const across = deep / 2 + 0.02 + (most * wide * wide) / 8;
+		const [near, far] = [u - across, u + across];
+		// It takes the most of the road where it is nearest to the middle of the bend.
+		const turned = bends.flatMap((bend) => [bend * near, bend * far]);
+		const tight = Math.max(0.2, 1 - Math.max(...turned));
+		const half = (wide / 2 + 0.03) / tight;
+		return [s - half, s + half, near, far] as const;
+	};
+	/** What is set down on the ground. */
+	const taken: ReturnType<typeof extent>[] = [];
 	const write = (
 		list: number[],
 		s: number,
@@ -150,7 +198,8 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 			tint[0],
 			tint[1],
 			tint[2],
-			hash(Math.round(s * 10), Math.round(u * 10), Math.round(h * 10)) % 997,
+			look.seed ??
+				hash(Math.round(s * 10), Math.round(u * 10), Math.round(h * 10)) % 997,
 			lapped(s),
 			u,
 			look.shear ?? 0,
@@ -173,11 +222,9 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 			tint: Tint,
 			look: Look = {},
 		) {
-			const board = kind === Kind.sign || kind === Kind.paint;
-			if (coarse && !(kind === Kind.wall || kind === Kind.pod)) {
-				if (kind !== Kind.sign) return;
-			}
-			write(board ? block.signs : block.boxes, s, u, h, size, kind, tint, look);
+			if (coarse && !sorts.far(kind)) return;
+			const list = sorts.board(kind) ? block.signs : block.boxes;
+			write(list, s, u, h, size, kind, tint, look);
 		},
 		round(
 			s: number,
@@ -186,22 +233,24 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 			size: Size,
 			kind: number,
 			tint: Tint,
+			look: Look = {},
 		) {
-			if (!coarse) write(block.rounds, s, u, h, size, kind, tint, {});
+			if (coarse && !sorts.farRound(kind)) return;
+			write(block.rounds, s, u, h, size, kind, tint, look);
 		},
 		shop(
 			s: number,
 			u: number,
 			h: number,
 			size: Size,
-			kind: ShopKind,
+			kind: number,
 			tint: Tint,
 			look: Look = {},
 		) {
 			write(block.shops, s, u, h, size, kind, tint, look);
 		},
 		prop(
-			name: PropName,
+			name: N,
 			s: number,
 			u: number,
 			h: number,
@@ -239,6 +288,24 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 			};
 			block.props.push(place);
 			if (spare) spares.push({ place, h, spare });
+		},
+		/** Sets a place on the ground aside for what stands there whatever else does (as `claim`). */
+		hold(s: number, u: number, wide: number, deep: number) {
+			taken.push(extent(s, u, wide, deep));
+		},
+		/**
+		 * Sets a place on the ground aside for something `wide` along the road and `deep` across it.
+		 * False when something stands there already: the thing is then left out.
+		 */
+		claim(s: number, u: number, wide: number, deep: number) {
+			const place = extent(s, u, wide, deep);
+			const [from, to, near, far] = place;
+			if (
+				taken.some((t) => from < t[1] && to > t[0] && near < t[3] && far > t[2])
+			)
+				return false;
+			taken.push(place);
+			return true;
 		},
 		/** Says that something of boxes stands on the ground here, for its shade and its mirroring. */
 		foot(
@@ -301,4 +368,7 @@ export function createDraft(road: Road, index: number, coarse: boolean) {
 		},
 	};
 }
-export type Draft = ReturnType<typeof createDraft>;
+export type Draft<
+	D extends string = District,
+	N extends string = District extends D ? PropName : string,
+> = ReturnType<typeof createDraft<D, N>>;

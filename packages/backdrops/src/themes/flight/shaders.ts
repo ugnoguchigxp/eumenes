@@ -375,7 +375,7 @@ void main() {
  * over its samples, is neither's: how far it lies between the two says how much of each it is,
  * and the two clouds are mixed by that, or the edge would take one of them whole and look cut out.
  */
-const cloudsOver = /* glsl */ `
+export const cloudsOver = /* glsl */ `
 vec4 clouds(vec2 uv) {
 	if (!uClouded) return vec4(0.0, 0.0, 0.0, 1.0);
 	ivec2 full = textureSize(uScene, 0);
@@ -461,6 +461,11 @@ void main() {
 }
 `;
 
+/** Light of any strength brought down to the screen's range. */
+export const aces = /* glsl */ `vec3 aces(vec3 x) {
+	return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}`;
+
 /**
  * The picture put together: the clouds over the ground and sky, the heat's shimmer over far sand,
  * glare when the sun is in view, the glow, then the light brought down to the screen's range
@@ -485,9 +490,7 @@ uniform float uTime;
 uniform float uExposure;
 uniform vec3 uGrade;
 out vec4 colour;
-vec3 aces(vec3 x) {
-	return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-}
+${aces}
 ${cloudsOver}
 void main() {
 	vec2 uv = vUv;

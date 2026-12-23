@@ -7,7 +7,7 @@ import {
 	PerspectiveCamera,
 	Scene,
 	Vector3,
-	WebGLRenderer,
+	type WebGLRenderer,
 } from "three";
 import { createSceneBirds } from "../../parts/birds/three";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
@@ -19,6 +19,7 @@ import { createGrass } from "../../parts/grass/three";
 import type { ScenePaths } from "../../parts/paths/three";
 import { walkHaunt, walkPassage } from "./birds";
 import { meadowUnder } from "./meadow";
+import type { Look } from "../../parts/vision/kinds";
 import { createLooks, WHOLE } from "./looks";
 import { STEP, VERGE_END, type Road } from "./road";
 import { buildStretch } from "./roadside";
@@ -90,14 +91,15 @@ function reachedBy(
  * eyes. three.js is loaded only for this theme.
  */
 export function createWalkScene(
-	canvas: HTMLCanvasElement,
+	renderer: WebGLRenderer,
 	first: Road,
 	trees: TreeStock,
+	look?: Readonly<Look>,
 ) {
 	// The road walked, and its land; another when the walk starts again elsewhere (restart).
 	let road = first;
 	let world = road.world;
-	const { renderer, scene, looks, grass } = setUp(canvas, trees);
+	const { scene, looks, grass } = setUp(renderer, trees, look);
 	const camera = new PerspectiveCamera(FOV, 1, 0.25, 16000);
 	camera.rotation.order = "YXZ";
 	const {
@@ -356,7 +358,6 @@ export function createWalkScene(
 			birds.dispose();
 			shadows.dispose();
 			looks.dispose();
-			renderer.dispose();
 		},
 		/** Lets everything of the old road go and draws `next` from the next picture on. */
 		restart(next: Road) {
@@ -371,7 +372,6 @@ export function createWalkScene(
 			grass.reset();
 			birds.clear(world.seed);
 		},
-		renderer,
 		/** Metres to the nearest bird in the picture, for tests. */
 		get nearestBird() {
 			return birds.nearest;
@@ -390,32 +390,21 @@ export function createWalkScene(
 }
 export type WalkScene = ReturnType<typeof createWalkScene>;
 
-/** The renderer, the scene, and the looks and grass drawn in it. */
-function setUp(canvas: HTMLCanvasElement, trees: TreeStock) {
-	const renderer = new WebGLRenderer({
-		canvas,
-		// The post pass smooths the edges in its own target; the canvas only takes full-screen passes.
-		antialias: false,
-		alpha: false,
-		powerPreference: "low-power",
-	});
-	renderer.autoClear = true;
+/** The scene, and the looks and grass drawn in it. */
+function setUp(
+	renderer: WebGLRenderer,
+	trees: TreeStock,
+	look?: Readonly<Look>,
+) {
 	const scene = new Scene();
-	try {
-		const looks = createLooks(scene, renderer, trees);
-		const grass = createGrass({
-			uniforms: looks.shared,
-			verge: VERGE_END,
-			shadow: walkShadowMap,
-		});
-		scene.add(...grass.meshes);
-		return { renderer, scene, looks, grass };
-	} catch (error) {
-		// Let the context go now, not when it is collected: a browser allows only a few at once.
-		renderer.dispose();
-		renderer.forceContextLoss();
-		throw error;
-	}
+	const looks = createLooks(scene, renderer, trees, look);
+	const grass = createGrass({
+		uniforms: looks.shared,
+		verge: VERGE_END,
+		shadow: walkShadowMap,
+	});
+	scene.add(...grass.meshes);
+	return { scene, looks, grass };
 }
 
 /** The road ahead and behind, in stretches of STRETCH points, each its asphalt and its fixtures. */

@@ -8,12 +8,13 @@ import { hologramAvatarShader } from "../../../domains/avatar-shader-hologram";
 import { mangaAvatarShader } from "../../../domains/avatar-shader-manga";
 import { plushAvatarShader } from "../../../domains/avatar-shader-plush";
 import { standardAvatarShader } from "../../../domains/avatar-shader-standard";
+import { visionAvatarShaders } from "../../../domains/avatar-shader-vision";
 
 /**
- * Single registry for GLB avatar shaders.
+ * The shadings to choose from.
  * Removing a shader domain only requires deleting its entry here and in scripts/domains.ts.
  */
-export const avatarShaders: readonly AvatarShaderPlugin[] = [
+const shadings: readonly AvatarShaderPlugin[] = [
 	standardAvatarShader,
 	animeAvatarShader,
 	plushAvatarShader,
@@ -22,5 +23,12 @@ export const avatarShaders: readonly AvatarShaderPlugin[] = [
 	clayAvatarShader,
 ];
 
-export const avatarShaderOptions: readonly AvatarShaderOption[] =
-	avatarShaders.map(({ id, label }) => ({ id, label }));
+/** Single registry for GLB avatar shaders: the visions are chosen with the backdrop's theme. */
+export const avatarShaders: readonly AvatarShaderPlugin[] = [
+	...shadings,
+	...visionAvatarShaders,
+];
+
+export const avatarShaderOptions: readonly AvatarShaderOption[] = shadings.map(
+	({ id, label }) => ({ id, label }),
+);

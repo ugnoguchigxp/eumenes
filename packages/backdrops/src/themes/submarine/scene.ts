@@ -8,6 +8,7 @@ import {
 import { done, drawAhead, pause } from "../../parts/compile-ahead";
 import { createSceneRange } from "../../parts/mountains/three";
 import { createBackdropPost } from "../../parts/post";
+import type { Look } from "../../parts/vision/kinds";
 import { createAnimals } from "./animals/layer";
 import { bubbleLayer, bubblesAbout } from "./bubbles";
 import { floorAt } from "./ground";
@@ -42,7 +43,11 @@ export type SeaFrame = {
 	still: boolean;
 };
 
-export function createSeaScene(canvas: HTMLCanvasElement, seed: number) {
+export function createSeaScene(
+	canvas: HTMLCanvasElement,
+	seed: number,
+	look?: Readonly<Look>,
+) {
 	const renderer = new WebGLRenderer({
 		canvas,
 		// The post pass smooths the edges in its own target; the canvas only takes full-screen passes.
@@ -52,7 +57,7 @@ export function createSeaScene(canvas: HTMLCanvasElement, seed: number) {
 	});
 	// Should anything after the context fail, the context is given back, not left open.
 	try {
-		return buildSea(renderer, seed);
+		return buildSea(renderer, seed, look);
 	} catch (error) {
 		renderer.dispose();
 		renderer.forceContextLoss();
@@ -81,8 +86,12 @@ function highestNear(dive: Dive, eye: Vector3, forward: Vector3) {
 	return most;
 }
 
-function buildSea(renderer: WebGLRenderer, seed: number) {
-	const post = createBackdropPost(renderer);
+function buildSea(
+	renderer: WebGLRenderer,
+	seed: number,
+	look?: Readonly<Look>,
+) {
+	const post = createBackdropPost(renderer, look);
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(FOV, 1, 0.15, 900);
 	camera.rotation.order = "YXZ";
@@ -314,7 +323,17 @@ function buildSea(renderer: WebGLRenderer, seed: number) {
 				() => {
 					renderer.render(scene, camera);
 				},
-				{ bloomStrength, bloomThreshold },
+				{
+					bloomStrength,
+					bloomThreshold,
+					still: frame.still,
+					view: {
+						camera,
+						clock: frame.still ? 0 : time,
+						// Bubbles and what drifts by have no depth of their own.
+						painted: [0.4, 0],
+					},
+				},
 			);
 		},
 		/** For tests and the scene's own checks: how many fish, parts and tiles are in use. */

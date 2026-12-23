@@ -175,6 +175,46 @@ test("the theme and the ribbons' strength are saved as their own choice, and the
 	await waitFor(() => expect(hook.result.current.theme.kind).toBe("none"));
 });
 
+test("the vision is saved on its own, and stays when the theme changes or the background is reset", async () => {
+	const saved = settingsFixture();
+	const client = {
+		identity: "test",
+		settings: vi.fn(async () => saved),
+		applySettings: vi.fn(async (input: { settings: Settings }) => ({
+			...input.settings,
+			revision: input.settings.revision + 1,
+		})),
+	};
+	const queries = new QueryClient();
+	const hook = renderHook(
+		() => ({
+			theme: useAvatarTheme(client as never),
+			backdrop: useAvatarBackdrop(client as never),
+		}),
+		{
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+			),
+		},
+	);
+	await waitFor(() => expect(hook.result.current.theme.ready).toBe(true));
+	expect(hook.result.current.theme.vision).toBe("none");
+	await act(() => hook.result.current.theme.selectVision("none"));
+	expect(client.applySettings).not.toHaveBeenCalled();
+	await act(() => hook.result.current.theme.selectVision("code"));
+	expect(client.applySettings.mock.calls[0]![0].settings).toEqual({
+		...saved,
+		general: { ...saved.general, avatarVision: "code" },
+	});
+	await waitFor(() => expect(hook.result.current.theme.vision).toBe("code"));
+	await act(() => hook.result.current.theme.selectKind("walk"));
+	await waitFor(() => expect(hook.result.current.theme.kind).toBe("walk"));
+	await act(() => hook.result.current.backdrop.reset());
+	expect(
+		client.applySettings.mock.calls.at(-1)![0].settings.general,
+	).toMatchObject({ avatarTheme: "walk", avatarVision: "code" });
+});
+
 test("the train window's picks made one after another are all kept, saved on the latest revision", async () => {
 	const saved = settingsFixture();
 	let release: () => void = () => {};

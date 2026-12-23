@@ -104,6 +104,8 @@ export function ConversationPanel({
 					ribbons: avatarTheme.ribbons,
 					onKind: (kind) => void avatarTheme.selectKind(kind),
 					onRibbons: (strength) => void avatarTheme.selectRibbons(strength),
+					vision: avatarTheme.vision,
+					onVision: (vision) => void avatarTheme.selectVision(vision),
 					train: avatarTheme.train,
 					onTrain: (next) => void avatarTheme.selectTrain(next),
 					onTrainReset: () => void avatarTheme.resetTrain(),

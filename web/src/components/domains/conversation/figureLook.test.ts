@@ -1,0 +1,176 @@
+import type { WebGLRenderer } from "three";
+import { expect, test, vi } from "bun:test";
+import { defaultAvatarView } from "../../../domains/avatar";
+import type {
+	AvatarShaderPlugin,
+	AvatarShadingController,
+} from "../../../domains/avatar-shader-core";
+import { visionShaderId } from "../../../domains/avatar-shader-vision";
+import { createFigureLook } from "./figureLook";
+
+const view = { ...defaultAvatarView, shading: "anime" };
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+function fixture() {
+	const abort = new AbortController();
+	const setShading = Object.assign(vi.fn(), {
+		prepare: vi.fn(async () => {}),
+		resolve: (id?: string) => ({ id: id ?? "standard" }) as AvatarShaderPlugin,
+	});
+	const ship = {
+		active: false,
+		prepare: vi.fn(async () => {}),
+		draw: vi.fn(),
+	};
+	const paint = vi.fn();
+	/** Programs that are still being made. */
+	const waiting: (() => void)[] = [];
+	const look = createFigureLook({
+		gl: {} as WebGLRenderer,
+		signal: abort.signal,
+		setShading: setShading as unknown as AvatarShadingController,
+		flight: ship,
+		compileAhead: (_, paint) => {
+			paint();
+			return new Promise<void>((resolve) => waiting.push(resolve));
+		},
+		paint,
+		light: () => [1, 1, 1, 0],
+		bridgeFor: () => ({}) as never,
+	});
+	return {
+		abort,
+		setShading,
+		ship,
+		paint,
+		look,
+		shown: (aboard = false) => look.figure(view, aboard).id,
+		made: async () => {
+			await settled();
+			for (const go of waiting.splice(0)) go();
+			await settled();
+		},
+	};
+}
+
+test("the look before a vision stays until its programs are ready, and comes back at once", async () => {
+	const { look, setShading, ship, paint, shown, made } = fixture();
+	const redraw = vi.fn();
+	expect(shown()).toBe("anime");
+	look.setVision("code", redraw);
+	look.setVision("code", redraw);
+	await settled();
+	expect(setShading.prepare).toHaveBeenCalledExactlyOnceWith(
+		visionShaderId("code"),
+	);
+	expect(ship.prepare).toHaveBeenCalledOnce();
+	// Drawn once unseen, and the look shown now put back.
+	expect(paint).toHaveBeenCalledOnce();
+	expect(setShading).toHaveBeenLastCalledWith("anime");
+	expect(shown()).toBe("anime");
+	await made();
+	expect(redraw).toHaveBeenCalledOnce();
+	expect([shown(), look.shadingOf(view)]).toEqual([
+		visionShaderId("code"),
+		visionShaderId("code"),
+	]);
+	look.setVision("none", redraw);
+	expect(shown()).toBe("anime");
+});
+
+test("a vision given up while it was made never shows", async () => {
+	const { look, shown, made, abort } = fixture();
+	const redraw = vi.fn();
+	look.setVision("code", redraw);
+	await settled();
+	look.setVision("wireframe", redraw);
+	await made();
+	expect(shown()).toBe(visionShaderId("wireframe"));
+	expect(redraw).toHaveBeenCalledOnce();
+	look.setVision("code", redraw);
+	look.setVision("none", redraw);
+	await made();
+	expect(shown()).toBe("anime");
+	look.setVision("code", redraw);
+	abort.abort();
+	await made();
+	expect(shown()).toBe("anime");
+	expect(redraw).toHaveBeenCalledOnce();
+});
+
+test("a vision comes before the hologram of the craft and of the ship, which are back after it", async () => {
+	const { look, shown, made } = fixture();
+	look.setHologram(true, vi.fn());
+	expect(shown()).toBe("anime");
+	await made();
+	expect([shown(), shown(true)]).toEqual(["hologram", "hologram"]);
+	look.setVision("code", vi.fn());
+	await made();
+	expect([shown(), shown(true)]).toEqual([
+		visionShaderId("code"),
+		visionShaderId("code"),
+	]);
+	look.setVision("none", vi.fn());
+	expect([shown(), shown(true)]).toEqual(["hologram", "hologram"]);
+	look.setHologram(false, vi.fn());
+	expect([shown(), shown(true)]).toEqual(["anime", "hologram"]);
+});
+
+test("a vision that could not be made leaves the look before it, and is tried again when chosen anew", async () => {
+	const { look, setShading, shown, made } = fixture();
+	const redraw = vi.fn();
+	setShading.prepare.mockRejectedValueOnce(new Error("offline"));
+	look.setVision("wireframe", redraw);
+	await made();
+	look.setVision("wireframe", redraw);
+	await made();
+	expect(shown()).toBe("anime");
+	expect(setShading.prepare).toHaveBeenCalledOnce();
+	expect(redraw).not.toHaveBeenCalled();
+	look.setVision("none", redraw);
+	look.setVision("wireframe", redraw);
+	await made();
+	expect(shown()).toBe(visionShaderId("wireframe"));
+	// The ship comes all the same.
+	const draw = vi.fn();
+	const ship = look.rehearse(draw, () => Promise.reject(new Error("offline")));
+	await made();
+	await ship;
+	expect(draw).toHaveBeenCalledOnce();
+});
+
+test("a ship that comes while a vision is being made is made ready in it too, and is left as it is shown", async () => {
+	const { look, shown, made } = fixture();
+	expect(shown(true)).toBe("hologram");
+	look.setVision("code", vi.fn());
+	const draw = vi.fn();
+	const ship = look.rehearse(draw, async () => {});
+	await settled();
+	expect(draw.mock.calls.map(([, , shading]) => shading)).toEqual([
+		visionShaderId("code"),
+		"anime",
+	]);
+	await made();
+	await ship;
+	expect(shown(true)).toBe(visionShaderId("code"));
+});
+
+test("fire burns around the figure and its ship, which stay in their own look", async () => {
+	const { look, setShading, ship, paint, shown, made } = fixture();
+	const redraw = vi.fn();
+	look.setVision("flame", redraw);
+	await made();
+	expect([shown(), shown(true), look.shadingOf(view)]).toEqual([
+		"anime",
+		"hologram",
+		"anime",
+	]);
+	for (const none of [setShading.prepare, ship.prepare, paint, redraw])
+		expect(none).not.toHaveBeenCalled();
+	// Out of another vision they are back at once.
+	look.setVision("code", redraw);
+	await made();
+	expect(shown()).toBe(visionShaderId("code"));
+	look.setVision("flame", redraw);
+	expect(shown()).toBe("anime");
+});

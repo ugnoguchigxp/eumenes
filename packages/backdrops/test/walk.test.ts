@@ -23,11 +23,8 @@ import { buildStretch, Grows } from "../src/themes/walk/roadside";
 import { meadowUnder } from "../src/themes/walk/meadow";
 import { buildTile, rings, TREE_STRIDE } from "../src/themes/walk/terrain";
 import { createWalker, EYE } from "../src/themes/walk/walker";
-import {
-	createWorld,
-	walkLands,
-	type WalkLand,
-} from "../src/themes/walk/world";
+import { countryWay } from "../src/themes/walk/way";
+import { createWorld, countries, type Country } from "../src/themes/walk/world";
 
 const LENGTH = 12000;
 const roadOf = (seed: number) => {
@@ -155,7 +152,7 @@ test("tiles of every ring and stretches of road build with what they show", () =
 test("on foot and jogging one keeps to the pavement; on the bike to the asphalt, faster, leaning into bends", () => {
 	const road = roadOf(7);
 	const gone = (pace: "walk" | "jog" | "bike") => {
-		const walker = createWalker(road, 300, pace);
+		const walker = createWalker(countryWay(road), 300, pace);
 		const first = walker.pose(0, true);
 		for (let i = 0; i < 600; i++) walker.step(0.1);
 		const later = walker.pose(0.1, false);
@@ -186,13 +183,13 @@ test("on foot and jogging one keeps to the pavement; on the bike to the asphalt,
 	const bend = pointsOf(road).find(
 		(p) => Math.abs(p.curve) > 1 / 60 && !p.hairpin,
 	)!;
-	const rider = createWalker(road, bend.s - 30, "bike");
+	const rider = createWalker(countryWay(road), bend.s - 30, "bike");
 	for (let i = 0; i < 40; i++) {
 		rider.step(0.1);
 		rider.pose(0.1, false);
 	}
 	expect(Math.abs(rider.pose(0.1, false).roll)).toBeGreaterThan(0.05);
-	const walker = createWalker(road, 300, "walk");
+	const walker = createWalker(countryWay(road), 300, "walk");
 	walker.pace = "bike";
 	const before = walker.walked;
 	walker.step(0.1);
@@ -237,7 +234,7 @@ test("the companion follows the nearby pavement relative to the actual view, inc
 	for (const road of roads) {
 		const points = pointsOf(road);
 		const start = points.find((p) => p.hairpin)?.s ?? 100;
-		const walker = createWalker(road, start - 20, "jog");
+		const walker = createWalker(countryWay(road), start - 20, "jog");
 		for (let i = 0; i < 360; i++) {
 			walker.step(0.1);
 			const pose = walker.pose(0.1, false);
@@ -251,10 +248,10 @@ test("the companion follows the nearby pavement relative to the actual view, inc
 	}
 	// On the coast the eyes may turn away from the road.
 	const coast = createRoad(createWorld(1, "coast"), 1);
-	const walker = createWalker(coast);
+	const walker = createWalker(countryWay(coast));
 	// Compare a second camera at the same distance. Asking the first
 	// walker for a still pose would reset its glance on every frame.
-	const forward = createWalker(coast);
+	const forward = createWalker(countryWay(coast));
 	let largestTurn = 0;
 	for (let i = 0; i < 775; i++) {
 		walker.step(0.1);
@@ -281,14 +278,14 @@ test("the walk starts in any country by chance, or keeps to the one chosen; wate
 		"mountain",
 		"plain",
 	]);
-	const families: Record<Exclude<WalkLand, "auto">, string[]> = {
+	const families: Record<Exclude<Country, "auto">, string[]> = {
 		coast: ["coast"],
 		hills: ["hills"],
 		forest: ["forest"],
 		plain: ["plain"],
 		mountain: ["climb", "highland", "mountain"],
 	};
-	for (const land of walkLands.filter((l) => l !== "auto")) {
+	for (const land of countries.filter((l) => l !== "auto")) {
 		for (const seed of [3, 42]) {
 			const world = createWorld(seed, land);
 			const kinds = new Set(world.regionsBetween(0, 20000).map((r) => r.kind));

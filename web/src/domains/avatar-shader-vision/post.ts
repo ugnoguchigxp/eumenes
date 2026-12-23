@@ -1,0 +1,118 @@
+import {
+	Color,
+	HalfFloatType,
+	LinearFilter,
+	RGBAFormat,
+	Vector2,
+	WebGLRenderTarget,
+} from "three";
+import { createBoards } from "@eumenes/backdrops/parts/vision/boards";
+import type { AvatarShaderRenderArgs } from "../avatar-shader-core";
+
+/** The figure made soft, for its glow. */
+const soften = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFrom;
+uniform vec2 uAlong;
+void main() {
+	vec4 sum = texture2D(uFrom, vUv) * 0.227;
+	sum += (texture2D(uFrom, vUv + uAlong * 1.385) + texture2D(uFrom, vUv - uAlong * 1.385)) * 0.316;
+	sum += (texture2D(uFrom, vUv + uAlong * 3.231) + texture2D(uFrom, vUv - uAlong * 3.231)) * 0.0705;
+	gl_FragColor = sum;
+}
+`;
+/** Both bring their light along with how much they cover (premultiplied). */
+const glowing = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFigure;
+uniform sampler2D uGlow;
+void main() {
+	vec4 own = texture2D(uFigure, vUv);
+	vec4 glow = texture2D(uGlow, vUv);
+	float covers = max(own.a, clamp(glow.g * 0.5, 0.0, 0.7));
+	gl_FragColor = vec4(min(own.rgb + glow.rgb * 0.45, vec3(covers)), covers);
+}
+`;
+const picture = (width: number, height: number, samples = 0) =>
+	new WebGLRenderTarget(Math.max(1, width), Math.max(1, height), {
+		type: HalfFloatType,
+		format: RGBAFormat,
+		minFilter: LinearFilter,
+		magFilter: LinearFilter,
+		depthBuffer: samples > 0,
+		samples,
+	});
+
+/** Draws the figure apart, then its glow, and puts them together over what is there. */
+export function createVisionPost(renderer: AvatarShaderRenderArgs["renderer"]) {
+	const uniforms = {
+		uFrom: { value: null as WebGLRenderTarget["texture"] | null },
+		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
+		uGlow: { value: null as WebGLRenderTarget["texture"] | null },
+		uAlong: { value: new Vector2() },
+	};
+	const boards = createBoards(renderer, uniforms);
+
+	type Pictures = {
+		figure: WebGLRenderTarget;
+		glow: readonly [WebGLRenderTarget, WebGLRenderTarget];
+	};
+	let made: Pictures | undefined;
+	const size = new Vector2();
+	const before = new Color();
+	function drop() {
+		for (const one of made ? [made.figure, ...made.glow] : []) one.dispose();
+		made = undefined;
+	}
+	function picturesOf(width: number, height: number, samples: number) {
+		if (made?.figure.width === width && made.figure.height === height)
+			return made;
+		drop();
+		const quarter = [Math.ceil(width / 4), Math.ceil(height / 4)] as const;
+		return (made = {
+			figure: picture(width, height, samples),
+			glow: [picture(...quarter), picture(...quarter)],
+		});
+	}
+
+	return {
+		render({ scene, camera }: AvatarShaderRenderArgs) {
+			renderer.getDrawingBufferSize(size);
+			const { figure, glow } = picturesOf(
+				size.x,
+				size.y,
+				Math.min(4, renderer.capabilities.maxSamples),
+			);
+			const target = renderer.getRenderTarget();
+			const { autoClear } = renderer;
+			renderer.getClearColor(before);
+			const clearAlpha = renderer.getClearAlpha();
+			renderer.autoClear = false;
+			renderer.setClearColor(0x000000, 0);
+			renderer.setRenderTarget(figure);
+			renderer.clear(true, true, false);
+			renderer.render(scene, camera);
+
+			uniforms.uFrom.value = figure.texture;
+			uniforms.uAlong.value.set(1.4 / glow[0].width, 0);
+			boards.draw(soften, glow[0]);
+			uniforms.uFrom.value = glow[0].texture;
+			uniforms.uAlong.value.set(0, 1.4 / glow[1].height);
+			boards.draw(soften, glow[1]);
+			uniforms.uFigure.value = figure.texture;
+			uniforms.uGlow.value = glow[1].texture;
+			// Drawn over a cockpit, it leaves that where the figure is not.
+			renderer.setRenderTarget(target);
+			if (autoClear) renderer.clear(true, true, false);
+			boards.draw(glowing, target, !autoClear);
+			renderer.autoClear = autoClear;
+			renderer.setClearColor(before, clearAlpha);
+		},
+		/** Gives its pictures back; they are made again when next drawn. */
+		rest: drop,
+		dispose() {
+			drop();
+			boards.dispose();
+		},
+	};
+}

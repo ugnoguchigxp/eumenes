@@ -14,7 +14,7 @@ import {
 	walkStock,
 } from "../src/themes/walk/ranges";
 import { buildTile as buildWalkTile, rings } from "../src/themes/walk/terrain";
-import { createWorld, walkLands } from "../src/themes/walk/world";
+import { createWorld, countries } from "../src/themes/walk/world";
 import { raiseCoarse } from "./coarse-mountains";
 
 raiseCoarse(walkStock, setWalkMassif);
@@ -22,7 +22,7 @@ raiseCoarse(trainStock, setTrainMassif);
 
 test("on a walk the big mountains leave the land the road wanders in as it is, and the sea open", () => {
 	let highest = 0;
-	for (const land of walkLands) {
+	for (const land of countries) {
 		const world = createWorld(12, land);
 		for (let x = 0; x < 12_000; x += 311) {
 			const place = world.placeAt(x);

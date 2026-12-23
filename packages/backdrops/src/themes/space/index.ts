@@ -1,6 +1,7 @@
 import { deckOutline, usualBridge, type Bridge } from "./bridge";
 import { drawingRatio } from "../../parts/pixels";
 import { SPACE_FOCAL, project, toView, unit, type SpaceCamera } from "./camera";
+import type { Look, Vision } from "../../parts/vision/kinds";
 import { compose, type Layout } from "./layout";
 import type { SpaceScene } from "./scene";
 import { WIDE, type StarSystem } from "./systems";
@@ -45,6 +46,8 @@ export function createSpace(
 		Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
 	const voyage = createVoyage(seed, aspectOf() >= WIDE);
 	const light = new Float32Array(8);
+	/** How the picture is drawn; the scene's last pass reads it each frame. */
+	const look: Look = { vision: "none" };
 	let lost = false;
 	let disposed = false;
 	let scene: SpaceScene | undefined;
@@ -83,7 +86,7 @@ export function createSpace(
 	void import("./scene")
 		.then(async ({ createSpaceScene }) => {
 			if (disposed || lost) return;
-			const made = createSpaceScene(canvas);
+			const made = createSpaceScene(canvas, look);
 			await made.compile();
 			if (disposed || lost) {
 				made.dispose();
@@ -159,6 +162,10 @@ export function createSpace(
 			light[6] = 0.68 * (1 - frame.tunnel * 0.35);
 			light[7] = 0;
 			return frame.moving;
+		},
+		/** How the picture is drawn (../../parts/vision). Cheap to call every frame. */
+		vision(next: Vision) {
+			look.vision = next;
 		},
 		/** The light the voyage throws on the figure in front of it: r, g, b and an amount (0 to 1). */
 		light,
