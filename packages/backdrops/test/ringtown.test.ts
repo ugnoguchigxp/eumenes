@@ -45,6 +45,8 @@ import {
 	sections,
 	skylights,
 	watered,
+	FALL,
+	LAKE,
 } from "../src/parts/ringtown/kinds";
 import { OFF, Rides } from "../src/parts/ringtown/lifts";
 import { emptyShoals, room, swim } from "../src/parts/ringtown/fishes";
@@ -58,8 +60,9 @@ import { ROW, Skin, hubOf, outsideOf } from "../src/parts/ringtown/outside";
 import { growing } from "../src/parts/ringtown/planting";
 import { transomOf } from "../src/parts/ringtown/frame";
 import { sprinkled } from "../src/parts/ringtown/sprinkle";
-import { sunOn } from "../src/parts/ringtown/sunlight-glsl";
+import { SUNWARD, sunOn } from "../src/parts/ringtown/sunlight-glsl";
 import { across, acrossOf } from "../src/parts/ringtown/views";
+import { ringVertex } from "../src/parts/ringtown/wall-glsl";
 import { barkVertex, foliageVertex } from "../src/parts/trees/shaders";
 import { sprigVertex } from "../src/parts/trees/sprig-shaders";
 import { ringWay } from "../src/themes/walk/ring-way";
@@ -626,12 +629,13 @@ test("the axle and the port that the hall's screen shows are whole, and lie roun
 
 test("a lantern stands wherever the wood's floor is lit by one", () => {
 	const road = createRingRoad(7, "woods");
-	const lamps = Array.from({ length: AREA / BLOCK }, (_, i) =>
-		rowsOf(buildRing(road, i, false).boxes),
+	const lamps = Array.from(
+		{ length: AREA / BLOCK },
+		(_, i) => buildRing(road, i, false).props,
 	)
 		.flat()
-		.filter((row) => row[7] === Kind.lamp && row[1]! > 0 && row[1]! < 1)
-		.map((row) => [row[12]!, row[13]!] as const);
+		.filter(({ name }) => name === "lantern")
+		.map(({ s, u }) => [s, u] as const);
 	// (`woodland`, ../src/parts/ringtown/floor-glsl.ts: every 12 m, from 1.5 on the left and 7.5 on the right.)
 	for (const [first, u] of [
 		[1.5, -2.35],
@@ -660,15 +664,22 @@ test("the sun comes in by the glass overhead, goes round once a turn, and stays 
 	// (More than half the turn the ring itself is between the floor and the sun.)
 	expect(floor.filter((sun) => sun > 0).length).toBeLessThan(180);
 	for (const by of turns) {
-		const { from, district, open } = area;
+		const { from, open } = area;
 		// Under a ceiling as low as the clinic's, one who stands beyond its glass is in the shade.
 		expect(sunOn({ from, district: "clinic", open }, [48, 4.3, 5], by)).toBe(0);
-		// None comes through the bulkheads.
-		if (sunOn({ from, district, open }, [0.1, 0, 0], by) > 0)
-			expect(sunOn({ from, district, open }, [20, 0, 0], by)).toBeGreaterThan(
-				0,
-			);
 	}
+	// None comes through the bulkheads: right after one it is dark while the sun stands behind it.
+	const behind = turns.filter(
+		(by) =>
+			sunOn(area, [60, 0, 0], by) > 0 &&
+			SUNWARD[0] * Math.cos(by) + SUNWARD[1] * Math.sin(by) < -0.1,
+	);
+	expect(behind.length).toBeGreaterThan(5);
+	for (const by of behind) expect(sunOn(area, [0.5, 0, 0], by)).toBe(0);
+	// Nor through the shaft over the lifts.
+	const hall = { ...area, district: "lift" } as const;
+	expect(sunOn(hall, [40, 0, 0], 0)).toBe(0);
+	expect(sunOn(hall, [20, 0, 0], 0)).toBeGreaterThan(0.5);
 	const at = (time: SceneryTime) =>
 		atmosphere(
 			inputsOf(new Date(2026, 5, 23, 12), {
@@ -754,7 +765,8 @@ test("the gardens are watered when it rains, and the way through them stays dry"
 	expect(sprinkled(1)).toBe(1);
 	expect(Object.keys(watered).sort()).toEqual(["farm", "homes", "woods"]);
 	for (const [district, [from, to]] of Object.entries(watered)) {
-		expect(from).toBeGreaterThan(1.5);
+		// (Its edge wavers, and comes at the most 1.9 m nearer: ./floor-glsl.ts, `pouredOn`.)
+		expect(from).toBeGreaterThanOrEqual(1.9);
 		expect(to).toBeLessThan(
 			sections[district as keyof typeof watered].closed + 0.1,
 		);
@@ -782,4 +794,63 @@ test("a board of two colours changes them between two of its marks", () => {
 	expect(boarded(signFragment)).toContain(
 		"q.y < top - pitch * max(n - 1.0, 1.0)",
 	);
+});
+
+test("what one sees through is drawn apart, the round of it as rounds", () => {
+	const kinds = (list: readonly number[]) =>
+		new Set(rowsOf(list).map((row) => row[7]!));
+	const airy = [Kind.plant, Kind.crop, Kind.fall, Kind.bubbles] as number[];
+	const rising = new Set<string>();
+	const [apart, round] = [new Set<number>(), new Set<number>()];
+	for (const only of districts) {
+		const road = createRingRoad(7, only);
+		for (let i = 0; i < AREA / BLOCK; i++) {
+			const block = buildRing(road, i, false);
+			// The walls' shader draws neither.
+			for (const list of [block.boxes, block.rounds])
+				for (const kind of airy) expect(kinds(list).has(kind)).toBe(false);
+			for (const kind of kinds(block.airy)) apart.add(kind);
+			for (const kind of kinds(block.airyRounds)) round.add(kind);
+			for (const kind of kinds(block.bubbles)) rising.add(`${only} ${kind}`);
+		}
+	}
+	for (const kind of [Kind.plant, Kind.crop, Kind.fall, Kind.pipe] as number[])
+		expect(apart.has(kind)).toBe(true);
+	// The fountain; and each bubble in the tanks by itself.
+	expect([...round]).toEqual([Kind.fall]);
+	expect([...rising]).toEqual([`aquaria ${Kind.bubbles}`]);
+});
+
+test("the water works' lake alone is drawn as the shared water, whole along its area", () => {
+	for (const only of districts) {
+		const road = createRingRoad(7, only);
+		const rows = Array.from({ length: AREA / BLOCK }, (_, i) => {
+			const block = buildRing(road, i, false);
+			expect(rowsOf(block.boxes).some((row) => row[7] === Kind.pond)).toBe(
+				false,
+			);
+			return rowsOf(block.ponds);
+		}).flat();
+		if (only !== "water") expect(rows).toEqual([]);
+		else {
+			const long = rows.reduce((sum, row) => sum + row[4]!, 0);
+			expect(Math.abs(long - AREA)).toBeLessThan(2);
+			for (const row of rows) expect(row[1]! + row[5]!).toBeCloseTo(LAKE.up);
+		}
+	}
+});
+
+test("the sheets of a fall go aside in the shader as the water does", () => {
+	// (What is reckoned here by hand is what the shader says.)
+	expect(ringVertex).toContain(
+		"p.x -= uRing.z * gone * gone * gone * (0.33333 - 0.2 * gone * gone);",
+	);
+	expect(ringVertex).toContain("sqrt(max(down * (2.0 * uRing.z - 30.0 + down)");
+	for (let h = 0; h <= FALL.top; h += 0.5) {
+		const down = FALL.top - h;
+		const from = RADIUS - FALL.top;
+		const gone = Math.sqrt(down * (2 * from + down)) / from;
+		const series = RADIUS * gone ** 3 * (0.33333 - 0.2 * gone ** 2);
+		expect(Math.abs(series - aside(FALL.top, h))).toBeLessThan(0.02);
+	}
 });

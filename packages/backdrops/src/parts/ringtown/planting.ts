@@ -70,6 +70,14 @@ export type RingBlock = Block & {
 	trees: readonly Planted[];
 	/** Its glass, but what is let into the floor: rows like its boxes'. */
 	panes: readonly number[];
+	/** What one sees through between its leaves, its drops or round its edges: rows like its boxes' too. */
+	airy: readonly number[];
+	/** Water that falls, in cylinders: rows like its rounds'. */
+	airyRounds: readonly number[];
+	/** Columns of bubbles that rise: rows like its rounds'. */
+	bubbles: readonly number[];
+	/** The water works' lake: rows like its boxes'. */
+	ponds: readonly number[];
 };
 
 /**

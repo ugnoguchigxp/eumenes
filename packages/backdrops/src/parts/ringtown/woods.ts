@@ -96,23 +96,7 @@ export const woods: Builder = (d, area, from, to) => {
 			if ((i + (side > 0 ? 1 : 0)) % 2 === 0) {
 				// A low lantern: what it throws on the ground is the floor's own (`woodland`, ./floor-glsl.ts).
 				d.glow(side, at + 0.5, at + 2.5, 0.4, 1.6, tones.warm, 0.5);
-				d.box(at + 1.5, side * 2.35, 0, [0.16, 0.86, 0.16], Kind.metal, wood);
-				d.box(
-					at + 1.5,
-					side * 2.35,
-					0.62,
-					[0.18, 0.12, 0.18],
-					Kind.lamp,
-					tones.warm,
-				);
-				d.box(
-					at + 1.5,
-					side * 2.35,
-					0.84,
-					[0.26, 0.05, 0.26],
-					Kind.metal,
-					wood,
-				);
+				d.prop("lantern", at + 1.5, side * 2.35, 0);
 			}
 			// Posts along the path, with a rope from one to the next.
 			if (at + 3 > area.to - 5 || at < area.from + 5) continue;

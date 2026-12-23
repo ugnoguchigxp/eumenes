@@ -1,7 +1,7 @@
 /** What every area of the ring has: the bulkhead it begins with, its ceiling, and a few things that stand in most. */
-import type { PropName, Road, Side, Tint } from "../megacity/kinds";
+import type { Road, Side, Tint } from "../megacity/kinds";
 import { BARE, BLOCK, STRIDE, Sign, inks } from "../megacity/kinds";
-import { createDraft, randomOf, scale } from "../megacity/writer";
+import { createDraft, hash, randomOf, scale } from "../megacity/writer";
 import {
 	AREA,
 	RING,
@@ -21,6 +21,7 @@ import {
 	watered,
 } from "./kinds";
 import type { Planted, RingBlock, Sort } from "./planting";
+import { MODELLED, type PropName } from "./props";
 
 /** Far off, only what closes the view off; what light falls there comes with the block, not with its lamps. */
 const sorts = {
@@ -29,6 +30,18 @@ const sorts = {
 		kind === Kind.wall || kind === Kind.glass || kind === Kind.shaft,
 	farRound: () => false,
 };
+const gaps: ReadonlySet<number> = new Set([Kind.plant, Kind.crop, Kind.fall]);
+/** Where a box goes, by how it is drawn (./three.ts). */
+function listOf(row: readonly number[]) {
+	const [kind, high] = [row[7]!, row[5]!];
+	if (kind === Kind.glass) return "panes";
+	if (kind === Kind.pond) return "ponds";
+	// (A pipe with two like sides is a round one: ./wall-glsl.ts.)
+	const round =
+		kind === Kind.pipe &&
+		(Math.abs(high - row[6]!) < 0.01 || Math.abs(high - row[4]!) < 0.01);
+	return round || gaps.has(kind) ? "airy" : "boxes";
+}
 export function draftOf(road: Road<District>, index: number, coarse: boolean) {
 	const draft = createDraft<District, PropName>(road, index, coarse, sorts);
 	const [{ x, z }, trees] = [road.at(index * BLOCK), [] as Planted[]];
@@ -50,12 +63,40 @@ export function draftOf(road: Road<District>, index: number, coarse: boolean) {
 		},
 		finish(): RingBlock {
 			const block = draft.finish();
-			const [boxes, panes] = [[] as number[], [] as number[]];
+			const lists = {
+				boxes: [],
+				panes: [],
+				airy: [],
+				rounds: [],
+				airyRounds: [],
+				bubbles: [],
+				ponds: [],
+			} as Record<
+				| "boxes"
+				| "panes"
+				| "airy"
+				| "rounds"
+				| "airyRounds"
+				| "bubbles"
+				| "ponds",
+				number[]
+			>;
 			for (let i = 0; i < block.boxes.length; i += STRIDE) {
 				const row = block.boxes.slice(i, i + STRIDE);
-				(row[7] === Kind.glass && row[1]! > 0.2 ? panes : boxes).push(...row);
+				lists[listOf(row)].push(...row);
 			}
-			return { ...block, boxes, trees, panes };
+			for (let i = 0; i < block.rounds.length; i += STRIDE) {
+				const row = block.rounds.slice(i, i + STRIDE);
+				const kind = row[7]!;
+				lists[
+					kind === Kind.bubbles
+						? "bubbles"
+						: gaps.has(kind)
+							? "airyRounds"
+							: "rounds"
+				].push(...row);
+			}
+			return { ...block, ...lists, trees };
 		},
 	};
 }
@@ -485,10 +526,24 @@ export function railing(
 	);
 	if (lamp) d.box(s, u, h + 0.02, [long, 0.05, 0.07], Kind.lamp, lamp);
 }
+/** What is seen of a bed's earth between its leaves. */
+const soil: Tint = [0.1, 0.085, 0.07];
 /** A tree in its bed. */
 export function tree(d: Draft, s: number, u: number, sort: Sort) {
 	d.box(s, u, 0, [2.2, 0.46, 1.9], Kind.metal, tones.pale);
-	heap(d, s, u, 0.4, [2.02, 0.28, 1.72], leafy, 0.8);
+	d.box(s, u, 0.45, [2.08, 0.02, 1.78], Kind.metal, soil);
+	heap(d, s, u, 0.4, [2.02, 0.22, 1.72], leafy, 0.8);
+	// Low bushes round its foot, which from afar are no more than that heap.
+	const random = picking(d, Math.round(s * 10), Math.round(u * 10), 13);
+	for (const x of [-0.54, 0.54])
+		for (const y of [-0.44, 0.44]) {
+			const light = 0.8 + 0.35 * random();
+			d.prop("shrub", s + x, u + y, 0.38, {
+				size: [1.02, 0.6 + 0.25 * random(), 0.9 + 0.1 * random()],
+				turn: random() < 0.5 ? Math.PI : 0,
+				tint: scale(leafy.tint, light),
+			});
+		}
 	d.hold(s, u, 2.4, 2.1);
 	d.foot(s, u, [2.2, 1.9, 0.5], tones.grey);
 	d.plant(s, u, 0.6, sort);
@@ -505,12 +560,13 @@ export function bed(
 ) {
 	const random = picking(d, Math.round(s * 10), Math.round(u * 10), 11);
 	d.box(s, u, 0, [long, high, deep], Kind.metal, tones.pale);
+	d.box(s, u, high - 0.01, [long - 0.12, 0.02, deep - 0.12], Kind.metal, soil);
 	heap(d, s, u, high - 0.05, [long - 0.16, 0.2, deep - 0.16], green, 0.75);
 	const count = Math.max(2, Math.round(long / 0.8));
 	for (let i = 0; i < count; i++) {
 		// (Clipped, but not all to one height.)
 		const wide = (long / count) * (1 + random() * 0.35);
-		heap(
+		bush(
 			d,
 			s - long / 2 + ((i + 0.5) / count) * long * 0.94 + long * 0.03,
 			u + (random() - 0.5) * 0.12,
@@ -523,24 +579,9 @@ export function bed(
 	d.hold(s, u, long, deep);
 	d.foot(s, u, [long, deep, high], tones.grey);
 }
-/** A bench of one's length, without a back. */
-export function bench(d: Draft, s: number, u: number, long = 2) {
-	if (!d.claim(s, u, long, 0.5)) return;
-	d.box(s, u, 0.4, [long, 0.08, 0.46], Kind.metal, [0.5, 0.41, 0.31]);
-	for (const x of [-1, 1])
-		d.box(
-			s + (x * (long - 0.5)) / 2,
-			u,
-			0,
-			[0.1, 0.4, 0.4],
-			Kind.metal,
-			tones.grey,
-		);
-	d.foot(s, u, [long, 0.5, 0.45], tones.grey);
-}
 /** What grows in its beds, by its colour and which `Leaf` it is; of what blossoms the colour is its blossoms'. */
 export type Green = { readonly tint: Tint; readonly flag: number };
-const leafy: Green = { tint: inks.leaf, flag: Leaf.hedge };
+export const leafy: Green = { tint: inks.leaf, flag: Leaf.hedge };
 export const flowers: readonly Green[] = [
 	leafy,
 	{ tint: [0.32, 0.42, 0.23], flag: Leaf.hedge },
@@ -559,6 +600,53 @@ export function heap(
 	shade = 1,
 ) {
 	d.box(s, u, h, size, Kind.crop, scale(tint, shade), { flag });
+}
+/** Shoots that hang from a ledge whose edge is at `u` and its top at `h`, over `long` metres about `s`: longer here, shorter there, but none longer than `most` of a trail's own 0.92 m. */
+export function hanging(
+	d: Draft,
+	s: number,
+	u: number,
+	h: number,
+	long: number,
+	r: () => number,
+	most = 1.2,
+) {
+	const count = Math.round(long / 1.05);
+	for (let k = 0; k < count; k++) {
+		const [high, light] = [(0.5 + 0.5 * r()) * most, 0.9 + 0.25 * r()];
+		d.prop("trail", s + ((k + 0.5) / count - 0.5) * long, u, h - 0.92 * high, {
+			size: [r() < 0.5 ? 1 : 1.12, high, 1],
+			tint: [light, light, light * 0.95],
+		});
+	}
+}
+/** A bush like a `heap`: near by it is modelled, from afar the heap itself (./props.ts, `GROWN`). */
+export function bush(
+	d: Draft,
+	s: number,
+	u: number,
+	h: number,
+	size: readonly [number, number, number],
+	green: Green,
+	shade = 1,
+) {
+	heap(d, s, u, h, size, { ...green, flag: green.flag + MODELLED }, shade);
+	const [wide, high, deep] = size;
+	const look = {
+		// (Its foot is in the leaves that lie in the bed.)
+		size: [wide / 1.05, (high + 0.08) / 0.6, deep / 0.92] as const,
+		turn: hash(Math.round(s * 10), Math.round(u * 10)) & 1 ? Math.PI : 0,
+	};
+	const blossoms = green.flag === Leaf.blossom;
+	d.prop("shrub", s, u, h - 0.06, {
+		...look,
+		tint: scale(blossoms ? [0.27, 0.37, 0.19] : green.tint, shade),
+	});
+	if (blossoms)
+		d.prop("blossom", s, u, h - 0.06, {
+			...look,
+			tint: scale(green.tint, 0.9 + 0.2 * shade),
+		});
 }
 /** What climbs up a wall or hangs down from an edge, of the same green all over. */
 export const ivy = (tint: Tint): Green => ({ tint, flag: Leaf.ivy });

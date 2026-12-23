@@ -18,6 +18,7 @@ const folders = [
 	"parts/birds/assets",
 	"parts/megacity/assets",
 	"parts/steamtown/assets",
+	"parts/ringtown/assets",
 	"themes/ai-lab/assets",
 ].map((path) => join(src, path));
 const types: Record<string, string> = {

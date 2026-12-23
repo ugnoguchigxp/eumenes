@@ -175,6 +175,8 @@ export const Kind = {
 	bubbles: 30,
 	/** A thick sheet of water in a wall, lit from behind. */
 	cell: 31,
+	/** The face of the water works' lake (./pond-glsl.ts). */
+	pond: 32,
 } as const;
 /** What grows on a card. */
 export const Plant = {
@@ -190,8 +192,21 @@ export const Plant = {
 export const Tube = { plain: 0, wheel: 1, dial: 2 } as const;
 /** What a screen shows, by its flag. */
 export const Shows = { station: 0, shaft: 1 } as const;
-/** What a sheet of falling water is, by its flag: spray where it lands. */
+/** What a sheet of falling water is, by its flag: spray where it lands, or a piece of a fall from high up, which the turn takes aside. */
 export const SPRAY = 1;
+export const SHEER = 2;
+/** The water works' lake: how high it lies and how deep it is, and from the middle of the way to its rim and to its back. */
+export const LAKE = { up: 0.46, deep: 1.6, rim: 3.8, back: 27 } as const;
+/** The tanks that stand in it: metres along each area to the first and on to the next, from the middle of the way, across and up. */
+export const VAT = {
+	from: 13,
+	every: 24,
+	aside: 21,
+	radius: 4.75,
+	high: 11.2,
+} as const;
+/** The falls into it, likewise, and how high up their spouts are. */
+export const FALL = { from: 4, every: 48, aside: 11, top: 15 } as const;
 /** What a heap of leaves (`crop`) is, by its flag. */
 export const Leaf = {
 	/** Small leaves, clipped or not. */

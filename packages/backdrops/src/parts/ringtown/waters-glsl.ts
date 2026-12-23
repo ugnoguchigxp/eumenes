@@ -1,29 +1,15 @@
 /** The ring's open water, and water on its way down. */
-import { aside } from "./falling";
-import { RADIUS, SPIN } from "./kinds";
-
-/** Metres the water works' falls come down, and where along every 48 m of the lake each lands. */
-const TOP = 15;
-const LANDS = 4 - aside(TOP, 0.4);
+import { FALL, RADIUS, SPIN } from "./kinds";
 
 export const watersGlsl = /* glsl */ `
-/** Still water between the lamps, lit from below at its edge. */
-vec3 waterFace(vec2 p, vec3 view, vec3 light, float edge, bool struck) {
+/** Still water in a basin between the lamps, lit from below at its edge. (The water works' lake: ./pond-glsl.ts.) */
+vec3 waterFace(vec2 p, vec3 view, vec3 light, float edge) {
 	float t = uClock * 0.5;
 	// (A wave no wider than a picture element would only glitter.)
 	float e = max(fwidth(p.x), fwidth(p.y));
 	float near = 1.0 - smoothstep(0.006, 0.03, e);
 	vec2 slope = vec2(noise2(p * 1.7 + vec2(t, -t * 0.7)) - 0.5, noise2(p * 1.9 + vec2(7.0 - t * 0.8, t)) - 0.5) * 0.05 * (1.0 - smoothstep(0.08, 0.35, e));
 	slope += vec2(noise2(p * 5.3 + vec2(-t * 1.6, t)) - 0.5, noise2(p * 5.9 + vec2(t, 3.0 + t * 1.3)) - 0.5) * 0.016 * near;
-	// Rings go out from where a fall strikes it, and it is white there.
-	float foam = 0.0;
-	if (struck) {
-		vec2 off = vec2(mod(p.x - ${LANDS.toFixed(2)} + 24.0, 48.0) - 24.0, abs(p.y) - 11.0);
-		float r = length(off - vec2(0.0, clamp(off.y, -1.3, 1.3)));
-		float ring = sin(r * 5.2 - uClock * 6.0) * exp(-r * 0.32) * smoothstep(0.3, 1.2, r) * (1.0 - smoothstep(0.05, 0.3, e));
-		slope += off / max(length(off), 0.1) * ring * 0.09;
-		foam = smoothstep(1.9, 0.2, r + 1.1 * (noise2(p * 4.0 + vec2(uClock * 1.3, -uClock)) - 0.5));
-	}
 	vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
 	vec3 ray = reflect(view, n);
 	ray.y = max(ray.y, 0.02);
@@ -38,7 +24,7 @@ vec3 waterFace(vec2 p, vec3 view, vec3 light, float edge, bool struck) {
 	// (Where the waves throw many rows into one picture element, only their mean is seen.)
 	float lamp = mix(smoothstep(1.4, 0.0, row), 0.19, smoothstep(0.012, 0.09, fwidth(met)));
 	vec3 above = uRoom * (0.3 + 3.4 * lamp) * smoothstep(0.02, 0.2, ray.y) + uRoom * 0.35;
-	return mix(mix(deep, above, clamp(fresnel, 0.0, 0.7)), vec3(0.8, 0.86, 0.87) * (0.3 + 0.6 * light), foam * 0.85);
+	return mix(deep, above, clamp(fresnel, 0.0, 0.7));
 }
 /** Water on its way down: strands, longer and thinner the longer it has fallen; the sheets of one fall lie behind each other. */
 vec4 falling(float across, float up, float wide, float seed) {
@@ -48,7 +34,7 @@ vec4 falling(float across, float up, float wide, float seed) {
 		return vec4(mix(vec3(0.5, 0.7, 0.74), vec3(0.95, 0.99, 1.0), smoothstep(0.3, 0.62, beads)), step(0.3, beads + 0.35 * smoothstep(0.5 * wide, 0.0, abs(across))));
 	}
 	// (Seconds since it left the spout: what falls keeps its own pattern, only drawn out.)
-	float gone = sqrt(max(2.0 * (${TOP.toFixed(1)} - up), 0.0) / ${(SPIN * SPIN * RADIUS).toFixed(2)});
+	float gone = sqrt(max(2.0 * (${FALL.top.toFixed(1)} - up), 0.0) / ${(SPIN * SPIN * RADIUS).toFixed(2)});
 	float run = (gone - uClock) * 5.0 + seed;
 	float x = across + 0.12 * (noise2(vec2(across * 1.6 + seed, run * 0.35)) - 0.5) * gone;
 	float strands = noise2(vec2(x * 5.0 + seed, run * 0.6)) * 0.5 + noise2(vec2(x * 15.0, run * 1.4)) * 0.32 + noise2(vec2(x * 41.0, run * 2.6)) * 0.18;

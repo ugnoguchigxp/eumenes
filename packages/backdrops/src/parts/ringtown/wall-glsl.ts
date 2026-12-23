@@ -1,13 +1,17 @@
 import { boxVaryings, boxVertexOf } from "../megacity/box-glsl";
+import { LAP } from "../megacity/kinds";
 import { streetLight } from "../megacity/light-glsl";
+import { algaeGlsl } from "./algae-glsl";
 import { bendGlsl, bentVertex, roomLit } from "./bend";
 import { aquaGlsl, netGlsl, tankGlsl } from "./aqua-glsl";
 import {
 	ASPECT,
 	CLAD,
+	FALL,
 	HOUSE,
 	Kind,
 	SHAFT,
+	SHEER,
 	SPRAY,
 	Shows,
 	Plant,
@@ -20,6 +24,7 @@ import {
 import { liftGlsl, rideGlsl } from "./lifts";
 import { leavesGlsl } from "./leaves-glsl";
 import { plantsGlsl } from "./plants-glsl";
+import { CLUMP, GROWN, MODELLED } from "./props";
 import { shaftGlsl } from "./shaft-glsl";
 import { skyGlsl } from "./space-glsl";
 import { surfacesGlsl } from "./surfaces-glsl";
@@ -35,6 +40,14 @@ export const ringVertex = bentVertex(
 	boxVertexOf({
 		declares: liftGlsl,
 		moves: /* glsl */ `${rideGlsl}
+	// (The leaves at a heap's sides stand up over its top.)
+	if (abs(aSize.w - ${Kind.crop}.0) < 0.5 && normal.y > 0.5) p.y -= min(0.3 * aSize.y, 0.13);
+	// (Each corner of a fall's sheets lies where the water is by then: ./falling.ts, as a series.)
+	if (abs(aSize.w - ${Kind.fall}.0) < 0.5 && abs(aBend.y - ${SHEER}.0) < 0.5) {
+		float down = ${FALL.top.toFixed(1)} - (aPlace.y + p.y - uRing.y);
+		float gone = sqrt(max(down * (2.0 * uRing.z - ${(FALL.top * 2).toFixed(1)} + down), 0.0)) / (uRing.z - ${FALL.top.toFixed(1)});
+		p.x -= uRing.z * gone * gone * gone * (0.33333 - 0.2 * gone * gone);
+	}
 	if (abs(aSize.w - ${Kind.cloth}.0) < 0.5)
 		p.z += (1.0 - position.y) * aSize.y * (0.05 + 0.05 * sin(uClock * 1.1 + aTint.w) + 0.02 * sin(uClock * 2.9 + aTint.w * 1.7 + p.x * 4.0));
 `,
@@ -100,14 +113,6 @@ vec4 seen(vec3 colour, Spot p, float share) {
 
 /** What shines, or is seen through: no lamp falls on it. */
 const shining = /* glsl */ `
-/** Let into the floor: nothing of the ring is below it. (All other glass is seen through: ./outside-glsl.ts.) */
-vec3 floorWindow(Spot p) {
-	vec3 below = skyFrom(normalize(ringBent(vWorld) - cameraPosition), uAround.x + uAround.y);
-	// A little of the room lies on it, and dust.
-	below += uRoom * (0.012 + 0.16 * grazing(p)) * (0.7 + 0.6 * noise2(p.m * 0.7));
-	vec2 bar = 1.0 - smoothstep(vec2(0.07), vec2(0.08) + p.fw, p.to);
-	return mix(below, vec3(0.24, 0.245, 0.255) * lightAt(p.s, p.u, p.up, p.face), max(bar.x, bar.y));
-}
 vec3 screenFace(Spot p) {
 	// (Of the picture's width a narrower screen shows the middle.)
 	vec2 q = (p.m - p.size * 0.5) / p.size.y;
@@ -138,19 +143,6 @@ vec3 submerged(vec3 colour, Spot p) {
 vec3 waterWall(Spot p) {
 	vec3 colour = p.along ? waterCell(p.m, p.size, vec2(p.view.x * sign(p.n.z), p.view.y), p.seed, 1.0 - smoothstep(0.02, 0.08, max(p.fw.x, p.fw.y))) : vec3(0.03, 0.09, 0.1);
 	return colour + uRoom * 0.16 * grazing(p);
-}
-/** Thickest in its middle; bubbles rise in it. */
-vec3 algaeIn(vec3 colour, Spot p) {
-	float facing = abs(dot(p.face, p.view));
-	float round_ = atan(vAt.z, vAt.x);
-	vec2 q = vec2(round_ * 5.0, vAt.y * 2.2 - uClock * 0.9);
-	vec2 id = floor(q);
-	vec2 off = fract(q) - 0.5 - 0.3 * (vec2(hash(vec3(id, p.seed)), hash(vec3(id, p.seed + 1.0))) - 0.5);
-	float bubble = step(0.6, hash(vec3(id, p.seed + 2.0))) * smoothstep(0.16, 0.09, length(off * vec2(0.6, 1.0))) * p.fine;
-	float cloud = noise2(vec2(round_ * 2.0 + p.seed, vAt.y * 0.8 - uClock * 0.12));
-	vec3 green = colour * (0.5 + 0.7 * facing) * (0.75 + 0.5 * cloud);
-	green += vec3(0.5, 0.8, 0.55) * bubble * 0.4 + vec3(0.7, 0.85, 0.75) * pow(max(1.0 - facing, 0.0), 3.0) * 0.35;
-	return green * 1.05;
 }
 vec3 lampFace(vec3 colour, Spot p) {
 	bool house = vBend.y > ${(HOUSE - 0.5).toFixed(1)};
@@ -258,7 +250,11 @@ vec3 wallSkin(vec3 colour, inout vec3 light, Spot p, vec4 dirt) {
 }
 `;
 
-/** Everything built of boxes and cylinders in the ring but its boards and shops. */
+/**
+ * Everything built of boxes and cylinders in the ring but its boards and shops. With 'AIRY' it is what
+ * has gaps in it: apart, as all of a shader is slower where any of it throws a pixel away, and
+ * leaves take many steps.
+ */
 export const ringFragment = roomLit(/* glsl */ `
 ${streetLight}
 ${boxVaryings}
@@ -273,12 +269,17 @@ ${surfacesGlsl}
 ${netGlsl}
 ${tankGlsl}
 ${aquaGlsl}
+${watersGlsl}
+#ifdef AIRY
 ${plantsGlsl}
 ${leavesGlsl}
-${watersGlsl}
+#endif
 ${shaftGlsl}
 ${spot}
 ${shining}
+#ifndef AIRY
+${algaeGlsl}
+#endif
 ${solid}
 /** Metal that is painted, piped or in cases. */
 vec4 metalAt(int kind, vec3 colour, Spot p) {
@@ -286,7 +287,7 @@ vec4 metalAt(int kind, vec3 colour, Spot p) {
 	if (${is("pipe")}) {
 #ifdef ROUND
 		if (!p.flatly) colour = pipeSkin(colour, vAt.y, p.fine);
-#else
+#elif defined(AIRY)
 		if (abs(vSize.y - vSize.z) < 0.01 || abs(vSize.y - vSize.x) < 0.01) {
 			float r, angle, run;
 			if (!rounded(p, r, angle, run)) discard;
@@ -296,7 +297,9 @@ vec4 metalAt(int kind, vec3 colour, Spot p) {
 				colour = lid.rgb;
 			} else if (max(vSize.x, vSize.z) > 1.5) colour = pipeSkin(colour, run, p.fine);
 			round_ = 1.0;
-		} else colour = pipeSkin(colour, vSize.x > vSize.z ? vAt.x : vAt.z, p.fine);
+		}
+#else
+		colour = pipeSkin(colour, vSize.y > max(vSize.x, vSize.z) ? vAt.y : vSize.x > vSize.z ? vAt.x : vAt.z, p.fine);
 #endif
 	}
 	vec3 light = lightAt(p.s, p.u, p.up, p.face);
@@ -309,15 +312,30 @@ vec4 metalAt(int kind, vec3 colour, Spot p) {
 	vec3 shine = uRoom * 0.1 * smoothstep(0.2, 0.9, reflect(p.view, p.face).y);
 	return seen(submerged(colour * light + shine, p), p, 1.0);
 }
+#ifdef AIRY
+uniform float uGrown;
+/** Whether what stands there is near enough to be modelled (./props.ts). */
+bool modelled(Spot p) {
+	if (vBend.y < ${MODELLED - 0.5}) return false;
+	float from = 0.5 * vSize.x;
+	// (As many pieces as clumpsIn has: ./props.ts.)
+	float many = max(floor(vSize.x / ${CLUMP.toFixed(5)} + 0.01), 1.0);
+	float clump = vSize.x / many;
+	// (A box's end belongs to its last piece, and not to one beyond it.)
+	float s = p.s - vAt.x - from + (clamp(floor((vAt.x + from) / clump), 0.0, many - 1.0) + 0.5) * clump;
+	float off = mod(s - uGrown + ${LAP * 1.5}.0, ${LAP}.0) - ${LAP / 2}.0;
+	return off > -${GROWN.behind}.0 && off < ${GROWN.ahead}.0;
+}
 /** What grows. (It is mostly gaps: these are out before any light is reckoned.) */
 vec4 grownAt(int kind, vec3 colour, Spot p) {
 	float px = max(p.fw.x, p.fw.y);
-	int sort = int(vBend.y + 0.5);
+	int sort = int(vBend.y + 0.5) % ${MODELLED};
 	vec4 grown;
 	if (${is("plant")}) {
-		if (!p.along) discard;
+		if (!p.along || modelled(p)) discard;
 		grown = plantAt(p.m, p.size.y, sort, p.seed, colour, px);
-	} else grown = leavesAt(p.m, p.size, p.flatly, sort, colour, p.seed, px);
+	} else if (modelled(p)) discard;
+	else grown = leavesAt(p.m, p.size, p.flatly, sort, colour, p.seed, px);
 	if (grown.a < 0.5) discard;
 	if (${is("plant")} && sort == ${Plant.weed}) return seen(submerged(grown.rgb * tankLight(p.up), p), p, 0.5);
 	vec3 light = lightAt(p.s, p.u, p.up, p.face);
@@ -331,37 +349,39 @@ vec4 fallAt(vec3 light, Spot p) {
 		if (p.flatly || p.along || sprayAt(vec2(p.across, vAt.y), p.size, p.seed, max(p.fw.x, p.fw.y)) < 0.5) discard;
 		return seen(vec3(0.86, 0.91, 0.92) * (0.35 + 0.75 * light), p, 1.0);
 	}
+#ifndef ROUND
+	// (A sheet has no thickness.)
+	if (p.flatly || p.size.x < 0.5) discard;
+#endif
 	vec4 water = falling(p.along ? vAt.x : vAt.z, p.up, p.size.x, p.seed);
 	if (water.a < 0.35) discard;
 	return seen(water.rgb * (0.35 + 0.75 * light), p, 1.0);
 }
 vec4 colourOf(int kind, vec3 colour, Spot p) {
-	if (${is("glass")}) return vec4(floorWindow(p), 1.0);
+	if (${is("plant")} || ${is("crop")}) return grownAt(kind, colour, p);
+	if (${is("fall")}) return fallAt(lightAt(p.s, p.u, p.up, p.face), p);
+	return metalAt(kind, colour, p);
+}
+#else
+vec4 colourOf(int kind, vec3 colour, Spot p) {
 	if (${is("screen")}) return seen(screenFace(p), p, 0.4);
 	if (${is("tank")}) return seen(submerged(tankSide(vec3(p.s, p.up, p.u), p.n, p.up, 1.0 - smoothstep(0.02, 0.09, max(p.fw.x, p.fw.y))), p), p, 0.5);
 	if (${is("cell")}) return seen(waterWall(p), p, 0.6);
 	if (${is("algae")}) return seen(algaeIn(colour, p), p, 0.6);
 	if (${is("lamp")}) return seen(lampFace(colour, p), p, 0.5);
-	if (${is("bubbles")}) {
-		vec4 air = beads(vec2(p.across, vAt.y), p.seed, p.fine);
-		if (air.a < 0.5 || p.flatly || p.fine < 0.02) discard;
-		return vec4(submerged(air.rgb * tankLight(p.up), p), 1.0);
-	}
 	if (${is("shaft")}) {
 		vec3 up = shaftMouth();
 		if (up.r >= 0.0) return vec4(up, 1.0);
 	}
-	if (${is("plant")} || ${is("crop")}) return grownAt(kind, colour, p);
 	bool sheets = ${is("wall")} || ${is("shaft")};
-	if (!sheets && !(${is("cloth")} || ${is("water")} || ${is("fall")} || ${is("pane")} || ${is("vessel")})) return metalAt(kind, colour, p);
+	if (!sheets && !(${is("cloth")} || ${is("water")} || ${is("pane")} || ${is("vessel")})) return metalAt(kind, colour, p);
 
 	vec3 light = lightAt(p.s, p.u, p.up, p.face);
 	if (${is("cloth")}) return seen(clothFace(colour, p) * (light + 0.08), p, 1.0);
 	if (${is("water")}) {
 		float edge = min(p.to.x + 50.0 * step(p.size.x, 60.0), p.to.y);
-		return seen(p.flatly ? waterFace(vPath, p.view, light, edge, p.${isDistrict("water")}) : colour * light, p, 1.0);
+		return seen(p.flatly ? waterFace(vPath, p.view, light, edge) : colour * light, p, 1.0);
 	}
-	if (${is("fall")}) return fallAt(light, p);
 	if (${is("pane")}) return seen(paneFace(colour, light, p), p, 0.8);
 	vec3 shine = vec3(0.0);
 	if (sheets) colour = wallSkin(colour, light, p, texture2D(uGrime, (p.flatly ? vPath : p.m) / 3.7 + p.seed * 0.137));
@@ -373,6 +393,7 @@ vec4 colourOf(int kind, vec3 colour, Spot p) {
 	}
 	return seen(submerged(colour * light + shine, p), p, 1.0);
 }
+#endif
 void main() {
 	indoors = 1.0;
 	gl_FragColor = colourOf(int(vSize.w + 0.5), vTint.rgb, spotHere());

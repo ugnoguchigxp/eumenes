@@ -3,7 +3,6 @@ import { Sign, type Side } from "../megacity/kinds";
 import { hash, scale } from "../megacity/writer";
 import {
 	bare,
-	bench,
 	ceiling,
 	each,
 	picking,
@@ -147,15 +146,18 @@ export const aquaria: Builder = (d, area, from, to) => {
 				accents.aquaria,
 				{ sign: Sign.poster },
 			);
-			// In it: weed in a clump or two, stones of stacked slabs, and air.
+			// In it: stones that corals have grown on, weed in a clump or two beside or behind them, and air.
+			const rock = at + 2.4 + r() * (TANKS - 4.8);
 			for (let k = 0; k < 3; k++) {
 				const x = at + 1.6 + r() * (TANKS - 3.2);
-				const u = side * (glass + 1.2 + r() * (deep - 2));
+				const hides = Math.abs(x - rock) < 1.9;
+				const u =
+					side * (glass + (hides ? deep - 0.7 : 1.2 + r() * (deep - 2)));
 				const tall = 1.6 + r() * 3.2;
 				for (const turn of [0, 0.5])
 					d.box(
 						x + turn,
-						u + turn * side * 0.5,
+						u + (hides ? 0 : turn * side * 0.5),
 						low,
 						[1.1 + r() * 0.7, tall * (1 - turn * 0.4), 0.03],
 						Kind.plant,
@@ -163,23 +165,17 @@ export const aquaria: Builder = (d, area, from, to) => {
 						{ flag: Plant.weed },
 					);
 			}
-			const rock = at + 2 + r() * (TANKS - 5);
-			for (let k = 0; k < 4; k++)
-				d.box(
-					rock + k * 0.35 * r(),
-					side * (glass + 2.6 + r()),
-					low + k * 0.42,
-					[2.6 - k * 0.55, 0.46, 1.5 - k * 0.28],
-					Kind.tank,
-					tones.grey,
-					{ yaw: (r() - 0.5) * 0.7 },
-				);
+			d.prop("rockery", rock, side * (glass + 2.7 + r() * 0.8), low + 0.02, {
+				size: [0.92 + r() * 0.3, 0.85 + r() * 0.35, 1],
+				turn: (r() - 0.5) * 0.7,
+				tint: [0.8 + 0.3 * r(), 0.85 + 0.2 * r(), 0.8 + 0.3 * r()],
+			});
 			const air = at + (i % 2 ? 1.1 : TANKS - 1.1);
 			d.round(
 				air,
 				side * (glass + 1.6),
 				low,
-				[0.5, brim - low, 0.5],
+				[0.42, brim - low, 0.42],
 				Kind.bubbles,
 				tones.white,
 			);
@@ -191,25 +187,26 @@ export const aquaria: Builder = (d, area, from, to) => {
 				Kind.metal,
 				tones.dark,
 			);
-			// Before them: a bench, or what the keepers left.
-			const place = (i + (side > 0 ? 1 : 0)) % 4;
-			if (place === 1) bench(d, s, side * 3.9, 2.4);
-			else if (place === 3 && d.claim(s + 3, side * 3.9, 2, 0.9)) {
-				d.box(s + 3, side * 3.9, 0.2, [1.7, 0.1, 0.8], Kind.metal, tones.pale);
+			// Before them what the keepers left.
+			if (
+				(i + (side > 0 ? 1 : 0)) % 4 === 3 &&
+				d.claim(s + 3, side * 3.9, 2, 0.9)
+			) {
+				d.prop("cart", s + 3, side * 3.9, 0);
 				for (const [x, h, wide] of [
-					[-0.4, 0.3, 0.7],
-					[0.4, 0.3, 0.7],
-					[-0.35, 0.8, 0.6],
+					[-0.31, 0.25, 0.6],
+					[0.33, 0.25, 0.6],
+					[-0.27, 0.73, 0.5],
 				] as const)
 					d.box(
 						s + 3 + x,
 						side * 3.9,
 						h,
-						[wide, 0.48, 0.66],
+						[wide, 0.48, 0.56],
 						Kind.crate,
 						[0.36, 0.47, 0.5],
 					);
-				d.foot(s + 3, side * 3.9, [1.7, 0.8, 0.9], tones.grey);
+				d.foot(s + 3, side * 3.9, [1.5, 0.7, 0.9], tones.grey);
 			}
 		}
 		d.box(at, 0, high - 0.4, [0.36, 0.4, 10.4], Kind.metal, tones.pale);

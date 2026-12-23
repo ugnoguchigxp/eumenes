@@ -22,8 +22,6 @@ type End = {
 	/** The place so many metres before the bulkhead's face. */
 	out: (metres: number) => number;
 	r: () => number;
-	/** What lies beyond. */
-	next: District;
 };
 /** An upright pipe on its brackets, with a flange at every joint. */
 function riser(
@@ -54,6 +52,10 @@ function riser(
 			tones.dark,
 		);
 	}
+}
+/** By the gate, on the left as one comes to it: what is kept for a fire. */
+function kept({ d, out }: End) {
+	d.prop("extinguisher", out(0), -4.72, 1, { turn: -Math.PI / 2 });
 }
 /** A walk along the bulkhead over the gate, with its rail, a lamp below it and struts. */
 function gallery({ d, out }: End, h: number, half: number, lamp: Tint) {
@@ -200,7 +202,7 @@ const dressings: Partial<Record<District, (end: End) => void>> = {
 				{ sign: Sign.tall, flag: 1 },
 			);
 			d.prop("vending", out(0.7), side * 5, 0, {
-				turn: Math.PI / 2,
+				turn: (side * Math.PI) / 2,
 				tint: side > 0 ? [0.55, 0.4, 0.36] : [0.36, 0.5, 0.52],
 			});
 			d.prop("potted", out(1.6), side * 5.6, 0, { turn: r() * 6 });
@@ -216,6 +218,7 @@ const dressings: Partial<Record<District, (end: End) => void>> = {
 			d.prop("crate", out(0.9), side * 5.2, 0);
 		}
 		gallery(end, 9.6, 12.4, accents.works);
+		kept(end);
 	},
 	/** All that goes through the bulkhead: pipes in a row with their valves, a board of gauges between. */
 	engine(end) {
@@ -250,6 +253,7 @@ const dressings: Partial<Record<District, (end: End) => void>> = {
 				);
 		}
 		gallery(end, 9.8, 10.4, accents.engine);
+		kept(end);
 	},
 	/** The lake's levels, each a glass as high as the wall, and the mains that cross over the gate. */
 	water(end) {
@@ -290,7 +294,9 @@ const dressings: Partial<Record<District, (end: End) => void>> = {
 			d.box(out(1), 0, h, [thick, thick, 11.6], Kind.pipe, tint);
 	},
 	/** Drawers for seed from the floor to the ceiling, cold and each with its lamp. */
-	farm({ d, out, r }) {
+	farm(end) {
+		const { d, out, r } = end;
+		kept(end);
 		for (const side of sides) {
 			d.box(out(0.3), side * 8.3, 0, [0.6, 9.6, 6.6], Kind.metal, tones.grey);
 			for (let k = 0; k < 6; k++)
@@ -393,11 +399,10 @@ const dressings: Partial<Record<District, (end: End) => void>> = {
 	},
 };
 /** The end of the area `own` at `s`, on the side one comes from. */
-export function dressed(d: Draft, s: number, own: District, next: District) {
+export function dressed(d: Draft, s: number, own: District) {
 	dressings[own]?.({
 		d,
 		out: (metres) => s - 0.7 - metres,
 		r: picking(d, s, 171),
-		next,
 	});
 }

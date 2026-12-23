@@ -245,7 +245,7 @@ const landmarks: Partial<
 			flag: 6 / 20,
 		});
 	},
-	/** An arbour one goes through, with a seat on either side. */
+	/** An arbour one goes through. */
 	woods(d, s, _, r) {
 		for (let k = 0; k < 4; k++) {
 			const x = s - 3 + k * 2;
@@ -275,28 +275,11 @@ const landmarks: Partial<
 				ivy([0.33, 0.43, 0.22]),
 			);
 	},
-	/** The frame is stout there, with two glasses to look at the planet by. */
-	view(d, s, { open }) {
+	/** The frame is stout there. */
+	view(d, s) {
 		const high = ceilings.view;
 		d.box(s, 0, high - 0.9, [1.4, 0.9, 12.4], Kind.metal, tones.pale);
 		d.box(s, 0, high - 0.98, [0.3, 0.1, 11.6], Kind.lamp, tones.cool);
-		for (const x of [-1.9, 1.9]) {
-			const [at, u] = [s + x, open * 5.1];
-			d.round(at, u, 0, [0.5, 0.08, 0.5], Kind.metal, tones.dark);
-			d.round(at, u, 0, [0.13, 1.2, 0.13], Kind.metal, tones.grey);
-			d.box(at, u, 1.2, [0.86, 0.24, 0.22], Kind.metal, [0.66, 0.6, 0.46], {
-				yaw: Math.PI / 2,
-				shear: open * 0.25,
-			});
-			d.box(
-				at,
-				u - open * 0.5,
-				1.16,
-				[0.12, 0.14, 0.2],
-				Kind.metal,
-				tones.dark,
-			);
-		}
 	},
 	/** A frame of light that one passes through. */
 	aquaria(d, s) {

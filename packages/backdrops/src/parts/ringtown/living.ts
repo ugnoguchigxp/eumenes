@@ -11,7 +11,6 @@ import { shopTints } from "../megacity/shops";
 import { hash, scale } from "../megacity/writer";
 import {
 	bare,
-	bench,
 	ceiling,
 	each,
 	flowers,
@@ -292,18 +291,22 @@ export const clinic: Builder = (d, area, from, to) => {
 				d.glow(side, s - 1.5, s + 1.5, 0.4, 2.8, tones.cool, 0.5);
 			} else {
 				const roll = r();
-				// A sliding door with its number's light, a plate, or a row of seats.
+				// A sliding door with its number's light and a plate; beside it a bed on wheels, something green, or what is kept for a fire.
 				wardDoor(
 					d,
 					s - 0.5,
 					side,
 					roll < 0.5 ? [0.62, 0.74, 0.74] : [0.72, 0.68, 0.6],
 				);
-				for (const [a, b] of [
-					[at, s - 0.5 - WARD],
-					[s - 0.5 + WARD, at + 4],
-				] as const)
-					wainscot(d, a, b, side);
+				wainscot(d, at, s - 0.5 - WARD, side);
+				if (roll < 0.6 || roll >= 0.8)
+					wainscot(d, s - 0.5 + WARD, at + 4, side);
+				else {
+					// The rail makes room for the case on the wall.
+					wainscot(d, s - 0.5 + WARD, s + 0.84, side);
+					wainscot(d, s + 1.4, at + 4, side);
+					d.prop("extinguisher", s + 1.12, side * 4.6, 0.36);
+				}
 				d.box(
 					s + 1.12,
 					side * 4.55,
@@ -313,8 +316,10 @@ export const clinic: Builder = (d, area, from, to) => {
 					accents.clinic,
 					{ sign: Sign.head, flag: 1 / 20 },
 				);
-				if (roll < 0.35) bench(d, s + 1.1, side * 4.1, 1.3);
-				else if (roll < 0.6) {
+				if (roll < 0.25 && s + 3.5 < area.to) {
+					d.prop("stretcher", s + 1.6, side * 3.62, 0, { loose: true });
+					d.foot(s + 1.6, side * 3.62, [1.9, 0.7, 0.8], tones.grey);
+				} else if (roll < 0.6) {
 					d.prop("potted", s + 1.1, side * 4.05, 0, { turn: r() * 6 });
 					d.foot(s + 1.1, side * 4.05, [0.5, 0.5, 0.9], inks.leaf);
 				}

@@ -12,8 +12,8 @@ import {
 	Vector3,
 	type IUniform,
 } from "three";
-import { instanced, rowsOf, type Company, type Seen } from "../megacity/town";
-import { STRIDE } from "../megacity/kinds";
+import type { Company } from "../megacity/town";
+import { createGathered } from "./gathered";
 import { AREA, AREAS, RING, SPIN, type District, type RingRoad } from "./kinds";
 import { ROW, outsideOf } from "./outside";
 import {
@@ -188,8 +188,9 @@ export function createOutside(
 	};
 	lay(first);
 	const backdrop = createBackdrop(own);
-	const panes = new Mesh(
-		new BufferGeometry(),
+	const panes = createGathered(
+		"panes",
+		unit,
 		new ShaderMaterial({
 			uniforms: own,
 			vertexShader: ringVertex,
@@ -198,34 +199,13 @@ export function createOutside(
 			depthWrite: false,
 		}),
 	);
-	panes.renderOrder = 6;
-	/** The panes' numbers: one list that is written anew as one walks. */
-	let glass = rowsOf([]);
-	const objects = [...meshes, backdrop, panes];
+	panes.mesh.renderOrder = 6;
+	const objects = [...meshes, backdrop, panes.mesh];
 	for (const object of objects) object.frustumCulled = false;
 	return {
 		objects,
 		along: (road) => lay(road as RingRoad),
-		put(blocks: readonly RingBlock[], { base }: Seen) {
-			const from = blocks[0]?.origin ?? [0, 0];
-			const rows = blocks.flatMap(({ origin, panes }) =>
-				panes.map((value, i) =>
-					i % STRIDE === 0 ? value + origin[0] - from[0] : value,
-				),
-			);
-			panes.visible = rows.length > 0;
-			if (!panes.visible) return;
-			if (rows.length > glass.array.length) {
-				panes.geometry.dispose();
-				glass = rowsOf([...rows, ...rows]);
-				panes.geometry = instanced(unit, glass);
-			}
-			glass.set(rows);
-			glass.needsUpdate = true;
-			(panes.geometry as InstancedBufferGeometry).instanceCount =
-				rows.length / STRIDE;
-			panes.position.set(from[0] - base[0], 0, from[1] - base[1]);
-		},
+		put: (blocks, seen) => panes.put(blocks as RingBlock[], seen),
 		/** Before each picture: how far along the way the eye is, `clock` seconds on. */
 		stand(s, clock) {
 			stand.value = ((s % RING) + RING) % RING;

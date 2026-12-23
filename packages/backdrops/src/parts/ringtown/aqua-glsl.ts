@@ -70,17 +70,4 @@ vec3 waterCell(vec2 m, vec2 size, vec2 way, float seed, float fine) {
 	seen *= 0.45 + 0.55 * smoothstep(0.0, 0.3, rim);
 	return seen + vec3(0.3, 0.42, 0.42) * smoothstep(0.035, 0.0, abs(rim - 0.13)) * 0.45 * fine;
 }
-/** Air going up through water: beads in the column's skin, and nothing between them. */
-vec4 beads(vec2 p, float seed, float fine) {
-	vec4 seen = vec4(0.0);
-	for (int k = 0; k < 2; k++) {
-		vec2 q = vec2(p.x * (7.0 + 5.0 * float(k)) + seed, p.y * (5.0 + 3.0 * float(k)) - uClock * (3.2 + 0.9 * float(k)));
-		vec2 id = floor(q);
-		vec2 off = fract(q) - 0.5 - 0.4 * (vec2(hash(vec3(id, seed)), hash(vec3(id, seed + 1.0))) - 0.5);
-		float r = length(off) / (0.16 + 0.2 * hash(vec3(id, seed + 2.0)));
-		float on = step(0.45, hash(vec3(id, seed + 3.0))) * step(r, 1.0);
-		seen = mix(seen, vec4(mix(vec3(0.45, 0.68, 0.7), vec3(0.95, 1.0, 1.0), smoothstep(0.5, 0.95, r) + smoothstep(0.35, 0.1, length(off - vec2(-0.08, 0.1)))), 1.0), on);
-	}
-	return seen;
-}
 `;

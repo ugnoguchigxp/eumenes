@@ -187,7 +187,13 @@ export function createCityScene<D extends string>(
 				if (!disposed)
 					await drawAhead(renderer, () => draw(pose, 0, light, true));
 			};
-			void (city.loaded ? city.loaded.then(make) : make()).then(() => {
+			// (What there is first, while the rest is still read or made.)
+			void (async () => {
+				await make();
+				if (!city.loaded) return;
+				await city.loaded;
+				await make();
+			})().then(() => {
 				if (disposed) return;
 				ready = true;
 				done();

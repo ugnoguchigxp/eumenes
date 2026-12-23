@@ -124,20 +124,23 @@ async function loadScene(
 				: undefined;
 	}
 	if (kind === "spacestation") {
+		// (They take the longest, and are not waited for: the rest of the ring is made ready meanwhile.)
+		const trees = import("../../parts/trees/stock").then(({ closeTreeStock }) =>
+			closeTreeStock(),
+		);
+		trees.catch(() => {});
 		const [
 			{ createCityScene },
-			{ loadProps },
+			{ loadRingProps },
 			{ createSceneRingtown, ringFinish },
 			{ indoors },
-			{ closeTreeStock },
 		] = await Promise.all([
 			import("./city-scene"),
-			import("../../parts/megacity/load"),
+			import("../../parts/ringtown/load"),
 			import("../../parts/ringtown/three"),
 			import("../../parts/ringtown/hours"),
-			import("../../parts/trees/stock"),
 		]);
-		const [shapes, trees] = await Promise.all([loadProps(), closeTreeStock()]);
+		const shapes = await loadRingProps();
 		const view: TownView<RingDistrict> = {
 			create: (renderer, heaven, road) =>
 				createSceneRingtown(renderer, heaven, shapes, trees, road),

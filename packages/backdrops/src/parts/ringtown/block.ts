@@ -41,7 +41,7 @@ export function buildRing(
 			// (Before the first lies the last.)
 			const before = road.at(area.from + RING - 1).district;
 			bulkhead(draft, area.from, before, area.district);
-			dressed(draft, area.from, before, area.district);
+			dressed(draft, area.from, before);
 		}
 		const [from, to] = [Math.max(area.from, s0), Math.min(area.to, s1)];
 		builders[area.district](draft, area, from, to);
@@ -60,6 +60,10 @@ function moved(block: RingBlock, index: number, by: number): RingBlock {
 		block.signs,
 		block.shops,
 		block.panes as number[],
+		block.airy as number[],
+		block.airyRounds as number[],
+		block.bubbles as number[],
+		block.ponds as number[],
 	])
 		for (let i = 12; i < list.length; i += STRIDE) list[i] = lapped(list[i]!);
 	const along = <T extends { from: number; to: number }>(part: T): T => ({

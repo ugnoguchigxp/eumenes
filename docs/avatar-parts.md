@@ -470,24 +470,35 @@ const weather = createWeather(renderer, glass, look, townFinish);
 
 ```ts
 const road = createRingRoad(seed); // ringtown/kinds.ts。第2引数に区画名を渡すと、その区画だけが続く
-const town = createSceneRingtown(renderer, heaven, await loadProps(), await closeTreeStock(), road); // 小物は巨大都市、木は trees と同じ
-town.light(indoors.street(light), clock, place, forward); // ringtown/hours.ts。屋内の光と天候に直す
+const town = createSceneRingtown(renderer, heaven, await loadRingProps(), closeTreeStock(), road); // 小物は ringtown/load.ts（巨大都市の物と自分の物）、木は trees と同じ。木は Promise のまま渡す（そろう前に、ほかを作り始める）
+town.light(indoors.street(light), clock, place, forward, light); // ringtown/hours.ts。屋内の光と天候に直す。最後は外の天候（雨の時に散水する）
 const weather = createWeather(renderer, glass, look, ringFinish);
 ```
 
 - 使い方は[巨大都市の通り](#巨大都市の通り)と同じです。町の本体（`megacity/town.ts`）・店・看板・小物の描き方をそのまま使い、`ringtown/` には、この町に立つ物と、曲げ方と、硝子の向こうの輪と宇宙だけがあります。
 - **すべて真っすぐで平らな道に沿って置きます。** 円筒の内側へ曲げるのは頂点の式の最後だけです（`bend.ts` の `ringBent`）。光・影・映り込みは曲げる前の位置で計算します。
-- 巨大都市のシェーダーは、文字列の1か所を差し替えて使います（`bentVertex`・`roomLit`・`glazed` と、床の灯りの映り込み）。差し替える行がちょうど1つでなければ例外になるので、`megacity/` 側の行を変えたときは `test/ringtown.test.ts` とブラウザ試験が落ちます。
+- 巨大都市のシェーダーは、文字列の1か所を差し替えて使います（`bentVertex`・`roomLit`・`glazed`・`boarded`・`footed` と、床の灯りの映り込み）。差し替える行がちょうど1つでなければ例外になるので、`megacity/` 側の行を変えたときは `test/ringtown.test.ts` とブラウザ試験が落ちます。
 - 輪は閉じています。街区は `番号 % 208` で作り、1周ごとに 4,992 m ずらします。
 - 区画を足すときは、`kinds.ts` の `districts`・`ceilings`・`sections`・`accents`、`floor-glsl.ts` の舗装、`block.ts` の `builders` に足し、一組の並び（毎組出す `always` と、組ごとに替わる `turns`）に混ぜて、一組の数 `ROUND` を合わせます。暗い区画は `dims` に明るさを書きます。**区画は今の12種類が上限です**（`sort` が 8.5 に届くと、巨大都市の駅として照らされます）。これ以上は、どれかと入れ替えます。隔壁は隣の区画の天井に合わせて `frame.ts` の `bulkhead` が置きます。
 - 木は[木](#木)の部品を縮めて使います。どの種類を何 m に仕立てるかは `planting.ts` の `avenues`、曲げて天井の灯りで照らすのは `grove.ts` です。
-- 森の地面は[草と花](#草と花)の部品（`turf.ts`。森の 46 m 手前から描く）、水槽の魚は[魚群](#魚群)の部品（`fishes-three.ts`）です。魚の居場所は `fishes.ts` が時刻から計算するので、覚えておく状態はありません。
+- 森の地面は[草と花](#草と花)の部品（`turf.ts`。森の 46 m 手前から描く。近い葉がちらつかないよう、向きのある光を弱め、回り込む光を足す）、水槽の魚は[魚群](#魚群)の部品（`fishes-three.ts`）です。魚の居場所は `fishes.ts` が時刻から計算するので、覚えておく状態はありません。
 - 作物・シダ・水草は、薄い箱に1株ずつ描く絵です（`Kind.plant`。種類は `Plant`、絵は `plants-glsl.ts` の `plantAt`）。画素より細かくなる葉は、株の山の形へ移してちらつきを防ぎます。
+- 小物20点（レタス・赤い葉物・トマト・豆の一区切り、垂れる蔓、低木とその花、藻の培養塔の台と蓋、台車、灯籠、検査の門、組み立て中のモーター、移動寝台、循環ポンプ、案内の端末、消火器の箱、水槽の岩とサンゴ、展示の模型3種）は Blender で作った `ringtown/assets/*.glb` です。同じ葉や車輪は1つだけ持ち、置く場所の一覧で並べます（`kit.py` の `repeat`）。作り直すのは `bun packages/backdrops/scripts/ringtown/make.ts [名前…]` で、寸法と、1点 16,000 バイトまでの上限は `scripts/ringtown/specs.ts` にあり、作る時と `test/ringtown-props.test.ts` の両方が確かめます。名前は、ほかの町の小物と重ねません（試験用のページはファイル名だけで配るため）。作る手順の共通の部分は `scripts/props.ts` にあり、蒸気の町と同じです。
+- 農場と展望の温室の野菜は、近くでは小物、遠くでは板の絵です。替わる距離は `props.ts` の `GROWN`（前 42 m・後ろ 14 m）で、小物を選ぶ `plantsNear` と、板を消す `wall-glsl.ts` の `modelled` が、同じ位置（`uGrown`）から同じ式で決めます。替わる相手のある板は、印（`Plant`）に `MODELLED` を足して見分けます。板は `clumpsIn` の数に区切られ、小物と同じ区切りで1つずつ替わるので、並べる数はこの関数から取ります。麦は株が多いので板のままです。
+- 花壇の低木も同じで、`frame.ts` の `bush` が、遠くで見せる葉の箱（`heap`、印は `MODELLED`）と、近くで見せる低木（`shrub`。花の咲く物は `blossom` を重ねる）を同じ所に1つずつ置きます。箱1つに低木1本なので、箱の幅は `CLUMP` の2倍未満にします。
+- 水槽の中に置いた小物は、水槽の灯りで照らし、水越しの色で描きます（`bend.ts` の `drowned`。場所だけで決まるので、置く側は何も指定しない）。
+- 茂み・花壇・つたは、箱の面に葉を1枚ずつ描きます（`Kind.crop`。種類は `Leaf`、絵は `leaves-glsl.ts` の `leavesAt`、置くのは `frame.ts` の `heap`）。手前の葉から描き、埋まったら打ち切ります。
+- **透き間のある物は、壁とは別の並びと材質で描きます**（`RingBlock.airy`。振り分けは `frame.ts` の `listOf`、描くのは `gathered.ts`、シェーダーは `wall-glsl.ts` を `AIRY` で作った物）。作物・茂み・滝・箱の中の丸い管です。円柱のもの（噴水）は `RingBlock.airyRounds` に入り、同じ材質を `ROUND` でも作って描きます。水槽の泡の柱は `RingBlock.bubbles` に入り、1粒ずつ、目の方を向く小さな板で描きます（`bubbles.ts`。柱1本が130粒で、上がるほど大きく、広がる）。葉の式や `discard` を壁の式に混ぜると、葉の無い壁まで遅くなります（住宅地で約1.6倍の時間）。画素を捨てる種類を足すときは `listOf` にも足します。
+- 日差しは `sunlight-glsl.ts` です。`sunThrough` が、面から太陽へ延ばした線が天井の硝子を通るかを調べ、`roomLit` を通した全部のシェーダーの光に足します。同じ計算の `sunOn` が、人物・木・草に当たる分を出します。硝子の形を変えるときは `skylights` だけを変えます。
+- 区画の突き当たりは `ends.ts`、まん中の目印は `middles.ts`、機械の部品は `machines.ts`、展望の通りの店の側は `views.ts` です。通り道（まん中から 1.25 m）の上 2.45 m より低い所には置きません。
+- 散水は `sprinkle.ts` です。管と頭は `frame.ts` の `sprinklers` が置き、まく範囲は `kinds.ts` の `watered` です。
 - 水槽と水の壁の光は `aqua-glsl.ts` です。`tankLight` が水中の明るさ、`through` が水を通した色、`netOf` が光の網です。
 - 天井の硝子は `kinds.ts` の `skylights`（半幅と、開いた側へのずれ）で決まり、床の映り込みも同じ値を使います。区画を足すときはここにも足します。
-- 広場のエレベーターは `lifts.ts` です。かごと扉の行は、看板の番号（`sign`）の欄に `Rides` の番号を持ち、頂点シェーダーが `cabinAt`・`doorsAt` の時刻どおりに動かします。天井より上のかごは、縦穴の絵（`shaftUp`、`wall-glsl.ts`）が同じ時刻で描きます。
+- 広場のエレベーターは `lifts.ts` です。かごと扉の行は、看板の番号（`sign`）の欄に `Rides` の番号を持ち、頂点シェーダーが `cabinAt`・`doorsAt` の時刻どおりに動かします。天井より上のかごは、縦穴の絵（`shaftUp`、`shaft-glsl.ts`）が同じ時刻で描きます。
 - 硝子の向こうの輪は `outside.ts` が立体の行（1行12数）で並べ、`outside-three.ts` が目の前方 1,440 m と後ろ 192 m だけを描きます。硝子の真上と、展望の窓の前には物を置きません（`test/ringtown.test.ts`）。星・太陽・惑星・月は `space-glsl.ts` の `skyFrom` です。広場の大画面は `buoy.ts` が、同じ輪と軸・港（`outside.ts` の `hubOf`）を別のカメラで 1344×480 の絵に描いた物です。2枚に1度、画面が見える区画にいる間だけ描きます。
-- 落ちる水のずれは `falling.ts` の `aside`（落とす）と `thrown`（上げる）が計算します。
+- 水プラントの池は共通の水の部品（`waters`）です。水の種類 `basin` と、天井灯・硝子・壁・タンク・滝の映り込みとタイルの底は `pond-glsl.ts`、波を動かすのは `ponds.ts`（池の見える所にいる間だけ）です。池・タンク・滝の寸法は `kinds.ts` の `LAKE`・`VAT`・`FALL` で、置く側と映す側が同じ値を使います。噴水の受け皿は `waters-glsl.ts` の `waterFace` のままです。
+- 藻の筒の中身は `algae-glsl.ts` の `algaeIn` です。
+- 落ちる水のずれは `falling.ts` の `aside`（落とす）と `thrown`（上げる）が計算します。滝の板（印 `SHEER`）は、頂点シェーダーが同じ式（級数）で角を寄せます。
 - 空は描きません。`themes/walk/city-scene.ts` へ `enclosed: indoors` を渡すと、空の描画を省き、天候と人物の光を屋内の値に替えます。
 
 ## ビジョン

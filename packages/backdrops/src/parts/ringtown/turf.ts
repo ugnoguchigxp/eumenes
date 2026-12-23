@@ -13,6 +13,7 @@ import { growing } from "./planting";
 
 /** Metres from the middle of the path to where its grass begins, and to where the wood ends. */
 const [NEAR, FAR] = [1.55, sections.woods.closed - 0.4];
+type Colour = Atmosphere["skyAmbient"];
 /** One sees none of it from further off than this. */
 const REACH = 46;
 
@@ -82,8 +83,13 @@ export function createTurf(
 			base = seen.base;
 		},
 		light(light: Atmosphere, clock: number) {
+			const grove = indoors.grove(light, 0.6 * sunny.value);
 			const inside = {
-				...indoors.grove(light, sunny.value),
+				...grove,
+				// (More of its light comes from all round than the trees': bright blades on dark ones flicker close by.)
+				sunStrength: 0.34,
+				skyAmbient: grove.skyAmbient.map((c) => c * 1.3) as Colour,
+				groundAmbient: grove.groundAmbient.map((c) => c * 1.3) as Colour,
 				season: growing(light.season),
 				snowLine: 9000,
 			};

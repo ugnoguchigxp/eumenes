@@ -16,8 +16,20 @@ import {
 	type Draft,
 } from "./frame";
 import { aside } from "./falling";
-import { Kind, Plant, SPRAY, accents, ceilings, skylights } from "./kinds";
+import {
+	FALL,
+	Kind,
+	LAKE,
+	Plant,
+	SHEER,
+	SPRAY,
+	VAT,
+	accents,
+	ceilings,
+	skylights,
+} from "./kinds";
 import { arm, cabinet, handwheel } from "./machines";
+import { CLUMP, MODELLED, crops } from "./props";
 
 const cases: readonly Tint[] = [
 	[0.36, 0.47, 0.5],
@@ -78,34 +90,12 @@ export const works: Builder = (d, area, from, to) => {
 						Kind.crate,
 						pick(cases, r()),
 					);
-				else {
-					d.round(
-						s,
-						side * 5.6,
-						0.86,
-						[0.72, 0.5, 0.72],
-						Kind.metal,
-						tones.pale,
-					);
-					d.round(
-						s,
-						side * 5.6,
-						1.36,
-						[0.4, 0.3, 0.4],
-						Kind.metal,
-						tones.orange,
-					);
-				}
+				else
+					d.prop("workpiece", s, side * 5.6, 0.86, { turn: (r() - 0.5) * 1.2 });
 			}
 			if (i % 2 === 0) arm(d, at + 2.6, side * 7.4, side > 0 ? 1 : -1, r());
-			if (i % 3 === 1) {
-				// A gate over the belt that looks each thing over.
-				for (const u of [4.75, 6.45])
-					d.box(at, side * u, 0, [0.7, 2.2, 0.22], Kind.metal, tones.white);
-				d.box(at, side * 5.6, 2.1, [0.9, 0.5, 2], Kind.metal, tones.white);
-				d.box(at, side * 5.6, 2.06, [0.5, 0.05, 1.3], Kind.lamp, tones.cool);
-				d.box(at, side * 4.6, 2.2, [0.7, 0.3, 0.05], Kind.lamp, accents.clinic);
-			}
+			// A gate over the belt that looks each thing over.
+			if (i % 3 === 1) d.prop("scanner", at, side * 5.6, 0);
 		}
 	});
 	each(area, from, to, 12, (at, i) => {
@@ -350,7 +340,7 @@ export const engine: Builder = (d, area, from, to) => {
 };
 
 /** What grows on the shelves: its colour, how high it stands, and what it is. */
-const crops: readonly { leaf: Tint; high: number; plant: number }[] = [
+export const planted: readonly { leaf: Tint; high: number; plant: number }[] = [
 	{ leaf: [0.36, 0.47, 0.22], high: 0.36, plant: Plant.lettuce },
 	{ leaf: [0.44, 0.48, 0.24], high: 0.92, plant: Plant.grain },
 	{ leaf: [0.35, 0.29, 0.25], high: 0.38, plant: Plant.beet },
@@ -376,7 +366,7 @@ export const farm: Builder = (d, area, from, to) => {
 		for (const side of sides)
 			for (const [row, u] of [3.75, 6.5, 9.25].entries()) {
 				const crop = pick(
-					crops,
+					planted,
 					(hash(d.road.seed, area.from, Math.floor(i / 3), side, row) % 97) /
 						97,
 				);
@@ -403,14 +393,17 @@ export const farm: Builder = (d, area, from, to) => {
 						Kind.metal,
 						tones.pale,
 					);
-					d.box(
-						s,
-						side * (u + 0.12),
-						y + 0.08,
-						[6.8, crop.high * 0.5, 1.06],
-						Kind.crop,
-						scale(crop.leaf, 0.7),
-					);
+					const model = !row && k < 3 && crops.get(crop.plant);
+					// (Of the lowest shelf one sees the whole depth: it is modelled to its back.)
+					if (!model || k)
+						d.box(
+							s,
+							side * (u + (model ? 0.32 : 0.12)),
+							y + 0.08,
+							[6.8, crop.high * 0.5, model ? 0.66 : 1.06],
+							Kind.crop,
+							scale(crop.leaf, 0.7),
+						);
 					// (Behind two rows, and high over one's head, one sees no more of it than that.)
 					for (const off of row > 1 || (row && k > 3)
 						? []
@@ -425,10 +418,19 @@ export const farm: Builder = (d, area, from, to) => {
 							Kind.plant,
 							crop.leaf,
 							{
-								flag: crop.plant,
+								flag: crop.plant + (model ? MODELLED : 0),
 								seed: (hash(at, side, row, k, off * 10) % 89) + 1,
 							},
 						);
+					if (model)
+						for (const off of k ? [-0.34] : [-0.34, 0.33])
+							for (let n = 0; n < 7; n++) {
+								const light = 0.88 + 0.24 * r();
+								d.prop(model, s + (n - 3) * CLUMP, side * (u + off), y + 0.1, {
+									size: [1, 0.9 + 0.16 * r(), 1],
+									tint: [light * (0.97 + 0.08 * r()), light, light * 0.97],
+								});
+							}
 					d.box(
 						s,
 						side * (u - 0.35),
@@ -463,22 +465,22 @@ export const farm: Builder = (d, area, from, to) => {
 		// Every third: a cart left between the shelves, or a basin where cuttings root.
 		if (i % 3 === 1) {
 			const side: Side = (i / 3) & 1 ? 1 : -1;
-			d.box(at, side * 2.2, 0.16, [1.5, 0.12, 0.7], Kind.metal, tones.pale);
+			d.prop("cart", at, side * 2.2, 0);
 			d.box(
 				at,
 				side * 2.2,
-				0.28,
-				[1.4, 0.46, 0.62],
+				0.25,
+				[1.26, 0.46, 0.58],
 				Kind.crate,
 				[0.42, 0.5, 0.38],
 			);
 			d.box(
 				at,
 				side * 2.2,
-				0.74,
-				[1.3, 0.22, 0.54],
+				0.71,
+				[1.18, 0.22, 0.5],
 				Kind.crop,
-				pick(crops, (hash(at) % 97) / 97).leaf,
+				pick(planted, (hash(at) % 97) / 97).leaf,
 			);
 			d.foot(at, side * 2.2, [1.5, 0.7, 0.9], tones.grey);
 		}
@@ -620,25 +622,32 @@ export const water: Builder = (d, area, from, to) => {
 		scale(accents.water, 1.1),
 	);
 	railing(d, area, from, to, open * 3.6, 0.6);
-	d.box(mid, open * 15.4, 0, [long, 0.46, 23.2], Kind.water, tones.blue);
+	d.box(mid, open * 15.4, 0, [long, LAKE.up, 23.2], Kind.pond, tones.blue);
 	each(area, from, to, 3, (at, i) => {
 		const s = at + 1.5;
 		const u = closed * 4.9;
 		if (i % 8 === 7) {
-			d.box(s, closed * 5.5, 0, [1.9, 2.7, 0.9], Kind.metal, tones.pale);
-			d.box(s, closed * 5, 1.2, [1.2, 0.9, 0.08], Kind.sign, accents.water, {
+			// The pump that keeps it going round, and the case with what drives it.
+			d.box(s - 1, closed * 5.5, 0, [1.5, 2.3, 0.9], Kind.metal, tones.pale);
+			d.box(s - 1, closed * 5, 1, [1, 0.8, 0.08], Kind.sign, accents.water, {
 				sign: Sign.head,
 			});
+			// (Before the gate there is no room for it.)
+			if (s + 2.5 > area.to) return;
+			d.prop("circulator", s + 0.75, closed * 5.2, 0);
+			d.foot(s + 0.75, closed * 5.2, [1.4, 0.6, 0.6], tones.grey);
 			return;
 		}
-		const tint = scale(
-			[0.37, 0.5, 0.4],
-			0.75 + 0.3 * ((hash(i, 3) % 100) / 100),
-		);
+		// Each was sown at a time of its own: the older the greener.
+		const age = (hash(i, area.from, 3) % 100) / 100;
+		const tint = [
+			0.4 - 0.11 * age,
+			0.5 - 0.09 * age,
+			0.33 + 0.02 * age,
+		] as const;
 		d.round(s, u, 0.7, [1.1, 6.2, 1.1], Kind.algae, tint);
-		for (const h of [0, 6.9])
-			d.round(s, u, h, [1.36, 0.75, 1.36], Kind.metal, tones.white);
-		d.round(s, u, 0.66, [1.4, 0.08, 1.4], Kind.lamp, scale(accents.farm, 0.9));
+		d.prop("reactor", s, u, 0);
+		d.foot(s, u, [1.36, 1.36, 0.7], tones.grey);
 		d.round(s, u, 7.6, [0.26, high - 7.6, 0.26], Kind.pipe, tones.pale);
 		d.glow(closed, s - 0.7, s + 0.7, 0.7, 6.8, tint, 0.5);
 	});
@@ -649,8 +658,8 @@ export const water: Builder = (d, area, from, to) => {
 	] as const)
 		d.box(mid, closed * 5.2, h, [long, 0.5, 0.5], Kind.pipe, tint);
 	each(area, from, to, 24, (at, i) => {
-		const tank = open * 21;
-		const s = at + 13;
+		const tank = open * VAT.aside;
+		const s = at + VAT.from;
 		tankAt(d, s, tank, open);
 		for (const h of [3.4, 7])
 			d.round(
@@ -665,20 +674,31 @@ export const water: Builder = (d, area, from, to) => {
 		d.glow(open, s - 5, s + 5, 3, 5, accents.water, 0.35);
 		if (i % 2) return;
 		// It falls from the spout, ever further behind the turn.
-		const top = 15;
-		// (In steps so low that each lies within the thickness of the last.)
-		const [spout, step] = [at + 4, 0.25];
-		for (const [n, wide] of [3, 2.5, 2.8].entries())
-			for (let h = 0.4; h < top; h += step) {
-				const [low, up] = [aside(top, h), aside(top, Math.min(top, h + step))];
+		const { top } = FALL;
+		const spout = at + FALL.from;
+		// (Three sheets behind each other, whichever side one looks from.)
+		for (const n of [0, 1, 2])
+			for (let h = 0.4; h < top; h += 1) {
+				const tall = Math.min(1, top - h);
+				const how = { flag: SHEER, seed: 31 * (n + 1) };
+				const [off, wide] = [n - 1, [3, 2.5, 2.8][n]!];
 				d.box(
-					spout - (low + up) / 2 + (n - 1) * 0.3,
-					open * 11,
+					spout + off * 0.3,
+					open * FALL.aside,
 					h,
-					[0.1, step + 0.02, wide],
+					[0.02, tall, wide],
 					Kind.fall,
 					tones.cool,
-					{ seed: 31 * (n + 1) },
+					how,
+				);
+				d.box(
+					spout,
+					open * (FALL.aside + off * 0.8),
+					h,
+					[1.1, tall, 0.02],
+					Kind.fall,
+					tones.cool,
+					how,
 				);
 			}
 		const foot = spout - aside(top, 0.4);

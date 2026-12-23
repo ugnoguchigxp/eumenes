@@ -10,6 +10,9 @@
 | `bake-ai-lab*.{py,ts}` | AI研究室の絵とモデル（`src/themes/ai-lab/assets/`） | 各ファイルの先頭 |
 | `megacity/` | 巨大都市の通りの小物 | `make.ts` の先頭 |
 | `steamtown/` | 石造りの古い町の小物13点（`src/parts/steamtown/assets/`） | `make.ts` の先頭 |
+| `ringtown/` | 宇宙ステーションの小物20点（野菜4種、蔓、低木と花、藻の培養塔、台車、灯籠、検査の門、組み立て中のモーター、寝台、ポンプ、案内の端末、消火器の箱、水槽の岩、展示の模型3種。`src/parts/ringtown/assets/`。1点 16,000 バイトまで） | `make.ts` の先頭 |
+
+`steamtown/` と `ringtown/` は、作って、詰めて、寸法と大きさを確かめる所を [`props.ts`](props.ts) で共用します。
 
 `creatures/` と `birds/` は [`workshop.ts`](workshop.ts) を通して Blender を動かします。
 

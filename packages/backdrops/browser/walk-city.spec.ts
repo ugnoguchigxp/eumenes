@@ -5,6 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { evidencePath } from "./evidence";
 import { fileAt, workers } from "./files";
+import {
+	AREA,
+	RING,
+	createRingRoad,
+	type District,
+} from "../src/parts/ringtown/kinds";
 
 test.use({
 	launchOptions: {
@@ -175,6 +181,42 @@ test("the walk goes round the space station, whatever the weather on Earth, and 
 	expect(Math.abs(again.held.geometries! - day.held.geometries!)).toBeLessThan(
 		60,
 	);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});
+
+/** Of a thousand places in the picture so many may flicker, in the areas with the most that is small. */
+const flickering: Partial<Record<District, number>> = {
+	lift: 1.5,
+	homes: 2.5,
+	farm: 11,
+	woods: 1.5,
+	water: 1.5,
+	works: 1.6,
+};
+test("little flickers in the space station as one walks", async ({ page }) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	// (A walk's first road goes through the land it has by default: that of the ring is its second.)
+	const areas = createRingRoad(5).stretches(0, RING);
+	for (const [district, most] of Object.entries(flickering)) {
+		const { from } = areas.find((area) => area.district === district)!;
+		await page.evaluate(
+			(start) =>
+				window.walkCity.begin(
+					{ land: "spacestation", time: "day", weather: "clear" },
+					4,
+					start,
+					[1280, 720],
+				),
+			from + AREA * 0.14,
+		);
+		await look(`station-${district}`);
+		const { perMille, changed } = await page.evaluate(() =>
+			window.walkCity.shimmer(),
+		);
+		expect(changed).toBeGreaterThan(0.05);
+		expect(perMille, district).toBeLessThan(most);
+	}
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });
 

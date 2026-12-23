@@ -4,7 +4,8 @@
  * side of a cylinder, whose lowest line runs right below the eye.
  */
 
-import { SORT_STEP, dims, districts } from "./kinds";
+import { netGlsl, tankGlsl } from "./aqua-glsl";
+import { SORT_STEP, TANK, dims, districts } from "./kinds";
 import { sunlightGlsl } from "./sunlight-glsl";
 
 /** `text` with the one `part` in it replaced; what the city's shaders say may change under us. */
@@ -52,6 +53,33 @@ export const treeVertex = (vertex: string) =>
 		swapped(vertex, "void main() {", `${bendGlsl}void main() {`),
 		"projectionMatrix * viewMatrix * world;",
 		"projectionMatrix * viewMatrix * vec4(ringBent(world.xyz), 1.0);",
+	);
+
+/** The props' shader without the threads in its cloth: in the ring that is what leaves are made of (scripts/ringtown/crops.py). */
+export const unwoven = (props: string) =>
+	swapped(
+		props,
+		"own *= 1.0 + 0.12 * sin(thread.x) * sin(thread.y) * close;",
+		"",
+	);
+/** And with what stands in a tank of fish under that tank's lamps, seen through its water (./aqua-glsl.ts). */
+export const drowned = (props: string) =>
+	swapped(
+		swapped(
+			props,
+			"void main() {",
+			`${netGlsl}${tankGlsl}
+vec3 inTank(vec3 own, vec3 n, vec3 view, float s, float u, float h, float open) {
+	float over = 0.5 + 0.5 * n.y;
+	vec3 lamps = tankLight(h) * (0.35 + 0.95 * over * over + 0.7 * netOf(vec2(s, u) * 1.6 + h, 1.0) * over) * mix(0.35, 1.0, open);
+	return through(own * lamps, -view, abs(u) - ${TANK.glass.toFixed(1)}, h);
+}
+void main() {`,
+		),
+		"gl_FragColor = vec4(hazed(colour, dist), 1.0);",
+		`if (abs(u) > ${(TANK.glass + 0.06).toFixed(2)} && h < ${TANK.high.toFixed(1)} && districtOf(sectionAt(s).w) == ${districts.indexOf("aquaria")})
+		gl_FragColor = vec4(hazed(inTank(own, face, view, s, u, h, open), dist * 0.5), 1.0);
+	else gl_FragColor = vec4(hazed(colour, dist), 1.0);`,
 	);
 
 const cityRoom =

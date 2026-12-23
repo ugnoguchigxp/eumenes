@@ -205,7 +205,6 @@ export function liftAt(
 	d.round(s, u, 0, [3.5, 0.03, 3.5], Kind.lamp, accents.lift);
 	d.round(s, u, 0, [3.36, 0.06, 3.36], Kind.metal, tones.grey);
 	for (let t = 0; t < tiers; t++) {
-		// (Glass this near the floor would be taken for a window in it: ./frame.ts.)
 		const [low, tall] = t ? [from + (t - 1) * tier, tier] : [0.24, from - 0.24];
 		sidesOf(s, u, apart, (x, z, yaw, k) => {
 			if (t || k !== FRONT)

@@ -17,8 +17,11 @@ import { besideTheWay } from "../megacity/company";
 import { boxVertex, casterFragment } from "../megacity/box-glsl";
 import { feetFragment } from "../megacity/feet-glsl";
 import { drawPropArt } from "../megacity/prop-art";
-import type { PropShapes } from "../megacity/load";
+import type { RingShapes } from "./load";
+import { propFragment } from "../megacity/prop-glsl";
 import { createSceneProps } from "../megacity/props";
+import { LAP } from "../megacity/kinds";
+import { plantsNear } from "./props";
 import { drawRooms } from "../megacity/rooms";
 import { shopFragment } from "../megacity/shop-glsl";
 import { signFragment } from "../megacity/sign-glsl";
@@ -28,17 +31,29 @@ import { createSceneTown, type Layer, type TownLight } from "../megacity/town";
 import type { Finish } from "../post";
 import type { SceneSky } from "../sky/three";
 import type { TreeStock } from "../trees/stock";
-import { bentVertex, boarded, footed, glazed, roomLit } from "./bend";
+import {
+	bentVertex,
+	boarded,
+	drowned,
+	footed,
+	glazed,
+	roomLit,
+	unwoven,
+} from "./bend";
 import { buildRing } from "./block";
+import { bubbleCards, bubbleLook } from "./bubbles";
 import { ringFloorFragment, ringFloorVertex } from "./floor-glsl";
 import { createBuoy } from "./buoy";
 import { createFishes } from "./fishes-three";
+import { createGathered } from "./gathered";
 import { createGrove } from "./grove";
 import { createOutside } from "./outside-three";
 import { lampsAt, sunInAt } from "./hours";
 import { sunOn } from "./sunlight-glsl";
 import { createSprinkler } from "./sprinkle";
 import { createTurf } from "./turf";
+import type { RingBlock } from "./planting";
+import { createPonds } from "./ponds";
 import {
 	AREA,
 	RADIUS,
@@ -69,13 +84,13 @@ function pictured(canvas: HTMLCanvasElement) {
 /**
  * A town in a turning ring in space (../megacity/town.ts), its floor rising before one and behind.
  * It is to be lit as `indoors.street` (./hours.ts) says.
- * `shapes` (../megacity/load.ts) are disposed of with it.
+ * `shapes` (./load.ts) are disposed of with it.
  */
 export function createSceneRingtown(
 	renderer: WebGLRenderer,
 	heaven: SceneSky,
-	shapes: PropShapes,
-	trees: TreeStock,
+	shapes: RingShapes,
+	trees: Promise<TreeStock>,
 	road: RingRoad,
 ) {
 	const ring = { value: new Vector3(0, 0, RADIUS) };
@@ -91,6 +106,7 @@ export function createSceneRingtown(
 	let fishes: ReturnType<typeof createFishes> | undefined;
 	let turf: ReturnType<typeof createTurf> | undefined;
 	let sprinkler: ReturnType<typeof createSprinkler> | undefined;
+	let ponds: ReturnType<typeof createPonds> | undefined;
 	let way = road;
 	let here = 0;
 	let whole = true;
@@ -159,9 +175,33 @@ export function createSceneRingtown(
 		fishes = createFishes(uniforms, road);
 		turf = createTurf(uniforms, heaven, road, sunny);
 		uniforms.uTurf = turf.green;
+		const airy = [
+			createGathered(
+				"airy",
+				box,
+				material(ringVertex, ringFragment, { AIRY: 1 }),
+			),
+			createGathered(
+				"airyRounds",
+				round(16, 8),
+				material(ringVertex, ringFragment, { AIRY: 1, ROUND: 1 }),
+			),
+			createGathered("bubbles", bubbleCards(), bubbleLook(uniforms)),
+		];
+		ponds = createPonds(renderer, uniforms, box, road);
 		sprinkler = createSprinkler(uniforms, road);
 		uniforms.uSprinkled = sprinkler.wet;
-		const beside = besideTheWay(createSceneProps(shapes, uniforms), uniforms);
+		/** Where one was when it was last chosen what is modelled of the crops. */
+		const grown = (uniforms.uGrown = { value: 0 });
+		const beside = besideTheWay(
+			createSceneProps(shapes, uniforms),
+			uniforms,
+			undefined,
+			(block, from) => {
+				grown.value = from % LAP;
+				return plantsNear(block, from);
+			},
+		);
 		bend(beside.objects);
 		return {
 			build: buildRing,
@@ -169,11 +209,21 @@ export function createSceneRingtown(
 			floor: material(ringFloorVertex, ringFloorFragment),
 			company: [
 				{ ...beside, casters: [] },
+				{
+					objects: airy.map(({ mesh }) => mesh),
+					put: (blocks, seen) => {
+						for (const one of airy) one.put(blocks as RingBlock[], seen);
+					},
+					dispose: () => {
+						for (const one of airy) one.dispose();
+					},
+				},
 				grove,
 				outside,
 				fishes,
 				turf,
 				sprinkler,
+				ponds,
 			],
 			light: () => lit,
 			dispose() {
@@ -182,10 +232,13 @@ export function createSceneRingtown(
 			},
 		};
 	});
+	const loaded = Promise.all([grove.loaded, fishes?.loaded]);
+	// (Whoever waits for it hears of it; it may be let go before.)
+	loaded.catch(() => {});
 	return {
 		...town,
 		/** Kept once all is there that it is drawn from. */
-		loaded: fishes?.loaded,
+		loaded,
 		/** 0 to 1: how much of the sun falls on one who walks there, since the last picture. */
 		sunny: () => sunned.value,
 		along(next: RingRoad) {
@@ -211,12 +264,12 @@ export function createSceneRingtown(
 			room.value.setRGB(...lampsAt(light, "room"));
 			house.value.setRGB(...lampsAt(light, "house"));
 			sunIn.value.setRGB(...sunInAt(light));
-			const area = areaOf(way, here);
 			const turned = around.value.x + around.value.y;
-			sunny.value = sunOn(area, [here + 12, 0, 5], turned);
-			sunned.value = sunOn(area, [here, 0, 1.4], turned);
+			sunny.value = sunOn(areaOf(way, here + 12), [here + 12, 0, 5], turned);
+			sunned.value = sunOn(areaOf(way, here), [here, 0, 1.4], turned);
 			outside?.stand(here, clock);
 			if (screened(here)) buoy.look(clock, whole);
+			ponds?.look(here, clock);
 			town.light(light, clock, place, forward);
 			grove.look(place, forward);
 			fishes?.swim(here, clock);
@@ -253,6 +306,8 @@ function bend(objects: readonly Object3D[]) {
 			material.vertexShader = footed.vertex(material.vertexShader);
 			material.fragmentShader = footed.fragment(material.fragmentShader);
 		}
+		if (material.fragmentShader === propFragment)
+			material.fragmentShader = drowned(unwoven(propFragment));
 		material.vertexShader = bentVertex(material.vertexShader);
 		material.fragmentShader = roomLit(material.fragmentShader);
 	}

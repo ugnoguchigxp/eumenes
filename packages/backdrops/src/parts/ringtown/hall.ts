@@ -5,7 +5,6 @@ import { thrown } from "./falling";
 import {
 	bare,
 	bed,
-	bench,
 	ceiling,
 	each,
 	flowers,
@@ -125,6 +124,12 @@ export const lift: Builder = (d, area, from, to) => {
 						tones.dark,
 					);
 		}
+		// Before them, on either side of the way, a board says where one is.
+		for (const side of sides) {
+			const [s, u] = [middle - 10, side * 3.3];
+			d.prop("terminal", s, u, 0, { turn: side * (Math.PI / 2 - 0.5) });
+			d.foot(s, u, [0.4, 0.5, 1.2], tones.grey);
+		}
 		sides.forEach((x, i) => {
 			sides.forEach((side, j) => {
 				liftAt(d, middle + x * OFF, side * OFF, side, i * 2 + j, high);
@@ -177,10 +182,7 @@ export const lift: Builder = (d, area, from, to) => {
 			if (Math.abs(s - middle) < 14) continue;
 			if (i === 2 && side === area.open) fountain(d, s, side * 8.4);
 			else if (i % 2) tree(d, s, side * 7.6, sort);
-			else {
-				bed(d, s, side * 8.2, 4.4, 1.3, 0.45, pick(flowers, r()));
-				for (const x of [-1.2, 1.2]) bench(d, s + x, side * 6.9, 2);
-			}
+			else bed(d, s, side * 8.2, 4.4, 1.3, 0.45, pick(flowers, r()));
 			if (i % 3 === 0) {
 				d.prop("vending", s + 4.6, side * 12.1, 0, { tint: [0.4, 0.52, 0.54] });
 				d.prop("bin", s + 5.6, side * 12.1, 0, { tint: tones.grey });

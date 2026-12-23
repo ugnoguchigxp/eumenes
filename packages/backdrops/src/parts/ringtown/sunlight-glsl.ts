@@ -4,6 +4,7 @@ import {
 	RADIUS,
 	SHAFT,
 	ceilings,
+	dims,
 	districts,
 	skylights,
 	type Area,
@@ -12,6 +13,11 @@ import {
 
 /** The way to the sun, in the ring's own turning frame: x the way on, y up to the axis, z to the right. */
 export const SUNWARD = [0.35, 0.75, -0.3] as const;
+
+/** The glass lies so many metres over the ceiling. */
+const OVER = 0.5;
+/** Of what comes down in the wood its trees let so much through. */
+const THROUGH = 0.6;
 
 const smooth = (from: number, to: number, x: number) => {
 	const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
@@ -32,9 +38,14 @@ export function sunOn(
 	];
 	if (y < 0.12) return 0;
 	const { half, aside } = skylights[district];
-	const way = (ceilings[district] - h) / y;
+	const way = (ceilings[district] + OVER - h) / y;
 	const [on, across] = [s - from + x * way, u + z * way - open * aside];
+	// (In the lifts' hall there is the shaft.)
+	const shaft = Math.max(Math.abs(on - AREA / 2), Math.abs(across));
+	if (district === "lift" && shaft < SHAFT + 0.3) return 0;
 	return (
+		(dims[district] ?? 1) *
+		(district === "woods" ? THROUGH : 1) *
 		smooth(0.12, 0.4, y) *
 		smooth(half + 0.5, half - 0.5, Math.abs(across)) *
 		smooth(0, 1.5, on) *
@@ -60,7 +71,7 @@ vec3 sunAt(float turn) {
 const f = (n: number) => n.toFixed(2);
 const glass = (district: District) => {
 	const { half, aside } = skylights[district];
-	return `vec3(${f(ceilings[district] + 0.5)}, ${f(half)}, ${f(aside)})`;
+	return `vec3(${f(ceilings[district] + OVER)}, ${f(half)}, ${f(aside)})`;
 };
 /**
  * `sunThrough`: what of the sun falls on a face there. One follows the way to the sun up to the
@@ -98,6 +109,7 @@ vec3 sunThrough(float s, float u, float h, vec3 face) {
 	if (k == ${districts.indexOf("lift")}) within *= 1.0 - step(abs(on - ${f(AREA / 2)}), ${f(SHAFT + 0.3)}) * step(abs(across), ${f(SHAFT + 0.3)});
 	float rib = mod(on + 6.0, 12.0) - 6.0;
 	within *= (1.0 - barred(rib, 0.15, soft)) * (1.0 - 0.8 * barred(6.0 - abs(rib), 0.06, soft));
+	if (k == ${districts.indexOf("woods")}) within *= ${f(THROUGH)};
 	return uSunIn * SHARE[k] * within * facing * smoothstep(0.12, 0.4, sun.y);
 }
 `;

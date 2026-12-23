@@ -4,10 +4,11 @@ import { hash, scale } from "../megacity/writer";
 import {
 	bare,
 	bed,
-	bench,
 	ceiling,
 	each,
 	flowers,
+	leafy,
+	hanging,
 	heap,
 	ivy,
 	pick,
@@ -311,13 +312,15 @@ function edge(
 			0.9 + r() * 0.3,
 		);
 	if (long > 3 && r() < 0.55)
-		heap(
+		// (It ends over the roof of the door below.)
+		hanging(
 			d,
 			from + 1.2 + r() * (long - 2.4),
 			side * (u - 0.03),
-			y - 0.7 - r() * 0.4,
-			[1 + r() * 1.4, 1.2 + r() * 0.3, 0.2],
-			ivy(inks.leaf),
+			y + 0.58,
+			r() < 0.5 ? 1.05 : 2.1,
+			r,
+			0.93,
 		);
 	const rail = side * (u + 0.08);
 	d.box(s, rail, y + 1.06, [long, 0.045, 0.07], Kind.metal, tones.pale);
@@ -388,8 +391,8 @@ function garden({ d, s, y, out, r }: Front) {
 			const high = 1.5 + r() * 0.6;
 			d.round(at, u, y, [0.56, 0.5, 0.56], Kind.metal, [0.5, 0.36, 0.28]);
 			d.round(at, u, y + 0.4, [0.06, high - 0.6, 0.06], Kind.metal, wood);
-			d.round(at, u, y + high - 0.5, [0.95, 0.85, 0.95], Kind.crop, inks.leaf);
-			d.round(at, u, y + high + 0.2, [0.6, 0.4, 0.6], Kind.crop, inks.leaf);
+			heap(d, at, u, y + high - 0.5, [0.8, 0.75, 0.8], leafy);
+			heap(d, at, u, y + high + 0.2, [0.5, 0.4, 0.5], leafy);
 		}
 	}
 }
@@ -476,7 +479,7 @@ export const homes: Builder = (d, area, from, to) => {
 					} else edge(d, side, u, top, a, b, r);
 				}
 				if (k) continue;
-				// Before the lowest: pots, a bench, a bed.
+				// Before the lowest: pots, a bed.
 				const roll = r();
 				const pot = s + turned * 3.2;
 				if (d.claim(pot, out(0.55), 0.6, 0.6)) {
@@ -484,8 +487,7 @@ export const homes: Builder = (d, area, from, to) => {
 					d.foot(pot, out(0.55), [0.5, 0.5, 0.9], inks.leaf);
 				}
 				if (side === climbs) continue;
-				if (roll < 0.4) bench(d, s - turned * 1.5, out(0.75), 1.8);
-				else if (roll < 0.75)
+				if (roll > 0.4 && roll < 0.75)
 					bed(d, s - turned * 1.5, out(0.6), 2.4, 0.6, 0.4, pick(flowers, r()));
 			}
 		}
@@ -498,7 +500,6 @@ export const homes: Builder = (d, area, from, to) => {
 		const r = picking(d, at, 21);
 		tree(d, s, side * 4.5, sort);
 		const other = -side * 4.5;
-		if (i % 3 === 0) bench(d, s, other);
-		else if (i % 3 === 1) bed(d, s, other, 3.2, 1.1, 0.4, pick(flowers, r()));
+		if (i % 3 === 1) bed(d, s, other, 3.2, 1.1, 0.4, pick(flowers, r()));
 	});
 };
