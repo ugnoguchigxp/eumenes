@@ -60,7 +60,8 @@ function stage() {
 	const mouth = new MeshBasicMaterial({ name: "Lip edge • muted rosewood" });
 	const console_ = new MeshPhysicalMaterial({ name: "console" });
 	const lamp = new MeshBasicMaterial({ name: "lamp", transparent: true });
-	const mesh = (material: Material) => new Mesh(new BoxGeometry(), material);
+	const mesh = (material: Material) =>
+		new Mesh(new BoxGeometry(0.1, 0.1, 0.1), material);
 	const model = new Group().add(mesh(cloth), mesh(eye), mesh(mouth));
 	const prop = new Group().add(mesh(console_), mesh(lamp));
 	return { cloth, eye, mouth, console_, lamp, model, prop };

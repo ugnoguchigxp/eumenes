@@ -496,7 +496,7 @@ const post = createBackdropPost(renderer, look); // ないテーマ。描くた�
 - 模様の大きさは、距離が2倍になるごとに切り替わり、画面の上ではほぼ同じ大きさに保たれます。
 - 炎は、空気と熱の2枚の小さな絵を1コマごとに進めて描きます（`parts/vision/fire.ts`）。前のコマから続くので、時計（`clock`）は秒で進めてください。同じ時計でもう一度描くと、点け直した同じ絵になります。
 - 炎は、目の場所と向きが変わっても燃えている物の上に残ります。three.js のテーマでは `fire-three.ts`、飛行では `themes/flight/vision.ts` が、同じ式と手順（`fireSteps`・`fireDraws`）で進めます。
-- ドット絵と立方体は、先に小さな絵へ集めてから描きます（`parts/vision/blocks.ts`、three.js のテーマでは `blocks-three.ts`、飛行では `themes/flight/vision.ts`）。立方体の升目は世界の軸にそろうので、`eye` を渡さないテーマでは立方体が景色と一緒に動きません。草や葉の立方体は、向こう側が見通せるようになるまで前のコマのまま残します。時計（`clock`）が進まない絵では毎回新しく求めるので、同じ場面は同じ絵になります。人物の立方体はこの段ではなく、`web/src/domains/avatar-shader-vision/statue.ts` の模型です。
+- ドット絵と立方体は、先に小さな絵へ集めてから描きます（`parts/vision/blocks.ts`、three.js のテーマでは `blocks-three.ts`、飛行では `themes/flight/vision.ts`）。立方体の升目は世界の軸にそろうので、`eye` を渡さないテーマでは立方体が景色と一緒に動きません。見えた立方体は、世界の場所を番号にした GPU 上の表（`RGBA32UI`、1024×1024）に色と一緒に覚え、向こう側が見通せるようになるまで残します。時計（`clock`）が進まない絵と、5秒より長くあいた後の絵では、覚えた物を捨てて新しく求めるので、同じ場面は同じ絵になります。整数の絵を割り当てたままにすると、次に同じ番号を普通の絵として読む描画が WebGL エラーで消えます。three.js の外で描くテーマは、描き終えたら外してください（`themes/flight/vision.ts`）。人物の立方体はこの段ではなく、`web/src/domains/avatar-shader-vision/statue.ts` の模型です。
 - 物を1つだけ描き替えて重ねるときは `createVisionPass(renderer, true)` を使い、描くときに `figure`（立方体の大きさ、輪郭の細かさ、奥行きの中心）を渡します。人物がこの形です。
 - 絵1枚だけのテーマには使えません。AI研究室は、ふだんは描かない部屋の形（`room.glb`）を、ビジョンの間だけ描いています。
 

@@ -21,8 +21,8 @@ export const isBlocky = (vision: Vision): vision is Blocky =>
 const dotsHigh = 240;
 /** How wide a cube is, about, in the page's pixels. */
 const cubeWide = 15;
-/** The smallest cubes of a landscape, an eighth of a metre: two to the power of this. */
-const leastCube = -2;
+/** The smallest cubes of a landscape, a quarter of a metre: two to the power of this. */
+export const leastCube = -2;
 /** The pixels of a block, and the size of the small picture, for a picture of that size. */
 export function blocksOf(
 	vision: Blocky,
@@ -269,7 +269,8 @@ uvec4 asKnown(uvec4 cube) {
 const patience = 12;
 /**
  * Only once seen in so many pictures is one shown. By then all its blocks know of it, and it comes
- * whole: what one knows goes 3, 9 and 27 blocks on with each picture, so to all within 39 in three.
+ * whole: what one knows goes 3 and 9 blocks on with each picture, and by turns 27 and 1, which fills
+ * the gaps.
  */
 const ripe = 4;
 /** So often is a picture's step for the cubes to be done where nothing is known yet: they are whole at once. */
@@ -286,6 +287,8 @@ const cubeParts = /* glsl */ `
 precision highp int;
 /** Another one wherever what was known no longer holds: 1 to 255. */
 uniform int uEra;
+/** How large the smallest are, as a power of two. */
+uniform int uLeast;
 float sizeOf(int level) {
 	return level < 0 ? 1.0 / float(1 << -level) : float(1 << level);
 }
@@ -302,11 +305,11 @@ vec3 eyeOn(int level) {
 int levelAt(vec3 reach) {
 	float wide = uAngle * uCube;
 	// Of the two sizes that may do, the patches are those of the larger: so they never overlap.
-	int larger = max(int(floor(log2(length(reach) * wide) + 1.0)), ${leastCube});
+	int larger = max(int(floor(log2(length(reach) * wide) + 1.0)), uLeast);
 	float patch_ = sizeOf(larger + 3);
 	vec3 eye = eyeOn(larger + 3);
 	vec3 middle = (floor(eye + reach / patch_) + 0.5 - eye) * patch_;
-	return larger > ${leastCube} && length(middle) * wide < 0.70710678 * sizeOf(larger) ? larger - 1 : larger;
+	return larger > uLeast && length(middle) * wide < 0.70710678 * sizeOf(larger) ? larger - 1 : larger;
 }
 /** The first of the net's cells of which eyeOn counts. */
 ivec3 baseOf(float size) {
@@ -347,6 +350,11 @@ vec2 seenIn(vec3 reach) {
 bool outside(vec2 at) {
 	return at.x <= 0.0 || at.y <= 0.0 || at.x >= 1.0 || at.y >= 1.0;
 }
+/** A little beside the picture what is seen at its rim goes on. */
+vec2 heldIn(vec2 at) {
+	vec2 rim = 0.5 * uBlock;
+	return all(lessThan(abs(at - 0.5), vec2(0.7))) ? clamp(at, rim, 1.0 - rim) : at;
+}
 /** The flat piece seen there; w: 0 where there is none. */
 vec4 planeAt(vec2 at) {
 	return outside(at) ? vec4(0.0) : texelFetch(uPlanes, blockAt(at), 0);
@@ -371,7 +379,7 @@ float beyond(vec4 plane) {
 bool inPiece(vec3 middle, float size, vec4 plane, out vec2 seen) {
 	// The surface seen at its middle goes through it.
 	middle.y -= sign(middle.y) * size * beyond(plane);
-	seen = seenIn(middle);
+	seen = heldIn(seenIn(middle));
 	plane = planeAt(seen);
 	if (plane.w == 0.0) return false;
 	vec3 facing = normalize(plane.xyz);
@@ -407,7 +415,7 @@ bool goneBy(uvec4 cube) {
 /** Whether there is a cube in a cell of which nothing is known. */
 bool solid(vec3 middle, float size, ivec3 cell, int level) {
 	vec2 at = seenIn(middle);
-	vec4 plane = planeAt(at);
+	vec4 plane = planeAt(heldIn(at));
 	if (evenAt(plane)) {
 		if (!inPiece(middle, size, plane, at)) return false;
 		// One layer is enough: where a cube right behind it is known, that is the surface's.
@@ -514,7 +522,7 @@ uvec4 cubeHere() {
 	int near = 0;
 	uint place = 0u;
 	for (int i = 0; i < 27 && !first; i++) {
-		ivec2 off = (ivec2(i % 3, i / 3 % 3) - 1) * (i < 9 ? 3 : i < 18 ? 9 : 27);
+		ivec2 off = (ivec2(i % 3, i / 3 % 3) - 1) * (i < 9 ? 3 : i < 18 ? 9 : (uCount & 1) == 0 ? 1 : 27);
 		one = texelFetch(uBefore, clamp(id + off, ivec2(0), last), 0);
 		if (i < 9 && one.w >> 9 != two.w >> 9) {
 			two = shownBy(one);
@@ -634,6 +642,8 @@ ${blockParts}
 ${cubeParts}
 ${shownBy}
 uniform highp usampler2D uCubes;
+/** How far the eye goes in a 24th of a second, in metres along the world's axes. */
+uniform vec3 uPast;
 /** The sky is a wall of squares all round, too far off to have sides. */
 vec3 skyAt(vec3 ray, vec2 uv) {
 	vec3 a = abs(ray);
@@ -687,12 +697,24 @@ vec3 vision(vec2 uv) {
 	}
 	vec3 colour = colourOf(cube);
 	float light = side.y > 0.5 ? 1.08 : side.y < -0.5 ? 0.7 : abs(side.x) > 0.5 ? 0.78 : 0.93;
+	float slant = abs(dot(side, normalize(ray)));
+	// Of a floor so far off that its cubes are lower than a block only some rows are found, and others in each picture: there it is the mean of all.
+	vec4 mean = texelFetch(uGathered, id, 0);
+	vec3 facing = texelFetch(uPlanes, id, 0).xyz;
+	if (mean.a > 0.0 && (side.y != 0.0 || abs(facing.y) > 0.97 * length(facing))) {
+		float high = (between ? uCube : size / (uAngle * depth)) * abs(ray.y) / length(ray) / (uCube * 0.2);
+		high = smoothstep(0.7, 1.7, high);
+		colour = mix(mean.rgb, colour, high);
+		light = mix(1.0, light, high);
+	}
 	if (between) return min(colour * light, 0.97);
 	// A thin seam between one and the next: slight on what is bright, which flying by would else flash.
 	float dark = 0.22 * (1.0 - 0.75 * smoothstep(0.35, 0.85, dot(colour, vec3(0.3, 0.6, 0.1))));
-	float px = uAngle * depth / size / max(abs(dot(side, normalize(ray))), 0.3);
+	float px = uAngle * depth / size / max(slant, 0.3);
 	vec3 rim = 0.5 - abs(ray * depth - middle) / size + abs(side);
-	float seam = 1.0 - smoothstep(0.4 * px, 1.6 * px, min(rim.x, min(rim.y, rim.z)));
+	// Those that go nearly half a cube on from one picture to the next, or more, would only flicker.
+	vec3 seams = (1.0 - smoothstep(vec3(0.4 * px), vec3(1.6 * px), rim)) * (1.0 - smoothstep(0.2, 0.5, abs(uPast) / size));
+	float seam = max(seams.x, max(seams.y, seams.z));
 	return min(colour * light * (1.0 - dark * seam * smoothstep(0.5, 0.15, px)), 0.97);
 }
 `;
@@ -700,6 +722,12 @@ vec3 vision(vec2 uv) {
 /** Whether the cubes of a picture drawn at `last`, in seconds, are still known at `now`: not in one that stands still. */
 export const stillKnown = (now: number, last: number | undefined) =>
 	last !== undefined && now > last && now - last < 5;
+/** How far the eye goes in a 24th of a second, at the pace it came from `before`: the same however long a picture took. */
+export const pastOf = (
+	eye: readonly number[],
+	before: readonly number[],
+	seconds: number,
+) => eye.map((part, i) => (part - before[i]!) / seconds / 24);
 /** What uEra becomes where they are not. */
 export const nextEra = (era: number) => (era % 255) + 1;
 

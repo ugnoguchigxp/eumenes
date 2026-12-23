@@ -1,7 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { blocksOf, nextEra, stillKnown } from "../src/parts/vision/blocks";
+import {
+	blocksOf,
+	nextEra,
+	pastOf,
+	stillKnown,
+} from "../src/parts/vision/blocks";
 import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
 import type { Vision } from "../src/parts/vision/kinds";
 import { eyeParts } from "../src/parts/vision/picture";
@@ -185,7 +190,17 @@ test("the clouds' side keeps its height in the world for the cubes, and goes wit
 	for (const above of [true, false]) {
 		const kept = heights("voxel", above);
 		// While the eye goes 400 metres down it moves by whole steps only.
-		expect(new Set(kept).size).toBeLessThan(18);
-		expect(kept[0]).toBe(above ? 640 : 144);
+		expect(new Set(kept).size).toBeLessThan(8);
+		expect(kept[0]).toBe(above ? 640 : 128);
+	}
+});
+
+test("the eye's pace is the same however long a picture took, so the seams keep their strength", () => {
+	const pace = [65, 0, -20];
+	for (const seconds of [1 / 60, 1 / 24, 0.31]) {
+		const eye = [5000, 640, 12].map((part, i) => part + pace[i]! * seconds);
+		pastOf(eye, [5000, 640, 12], seconds).forEach((part, i) =>
+			expect(part).toBeCloseTo(pace[i]! / 24, 6),
+		);
 	}
 });

@@ -5,7 +5,9 @@ import { TILE } from "../../parts/noise";
 import type { Vision } from "../../parts/vision/kinds";
 import { airs, linear } from "./airs";
 import { cloudLayers } from "./cloud-layers";
+import type { FlightCountry } from "./environment";
 import type { Frame } from "./frame";
+import { ocean } from "./ground";
 import type { Pictures } from "./pictures";
 import { brightFragment, kawaseFragment, postFragment } from "./shaders";
 import { opened } from "./sun";
@@ -15,7 +17,7 @@ import { createFlightVision } from "./vision";
 /**
  * How far above the eye the clouds' near side is painted in a vision, metres: never so near that all
  * of it is one flat sheet before the eye. Cubes keep their places in the world, so for them it may
- * come nearer, and where it would not do it moves by steps, and not with the eye.
+ * come nearer, and where it would not do it moves by steps of four cubes, and not with the eye.
  */
 export function deckFrom(
 	eye: number,
@@ -27,8 +29,21 @@ export function deckFrom(
 	const way = above ? -1 : 1;
 	if ((side - eye) * way >= least) return side - eye;
 	if (vision !== "voxel") return least * way;
-	return Math.ceil((eye * way + least) / least) * least * way - eye;
+	const step = 64;
+	return Math.ceil((eye * way + least) / step) * step * way - eye;
 }
+
+/**
+ * The smallest cubes, as powers of two: sixteen metres, of which the flight goes on by a sixth from
+ * one picture to the next. Of smaller ones the seams would leap by half a cube and more, and flicker.
+ * Over the sea and the dunes it flies too low for those, a dozen metres above them.
+ */
+const leastCubes: Record<FlightCountry, number> = {
+	clouds: 4,
+	ocean: 3,
+	desert: 2,
+	glacier: 4,
+};
 
 /** The last passes: the glow, then all of it put together and brought to the screen's range, or painted anew in a vision. */
 export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
@@ -85,6 +100,8 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 				deck: layer
 					? deckFrom(pose.y, above ? layer.top : layer.base, above, vision)
 					: 0,
+				sea:
+					land === "ocean" && vision === "voxel" ? ocean.surface - pose.y : 0,
 				skyRay: view.skyRay,
 				eye: [
 					pose.tile[0] * TILE + pose.x,
@@ -99,6 +116,7 @@ export function createFinishing(gl: WebGL2RenderingContext, clouds: Clouds) {
 				width,
 				height,
 				pixels,
+				leastCube: leastCubes[land],
 			},
 			(from) => {
 				gl.bindFramebuffer(gl.FRAMEBUFFER, glows[0]!.frame);

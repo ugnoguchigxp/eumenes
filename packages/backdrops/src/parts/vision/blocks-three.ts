@@ -13,6 +13,7 @@ import {
 	ShaderMaterial,
 	UnsignedIntType,
 	Vector2,
+	Vector3,
 	WebGLRenderTarget,
 	type Texture,
 	type WebGLRenderer,
@@ -22,7 +23,9 @@ import {
 	firstTurns,
 	keepCubes,
 	knownWide,
+	leastCube,
 	nextEra,
+	pastOf,
 	stillKnown,
 	type Blocky,
 } from "./blocks";
@@ -137,11 +140,13 @@ export function createBlocks(renderer: WebGLRenderer) {
 		uKnown: { value: null as Texture | null },
 		uBefore: { value: null as Texture | null },
 		uEra: { value: 1 },
+		uLeast: { value: leastCube },
 		uCount: { value: 0 },
+		uPast: { value: new Vector3() },
 	};
 	const kept = createKept(renderer);
-	/** When the last picture was. */
-	let last: number | undefined;
+	/** When the last picture was, and from where. */
+	let last: { clock: number; eye: readonly number[] } | undefined;
 	let shown: Blocky | undefined;
 	let made: WebGLRenderTarget[] = [];
 	function rest() {
@@ -199,8 +204,12 @@ export function createBlocks(renderer: WebGLRenderer) {
 				names[i]!.value = made[i]!.texture;
 			}
 			if (vision !== "voxel") return;
-			const known = stillKnown(clock, last);
-			last = clock;
+			const known = stillKnown(clock, last?.clock);
+			const eye = [...sight.eye];
+			uniforms.uPast.value.fromArray(
+				known && last ? pastOf(eye, last.eye, clock - last.clock) : [0, 0, 0],
+			);
+			last = { clock, eye };
 			if (!known) uniforms.uEra.value = nextEra(uniforms.uEra.value);
 			for (let turn = known ? 1 : firstTurns; turn > 0; turn--) {
 				const pictures = kept.turned(...size);

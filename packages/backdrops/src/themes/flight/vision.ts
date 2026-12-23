@@ -13,6 +13,7 @@ import {
 	keepCubes,
 	knownWide,
 	nextEra,
+	pastOf,
 	stillKnown,
 } from "../../parts/vision/blocks";
 import type { Vision } from "../../parts/vision/kinds";
@@ -49,6 +50,8 @@ uniform sampler2D uClouds;
 uniform bool uClouded;
 /** How far above the eye the clouds' near side lies, in metres. */
 uniform float uDeck;
+/** How far above the eye the sea lies where cubes are to make one floor of all its waves, or 0. */
+uniform float uSea;
 uniform mat4 uSkyRay;
 uniform float uExposure;
 uniform vec3 uGrade;
@@ -61,6 +64,7 @@ vec4 wayAt(vec2 uv) {
 	// The clouds themselves say nothing of how far they are: they lie on a level of their own.
 	float deck = uDeck / ray.y;
 	if (uClouded && deck > 0.0 && deck < far && cloudsPlain(uv).a < 0.5) far = min(deck, ${SKY_DISTANCE - 1000}.0);
+	if (uSea < 0.0 && abs(ray.y * far - uSea) < 5.0) far = min(uSea / min(ray.y, -1e-6), ${SKY_DISTANCE - 1000}.0);
 	return vec4(ray, far);
 }
 bool openAt(vec2 uv) {
@@ -111,6 +115,7 @@ const uniforms = [
 	"uClouds",
 	"uClouded",
 	"uDeck",
+	"uSea",
 	"uSkyRay",
 	"uExposure",
 	"uGrade",
@@ -152,7 +157,9 @@ const uniforms = [
 	"uKnown",
 	"uBefore",
 	"uEra",
+	"uLeast",
 	"uCount",
+	"uPast",
 ];
 const fragments = {
 	fuel: host + fuelPicture + keep,
@@ -187,6 +194,7 @@ export type FlightView = {
 	clouds: WebGLTexture | null;
 	clouded: boolean;
 	deck: number;
+	sea: number;
 	skyRay: Float32Array;
 	/** The eye in the world, metres, and the way it looks. */
 	eye: readonly number[];
@@ -200,6 +208,8 @@ export type FlightView = {
 	height: number;
 	/** Its pixels to one of the page's. */
 	pixels: number;
+	/** How large the smallest cubes are, as a power of two of a metre. */
+	leastCube: number;
 };
 
 /** The flight's finished picture painted anew in one of the visions (../../parts/vision). */
@@ -254,8 +264,8 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 	let blocks:
 		| { gathered: Picture; planes: Picture; cubes: Pair; known: Picture }
 		| undefined;
-	/** When the cubes were last seen. */
-	let seenLast: number | undefined;
+	/** When the cubes were last seen, and from where. */
+	let seenLast: { clock: number; eye: readonly number[] } | undefined;
 	let era = 1;
 	/** Which picture of them this is. */
 	let count = 0;
@@ -384,6 +394,7 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 				bind(at.uClouds!, 1, view.clouds);
 				gl.uniform1i(at.uClouded!, view.clouded ? 1 : 0);
 				gl.uniform1f(at.uDeck!, view.deck);
+				gl.uniform1f(at.uSea!, view.sea);
 				gl.uniformMatrix4fv(at.uSkyRay!, false, view.skyRay);
 				gl.uniform1f(at.uExposure!, view.exposure);
 				gl.uniform3fv(at.uGrade!, view.grade);
@@ -460,8 +471,13 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					Math.max(1, view.pixels),
 				);
 				const kept = blocksOfSize(...size);
-				const met = stillKnown(view.clock, seenLast);
-				seenLast = view.clock;
+				const met = stillKnown(view.clock, seenLast?.clock);
+				const eye = [...view.eye];
+				const past =
+					met && seenLast
+						? pastOf(eye, seenLast.eye, view.clock - seenLast.clock)
+						: [0, 0, 0];
+				seenLast = { clock: view.clock, eye };
 				if (!met) era = nextEra(era);
 				const into = inverse(out);
 				const { gathered, planes, cubes, known } = kept;
@@ -473,7 +489,9 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					bind(at.uKnown!, 5, known.texture);
 					bind(at.uBefore!, 6, cubes[1].texture);
 					gl.uniform1i(at.uEra!, era);
+					gl.uniform1i(at.uLeast!, view.leastCube);
 					gl.uniform1i(at.uCount!, count);
+					gl.uniform3fv(at.uPast!, past);
 					gl.uniform2fv(at.uBlock!, block);
 					gl.uniform1f(at.uCube!, cube);
 					gl.uniform1f(at.uKeen!, 1);
@@ -509,6 +527,11 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 			gl.uniform1f(show.uStrength!, visionBloom[vision].bloomStrength);
 			gl.uniform1f(show.uThreshold!, visionBloom[vision].bloomThreshold);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			// Left there, whole numbers would fail what the flight draws next: some of it says nothing of these.
+			for (const unit of [4, 5, 6]) {
+				gl.activeTexture(gl.TEXTURE0 + unit);
+				gl.bindTexture(gl.TEXTURE_2D, null);
+			}
 			gl.activeTexture(gl.TEXTURE0);
 		},
 		dispose() {

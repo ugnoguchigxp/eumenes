@@ -35,7 +35,7 @@ const box = (from: readonly number[], to: readonly number[]) =>
 const cornersOf = ({ count }: Cubes) =>
 	Array.from({ length: count }, (_, i) => i);
 const placeOf = ({ places }: Cubes, i: number) =>
-	[...places.slice(3 * i, 3 * i + 3)].map((v) => Math.round(v));
+	places.slice(3 * i, 3 * i + 3).map((v) => Math.round(v));
 const colourOf = ({ colours }: Cubes, i: number) => colours[4 * i]!;
 
 test("only the outside of a figure is built, each cube of one colour", () => {
@@ -86,7 +86,9 @@ test("what moves with other bones is cubes of its own, and what moves alike hang
 	const two = halves(1);
 	expect(two.count).toBeGreaterThan(one.count);
 	for (const i of cornersOf(two))
-		expect([...two.weights.slice(4 * i, 4 * i + 4)]).toEqual([1, 0, 0, 0]);
+		expect(Array.from(two.weights.slice(4 * i, 4 * i + 4))).toEqual([
+			1, 0, 0, 0,
+		]);
 	expect(new Set(cornersOf(two).map((i) => two.bones[4 * i]))).toEqual(
 		new Set([0, 1]),
 	);

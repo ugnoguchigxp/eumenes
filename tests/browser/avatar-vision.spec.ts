@@ -208,3 +208,64 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 		await browser.close();
 	}
 });
+
+/**
+ * The cubes are kept in pictures of whole numbers. Left bound, they fail whatever the flight draws
+ * next and asks for another kind of picture there: of the desert only the sky was left.
+ */
+test("flying on, dots and cubes keep the desert's ground", async ({
+	playwright,
+}) => {
+	test.setTimeout(100_000);
+	const browser = await playwright.chromium.launch({
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	});
+	try {
+		const page = await browser.newPage({
+			viewport: { width: 640, height: 360 },
+		});
+		const errors: string[] = [];
+		page.on("pageerror", (e) => errors.push(e.message));
+		page.on("console", (e) => {
+			if (e.type() === "error" || e.text().includes("GL_INVALID"))
+				errors.push(e.text());
+		});
+		await serve(page);
+		await page.goto("http://127.0.0.1/?fixed&seed=7&start=60&hour=12");
+		/** How much redder than blue the ground is: the sand's own colour. */
+		const sand = async () => {
+			const ground = await sharp(await page.locator(host).screenshot())
+				.removeAlpha()
+				.extract({ left: 20, top: 260, width: 200, height: 90 })
+				.toBuffer();
+			const [red, , blue] = (await sharp(ground).stats()).channels;
+			return red!.mean / blue!.mean;
+		};
+		for (const vision of ["none", "voxel", "pixel"] as const) {
+			await page.evaluate(
+				(vision) =>
+					window.ribbonScene({
+						theme: "flight",
+						vision,
+						interactive: false,
+						flight: { time: "day", land: "desert" },
+					}),
+				vision,
+			);
+			await expect.poll(sand, { timeout: 40_000 }).toBeGreaterThan(1.5);
+			// Not only in the picture shown before the vision is ready.
+			await page.waitForTimeout(4000);
+			expect(await sand(), vision).toBeGreaterThan(1.5);
+		}
+		expect(errors).toEqual([]);
+	} finally {
+		await browser.close();
+	}
+});

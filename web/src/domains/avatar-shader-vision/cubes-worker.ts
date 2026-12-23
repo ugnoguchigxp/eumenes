@@ -10,7 +10,13 @@ serve<CubesOrder, Cubes>(({ surfaces, cube }) => {
 	return {
 		made,
 		memory: [
-			...[places, bones, weights, colours, kinds, middles, index],
+			places,
+			bones,
+			weights,
+			colours,
+			kinds,
+			middles,
+			index,
 			...shifts.values(),
 		].map(({ buffer }) => buffer),
 	};
