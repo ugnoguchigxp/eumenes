@@ -162,13 +162,17 @@ export function createAgentLarm(
 		const target = entry.port;
 		// The child already has its capacity. Its local main queue serializes this agent only.
 		const call = { ...options, sessionRole: "main" as const };
+		const lane =
+			options.independent === "subagent"
+				? lanes.sub
+				: options.independent
+					? lanes.independent
+					: lanes[role];
 		try {
-			return await lanes[options.independent ? "independent" : role](
-				scoped,
-				() =>
-					onDelta && target.answerStream
-						? target.answerStream(messages, scoped, onDelta, call)
-						: target.answer(messages, scoped, call),
+			return await lane(scoped, () =>
+				onDelta && target.answerStream
+					? target.answerStream(messages, scoped, onDelta, call)
+					: target.answer(messages, scoped, call),
 			);
 		} finally {
 			yields?.leave();

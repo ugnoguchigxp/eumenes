@@ -22,3 +22,4 @@ export type {
 	PublicGrant,
 	PublicResearchProvider,
 } from "./contracts/discovery";
+export { noteSources } from "./service/note";

@@ -15,7 +15,7 @@ export type CallSessionRole = {
 	replyRequired?: true;
 	observeInput?: CallSession["observeInput"];
 	prepareCodexInput?: CallSession["prepareCodexInput"];
-	independent?: true;
+	independent?: CallSession["independent"];
 	agentSession?: CallSession["agentSession"];
 	sessionRole: "main" | "subagent" | "auxiliary";
 	taskId?: string;
@@ -42,7 +42,7 @@ export type CallSessionRole = {
 export const sessionCallOptions = (session?: CallSessionRole) =>
 	session
 		? {
-				...(session.independent ? { independent: true as const } : {}),
+				...(session.independent ? { independent: session.independent } : {}),
 				agentSession: session.agentSession,
 				sessionRole: session.sessionRole,
 				...(session.taskId ? { taskId: session.taskId } : {}),
@@ -185,7 +185,7 @@ export function resolveSession(
 		...(given?.prepareCodexInput
 			? { prepareCodexInput: given.prepareCodexInput }
 			: {}),
-		...(given?.independent ? { independent: true as const } : {}),
+		...(given?.independent ? { independent: given.independent } : {}),
 		...(given?.agentSession ? { agentSession: { ...given.agentSession } } : {}),
 		...(given?.taskId ? { taskId: given.taskId } : {}),
 		...(given?.onConversation ? { onConversation: true as const } : {}),

@@ -545,14 +545,17 @@ export {
 	broadEvaluationPath,
 	evaluateUpdate,
 	finding,
+	findingRecheck,
+	preparationEvidenceVersion,
 	requirement,
 } from "./preparation";
 export type {
 	Evaluation,
+	EvaluationSource,
 	EvaluationUpdate,
 	PreparationDocument,
 	ProjectFinding,
 } from "./preparation";
 export { planningChoice, defaultPlanning } from "./preparation-contracts";
-export type { PlanningChoice } from "./preparation-contracts";
+export type { PlanningChoice, PreparationRole } from "./preparation-contracts";
 export { describePreparation } from "./preparation-status";

@@ -40,8 +40,8 @@ import type { ObserveModelInput } from "../../../infrastructure/model-input";
 export type LarmCallOptions = {
 	onGeneration?: (event: "started" | "output_limit") => void;
 	observeInput?: ObserveModelInput;
-	/** Host-owned independent control; separate connection/lane, no cross-agent preemption. */
-	independent?: true;
+	/** Independent control without cross-agent preemption. A delegated task can use the subagent lane. */
+	independent?: true | "subagent";
 	/** Host agent identity, independent of LARM connection ids and Provider credentials. */
 	agentSession?: {
 		conversationId: string | null;

@@ -55,13 +55,17 @@ export const consultationReply = z.strictObject({
 });
 export const consultationChange = z.strictObject({
 	actionRef: ref,
-	planning: planningChoice.extend({
-		evidence: z.strictObject({
-			goal: text.nullable(),
-			assignee: text.nullable(),
-			externalResearch: text.nullable(),
-		}).optional(),
-	}).optional(),
+	planning: planningChoice
+		.extend({
+			evidence: z
+				.strictObject({
+					goal: text.nullable(),
+					assignee: text.nullable(),
+					externalResearch: text.nullable(),
+				})
+				.optional(),
+		})
+		.optional(),
 	registeredGoal: projectGoalSelection.optional(),
 	instruction: z
 		.string()

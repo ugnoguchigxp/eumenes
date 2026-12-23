@@ -37,15 +37,21 @@ export function nativeCodex(executable: string) {
 	);
 }
 
-const toolSchema = (name: string, description: string, keys: string[]) => ({
+const toolSchema = (
+	name: string,
+	description: string,
+	keys: string[],
+	offset = false,
+) => ({
 	type: "function",
 	name,
 	description,
 	inputSchema: {
 		type: "object",
-		properties: Object.fromEntries(
-			keys.map((key) => [key, { type: "string" }]),
-		),
+		properties: {
+			...Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
+			...(offset && { offset: { type: "integer", minimum: 1 } }),
+		},
 		required: keys,
 		additionalProperties: false,
 	},
@@ -53,8 +59,9 @@ const toolSchema = (name: string, description: string, keys: string[]) => ({
 const tools = [
 	toolSchema(
 		"read_source",
-		"Read one exact relative source path permitted for this turn.",
+		"Read one exact relative source path permitted for this turn. Optional offset is the first line, starting at 1.",
 		["path"],
+		true,
 	),
 	toolSchema(
 		"edit_source",

@@ -48,6 +48,7 @@ const shared = {
 	project_planner_unverified: 503,
 	project_execution_unverified: 503,
 	project_plan_invalid: 422,
+	project_preparation_only: 409,
 	project_delegation_invalid: 422,
 	project_folder_invalid: 422,
 	project_folder_unavailable: 409,

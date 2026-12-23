@@ -69,7 +69,7 @@ export function independentReader(
 				signal,
 				undefined,
 				{
-					independent: true,
+					independent: attempt ? "subagent" : true,
 					sessionRole: "auxiliary",
 					agentSession: {
 						conversationId: null,

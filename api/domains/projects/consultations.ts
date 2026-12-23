@@ -4,7 +4,11 @@ import { forgetLinkedTurns } from "./repository/consultation-links";
 import type { Database } from "bun:sqlite";
 import type { Options } from "./ports";
 import type { createProjectPlanning } from "./planning";
-import { consultationPlan, reserveConsultationPlan } from "./consultation-plan";
+import {
+	consultationPlan,
+	consultationPlanningChoice,
+	reserveConsultationPlan,
+} from "./consultation-plan";
 import { preparationProgress } from "./repository/preparation-progress";
 import type { createProjectFolders } from "./folders";
 import type { createProjectScreens } from "./screens";
@@ -348,36 +352,6 @@ function validateDelegations(
 		rejectConsultation("invalid_delegation", "project_delegation_invalid");
 }
 
-function planningChoice(
-	deps: Dependencies,
-	s: Snapshot,
-	d: Extract<ConsultationDecision, { actionRef: string }>,
-	action: string,
-) {
-	if (action === "link") return s.folderWait;
-	if (action !== "plan" && action !== "revise") return null;
-	const version = s.version?.payload.preparation;
-	const prior = s.data.currentPlanning ??
-		(version && { goal: version.goal, assignee: version.assignee, externalResearch: "local_only" as const });
-	const { evidence, ...choice } = d.planning ?? {};
-	if (!prior)
-		return d.planning ? {
-			goal: d.planning.goal,
-			assignee: d.planning.assignee,
-			externalResearch: d.planning.externalResearch,
-		} : deps.plan.preparationEnabled ? defaultPlanning : null;
-	const quoted = (text: string | null | undefined) =>
-		!!text && s.data.input.text.includes(text);
-	return {
-		goal: quoted(evidence?.goal) ? (choice.goal ?? prior.goal) : prior.goal,
-		assignee: quoted(evidence?.assignee) ? (choice.assignee ?? prior.assignee) : prior.assignee,
-		externalResearch:
-			choice.externalResearch === "local_only" || quoted(evidence?.externalResearch)
-				? (choice.externalResearch ?? prior.externalResearch)
-				: prior.externalResearch,
-	};
-}
-
 function commitTurn(
 	deps: Dependencies,
 	inspect: ReturnType<typeof consultationContext>["inspect"],
@@ -521,7 +495,12 @@ function commitTurn(
 				versionHash: version?.hash ?? null,
 			};
 			const planning = action === "plan" || action === "revise";
-			const choice = planningChoice(deps, s, d, action);
+			const choice = consultationPlanningChoice(
+				deps.plan.preparationEnabled,
+				s,
+				d,
+				action,
+			);
 			const continuesPlan = action === "link" && !!choice;
 			message = settle(db, owner, intakeId, {
 				projectId: request?.projectId,

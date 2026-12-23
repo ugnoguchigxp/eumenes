@@ -5,11 +5,12 @@ export function runProjectWebResearch(
 	turn: WebNoteTurn,
 	question: string,
 	signal: AbortSignal,
+	webSearch: "live" | "disabled" = "live",
 ) {
 	return turn({
 		model: policy.model,
 		reasoning: "low",
-		webSearch: "live",
+		webSearch,
 		prompt: question,
 		signal,
 	});

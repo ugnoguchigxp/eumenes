@@ -26,16 +26,25 @@ export function describePreparation(
 		(step) => step.status === "completed" && step.role !== "planner",
 	);
 	const adopted = finished.length
-		? finished.map(({ role }) => preparationRoleName[role]).join("、") +
-			"を確認しました。"
+		? [...new Set(finished.map(({ role }) => preparationRoleName[role]))].join(
+				"、",
+			) + "を確認しました。"
 		: "";
+	const skip = steps.find(
+		({ role, status }) => role === "external" && status === "skipped",
+	)?.reason;
 	const done =
 		adopted +
 		(steps.some(
 			({ role, status }) => role === "evaluation" && status === "reused",
 		)
 			? "確認済みの評価を再利用しました。"
-			: "");
+			: "") +
+		(skip === "local_only"
+			? "依頼条件により外部検索を省略しました。"
+			: skip === "unneeded"
+				? "外部調査が必要な論点はありませんでした。"
+				: "");
 	const active = steps.find((step) => step.status === "running");
 	if (active)
 		return (
@@ -50,7 +59,10 @@ export function describePreparation(
 	if (status === "failed" || status === "interrupted")
 		return done + "準備または計画作成が中断しました。";
 	if (reason === "external_unconfirmed")
-		return done + "適用版の一次資料を確認できず、計画作成は保留中です。";
+		return (
+			done +
+			"必要な論点について、適用版の一次資料を確認できず、計画作成は保留中です。"
+		);
 	if (reason === "worker_unavailable")
 		return (
 			done + worker + "の起動または計画の確認ができず、計画作成は保留中です。"

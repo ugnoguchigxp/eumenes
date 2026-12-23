@@ -3,6 +3,7 @@ import type { ProjectVersion } from "../contracts";
 import {
 	affectedByEvaluation,
 	broadEvaluationPath,
+	preparationEvidenceVersion,
 	type PreparationDocument,
 	type Evaluation,
 	type EvaluationUpdate,
@@ -110,7 +111,12 @@ export function reusablePreparation(
 		.get(jobId, jobKey, workspace);
 	if (!row) return null;
 	const body = JSON.parse(row.document) as PreparationDocument;
-	return digestOf(body) === row.digest ? body : null;
+	return digestOf(body) === row.digest &&
+		body.evidenceVersion === preparationEvidenceVersion &&
+		body.internal.every(({ quote }) => quote) &&
+		body.external.every(({ versionEvidence }) => versionEvidence)
+		? body
+		: null;
 }
 
 export function preparationAnswer(value: { reason: string; design: string }) {
@@ -226,6 +232,7 @@ export function invalidateCompletedFindings(
 		.filter(
 			(finding) =>
 				finding.state !== "recheck" &&
+				finding.state !== "out_of_scope" &&
 				(broad || affectedByEvaluation(finding, changed)),
 		)
 		.map((finding) => ({ ...finding, state: "recheck" as const }));
@@ -237,9 +244,14 @@ export function invalidateCompletedFindings(
 		previous: previous.stamp,
 		changes,
 		snapshot: {
-			scope: previous.scope,
+			...previous,
 			findings,
-			stamp: digestOf([previous.scope, findings]),
+			stamp: digestOf([
+				previous.scope,
+				findings,
+				previous.source,
+				previous.pending,
+			]),
 		},
 	});
 }

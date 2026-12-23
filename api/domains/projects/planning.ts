@@ -23,6 +23,7 @@ import {
 import { validatePreparation, validatePreparedPlan } from "./preparation";
 import { defaultPlanning, type PlanningChoice } from "./preparation-contracts";
 import {
+	currentPreparationChoice,
 	finishPreparationStep,
 	recordPreparationStep,
 	reservePreparationProgress,
@@ -90,14 +91,26 @@ export function createProjectPlanning(context: Context) {
 		projectId: string,
 		requestId: string,
 		publication?: string,
-		requested: PlanningChoice = defaultPlanning,
+		requested?: PlanningChoice,
 		locked = false,
 	) {
 		ensureChanges(db);
-		const choice = locked
-			? requested
-			: (planner?.select?.(requested) ?? requested);
 		const { request } = scope(db, owner, projectId, requestId);
+		const saved =
+			!requested && planner?.research
+				? currentPreparationChoice(db, owner, request)
+				: null;
+		const selected = requested ?? saved ?? defaultPlanning;
+		const resolved = locked
+			? selected
+			: (planner?.select?.(selected) ?? selected);
+		const choice: PlanningChoice = planner?.research
+			? {
+					goal: resolved.goal,
+					assignee: resolved.assignee,
+					externalResearch: resolved.externalResearch ?? "when_needed",
+				}
+			: resolved;
 		const key = digestOf([
 			owner,
 			projectId,

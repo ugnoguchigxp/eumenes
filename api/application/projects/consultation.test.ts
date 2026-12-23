@@ -18,6 +18,7 @@ import {
 	type Group,
 } from "./evaluation/routing";
 import { sha256Hex } from "../../infrastructure/digest";
+import { waitFor } from "../../infrastructure/wait-for";
 
 const sides = ["A", "B"] as const;
 const ids = Object.keys(pairs) as PairId[];
@@ -210,6 +211,115 @@ test("successive consultations release their LARM connection after success, fail
 		expect([...larm.bindings.values()].every((b) => b.released)).toBe(true);
 		expect(inference.inspect().agentConnections).toEqual([]);
 	} finally {
+		await inference.close();
+		await store.close();
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("an active preparation read leaves LARM available for progress classification", async () => {
+	const directory = mkdtempSync(
+		join(tmpdir(), "project-consultation-progress-"),
+	);
+	const dbPath = join(directory, "fixture.sqlite");
+	const store = openStore(dbPath, migrations);
+	const larm = capacityFixture();
+	const settings = await createSettings(store, { dbPath, env: {} });
+	const saved = settings.get();
+	saved.larm.baseUrl = larm.config.baseUrl;
+	saved.larm.profile = larm.config.profile;
+	await settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: saved.revision,
+		settings: saved,
+		keys: [],
+	});
+	const releasePreparation = Promise.withResolvers<void>();
+	const preparationInput = "試験案件の原典を確認してください。";
+	larm.controls.hold = () =>
+		larm.generations.length === 1
+			? releasePreparation.promise
+			: Promise.resolve();
+	const inference = createInference(store, settings, {
+		token: larm.config.token,
+		async fetch(input, init) {
+			const response = await larm.config.fetch(input, init);
+			if (
+				!response.ok ||
+				new URL(String(input)).pathname !== "/v1/chat/completions"
+			)
+				return response;
+			const { messages } = JSON.parse(String(init?.body)) as {
+				messages: Array<{ content: string }>;
+			};
+			const result = messages.some(
+				({ content }) => content === preparationInput,
+			)
+				? { checked: true }
+				: { destination: { kind: "progress", target: "request" } };
+			return Response.json({
+				choices: [
+					{
+						message: { content: JSON.stringify(result) },
+						finish_reason: "stop",
+					},
+				],
+			});
+		},
+	});
+	const withRead = independentReader(store, inference, true);
+	const preparing = withRead(
+		(read) =>
+			read(
+				[{ role: "user", content: preparationInput }],
+				{
+					type: "object",
+					properties: { checked: { type: "boolean" } },
+					required: ["checked"],
+					additionalProperties: false,
+				},
+				new AbortController().signal,
+			),
+		"fixture-preparation-step",
+	);
+	try {
+		await waitFor(() => larm.generations.length === 1);
+		const route = await withRead((read) =>
+			classifyConsultation(
+				read,
+				"今どの工程ですか？",
+				false,
+				[
+					{
+						ref: "request",
+						title: "試験案件",
+						projectId: "project",
+						requestId: "request",
+						contact: true,
+					},
+				],
+				AbortSignal.timeout(1800),
+				undefined,
+				true,
+			),
+		);
+		expect(route).toMatchObject({
+			route: "project",
+			targetRefs: ["request"],
+			progressOnly: true,
+		});
+		expect(new Set(larm.generations.map(({ id }) => id)).size).toBe(2);
+		expect([...larm.bindings.values()].map(({ released }) => released)).toEqual(
+			[false, true],
+		);
+		releasePreparation.resolve();
+		expect(await preparing).toBe('{"checked":true}');
+		expect([...larm.bindings.values()].every(({ released }) => released)).toBe(
+			true,
+		);
+	} finally {
+		releasePreparation.resolve();
+		await Promise.allSettled([preparing]);
 		await inference.close();
 		await store.close();
 		rmSync(directory, { recursive: true, force: true });

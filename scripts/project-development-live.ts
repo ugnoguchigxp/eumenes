@@ -43,7 +43,11 @@ import {
 	createSettings,
 	readStoredReasoningEffort,
 } from "../api/domains/settings";
-import { registerProjects } from "../api/domains/projects";
+import {
+	describePreparation,
+	registerProjects,
+	type PreparationDocument,
+} from "../api/domains/projects";
 import { createProjectHost } from "../api/application/projects/host";
 import { openProjectStorage } from "../api/application/projects/storage";
 import { migrations } from "../api/application/migrations";
@@ -92,8 +96,10 @@ const agent: "claude-code" | "codex-cli" = selectedAgent;
 const direct = process.argv.includes("--direct");
 const goalText = process.argv.includes("--goal-text");
 const goalVoice = process.argv.includes("--goal-voice");
+const goalExternal = process.argv.includes("--goal-external");
 const goalMode = goalText || goalVoice;
 assert(!(direct && goalMode), "project_live_goal_requires_conversation");
+assert(!goalExternal || goalText, "project_live_external_requires_text_goal");
 assert(
 	!process.argv.includes("--scripted-preparation") || direct,
 	"project_live_direct_required",
@@ -104,7 +110,14 @@ assert(larm.baseUrl && token, "project_live_larm_unavailable");
 const directory = mkdtempSync(
 	join(realpathSync(tmpdir()), "project-development-live-"),
 );
-const workspace = join(directory, goalVoice ? "数値判定" : "BoundaryFixture");
+const workspace = join(
+	directory,
+	goalExternal
+		? "LockMigrationFixture"
+		: goalVoice
+			? "数値判定"
+			: "BoundaryFixture",
+);
 const data = join(directory, "data");
 mkdirSync(workspace);
 mkdirSync(data);
@@ -120,14 +133,16 @@ const initial =
 writeFileSync(join(workspace, "limit.ts"), initial);
 writeFileSync(
 	join(workspace, "README.md"),
-	"Synthetic project. limit.ts exports accepts. The host runs bun test ./limit.test.ts.\n",
+	goalExternal
+		? "This fixture records a project using a Bun 1.2.0 binary lockfile. The migration must preserve locked dependency versions. The product tests run with bun test.\n"
+		: "Synthetic project. limit.ts exports accepts. The host runs bun test ./limit.test.ts.\n",
 );
 writeFileSync(
 	join(workspace, "package.json"),
 	JSON.stringify({
 		private: true,
 		type: "module",
-		packageManager: "bun@" + Bun.version,
+		packageManager: "bun@" + (goalExternal ? "1.2.0" : Bun.version),
 	}),
 );
 writeFileSync(join(workspace, "other.ts"), "export const unchanged = true;\n");
@@ -186,7 +201,7 @@ const fixtureRead: WithRead = (use) =>
 		const input = JSON.parse(messages[1]!.content);
 		if (input.inventory)
 			return { prefixes: [], files: ["limit.ts", "limit.test.ts"] };
-		if (input.publicVersions)
+		if (input.publicTopics)
 			return {
 				requirements: [
 					{
@@ -204,19 +219,24 @@ const fixtureRead: WithRead = (use) =>
 							(entry: { path: string }) => entry.path === "limit.ts",
 						).ref,
 						symbol: "accepts",
+						start: 2,
+						end: 2,
+						quote: "export const accepts = (n: number) => n < 0;",
 						fact: "Initial predicate rejects the requested lower example.",
-						issue: null,
 					},
 					{
 						source: input.excerpts.find(
 							(entry: { path: string }) => entry.path === "limit.test.ts",
 						).ref,
 						symbol: "boundary",
+						start: 3,
+						end: 6,
+						quote: 'test("boundary", () => {',
 						fact: "Independent test checks all three values.",
-						issue: null,
 					},
 				],
-				external: null,
+				locations: [],
+				external: [],
 				unknowns: [],
 			};
 		if (input.changed) return { rechecked: [], newFindings: [] };
@@ -337,13 +357,17 @@ const host = createProjectHost(
 			: undefined,
 		admit: (candidate, root) =>
 			candidate === agent && root === workspace ? 5 * 60_000 : undefined,
-		research: projectResearch(config.env, inference, () =>
-			store.read(
-				(db) =>
-					capability
-						.toolchainsInTransaction(db)
-						.find(({ id }) => id === "web.note")?.revisionId,
-			),
+		research: projectResearch(
+			process.env,
+			inference,
+			() =>
+				store.read(
+					(db) =>
+						capability
+							.toolchainsInTransaction(db)
+							.find(({ id }) => id === "web.note")?.revisionId,
+				),
+			process.env.EUMENES_RESEARCH_CODEX_EXECUTABLE,
 		),
 	},
 );
@@ -591,13 +615,78 @@ const goal = [
 	"変更候補は limit.ts のみ。既存の limit.test.ts はそのままにしてください。",
 	"今回は計画まで。ローカルの資料を使い、外部検索はしないでください。",
 ].join("\n");
+const externalGoal = [
+	"LockMigrationFixture で、Bun 1.2.0 のバイナリ製ロックファイルをテキスト形式に移行し、固定された依存バージョンを維持したいです。",
+	"Bun 1.2.0 の公式リリースノートで、既存の bun.lockb を移行するための具体的なコマンドと、既存ファイルが自動で移行されるかを必ず確認してください。公式サイトの検索を許可します。",
+	"今回は実装計画の提示までをお願いします。",
+].join("\n");
+
+function verifyGoalResearch(build: PreparationDocument, plan: string) {
+	const releases = build.external.filter(
+		({ url, version, versionEvidence }) => {
+			const source = new URL(url);
+			return (
+				source.protocol === "https:" &&
+				["bun.sh", "bun.com"].includes(source.hostname) &&
+				["/blog/bun-v1.2", "/blog/release-notes/bun-v1.2.0"].includes(
+					source.pathname.replace(/\/$/, ""),
+				) &&
+				version === "1.2.0" &&
+				versionEvidence
+			);
+		},
+	);
+	const primary = releases.find(({ fact }) =>
+		fact.includes("--save-text-lockfile"),
+	);
+	const existing = releases.find(
+		({ topic, fact }) =>
+			topic === "bun:lockfile-existing" && fact.includes("without migration"),
+	);
+	console.log(
+		JSON.stringify({
+			agent,
+			phase: "primary_evidence_checked",
+			sources: build.external.length,
+			releaseSources: releases.length,
+			command: !!primary,
+			existing: !!existing,
+			evidence: build.external.map(({ topic, url, version }) => ({
+				topic,
+				source: new URL(url).origin + new URL(url).pathname,
+				version,
+			})),
+		}),
+	);
+	assert(primary && existing, "project_live_required_primary_evidence");
+	assert(
+		[primary.topic, existing.topic].every((topic) =>
+			releases.some(
+				({ id, topic: ref }) =>
+					topic === ref && new RegExp(`\\b${id}\\b`).test(plan),
+			),
+		),
+		"project_live_plan_primary_reference",
+	);
+	console.log(
+		JSON.stringify({
+			agent,
+			phase: "primary_evidence_verified",
+			url: primary.url,
+			version: primary.version,
+			section: primary.heading,
+		}),
+	);
+}
 
 async function verifyGoal() {
 	assert(host.dialogue.conversationEnabled(), "project_live_entry_unpublished");
 	const ack = await turn(
 		goalVoice
 			? "数値判定のフォルダーで、百以上を拒否するように直したいです。外部検索を行わず、今回は実装計画までをお願いします。"
-			: goal,
+			: goalExternal
+				? externalGoal
+				: goal,
 	);
 	assert(
 		ack.projectPreparation && !ack.projectOpen,
@@ -629,18 +718,48 @@ async function verifyGoal() {
 			roles: active.steps.map(({ role, status }) => [role, status]),
 		}),
 	);
+	const askedAt = performance.now();
 	const read = await turn("いま開発の準備はどこまで進んでいますか？");
 	assert(
-		!read.projectPreparation && !read.projectOpen && read.answerMessageId,
+		read.projectIntake &&
+			read.conversationId === ack.conversationId &&
+			!read.projectPreparation &&
+			!read.projectOpen &&
+			read.answerMessageId,
 		"project_live_progress_missing",
 	);
 	assert(jobCount() === 1, "project_live_progress_dispatched");
+	const progressAtReply = progress();
+	assert(
+		progressAtReply?.status === "running" &&
+			!progressAtReply.versionId &&
+			!projects.detail(owner, project.id).requests[0]?.presentationId,
+		"project_live_progress_after_plan",
+	);
+	const reply = host.dialogue.answer(read.id);
+	assert(
+		reply && reply === describePreparation(progressAtReply, null),
+		"project_live_progress_does_not_match_job",
+	);
+	const view = await host.dialogue.readDisplay(
+		conversation.get(ack.conversationId),
+	);
+	assert(
+		view.messages.some(
+			({ id, role, text }) =>
+				id === read.answerMessageId && role === "assistant" && text === reply,
+		),
+		"project_live_progress_not_in_conversation",
+	);
 	console.log(
 		JSON.stringify({
 			agent,
 			phase: "goal_progress",
 			answered: true,
-			status: progress()?.status,
+			status: progressAtReply.status,
+			roles: progressAtReply.steps.map(({ role, status }) => [role, status]),
+			beforePlan: true,
+			elapsedMs: Math.round(performance.now() - askedAt),
 		}),
 	);
 	const complete = await wait(() => {
@@ -690,10 +809,26 @@ async function verifyGoal() {
 	);
 	assert(
 		complete.steps.some(
-			({ role, status }) => role === "external" && status === "skipped",
+			({ role, status }) =>
+				role === "external" &&
+				status === (goalExternal ? "completed" : "skipped"),
 		),
-		"project_live_external_not_skipped",
+		"project_live_external_status",
 	);
+	if (goalExternal) {
+		const row = storage.store.read((db) =>
+			db
+				.query<{ document: string }, [string]>(
+					"SELECT document FROM project_preparations WHERE id=?",
+				)
+				.get(complete.preparationId!),
+		);
+		assert(row, "project_live_required_primary_evidence");
+		verifyGoalResearch(
+			JSON.parse(row.document),
+			version.payload.plan + "\n" + version.payload.design,
+		);
+	}
 	assert(
 		baseline() === initial && metrics().guards === 0 && metrics().turns === 0,
 		"project_live_premature_execution",

@@ -7,6 +7,7 @@ import {
 import {
 	createProjects,
 	registerProjects,
+	type PrivatePlanner,
 	type Projects,
 } from "../../domains/projects";
 import { bundleFiles, createCapabilities } from "../../domains/capabilities";
@@ -95,6 +96,10 @@ export async function fixture(
 			conversation: ReturnType<typeof createConversationService>,
 		) => ProjectGoalHost;
 		folderHost?: ProjectFolderHost;
+		preparation?: Pick<
+			PrivatePlanner,
+			"research" | "planPrepared" | "currentBasis"
+		>;
 		subject?: string;
 		route?: (
 			choices: { ref: string; thread: boolean; selected?: boolean }[],
@@ -149,6 +154,7 @@ export async function fixture(
 						: [],
 				};
 			},
+			...options.preparation,
 		},
 		execution: {
 			activeInTransaction: () => [],

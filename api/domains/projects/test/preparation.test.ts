@@ -173,7 +173,7 @@ test("evaluate changed findings and new findings independently and do not refres
 		first.snapshot,
 		{ "limit.ts": b, "other.ts": a },
 		"v2",
-		[{ id: "F1", confirmed: true, observation: "100を拒否" }],
+		[{ id: "F1", verdict: "resolved", observation: "100を拒否" }],
 		[
 			{
 				id: "F3",

@@ -21,13 +21,21 @@ export const finding = z.strictObject({
 	path,
 	symbol: z.string().max(160),
 	text: summaryText,
+	review: summaryText.optional(),
 	state: z.enum(["open", "resolved", "recheck", "out_of_scope"]),
 	revision: z.string(),
 	digest: fingerprint,
 	dependencies: z.array(path).max(24),
 });
 export type ProjectFinding = z.infer<typeof finding>;
+export const findingRecheck = z.strictObject({
+	id: identifier,
+	verdict: z.enum(["still_present", "resolved", "insufficient_evidence"]),
+	observation: summaryText,
+});
+export const preparationEvidenceVersion = 2;
 export const preparationDocument = z.strictObject({
+	evidenceVersion: z.literal(preparationEvidenceVersion).optional(),
 	sourceRevision: z.string(),
 	basis: fingerprint,
 	scope: z.array(path).max(100),
@@ -41,6 +49,7 @@ export const preparationDocument = z.strictObject({
 				start: z.int().positive(),
 				end: z.int().positive(),
 				digest: fingerprint,
+				quote: summaryText.optional(),
 				fact: summaryText,
 			}),
 		)
@@ -53,6 +62,9 @@ export const preparationDocument = z.strictObject({
 				url: z.url(),
 				heading: summaryText,
 				version: summaryText,
+				versionEvidence: summaryText.optional(),
+				topic: summaryText.optional(),
+				required: z.boolean().optional(),
 				observedOn: z.string(),
 				fact: summaryText,
 			}),
@@ -76,10 +88,19 @@ export const preparationDocument = z.strictObject({
 	instruction: z.string().trim().min(1).max(7500),
 });
 export type PreparationDocument = z.infer<typeof preparationDocument>;
+export type EvaluationSource = {
+	revision: string;
+	basis: string;
+	local: string[];
+	directory?: Record<string, string>;
+	observed?: Record<string, string>;
+};
 export type Evaluation = {
 	stamp: string;
 	scope: Record<string, string>;
 	findings: ProjectFinding[];
+	source?: EvaluationSource;
+	pending?: string[];
 };
 export type EvaluationUpdate = {
 	previous: string | null;
@@ -206,7 +227,7 @@ export function changedEvaluationPaths(
 }
 
 export const broadEvaluationPath = (file: string) =>
-	/(?:^|\/)(?:package\.json|bun\.lock|AGENTS\.md|[^/]*(?:contracts|migration)[^/]*\.[a-z]+)$/i.test(
+	/(?:^|\/)(?:contracts?\/|(?:package(?:-lock)?\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|tsconfig\.json|AGENTS\.md|[^/]*(?:contracts|migration)[^/]*\.[a-z]+)$)/i.test(
 		file,
 	);
 
@@ -223,13 +244,22 @@ export function evaluateUpdate(
 	previous: Evaluation | null,
 	scope: Record<string, string>,
 	revision: string,
-	resolved: Array<{ id: string; confirmed: boolean; observation: string }>,
+	resolved: z.infer<typeof findingRecheck>[],
 	newFindings: Array<Omit<ProjectFinding, "state" | "revision" | "digest">>,
+	delta?: {
+		source: EvaluationSource;
+		paths: ReadonlySet<string>;
+		uncertain: boolean;
+		pending?: string[];
+		inspected?: ReadonlyMap<string, string>;
+	},
 ): EvaluationUpdate {
-	const changed = new Set(changedEvaluationPaths(previous, scope));
-	const broad = [...changed].some(broadEvaluationPath);
+	const changed =
+		delta?.paths ?? new Set(changedEvaluationPaths(previous, scope));
+	const broad = delta?.uncertain || [...changed].some(broadEvaluationPath);
 	const old = previous?.findings ?? [];
 	const existing = old.map((item) => {
+		if (item.state === "out_of_scope") return item;
 		const checked = resolved.find(({ id }) => id === item.id);
 		if (
 			!broad &&
@@ -238,45 +268,59 @@ export function evaluateUpdate(
 		)
 			return item;
 		const digest = scope[item.path];
+		const verified =
+			checked && digest && checked.verdict !== "insufficient_evidence";
 		return {
 			...item,
-			state:
-				checked && digest
-					? checked.confirmed
-						? ("resolved" as const)
-						: ("open" as const)
-					: ("recheck" as const),
-			...(checked && digest
-				? { revision, digest, text: checked.observation }
-				: {}),
+			state: verified
+				? checked.verdict === "resolved"
+					? ("resolved" as const)
+					: ("open" as const)
+				: ("recheck" as const),
+			...(verified ? { revision, digest, review: checked.observation } : {}),
 		};
 	});
 	const findings = [
 		...existing,
-		...newFindings
-			.filter(
-				(item) =>
-					scope[item.path] &&
-					(broad || changed.has(item.path)) &&
-					!existing.some(
-						(prior) =>
-							prior.id === item.id ||
-							(prior.path === item.path &&
-								prior.symbol === item.symbol &&
-								prior.text === item.text),
-					),
+		...newFindings.flatMap((item) => {
+			const digest = delta?.inspected
+				? delta.inspected.get(item.path)
+				: broad || changed.has(item.path)
+					? scope[item.path]
+					: undefined;
+			if (
+				!digest ||
+				existing.some(
+					(prior) =>
+						prior.id === item.id ||
+						(prior.path === item.path &&
+							prior.symbol === item.symbol &&
+							prior.text === item.text),
+				)
 			)
-			.map((item) => ({
-				...item,
-				revision,
-				digest: scope[item.path]!,
-				state: "open" as const,
-			})),
+				return [];
+			return [
+				{
+					...item,
+					revision,
+					digest,
+					state: "open" as const,
+				},
+			];
+		}),
 	];
+	const pending = delta?.pending ?? previous?.pending;
 	const snapshot = {
-		stamp: digestOf([scope, findings]),
+		stamp: digestOf([
+			scope,
+			findings,
+			delta?.source ?? previous?.source,
+			pending,
+		]),
 		scope,
 		findings,
+		source: delta?.source ?? previous?.source,
+		pending,
 	};
 	return {
 		previous: previous?.stamp ?? null,

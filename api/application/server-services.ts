@@ -67,13 +67,17 @@ function buildProjectHost(
 		conversation,
 		capabilities,
 		{
-			research: projectResearch(config.env, inference, () =>
-				store.read(
-					(db) =>
-						capabilities()
-							?.toolchainsInTransaction(db)
-							.find(({ id }) => id === "web.note")?.revisionId,
-				),
+			research: projectResearch(
+				config.env,
+				inference,
+				() =>
+					store.read(
+						(db) =>
+							capabilities()
+								?.toolchainsInTransaction(db)
+								.find(({ id }) => id === "web.note")?.revisionId,
+					),
+				config.researchCodexExecutable,
 			),
 			defaultAssignee: () => {
 				const target = settings.get().development.defaultAgent;

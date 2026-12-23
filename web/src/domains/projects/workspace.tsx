@@ -31,6 +31,8 @@ const errors: Record<string, string> = {
 	project_revision_changed:
 		"プロジェクトが更新されました。内容を確認してからもう一度操作してください。",
 	project_planner_unverified: "保存条件を確認できた計画用 Codex がありません。",
+	project_preparation_only:
+		"事前設計まで保存しました。案件の会話で計画作成に必要な条件を確認できます。",
 	project_folder_invalid:
 		"登録できる作業フォルダーの絶対パスを入力してください。",
 	project_folder_unavailable: "このフォルダーは利用できません。",

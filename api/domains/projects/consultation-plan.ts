@@ -1,4 +1,5 @@
 import type {
+	ConsultationDecision,
 	ConsultationGate,
 	ConsultationOrigin,
 } from "./consultation-contracts";
@@ -12,7 +13,44 @@ import type { createProjectToolOperations } from "./tool-operations";
 import type { Database } from "bun:sqlite";
 import type { ProjectRequest } from "./contracts";
 import type { createProjectFolders } from "./folders";
-import type { PlanningChoice } from "./preparation-contracts";
+import type { consultationContext } from "./consultation-context";
+import { defaultPlanning, type PlanningChoice } from "./preparation-contracts";
+
+const sentences = new Intl.Segmenter("ja", { granularity: "sentence" });
+
+export function consultationPlanningChoice(
+	enabled: boolean,
+	snapshot: ReturnType<ReturnType<typeof consultationContext>["inspect"]>,
+	decision: Extract<ConsultationDecision, { actionRef: string }>,
+	action: string,
+): PlanningChoice | null {
+	if (action === "link") return snapshot.folderWait;
+	if (action !== "plan" && action !== "revise") return null;
+	const prior = snapshot.data.currentPlanning;
+	const choice = decision.planning;
+	if (!choice) return prior ?? (enabled ? defaultPlanning : null);
+	const { evidence, goal, assignee, externalResearch } = choice;
+	if (!prior) return { goal, assignee, externalResearch };
+	const quoted = (text: string | null | undefined) => {
+		if (!text) return false;
+		const input = snapshot.data.input.text;
+		if (text === input.trim()) return true;
+		return [...sentences.segment(input)].some(({ segment }) => {
+			const sentence = segment.trim();
+			return (
+				text === sentence || text === sentence.replace(/[。！？.!?]$/u, "")
+			);
+		});
+	};
+	return {
+		goal: quoted(evidence?.goal) ? goal : prior.goal,
+		assignee: quoted(evidence?.assignee) ? assignee : prior.assignee,
+		externalResearch:
+			externalResearch === "local_only" || quoted(evidence?.externalResearch)
+				? (externalResearch ?? prior.externalResearch)
+				: prior.externalResearch,
+	};
+}
 
 export function reserveConsultationPlan(
 	{

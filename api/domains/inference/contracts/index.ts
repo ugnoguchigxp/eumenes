@@ -7,6 +7,7 @@ import {
 	type Purpose,
 } from "../../settings/contracts";
 import type { SpeechDelivery, SpeechPreparation } from "../../delivery";
+import type { LarmCallOptions } from "../../larm";
 export type { ChatImage } from "../../larm";
 export type Messages = ChatMessage[];
 /** Instruction body excludes the output schema, which is rendered from its value. */
@@ -160,8 +161,8 @@ export type CallSession = {
 		| { messages: Messages; context: NonNullable<CallSession["context"]> }
 		| undefined
 	>;
-	/** Host control on its own connection and admission lane; neither yields nor preempts other agents. */
-	independent?: true;
+	/** Host control on its own connection, using the independent lane or the delegated task's subagent lane. */
+	independent?: LarmCallOptions["independent"];
 	/** Logical owner of the LARM session. A new history branch has a different branchId. */
 	agentSession?: {
 		conversationId: string | null;
