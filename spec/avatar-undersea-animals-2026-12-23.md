@@ -2,7 +2,7 @@
 
 2026-12-23　**実装済み（固定試験と消音 Chromium で確認。実機器での見え方と負荷は未確認）。** 同じ日に、利用者の「では既存モデルを削除し、GLBをレンダリングするように配備してください」により、段を分けずに全種類を一度に替えた。作りながら変えた所と測った結果は[22章](#22-実装の記録2026-12-23)にあり、ほかの章と違う所は22章が正しい。
 
-- **決まったこと（利用者、2026-12-23）**：海の生き物は Blender（CLI・Python）で、動きを含めて、制作目録（別のリポジトリ web-blender の `docs/undersea-catalog.md`）の予算内で作る。「アルゴリズムだけで作る」はやめる。
+- **決まったこと（利用者、2026-12-23）**：海の生き物は Blender（CLI・Python）で、動きを含めて、[制作目録](../packages/backdrops/scripts/creatures/CATALOG.md)の予算内で作る。「アルゴリズムだけで作る」はやめる。
 - **この文書が決めること**：その GLB を Eumenes がどう読み、何匹もまとめて描き、動かし、大きく見せるか。骨組みと動きは読み込み時に小さな絵へ書き写し、頂点シェーダーで引く。1種類は今と同じく1回の描画で描く。
 - **試作で確かめたこと**：ザトウクジラを目録の上限（近い形3,300頂点、遠い形450頂点、絵512×512と1024×512）で作ると、海の中の絵では4倍細かい形と見分けられず、フレーム時間も今と変わらなかった。今の通り道のままでは、どう作っても小さくて違いが見えない。
 - **素材**：50点と海草の絵（合計約1.2 MB）ができていて、`web/src/domains/avatar/creatures/assets/` にある。14章の条件は、素材側の決まりに合わせてある。
@@ -109,23 +109,23 @@
 ## 4. 全体の作り
 
 ```text
-web-blender（別のリポジトリ）                         Eumenes
-  out/Undersea/source/<ID>.blend・スクリプト            web/src/domains/avatar/creatures/       テーマを知らない部品
-        │ blender --background --python                   assets/<ID>.glb      ← 置くのはこれだけ（git に入れる）
+作り元 packages/backdrops/scripts/creatures/          描く側（2026-12-23に packages/backdrops/src/ へ移した）
+  <ID>.py・共用の道具                                   parts/creatures/                        テーマを知らない部品
+        │ bun make.ts（Blender は同時に1つ）               assets/<ID>.glb      ← 置くのはこれだけ（git に入れる）
         ▼                                                 kinds.ts             名前・上限・動きの一覧
   書き出した GLB                                           load.ts              読み込みと検査
         │ bun pack.ts（圧縮と検査）                       poses.ts・glsl.ts    動きを骨の絵へ書き写し、引く
-        ▼                                               web/src/domains/avatar/submarine/animals/
-  out/Undersea/glb/<ID>.glb  ── 写す ──▶                  kinds.ts・ways.ts・layer.ts   種の表、通り道、描く層
+        ▼                                               themes/submarine/animals/
+  作業フォルダの glb/<ID>.glb  ── 写す ──▶                kinds.ts・ways.ts・layer.ts   種の表、通り道、描く層
 ```
 
 | 物 | 置き場 | git |
 | --- | --- | --- |
-| 原稿（`.blend`、作るスクリプト、焼く前の絵） | web-blender | web-blender の決まりに従う。Eumenes には入れない |
+| 原稿（作るスクリプト、目録、手引き） | `packages/backdrops/scripts/creatures/`（2026-12-23に、別のリポジトリ web-blender の git に入っていないフォルダから移した） | 入れる。`.blend` と焼く前の絵は作業フォルダに出て、git には入れない |
 | 詰めた GLB（50点と `plants.webp`、合計約1.2 MB） | `web/src/domains/avatar/creatures/assets/` | 入れる。前例は `ai-lab/assets/outlook.glb`（101 KB）と `web/public/avatars/maid.glb`（12 MB） |
-| 作り直し方 | web-blender の `out/Undersea/build/` で `bun make.ts <ID>`（作る・圧縮する・検査する）を走らせ、Eumenes へ写す | 手順は制作目録の「作り直し方」。`out/` は git に入らないので、組み込む時にスクリプトの置き場を決める【未決定】。Eumenes 側は GLB の検査（16章）で受ける |
+| 作り直し方 | 同じフォルダで `bun make.ts <ID>`。作る・圧縮する・検査する・合えば `assets/` へ写す | [作り元の説明](../packages/backdrops/scripts/README.md)。描く側は GLB の検査（16章）で受ける |
 
-Eumenes は GLB を自分では作らない。画像生成や Blender を Eumenes の処理から呼ばない。
+動いている Eumenes は GLB を作らない。Blender を呼ぶのは、人が走らせる上のスクリプトだけ。
 
 受け渡しの形（素材側の見本 `humpback.glb` の JSON を、骨と動きの行を間引いて写した物）【測定：見本を読んだ】：
 

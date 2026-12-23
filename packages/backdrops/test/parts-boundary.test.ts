@@ -120,7 +120,7 @@ test("its tests and its own pages stay within the package, and name every packag
 									root,
 									resolve(root, folder, dirname(path), to),
 								).startsWith("..")
-							: !to.startsWith("node:") &&
+							: !/^(node|bun):/.test(to) &&
 								!named.some((name) => to === name || to.startsWith(`${name}/`)),
 					)
 					.map((to) => `${folder}/${path} -> ${to}`),

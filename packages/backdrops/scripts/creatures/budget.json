@@ -1,0 +1,293 @@
+{
+	"humpback": {
+		"ja": "ザトウクジラ",
+		"near": 3300,
+		"far": 450,
+		"kb": 111,
+		"clips": ["swim", "idle"]
+	},
+	"sperm": {
+		"ja": "マッコウクジラ",
+		"near": 2600,
+		"far": 400,
+		"kb": 101,
+		"clips": ["swim", "idle"]
+	},
+	"whaleshark": {
+		"ja": "ジンベエザメ",
+		"near": 2400,
+		"far": 400,
+		"kb": 64
+	},
+	"manta": {
+		"ja": "マンタ",
+		"near": 1600,
+		"far": 300,
+		"kb": 52,
+		"clips": ["swim", "idle"]
+	},
+	"turtle": {
+		"ja": "ウミガメ",
+		"near": 1800,
+		"far": 300,
+		"kb": 55,
+		"clips": ["swim", "idle"]
+	},
+	"dolphin": {
+		"ja": "イルカ",
+		"near": 1200,
+		"far": 250,
+		"kb": 46
+	},
+	"hammerhead": {
+		"ja": "シュモクザメ",
+		"near": 1200,
+		"far": 250,
+		"kb": 32
+	},
+	"sunfish": {
+		"ja": "マンボウ",
+		"near": 1200,
+		"far": 250,
+		"kb": 46
+	},
+	"oarfish": {
+		"ja": "リュウグウノツカイ",
+		"near": 1300,
+		"far": 250,
+		"kb": 34
+	},
+	"squid": {
+		"ja": "イカ",
+		"near": 1000,
+		"far": 220,
+		"kb": 30,
+		"colour": 60,
+		"clips": ["swim"]
+	},
+	"giantsquid": {
+		"ja": "ダイオウイカ",
+		"near": 2200,
+		"far": 350,
+		"kb": 60,
+		"clips": ["swim", "idle"]
+	},
+	"jelly": {
+		"ja": "クラゲ",
+		"near": 1400,
+		"far": 250,
+		"kb": 21
+	},
+	"siphonophore": {
+		"ja": "クダクラゲ",
+		"near": 1500,
+		"far": 300,
+		"kb": 23
+	},
+	"angler": {
+		"ja": "アンコウ",
+		"near": 1400,
+		"far": 200,
+		"kb": 34,
+		"clips": ["swim", "idle"]
+	},
+	"gulper": {
+		"ja": "フクロウナギ",
+		"near": 1100,
+		"far": 200,
+		"kb": 31
+	},
+	"anemone": {
+		"ja": "イソギンチャク",
+		"near": 280,
+		"kb": 10
+	},
+	"sea-cucumber": {
+		"ja": "ナマコ",
+		"near": 180,
+		"kb": 9
+	},
+	"crab": {
+		"ja": "カニ",
+		"near": 320,
+		"kb": 11,
+		"clips": ["walk", "idle"]
+	},
+	"tube-worms": {
+		"ja": "チューブワームの束",
+		"near": 320,
+		"kb": 11
+	},
+	"barnacles": {
+		"ja": "フジツボの集まり",
+		"near": 220,
+		"kb": 9
+	},
+	"mussels": {
+		"ja": "イガイの塊",
+		"near": 240,
+		"kb": 10
+	},
+	"urchin": {
+		"ja": "ウニ",
+		"near": 300,
+		"kb": 10
+	},
+	"starfish": {
+		"ja": "ヒトデ",
+		"near": 120,
+		"kb": 8
+	},
+	"brittle-star": {
+		"ja": "クモヒトデ",
+		"near": 90,
+		"kb": 8
+	},
+	"sea-lily": {
+		"ja": "ウミユリ",
+		"near": 450,
+		"kb": 12
+	},
+	"coral-massive-1": {
+		"ja": "塊状サンゴ1",
+		"near": 240,
+		"far": 60,
+		"kb": 10
+	},
+	"coral-massive-2": {
+		"ja": "塊状サンゴ2",
+		"near": 240,
+		"far": 60,
+		"kb": 10
+	},
+	"coral-head": {
+		"ja": "小さな丸いサンゴ",
+		"near": 70,
+		"kb": 7
+	},
+	"coral-branch-1": {
+		"ja": "枝サンゴ1",
+		"near": 380,
+		"far": 90,
+		"kb": 13
+	},
+	"coral-branch-2": {
+		"ja": "枝サンゴ2",
+		"near": 380,
+		"far": 90,
+		"kb": 13
+	},
+	"coral-branch-3": {
+		"ja": "枝サンゴ3",
+		"near": 380,
+		"far": 90,
+		"kb": 13
+	},
+	"coral-sprig": {
+		"ja": "小さな枝サンゴ",
+		"near": 90,
+		"kb": 8
+	},
+	"coral-table": {
+		"ja": "卓状サンゴ",
+		"near": 320,
+		"far": 60,
+		"kb": 11
+	},
+	"coral-plate": {
+		"ja": "葉状サンゴ",
+		"near": 320,
+		"far": 60,
+		"kb": 11
+	},
+	"coral-pillar": {
+		"ja": "柱状サンゴ",
+		"near": 220,
+		"far": 60,
+		"kb": 10
+	},
+	"bamboo-coral": {
+		"ja": "竹サンゴ",
+		"near": 150,
+		"kb": 8
+	},
+	"sponge-barrel": {
+		"ja": "樽形の海綿",
+		"near": 280,
+		"far": 60,
+		"kb": 11
+	},
+	"sponge-tube": {
+		"ja": "筒形の海綿",
+		"near": 180,
+		"kb": 9
+	},
+	"sponge-glass": {
+		"ja": "ガラス海綿",
+		"near": 280,
+		"kb": 10
+	},
+	"whale-skull": {
+		"ja": "クジラの頭骨",
+		"near": 500,
+		"kb": 13
+	},
+	"whale-vertebra": {
+		"ja": "クジラの背骨",
+		"near": 90,
+		"kb": 8
+	},
+	"whale-rib": {
+		"ja": "クジラの肋骨",
+		"near": 40,
+		"kb": 7
+	},
+	"sardine": {
+		"ja": "イワシ",
+		"near": 150,
+		"far": 40,
+		"kb": 9
+	},
+	"lanternfish": {
+		"ja": "ハダカイワシ",
+		"near": 140,
+		"far": 40,
+		"kb": 9
+	},
+	"reef-fish-1": {
+		"ja": "礁の魚1",
+		"near": 150,
+		"far": 40,
+		"kb": 9
+	},
+	"reef-fish-2": {
+		"ja": "礁の魚2",
+		"near": 150,
+		"far": 40,
+		"kb": 9
+	},
+	"reef-fish-3": {
+		"ja": "礁の魚3",
+		"near": 150,
+		"far": 40,
+		"kb": 9
+	},
+	"bream": {
+		"ja": "タイ型の中型魚",
+		"near": 260,
+		"far": 60,
+		"kb": 11
+	},
+	"rattail": {
+		"ja": "ソコダラ",
+		"near": 320,
+		"far": 70,
+		"kb": 12
+	},
+	"tuna": {
+		"ja": "マグロ",
+		"near": 500,
+		"far": 110,
+		"kb": 15
+	}
+}

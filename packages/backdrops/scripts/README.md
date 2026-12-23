@@ -1,0 +1,19 @@
+# モデルと絵の作り元
+
+背景に出る生き物などを、式から作り直すためのスクリプトです。鳥と海の生き物は、2026-12-23に別のリポジトリ（web-blender）の git に入っていない作業フォルダから移しました。AIメイドさん・執事・操縦席の作り元は、Eumenes の `models/avatars/` にあります。
+
+| 場所 | 作る物 | 作り直し方 |
+| --- | --- | --- |
+| [`creatures/`](creatures/GUIDE.md) | 海の動物・サンゴ・海綿・クジラの骨50点と、海草の絵（`src/parts/creatures/assets/`） | `bun creatures/make.ts <ID>…`、海草は `bun creatures/plants_webp.ts` |
+| [`birds/`](birds/README.md) | 鳥7種（使っているのは飛ぶ5種。`src/parts/birds/assets/`） | `bun birds/make.ts [ID…]` |
+| `ai-lab/AI-Lab-LowPoly.blend` | AI研究室の部屋の原本（Blender 5.3.1）。下の書き出しが読む | Blender で開いて直す |
+| `bake-ai-lab*.{py,ts}` | AI研究室の絵とモデル（`src/themes/ai-lab/assets/`） | 各ファイルの先頭 |
+| `megacity/` | 巨大都市の通りの小物 | `make.ts` の先頭 |
+
+`creatures/` と `birds/` は [`workshop.ts`](workshop.ts) を通して Blender を動かします。
+
+- **このMacで同時に動く Blender は1つだけ。** ほかの Blender が終わるまで待ち、メモリーか時間の上限を超えたら止めます。`verification-reports/models/STOP` という名前のファイルを置くと、起動しなくなります。
+- 途中の物（圧縮前の GLB、`.blend`、確認の写真）は作業フォルダ `packages/backdrops/verification-reports/models/<birds か creatures>/` に出ます。git の対象外で、消してもかまいません。
+- 上限に収まった物だけが部品の `assets/` へ写ります。見て悪ければ、git で前の物に戻せます。
+
+2026-12-23に全部を作り直して確かめました。50点のうち42点・海草の絵・鳥5種は、使っているファイルと1バイトも違いません。小さい魚8点（`sardine` `lanternfish` `reef-fish-1`〜`3` `bream` `rattail` `tuna`）は、作った後で共用の道具を直したため、色の絵だけがわずかに変わります（並べて見分けがつかない差）。使っているファイルは元のままです。

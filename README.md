@@ -153,6 +153,7 @@ EUMENES_LIVE_ASR_WAV=/absolute/path/speech.wav EUMENES_LIVE_EXPECT_TEXT=こん�
 | `api/domains/` | 会話、推論、調査、記憶、委任、制作などの業務処理・保存・公開操作・試験 |
 | `web/src/`、`client/`、`cli/` | Reactの画面、共通API client、CLI入口`cli/index.ts` |
 | `packages/` | DesignSystem、OpenUI用artifact-ui、Codex SDK runner、dots MCP、アバターの背景テーマと部品（[`backdrops`](packages/backdrops/README.md)） |
+| `models/` | 人物と小道具の3Dモデルの[作り元](models/avatars/README.md)（背景の生き物の作り元は[`packages/backdrops/scripts/`](packages/backdrops/scripts/README.md)） |
 | `vendor/` | 取り込んだ会話エージェント（`eumenes-agency`）、記憶（`eumenes-memory`）、World（`eumenes-world-model`） |
 | `scripts/`、`tests/browser/` | 起動・検証・ログ・実接続確認のスクリプト、ブラウザfixture |
 | `docs/`、`spec/` | 利用・運用・実装の説明、計画・設計・検証記録 |

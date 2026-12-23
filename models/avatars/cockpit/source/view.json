@@ -1,0 +1,10 @@
+{
+	"target": [0, 1.062, 0.125],
+	"azimuth": 30,
+	"elevation": 6,
+	"distance": 3.24,
+	"verticalFov": 35,
+	"anchor": [0.207, 0.826],
+	"width": 1920,
+	"height": 1080
+}

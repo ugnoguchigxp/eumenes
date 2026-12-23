@@ -1,0 +1,8 @@
+# What is made on the way is large, and the scripts make it again. The drawings stay out of the repository.
+*.blend
+*.glb
+*.png
+!maid/source/trace_*.png
+!batler/source/trace_*.png
+work/
+__pycache__/

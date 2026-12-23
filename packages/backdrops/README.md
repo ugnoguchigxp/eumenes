@@ -13,7 +13,7 @@
 | `src/testing.ts` | 人物と背景を合わせて試すときに使うもの。画面のコードからは読まない | テーマ、部品 |
 | `test/` | 固定試験（vitest） | このパッケージの中 |
 | `browser/` | 部品とテーマを1つずつ描く見本のページと、そのブラウザー試験 | このパッケージの中 |
-| `scripts/` | AI研究室の素材と、巨大都市の小物8点の書き出し | このパッケージの中 |
+| `scripts/` | モデルと絵の[作り元](scripts/README.md)（海の生き物、鳥、AI研究室、巨大都市の通り） | このパッケージの中 |
 
 モデルと絵は、使う部品やテーマの `assets/` にあります。境界は `test/parts-boundary.test.ts` と、Eumenes の `scripts/boundaries.ts` が確かめます（読めるのは `scripts/domains.ts` で依存を宣言したドメインだけ。`testing` は試験だけ）。
 

@@ -1,0 +1,468 @@
+{
+	"version": 1,
+	"focus": [0, 1.418, 0.083],
+	"portraitHeight": 0.988,
+	"expressionNodes": ["Face"],
+	"inputs": [
+		{
+			"id": "ParamMouthOpenY",
+			"label": "口の開き",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Talk"
+				}
+			]
+		},
+		{
+			"id": "FaceLaugh",
+			"label": "笑い",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Laugh"
+				}
+			]
+		},
+		{
+			"id": "FaceSurprise",
+			"label": "驚き",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Surprise"
+				}
+			]
+		},
+		{
+			"id": "FaceConcern",
+			"label": "心配",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Concern"
+				}
+			]
+		},
+		{
+			"id": "FaceWink",
+			"label": "ウインク",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Wink"
+				}
+			]
+		},
+		{
+			"id": "FaceHappy",
+			"label": "嬉しい",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Happy"
+				}
+			]
+		},
+		{
+			"id": "FaceDelight",
+			"label": "大喜び",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Delight"
+				}
+			]
+		},
+		{
+			"id": "FaceAstonished",
+			"label": "びっくり",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Astonished"
+				}
+			]
+		},
+		{
+			"id": "FaceShy",
+			"label": "照れ",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Shy"
+				}
+			]
+		},
+		{
+			"id": "FaceSad",
+			"label": "悲しい",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Sad"
+				}
+			]
+		},
+		{
+			"id": "FaceAngry",
+			"label": "怒り",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Angry"
+				}
+			]
+		},
+		{
+			"id": "FaceJitome",
+			"label": "ジト目",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Jitome"
+				}
+			]
+		},
+		{
+			"id": "FaceAkire",
+			"label": "呆れ",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Akire"
+				}
+			]
+		},
+		{
+			"id": "FaceSigh",
+			"label": "ため息",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Sigh"
+				}
+			]
+		},
+		{
+			"id": "FacePout",
+			"label": "拗ねる",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Pout"
+				}
+			]
+		},
+		{
+			"id": "FaceDoubt",
+			"label": "疑い",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Doubt"
+				}
+			]
+		},
+		{
+			"id": "FaceSleepy",
+			"label": "眠い",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Sleepy"
+				}
+			]
+		},
+		{
+			"id": "ParamEyeLOpen",
+			"label": "左目の開き",
+			"range": [0, 1],
+			"default": 1,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Blink.L",
+					"weights": [1, 0]
+				}
+			]
+		},
+		{
+			"id": "ParamEyeROpen",
+			"label": "右目の開き",
+			"range": [0, 1],
+			"default": 1,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Blink.R",
+					"weights": [1, 0]
+				}
+			]
+		},
+		{
+			"id": "FaceBlink",
+			"label": "まばたき",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "Blink"
+				}
+			]
+		},
+		{
+			"id": "VowelA",
+			"label": "あ",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "A"
+				}
+			]
+		},
+		{
+			"id": "VowelI",
+			"label": "い",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "I"
+				}
+			]
+		},
+		{
+			"id": "VowelU",
+			"label": "う",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "U"
+				}
+			]
+		},
+		{
+			"id": "VowelE",
+			"label": "え",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "E"
+				}
+			]
+		},
+		{
+			"id": "VowelO",
+			"label": "お",
+			"range": [0, 1],
+			"default": 0,
+			"targets": [
+				{
+					"name": "Face",
+					"targetName": "O"
+				}
+			]
+		}
+	],
+	"motions": [
+		{
+			"group": "motion",
+			"key": "neutral",
+			"label": "基本",
+			"clip": "motion_neutral"
+		},
+		{
+			"group": "motion",
+			"key": "speaking",
+			"label": "会話",
+			"clip": "motion_speaking"
+		},
+		{
+			"group": "emotion",
+			"key": "laugh",
+			"label": "笑い",
+			"clip": "emotion_laugh"
+		},
+		{
+			"group": "emotion",
+			"key": "surprise",
+			"label": "驚き",
+			"clip": "emotion_surprise"
+		},
+		{
+			"group": "emotion",
+			"key": "concern",
+			"label": "心配",
+			"clip": "emotion_concern"
+		},
+		{
+			"group": "emotion",
+			"key": "wink",
+			"label": "ウインク",
+			"clip": "emotion_wink"
+		},
+		{
+			"group": "emotion",
+			"key": "happy",
+			"label": "嬉しい",
+			"clip": "emotion_happy"
+		},
+		{
+			"group": "emotion",
+			"key": "delight",
+			"label": "大喜び",
+			"clip": "emotion_delight"
+		},
+		{
+			"group": "emotion",
+			"key": "astonished",
+			"label": "びっくり",
+			"clip": "emotion_astonished"
+		},
+		{
+			"group": "emotion",
+			"key": "shy",
+			"label": "照れ",
+			"clip": "emotion_shy"
+		},
+		{
+			"group": "emotion",
+			"key": "sad",
+			"label": "悲しい",
+			"clip": "emotion_sad"
+		},
+		{
+			"group": "emotion",
+			"key": "angry",
+			"label": "怒り",
+			"clip": "emotion_angry"
+		},
+		{
+			"group": "emotion",
+			"key": "jitome",
+			"label": "ジト目",
+			"clip": "emotion_jitome"
+		},
+		{
+			"group": "emotion",
+			"key": "akire",
+			"label": "呆れ",
+			"clip": "emotion_akire"
+		},
+		{
+			"group": "emotion",
+			"key": "sigh",
+			"label": "ため息",
+			"clip": "emotion_sigh"
+		},
+		{
+			"group": "emotion",
+			"key": "pout",
+			"label": "拗ねる",
+			"clip": "emotion_pout"
+		},
+		{
+			"group": "emotion",
+			"key": "doubt",
+			"label": "疑い",
+			"clip": "emotion_doubt"
+		},
+		{
+			"group": "emotion",
+			"key": "sleepy",
+			"label": "眠い",
+			"clip": "emotion_sleepy"
+		},
+		{
+			"group": "motion",
+			"key": "blink_l",
+			"label": "左目を閉じる",
+			"clip": "motion_blink_l"
+		},
+		{
+			"group": "motion",
+			"key": "blink_r",
+			"label": "右目を閉じる",
+			"clip": "motion_blink_r"
+		},
+		{
+			"group": "motion",
+			"key": "blink",
+			"label": "まばたき",
+			"clip": "motion_blink"
+		},
+		{
+			"group": "motion",
+			"key": "a",
+			"label": "あ",
+			"clip": "motion_a"
+		},
+		{
+			"group": "motion",
+			"key": "i",
+			"label": "い",
+			"clip": "motion_i"
+		},
+		{
+			"group": "motion",
+			"key": "u",
+			"label": "う",
+			"clip": "motion_u"
+		},
+		{
+			"group": "motion",
+			"key": "e",
+			"label": "え",
+			"clip": "motion_e"
+		},
+		{
+			"group": "motion",
+			"key": "o",
+			"label": "お",
+			"clip": "motion_o"
+		}
+	]
+}

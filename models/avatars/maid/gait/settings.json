@@ -1,0 +1,35 @@
+{
+	"cheekFade": 0.42,
+	"lipPink": 0.25,
+	"curlSway": 0.82,
+	"walk": {
+		"stepMm": 655,
+		"stepsPerSecond": 1.5,
+		"hipLowMm": 856,
+		"bounceMm": 24,
+		"swayMm": 17,
+		"pelvisYaw": 8.5,
+		"lean": 2.6,
+		"armSwing": 19,
+		"elbow": 18,
+		"armsOutMm": 0,
+		"ribbonLift": 4.2,
+		"ribbonSwing": 1.4,
+		"trackMm": 66
+	},
+	"run": {
+		"stepMm": 980,
+		"stepsPerSecond": 2.4,
+		"hipLowMm": 816,
+		"bounceMm": 54,
+		"swayMm": 11,
+		"pelvisYaw": 6,
+		"lean": 9.0,
+		"armSwing": 32,
+		"elbow": 85,
+		"armsOutMm": 0,
+		"ribbonLift": 7.2,
+		"ribbonSwing": 3.0,
+		"trackMm": 118
+	}
+}
