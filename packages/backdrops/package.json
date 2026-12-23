@@ -1,0 +1,46 @@
+{
+	"name": "@eumenes/backdrops",
+	"version": "0.1.0",
+	"private": true,
+	"license": "MIT",
+	"packageManager": "bun@1.5.0",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		"./themes/*": "./src/themes/*/index.ts",
+		"./parts/backdrop-gl": "./src/parts/backdrop-gl.ts",
+		"./parts/climate/choice": "./src/parts/climate/choice.ts",
+		"./parts/compile-ahead": "./src/parts/compile-ahead.ts",
+		"./parts/pixels": "./src/parts/pixels.ts",
+		"./testing": "./src/testing.ts",
+		"./testing/files": "./browser/files.ts"
+	},
+	"files": [
+		"src",
+		"browser/files.ts",
+		"LICENSE",
+		"THIRD-PARTY-LICENSES.txt"
+	],
+	"scripts": {
+		"typecheck": "bun check",
+		"test": "vitest run",
+		"test:browser": "playwright test"
+	},
+	"peerDependencies": {
+		"three": "0.186.1"
+	},
+	"devDependencies": {
+		"@gltf-transform/core": "4.5.1",
+		"@gltf-transform/extensions": "4.5.1",
+		"@gltf-transform/functions": "4.5.1",
+		"@playwright/test": "1.61.1",
+		"@types/bun": "1.5.0",
+		"@types/node": "25.9.3",
+		"@types/three": "0.186.0",
+		"jsdom": "29.1.1",
+		"meshoptimizer": "1.3.0",
+		"sharp": "0.35.5",
+		"three": "0.186.1",
+		"vitest": "4.1.12"
+	}
+}

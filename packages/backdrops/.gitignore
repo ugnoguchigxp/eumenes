@@ -1,0 +1,6 @@
+node_modules/
+*.tsbuildinfo
+# Pictures and reports of its tests.
+verification-reports/
+test-results/
+playwright-report/

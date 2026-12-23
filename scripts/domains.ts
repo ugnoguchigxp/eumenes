@@ -430,6 +430,14 @@ export const domains = {
 		components: null,
 		depends: { api: [], web: ["avatar-shader-core"], test: [] },
 	},
+	/** The themes behind the avatar and the parts they are made of: a package that knows nothing of Eumenes. */
+	backdrops: {
+		tier: 0,
+		backend: null,
+		web: "packages/backdrops/src",
+		components: null,
+		depends: { api: [], web: [], test: [] },
+	},
 	avatar: {
 		tier: 1,
 		backend: null,
@@ -437,7 +445,7 @@ export const domains = {
 		components: null,
 		depends: {
 			api: [],
-			web: ["audio", "avatar-shader-core", "delivery"],
+			web: ["audio", "avatar-shader-core", "backdrops", "delivery"],
 			test: [],
 		},
 	},
@@ -890,6 +898,7 @@ export function ownedPaths(domain: Domain): string[] {
 		...(domain === "coding"
 			? ["packages/coding-runner/src", "packages/coding-runner/test"]
 			: []),
+		...(domain === "backdrops" ? ["packages/backdrops/test"] : []),
 	];
 }
 
@@ -1060,6 +1069,11 @@ export function applicationOwnedPaths(domain: Domain): string[] {
 
 export function verificationPaths(domain: Domain): string[] {
 	return [
-		...new Set([...ownedPaths(domain), ...applicationOwnedPaths(domain)]),
+		...new Set([
+			...ownedPaths(domain),
+			...applicationOwnedPaths(domain),
+			// Its pages, scripts and settings too: they leave with it.
+			...(domain === "backdrops" ? ["packages/backdrops"] : []),
+		]),
 	];
 }

@@ -183,8 +183,6 @@ export default defineConfig(({ command, mode }) => {
 		build: {
 			outDir: "../dist-web",
 			emptyOutDir: true,
-			// Models are fetched, and the page's rules let nothing be fetched from a data: address.
-			assetsInlineLimit: (file) => (file.endsWith(".glb") ? false : undefined),
 			rollupOptions: {
 				output: {
 					manualChunks(id) {

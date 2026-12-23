@@ -1,4 +1,8 @@
-import { build, createRandom, type Program } from "../backdrop-gl";
+import {
+	build,
+	createRandom,
+	type Program,
+} from "@eumenes/backdrops/parts/backdrop-gl";
 import { RIBBON_COUNT, RIBBON_LENGTH, SPINE_STRIDE } from "./flight";
 import type { RibbonFrame } from "./motion";
 import {

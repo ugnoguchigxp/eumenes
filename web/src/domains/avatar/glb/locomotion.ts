@@ -6,9 +6,9 @@ import {
 	type KeyframeTrack,
 	type Object3D,
 } from "three";
-import { gaits } from "../walk/walker";
+import { gaits } from "@eumenes/backdrops/themes/walk";
 import type { AvatarGait } from "./gait";
-import type { LabPose } from "../ai-lab/performance";
+import type { LabPose } from "@eumenes/backdrops/themes/ai-lab";
 import { labMotion } from "./lab-motion";
 
 /** Share bindings with conversation so the mixer also restores the resting

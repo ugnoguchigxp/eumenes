@@ -18,34 +18,41 @@ export {
 	type RibbonStrength,
 	type Ribbons,
 } from "./ribbons";
-export { drawingRatio } from "./pixels";
-export type { FlightFrame } from "./space/flight";
-export { createSpace, type Space } from "./space";
-export { solveBridge, type Bridge } from "./bridge";
-export { createTrain, type Train } from "./train";
-export { createSubmarine, type Submarine } from "./submarine";
-export { createAiLab, type AiLab } from "./ai-lab";
-export type { LabFrame } from "./ai-lab/scene";
-export { createWalk, type Walk } from "./walk";
+export { drawingRatio } from "@eumenes/backdrops/parts/pixels";
 export {
+	createSpace,
+	solveBridge,
+	type Bridge,
+	type FlightFrame,
+	type Space,
+} from "@eumenes/backdrops/themes/space";
+export {
+	createAiLab,
+	type AiLab,
+	type LabFrame,
+} from "@eumenes/backdrops/themes/ai-lab";
+export {
+	createWalk,
 	defaultWalkChoice,
 	walkLands,
 	walkPaces,
 	walkSeasons,
 	walkTimes,
 	walkWeathers,
+	type Walk,
 	type WalkChoice,
 	type WalkLand,
 	type WalkPace,
-} from "./walk/environment";
-export { createAerial, type Aerial } from "./flight";
+} from "@eumenes/backdrops/themes/walk";
 export {
+	createAerial,
 	defaultFlightChoice,
 	flightLands,
 	flightTimes,
+	type Aerial,
 	type FlightChoice,
 	type FlightLand,
-} from "./flight/environment";
+} from "@eumenes/backdrops/themes/flight";
 export {
 	defaultSceneryChoice,
 	scenerySeasons,
@@ -55,29 +62,33 @@ export {
 	type ScenerySeason,
 	type SceneryTime,
 	type SceneryWeather,
-} from "./climate/choice";
+} from "@eumenes/backdrops/parts/climate/choice";
 export {
+	createTrain,
 	defaultTrainChoice,
 	trainLandscapes,
+	type Train,
 	type TrainChoice,
 	type TrainLandscape,
-} from "./train/environment";
+} from "@eumenes/backdrops/themes/train";
 export {
+	createSubmarine,
 	defaultSubmarineChoice,
 	submarineSights,
 	submarineTimes,
 	submarineWaters,
+	type Submarine,
 	type SubmarineChoice,
 	type SubmarineSight,
 	type SubmarineWater,
-} from "./submarine/environment";
+} from "@eumenes/backdrops/themes/submarine";
 export {
 	createSnowGlobe,
 	readSnowGlobeView,
 	saveSnowGlobeView,
 	snowGlobeSeasons,
 	type SnowGlobeView,
-} from "./snow-globe";
+} from "@eumenes/backdrops/themes/snow-globe";
 /** One backdrop at a time. The image and colour remain independent of this choice. */
 export const avatarThemes = [
 	"none",

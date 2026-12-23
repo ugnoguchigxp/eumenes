@@ -11,7 +11,7 @@ import {
 	type Object3D,
 } from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { FlightFrame } from "../space/flight";
+import type { FlightFrame } from "@eumenes/backdrops/themes/space";
 
 /** Start from the unposed GLB, never the current gesture or shader outline.
  * Each instance has its own bones, morph influences and material programs. */

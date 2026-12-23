@@ -4,9 +4,9 @@
 
 ## 歩道に体を向ける
 
-変更前は[背景](../web/src/domains/avatar/walk/index.ts)からモデルに速度だけを渡し、[歩行処理](../web/src/domains/avatar/glb/gait.ts)は表示位置に応じて体を左右どちらかに150°回していた。このため、道が曲がっても体の向きが変わらず、表示位置を動かすと進行方向が変わっていた。
+変更前は[背景](../packages/backdrops/src/themes/walk/index.ts)からモデルに速度だけを渡し、[歩行処理](../web/src/domains/avatar/glb/gait.ts)は表示位置に応じて体を左右どちらかに150°回していた。このため、道が曲がっても体の向きが変わらず、表示位置を動かすと進行方向が変わっていた。
 
-1. [歩く人の視点](../web/src/domains/avatar/walk/walker.ts)から道沿いに約2 m先を、アバターが歩く場所と仮定する。[道の既存データ](../web/src/domains/avatar/walk/road.ts)の `road.at(pose.walked + 2).heading` でその場所の進行方向を取る。右の歩道は道に平行。カメラが見ている遠方の点は、徒歩では17 m先、ジョギングでは24 m先なので、足元の向きと分ける。
+1. [歩く人の視点](../packages/backdrops/src/themes/walk/walker.ts)から道沿いに約2 m先を、アバターが歩く場所と仮定する。[道の既存データ](../packages/backdrops/src/themes/walk/road.ts)の `road.at(pose.walked + 2).heading` でその場所の進行方向を取る。右の歩道は道に平行。カメラが見ている遠方の点は、徒歩では17 m先、ジョギングでは24 m先なので、足元の向きと分ける。
 2. 背景を描いたそのフレームの `pose.yaw` を進行方向から引き、角度差を −180°〜180° に収める。これを速度と一緒に既存の `AvatarGait` で渡す。景色を見回している間も、道と体が画面上で一緒に向きを変える。
 3. モデルは正面が0°なので、真後ろの180°から角度差を引いた向きへ滑らかに回す。179°から−179°へ移るときは2°だけ回す。画面内の左右位置は構図にだけ使う。
 

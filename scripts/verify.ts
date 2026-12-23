@@ -250,6 +250,7 @@ export function verificationPlan(
 					testPattern.test(path) &&
 					!path.startsWith("spec/verification/") &&
 					!path.startsWith("tests/browser/") &&
+					!path.startsWith("packages/backdrops/browser/") &&
 					path !== "tests/acceptance/nl/driver.test.ts",
 			)
 		: [

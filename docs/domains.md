@@ -55,7 +55,8 @@
 | `avatar-shader-manga` | 1 | なし | `web/src/domains/avatar-shader-manga/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-hologram` | 1 | なし | `web/src/domains/avatar-shader-hologram/index.ts` | なし | なし | `avatar-shader-core` | なし |
 | `avatar-shader-clay` | 1 | なし | `web/src/domains/avatar-shader-clay/index.ts` | なし | なし | `avatar-shader-core` | なし |
-| `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `audio`、`avatar-shader-core`、`delivery` | なし |
+| `backdrops` | 0 | なし | `packages/backdrops/src/` | なし | なし | なし | なし |
+| `avatar` | 1 | なし | `web/src/domains/avatar/index.ts` | なし | なし | `audio`、`avatar-shader-core`、`backdrops`、`delivery` | なし |
 | `settings` | 0 | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx` | なし | なし | なし | なし |
 | `live-voice` | 3 | `api/domains/live-voice/index.ts` | `web/src/domains/live-voice/index.ts` | なし | `settings` | `audio`、`settings` | `conversation` |
 | `inference` | 2 | `api/domains/inference/index.ts` | なし | なし | `attitude-dataset`、`delivery`、`larm`、`settings` | なし | なし |
@@ -96,6 +97,7 @@
 | avatar-shader-standard | なし | `web/src/domains/avatar-shader-standard/index.ts` | `web/src/domains/avatar-shader-standard/test/` |
 | avatar-shader-anime | なし | `web/src/domains/avatar-shader-anime/index.ts` | `web/src/domains/avatar-shader-anime/test/` |
 | avatar-shader-plush | なし | `web/src/domains/avatar-shader-plush/index.ts` | `web/src/domains/avatar-shader-plush/test/` |
+| backdrops | なし | `@eumenes/backdrops` の公開した入口（`packages/backdrops/README.md`） | `packages/backdrops/test/`、画面は `packages/backdrops/browser/` |
 | avatar | なし | `web/src/domains/avatar/index.ts` | `web/src/domains/avatar/test/` |
 | service-tests | `api/domains/service-tests/index.ts` | `web/src/domains/service-tests/toolchain-adapter.tsx` | `api/domains/service-tests/test/` |
 | settings | `api/domains/settings/index.ts` | `web/src/domains/settings/index.tsx`（カテゴリ別の画面は `sections/`、共通部品は `shared.tsx`） | `api/domains/settings/test/`、`web/src/domains/settings/sections/*.test.tsx` |

@@ -20,7 +20,7 @@ test.beforeAll(() => {
 			`
  const worklet = await Bun.build({entrypoints:["web/src/domains/audio/worklet/recorder.worklet.ts"],outdir:${JSON.stringify(directory)},target:"browser"});if(!worklet.success)throw new Error(worklet.logs.join("\\n"));
  const source = await Bun.file(${JSON.stringify(directory)}+"/recorder.worklet.js").text();
- const result = await Bun.build({entrypoints:["tests/browser/avatar-control.fixture.ts", "tests/browser/avatar-lifecycle.fixture.tsx", "tests/browser/avatar-replay.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"iife",define:{"process.env.NODE_ENV":JSON.stringify("production")},plugins:[{name:"worklet-url",setup(b){
+ const result = await Bun.build({entrypoints:["tests/browser/avatar-control.fixture.ts", "tests/browser/avatar-lifecycle.fixture.tsx", "tests/browser/avatar-replay.fixture.tsx"],outdir:${JSON.stringify(directory)},target:"browser",format:"esm",define:{"process.env.NODE_ENV":JSON.stringify("production")},plugins:[{name:"worklet-url",setup(b){
  b.onResolve({filter:/recorder.worklet.ts\\?worker&url$/},()=>({path:"recorder-url",namespace:"worklet-url"}));
  b.onResolve({filter:/vad.worker.ts\\?worker$/},()=>({path:"vad-worker",namespace:"vad-worker"}));
  b.onLoad({filter:/.*/,namespace:"vad-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
@@ -74,7 +74,7 @@ test("new messages and replay drive the real face and mouth, then return to the 
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
-				body: '<body><div id="root"></div><script src="/fixture.js"></script></body>',
+				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
 		await page.goto("http://127.0.0.1/__avatar_replay__");
@@ -178,7 +178,7 @@ test("the 3D maid follows TTS and Live playback only, closes and survives remoun
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
-				body: '<body style="margin:0;background:#182030"><div id="avatar" style="position:relative;isolation:isolate;width:900px;height:700px"></div><script src="/fixture.js"></script></body>',
+				body: '<body style="margin:0;background:#182030"><div id="avatar" style="position:relative;isolation:isolate;width:900px;height:700px"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
 		await page.goto("http://127.0.0.1/__avatar_fixture__");
@@ -283,7 +283,7 @@ test("missing model files never prevent startup, conversation controls or switch
 				});
 			return route.fulfill({
 				contentType: "text/html; charset=utf-8",
-				body: '<body><div id="root"></div><script src="/fixture.js"></script></body>',
+				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
 		await page.goto("http://127.0.0.1/__avatar_missing__");
@@ -375,7 +375,7 @@ test("the installed background works with the production content policy and owns
 					"Content-Security-Policy":
 						"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'",
 				},
-				body: '<body><div id="root"></div><script src="/fixture.js"></script></body>',
+				body: '<body><div id="root"></div><script type="module" src="/fixture.js"></script></body>',
 			});
 		});
 		await page.goto("http://127.0.0.1/__avatar_policy__");

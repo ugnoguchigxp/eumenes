@@ -43,6 +43,10 @@
 		"packages/artifact-ui": {
 			"project": ["src/**", "!src/**/*.test.{ts,tsx}"]
 		},
+		"packages/backdrops": {
+			"entry": ["browser/*-page.ts", "scripts/*.ts"],
+			"project": ["src/**"]
+		},
 		"packages/coding-runner": {
 			"entry": ["src/sdk-transport.ts", "src/sdk-git-mcp.ts"],
 			"project": ["src/**"]

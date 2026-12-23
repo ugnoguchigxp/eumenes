@@ -1,5 +1,7 @@
 # 散歩背景 道草の面構成・2リングLOD設計 (2026-12-20)
 
+> 実装済み。2026-12-22に草は[部品](../docs/avatar-parts.md#草と花) `grass/` へ移った（`walk/grass-atlas.ts` は `grass/atlas.ts`、`walk/grass-floor.ts` は `grass/mat.ts`、`meadow-glsl.ts` は `grass/glsl.ts`）。下のファイル名は移す前のもの。
+
 散歩テーマ（`walk`）の道草を、従来の「1本ずつの高ポリゴンブレード（1株118三角形・視距離15.4m）」から、**プロシージャル草アトラス＋立体交差カードクラスタ＋前方オフセット2リングLOD＋路肩連続パッチ**（案A）へ刷新し、三角形数を大幅に削減する。株を描く距離は当初 75〜82m、2026-12-22 から草の背丈に応じて最長 45m（[記録](avatar-walk-grass-range-seasons-2026-12-22.md)）。
 
 ## 1. プロシージャル草アトラス (`web/src/domains/avatar/walk/grass-atlas.ts`)

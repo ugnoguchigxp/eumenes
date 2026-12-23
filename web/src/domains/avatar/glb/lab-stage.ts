@@ -8,8 +8,7 @@ import {
 	ShaderMaterial,
 	type Scene,
 } from "three";
-import { labCamera } from "../ai-lab/view";
-import type { LabFrame } from "../ai-lab/scene";
+import { labCamera, type LabFrame } from "@eumenes/backdrops/themes/ai-lab";
 
 /** Keep studio lights in the model's local space. Move the fixed camera and depth
  * silhouettes together, exactly opposite the maid's displacement on the floor. */

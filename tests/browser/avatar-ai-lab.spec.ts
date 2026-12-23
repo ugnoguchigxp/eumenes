@@ -51,14 +51,9 @@ test("AI lab has its own environment, keeps rain, snow and fog outdoors and rele
 				return route.fulfill({
 					path: join(fixture.directory, "avatar-ribbons." + path.slice(1)),
 				});
-			const worker = fixture.workerAt(path);
-			if (worker) return route.fulfill(worker);
-			if (path.startsWith("/assets/")) {
-				requests.push(path);
-				return route.fulfill({
-					path: join("web/src/domains/avatar/ai-lab", path),
-				});
-			}
+			if (path.startsWith("/assets/")) requests.push(path);
+			const file = fixture.fileAt(path);
+			if (file) return route.fulfill(file);
 			if (path === "/avatars/maid.glb")
 				return route.fulfill({ path: join("web/public", path) });
 			return route.fulfill({

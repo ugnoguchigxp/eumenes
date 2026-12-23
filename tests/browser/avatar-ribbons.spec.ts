@@ -433,7 +433,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 	try {
 		await page.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
-			const worker = fixture.workerAt(path);
+			const worker = fixture.fileAt(path);
 			if (worker) return route.fulfill(worker);
 			if (path === "/fixture.js")
 				return route.fulfill({

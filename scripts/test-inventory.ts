@@ -95,6 +95,7 @@ function checkRunnerPatterns(root: string) {
 				],
 			],
 		],
+		["packages/backdrops/vitest.config.ts", "include", [["test/**/*.test.ts"]]],
 		[
 			"packages/design-system/vite.config.ts",
 			"include",
@@ -128,6 +129,7 @@ export function testInventory(root: string) {
 			path,
 			reason:
 				path.startsWith("tests/browser/") ||
+				path.startsWith("packages/backdrops/browser/") ||
 				path === "tests/acceptance/nl/driver.test.ts"
 					? "Browser test: excluded from verify:all by AGENTS.md; run with an explicit file"
 					: undefined,
@@ -167,6 +169,21 @@ export function testInventory(root: string) {
 				config: "packages/design-system/vite.config.ts",
 				files: tests.filter((p) => runnerFor(p) === "design-system"),
 				route: "verify:all; test:domain for owned components",
+			},
+			{
+				runner: "vitest",
+				project: "backdrops",
+				config: "packages/backdrops/vitest.config.ts",
+				files: tests.filter((p) => runnerFor(p) === "backdrops"),
+				route: "verify:all; verify --domain backdrops",
+			},
+			{
+				runner: "playwright",
+				project: "backdrops-browser",
+				config: "packages/backdrops/playwright.config.ts",
+				files: tests.filter((p) => p.startsWith("packages/backdrops/browser/")),
+				route:
+					"bun run --cwd packages/backdrops test:browser browser/<explicit-file>",
 			},
 			{
 				runner: "playwright",

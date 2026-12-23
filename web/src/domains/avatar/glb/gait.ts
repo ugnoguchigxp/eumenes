@@ -1,12 +1,9 @@
 import { Quaternion, Vector3, type Object3D } from "three";
 import type { AvatarMotion } from "../../../../../api/domains/delivery/contracts";
 import { GLB_CHEST_UP_ZOOM } from "../framing";
-import { gaits, type Pose } from "../walk/walker";
+import { gaits, type CompanionGait } from "@eumenes/backdrops/themes/walk";
 
-export type AvatarGait = Pick<
-	Pose,
-	"speed" | "roadYaw" | "phase" | "bob" | "sway"
->;
+export type AvatarGait = CompanionGait;
 
 /** By this speed (m/s) the rider is back in the ordinary pose. */
 const RIDE = 4.6;

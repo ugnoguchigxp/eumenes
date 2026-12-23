@@ -2,7 +2,8 @@
 
 2026-12-23　**計画・未実装**。リポジトリのコードはまだ何も変えていない。変更はメモリー上の試作で確かめた（4章）。
 
-- 行番号は commit `b8eece31` のもの。`git show b8eece31:<パス>` で確かめられる。`A/` は `web/src/domains/avatar/`。`A/` の付かない `train/scene.ts` などのパスも `A/` から数える。
+- 行番号と差分の基準は commit `5cd5dfea`（鳥と海の生き物が入った後）。`git show 5cd5dfea:<パス>` で確かめられる。`A/` は `web/src/domains/avatar/`。`A/` の付かない `train/scene.ts` などのパスも `A/` から数える。
+- **2026-12-23にフォルダを移した。** 部品は `packages/backdrops/src/parts/`、テーマは `packages/backdrops/src/themes/`、試験は `packages/backdrops/test/`、見本は `packages/backdrops/browser/parts.fixture.ts` にある。この文書のパスは[前後の対応](avatar-backdrops-package-2026-12-23.md#3-構成)で読み替える。`disposeCraft`（3.4）は実装済み。
 - 元の設計は[会話背景の部品化](avatar-scenery-parts-2026-12-22.md)、使い方は[背景テーマの部品](../docs/avatar-parts.md)。
 - 部品：`A/` の中の、テーマを知らないフォルダ。テーマ：車窓 `train/`、散歩 `walk/`、海中 `submarine/`、宇宙 `space/`、飛行 `flight/`、AI研究室 `ai-lab/`。見本：部品を1つずつ描く試験用のページ `tests/browser/avatar-parts.fixture.ts`。
 
@@ -32,11 +33,11 @@
 | 道だけを使うときに付いてくる他のコード | 16ファイル 3,910行 | 4ファイル 405行 |
 | 草だけ | 16ファイル 3,910行 | 5ファイル 511行 |
 | 建物だけ | 20ファイル 4,875行 | 5ファイル 499行 |
-| 木だけ | 15ファイル 3,694行 | 4ファイル 283行 |
+| 木だけ、鳥だけ | どちらも15ファイル 3,694行 | どちらも4ファイル 283行 |
 | 建物が植える庭木 | 文書どおりに木の部品へ渡すと並びが違い、動かない | `plantStanding` が並びを直す |
 | 遠くの木、樹種 | 札の材質と形を車窓と散歩が別々に作る。いつも全樹種を育てる | 木の部品が作る。使う樹種だけ育てる |
-| 後始末 | 宇宙船は消す関数がない。草は植えた株が残る。半分の空は借りた空まで消す | 作った部品が、作ったものだけを消す。描く部品14通りに試験 |
-| 文書の例 | 9個のうち1個が型検査に落ち、定義のない名前を使う例もある | 11個すべてが、型検査されるコードと同じ文字列 |
+| 後始末 | 宇宙船は消す関数がない。草は植えた株が残る。半分の空は借りた空まで消す | 作った部品が、作ったものだけを消す。描く部品16通りに試験 |
+| 文書の例 | 11個のうち1個が型検査に落ち、定義のない名前を使う例もある | 13個すべてが、型検査されるコードと同じ文字列 |
 
 行数を減らすのは配信量のためではなく、1つの部品を使う・移すときに読んで面倒を見る量を減らすため。
 
@@ -49,12 +50,14 @@
 | 部品 | 自分の行数 | 他のファイル数／行数 |
 | --- | --- | --- |
 | rocks・clouds・corrosion | 1,226・1,140・1,823 | 2／153 |
-| shoal・craft・waters | 1,749・3,401・1,276 | 1／128・29・106 |
+| craft・waters | 3,401・1,276 | 1／29・106 |
+| creatures | 916 | 0／0 |
+| shoal | 1,417 | 5／1,044（`creatures/` の4つと `value-noise`） |
 | weather・mountains | 1,399・1,479 | 2／457・3／200 |
 | sky | 1,611 | 5／1,293 |
 | dunes | 1,707 | 13／1,557 |
 | climate | 1,054 | 14／3,440 |
-| trees | 5,136 | 15／3,694 |
+| trees・birds | 5,136・1,122 | 15／3,694 |
 | grass・paths | 2,714・1,063 | 16／3,910 |
 | buildings | 2,148 | 20／4,875 |
 
@@ -64,24 +67,24 @@
 | --- | --- |
 | 建物・草・道の入口は `uniforms: Record<string, IUniform>` を取り、何が要るかが型に出ない | `buildings/three.ts:71`、`grass/three.ts:172`、`paths/three.ts:22` |
 | 影は、渡された入れ物に `uShadowMap` が無いと例外になる | `sun-shadows.ts:146,160` |
-| 影の値3つを手で書いている（海中は 3.2 の後も残る） | `train/scene.ts:92-94`、`walk/looks.ts:68-70`、`submarine/scene-layers.ts:70-72`、見本 `:187-189` |
+| 影の値3つを手で書いている（海中は 3.2 の後も残る） | `train/scene.ts:94-96`、`walk/looks.ts:68-70`、`submarine/scene-layers.ts:63-65`、見本 `:187-189` |
 | `climate/glsl.ts` は陸の光（`common` `groundNoise` `landLight`、`:6-116`）と空全体の描画（`skyVertex` `skyAlong` `skyFragment`、`:118-254`）の両方を持ち、雲・山・空を import する | `climate/glsl.ts:1-3` |
 | `common` が空から要るのは `skyMapGlsl` だけ | `climate/glsl.ts:28`、`sky/dome.ts:238-244` |
 | 建物は樹種の番号 `Kind` のために全樹種を読む。番号の表は `trees/kinds.ts:7-16` にある | `buildings/writer.ts:1` |
-| 境界の試験は直接の import だけを見る。上の2つを見逃した | `test/parts-boundary.test.ts:99-109` |
+| 境界の試験は直接の import だけを見る。上の2つを見逃した | `test/parts-boundary.test.ts:105-115` |
 | 庭木は `x, 地面, z, 高さ, 向き, 番号, 種類, 明るさ`、木の部品は `型, x, 地面, z, 倍率, 向き, 番号, 明るさ`。変換は車窓にだけある | `buildings/writer.ts:165-166`、`trees/kit.ts:47`、`train/forest.ts:44-54` |
 | 遠い木の札の材質と形を2つのテーマが作る。木の部品は場面へ自分で入り、渡された入れ物へ7つの値を書き、全樹種を使う | `walk/looks.ts:135-154,193-223`、`train/ground.ts:45-62,101-136`、`trees/kit.ts:36,200-203,234,245,298-300` |
 | 半分の空の `dispose` は、借りた材質と空も消す | `sky/half.ts:109,112` |
 | 宇宙船に消す関数がなく、宇宙は別ドメインの `disposeObject` を借りている | `craft/three.ts:35-46`、`space/fleet.ts:21,135,306` |
-| 草の `placed()` の形は `grass.dispose()` で消えない（1回ごとに Buffer が5つ残ることを実測） | `grass/three.ts:338-370`、`walk/scene.ts:409-414` |
+| 草の `placed()` の形は `grass.dispose()` で消えない（1回ごとに Buffer が5つ残ることを実測） | `grass/three.ts:338-370`、`walk/scene.ts:434-439` |
 | 「作ったものは dispose で消せる」を部品ごとの固定試験で確かめる決まりなのに、その試験が無い | 元の設計書 `:52` |
-| 車窓だけの前提：窓の水滴の既定が「あり」、空の `uCrop`、空の6つの値をテーマが手で置く、太陽を回す関数が飛行にある | `weather/three.ts:15`、`climate/glsl.ts:242,247`、`train/scene.ts:217-220,332-333`、`walk/looks.ts:78-81,236-239`、`ai-lab/scene.ts:158-164,286-289`、`flight/sun.ts:32-48` |
-| 文書の誤り：`shadowValues` の定義がない、`dunes.land` が未作成の場合を考えていない、庭木の渡し方、道の `beside` が持つべき関数 | `docs/avatar-parts.md:120,139,186,227` |
-| 空の更新は、テーマが別に呼ぶ（空を描く `render` の中）。光の更新と離れていて、空を描かない使い方では呼び忘れる | `train/scene.ts:313,373`、`walk/scene.ts:317`、`sky/half.ts:93`、見本 `:242` |
+| 車窓だけの前提：窓の水滴の既定が「あり」、空の `uCrop`、空の6つの値をテーマが手で置く、太陽を回す関数が飛行にある | `weather/three.ts:15`、`climate/glsl.ts:242,247`、`train/scene.ts:219-222,340-341`、`walk/looks.ts:78-81,236-239`、`ai-lab/scene.ts:158-164,286-289`、`flight/sun.ts:32-48` |
+| 文書の誤り：`shadowValues` の定義がない、`dunes.land` が未作成の場合を考えていない、庭木の渡し方、道の `beside` が持つべき関数 | `docs/avatar-parts.md:122,141,188,229` |
+| 空の更新は、テーマが別に呼ぶ（空を描く `render` の中）。光の更新と離れていて、空を描かない使い方では呼び忘れる | `train/scene.ts:321,381`、`walk/scene.ts:326`、`sky/half.ts:93`、見本 `:242` |
 
 ## 3. 設計
 
-各節のコードはそのまま置けるもの。段の番号は6章の順番。全部の段を試作してあり、差分は `verification-reports/avatar-parts-reuse/prototype/step1〜6.patch`（`b8eece31` に順に当たる）、新しい試験は同じ所の `tests/`、後始末の試験（5.3）は `disposal.ts` にある（git には載らない。無くてもこの文書だけで実装できる）。注釈は、周りのコードに合わせて英語で書く。
+各節のコードはそのまま置けるもの。段の番号は6章の順番。全部の段を試作してあり、差分は `verification-reports/avatar-parts-reuse/prototype/step1〜6.patch`（`5cd5dfea` に順に当たる）、新しい試験は同じ所の `tests/`、後始末の試験（5.3）は `disposal.ts` にある（git には載らない。無くてもこの文書だけで実装できる）。注釈は、周りのコードに合わせて英語で書く。
 
 ### 3.1 陸の光と、空の描画を分ける（段1）
 
@@ -125,7 +128,7 @@ void main() {
 | --- | --- | --- |
 | `skyMapGlsl` | `ai-lab/shaders.ts:1`、`flight/shaders.ts:2`、`submarine/shaders/backdrop.ts:1`、`submarine/shaders/surface.ts:2` | `sky/map-glsl`。`flight` と `backdrop` は `skyGlsl` を `sky/dome` から読み続けるので2行に分ける |
 | `skyAlong` | `walk/shaders.ts:3` | `../skyscape/glsl` |
-| `skyFragment`・`skyVertex` | `train/scene.ts:21`、`ai-lab/scene.ts:19`、`test/clouds.test.ts:11` | `./sky-shaders`、`./shaders`、`../train/sky-shaders` |
+| `skyFragment`・`skyVertex` | `train/scene.ts:22`、`ai-lab/scene.ts:19`、`test/clouds.test.ts:11` | `./sky-shaders`、`./shaders`、`../train/sky-shaders` |
 | `cloudsOverSky` | `test/clouds.test.ts:2`（`weatherClouds` は今のまま） | `../clouds/glsl` |
 
 `walk/shaders.ts:12-13` の注釈は、空の行き先を `(../skyscape)` に直す。
@@ -296,7 +299,7 @@ const shadows = createTrainShadows(lighting, forest.draws);
 | `train/shadows.ts:23-43` | `createTrainShadows(lighting: Pick<LandLight, "casters" \| "aim" \| "draw">, trees: TreeKit["draws"])`。中の `shadows` を `lighting` に。`dispose` は返さない |
 | `walk/shadows.ts:41-100` | `createWalkShadows(lighting: 同じ型, trees)`。`update` は今と同じ。`dispose` から `shadows.dispose()` だけを消す |
 | `walk/looks.ts` | 車窓と同じ形。`shared` は `{ ...lighting.uniforms, ...meadow.uniforms, uWaves, uBase, uCardNear }`、`:236-239` の4行を `skyscape.set(light, here)`（`here: Place` は `sea` と `side` を持つ）に。返すものに `lighting` を足し、`dispose` の最後を `sky.dispose(); skyMaterial.dispose(); lighting.dispose();` に |
-| `walk/scene.ts:101-111,250` | 分割代入に `lighting` を足し、`createWalkShadows(lighting, kit.draws)` |
+| `walk/scene.ts:103-113,259` | 分割代入に `lighting` を足し、`createWalkShadows(lighting, kit.draws)` |
 | `ai-lab/scene.ts` | `createLandLight` は使わない（自分の向きの空を渡し、影を持たない）。`:158-161,163-164` の6つの値を `...skyscape.uniforms` に、`:286-289` の4行を `skyscape.set(sky, { sea: 0, side: 1 })` に |
 | 見本 `stage()` | `:182-190` を `const lighting = createLandLight(renderer, map); const uniforms = lighting.uniforms;`、`:232` を消し、`draw()` は `lighting.set(light, 0)` → `lighting.aim(…)` が true なら `lighting.draw()` → `shot()`。返す `shadows` を `lighting` に。`showMeadow` は `const uniforms = { ...lighting.uniforms, ...meadow.uniforms };` |
 | `submarine/scene-light.ts:22`、`test/sun-shadows.test.ts:44` | 変えない。今の入れ物が新しい型をそのまま満たす（型検査で確認） |
@@ -382,22 +385,22 @@ export function disposeCraft(craft: Object3D): void {
 }
 ```
 
-`grass/three.ts`：`createGrass` の頭に `const clumpsMade = new Set<InstancedBufferGeometry>();`。`placed()` は返す前に `clumpsMade.add(clumps); clumps.addEventListener("dispose", () => clumpsMade.delete(clumps));`。`dispose()` の最初に `for (const clumps of [...clumpsMade]) clumps.dispose();`。散歩が先に自分で消しても（`walk/scene.ts:413`）よい。
+`grass/three.ts`：`createGrass` の頭に `const clumpsMade = new Set<InstancedBufferGeometry>();`。`placed()` は返す前に `clumpsMade.add(clumps); clumps.addEventListener("dispose", () => clumpsMade.delete(clumps));`。`dispose()` の最初に `for (const clumps of [...clumpsMade]) clumps.dispose();`。散歩が先に自分で消しても（`walk/scene.ts:438`）よい。
 
 ### 3.5 車窓の前提を外す（段4）
 
 | 前提 | すること |
 | --- | --- |
-| 窓の水滴 | `createWeather(renderer: WebGLRenderer, glass: boolean)`。既定値を消す。`train/scene.ts:246` と `ai-lab/scene.ts:245` は `true` を渡す。`walk/looks.ts:155` は今のまま（`false`） |
+| 窓の水滴 | `createWeather(renderer: WebGLRenderer, glass: boolean)`。既定値を消す。`train/scene.ts:248` と `ai-lab/scene.ts:245` は `true` を渡す。`walk/looks.ts:155` は今のまま（`false`） |
 | 太陽の向き | `flight/sun.ts:32-48` の `turned` を、中身を変えずに `sky/lamps.ts` へ移し、`export function turnedLamp(from: readonly number[], turn: number, highest: number): [number, number, number]` とする。飛行は `:69,79` でこれを使う。陸の太陽は、−z を見る車窓に合わせて置いてあり、別の向きを見るテーマが飛行から取らずに回せるようにする。`climate/atmosphere.ts` の計算は変えない |
 | `uCrop`、空の6つの値 | 3.1、3.2 |
 | 駅の屋根 `canopyDepth`、トンネル `tunnel` | 直さない。省けば何もしない入力で（`weather/precipitation.ts:30-35`）、ほかのテーマは存在を知らなくてよい |
 
 ### 3.6 文書（段5）
 
-例を `A/test/parts-examples.ts`（新）に `// #region <名前>` 〜 `// #endregion` で置き、読む人が用意するもの（`scene` など）はその頭で `declare const` する。1つの例を1つの関数（`exampleRocks` など。例の中の名前とぶつからない名前）に入れ、import はファイルの頭にまとめる（ページの `"./…"` は `"../…"` になる）。`docs/avatar-parts.md` の各 ```` ```ts ```` の前の行に `<!-- 例: <名前> -->` を書く。名前は順に `light` `rocks` `buildings` `garden-trees` `grass` `paths` `road-section` `dunes` `shoal` `craft` `corrosion`。
+例を `A/test/parts-examples.ts`（新）に `// #region <名前>` 〜 `// #endregion` で置き、読む人が用意するもの（`scene` など）はその頭で `declare const` する。1つの例を1つの関数（`exampleRocks` など。例の中の名前とぶつからない名前）に入れ、import はファイルの頭にまとめる（ページの `"./…"` は `"../…"` になる）。`docs/avatar-parts.md` の各 ```` ```ts ```` の前の行に `<!-- 例: <名前> -->` を書く。名前は順に `light` `rocks` `buildings` `garden-trees` `grass` `paths` `road-section` `dunes` `shoal` `creatures` `birds` `craft` `corrosion`。
 
-新しい例は `light` と `garden-trees`。残り9つは、今の例に下の表の変更をしたもの（`road-section`・`shoal`・`corrosion` は印を付けるだけ）。11個とも型検査を通ることを確かめた。
+新しい例は `light` と `garden-trees`。残り11個は、今の例に下の表の変更をしたもの（`road-section`・`shoal`・`creatures`・`birds`・`corrosion` は印を付けるだけで、その時のページの文字列をそのまま写す）。13個とも型検査を通ることを確かめた。
 
 ```ts
 // light
@@ -425,22 +428,22 @@ kit.plant(planted, eyeX, eyeZ);
 | 一覧の表 `:20` | 「陸の光」を「光・空・影」にし、`createLandLight(renderer, map)` に |
 | `:22` | 「空と雲と遠い山」を `skyscape/half.ts`・`skyscape/glsl.ts`・`skyscape/uniforms.ts` に |
 | `:27` | 窓の水滴を描くか（`glass`）は省けないと書く |
-| `:36` | 「影だけ」にし、陸の場面では `createLandLight` に入っていると書く |
-| 新しい節「光・空・影」（`:38`「岩」の前） | `light` の例。−z を見る場面が基準で、別の向きは `turnedLamp`（`sky/lamps.ts`）で回すこと。空を描くのは `createHalfSky(renderer, lighting.sky, 材質)` で、材質は作った側が消すこと |
-| `:58`（岩） | `uniforms: lighting.uniforms,` |
-| `:111,114`（建物） | `{ uniforms: lighting.uniforms, shadow: lighting.shadow }`、`lighting.casters.add(town.casters);` |
-| `:120`（庭の木） | 「庭の木は `out.trees` に `STANDING` 個ずつ入ります。`plantStanding` で木の部品の並びにして渡します」と `garden-trees` の例 |
-| `:139-140`（草） | `const uniforms = { ...lighting.uniforms, ...meadow.uniforms };`、`shadow: lighting.shadow` |
-| `:162`（草） | 「返る mesh の形は `grass.dispose()` が消します。先に消すときは `mesh.geometry.dispose()` です」を足す |
-| `:184`（道） | `shadow: lighting.shadow` |
+| `:38` | 「影だけ」にし、陸の場面では `createLandLight` に入っていると書く |
+| 新しい節「光・空・影」（`:40`「岩」の前） | `light` の例。−z を見る場面が基準で、別の向きは `turnedLamp`（`sky/lamps.ts`）で回すこと。空を描くのは `createHalfSky(renderer, lighting.sky, 材質)` で、材質は作った側が消すこと |
+| `:60`（岩） | `uniforms: lighting.uniforms,` |
+| `:113,116`（建物） | `{ uniforms: lighting.uniforms, shadow: lighting.shadow }`、`lighting.casters.add(town.casters);` |
+| `:122`（庭の木） | 「庭の木は `out.trees` に `STANDING` 個ずつ入ります。`plantStanding` で木の部品の並びにして渡します」と `garden-trees` の例 |
+| `:141-142`（草） | `const uniforms = { ...lighting.uniforms, ...meadow.uniforms };`、`shadow: lighting.shadow` |
+| `:164`（草） | 「返る mesh の形は `grass.dispose()` が消します。先に消すときは `mesh.geometry.dispose()` です」を足す |
+| `:186`（道） | `shadow: lighting.shadow` |
 | 道の箇条書き | 「`beside` は `vec3 pathside(vec2 p, float pixel)` を持つ GLSL です。`p` は道に沿った距離と中心からの距離、`pixel` は1画素が覆うメートルです」を足す |
-| `:227`（砂丘） | `const sand = dunes.land;` と `if (sand) sand.heightAt(x, z);` |
-| `:302-310`（宇宙船） | 例の最後に `disposeCraft(craft);`。消し方の箇条書き `:310` はこれに置き換える |
-| 検証の表 `:412-421` | 5章の試験を足す |
+| `:229`（砂丘） | `const sand = dunes.land;` と `if (sand) sand.heightAt(x, z);` |
+| `:387-395`（宇宙船） | 例の最後に `disposeCraft(craft);`。消し方の箇条書き `:395` はこれに置き換える |
+| 検証の表 `:497-508` | 5章の試験を足す |
 
 ### 3.7 遠い木の札と、樹種の選択（段6）
 
-木の部品の行番号と試作は `b8eece31` のもの。別の作業がまた木を直していたら、着手時に `git diff b8eece31 -- web/src/domains/avatar/trees` を見て、下のコードをそれに合わせる。受け持ちの分け方と合格の線は変えない。
+別の作業がまた木を直していたら、着手時に `git diff 5cd5dfea -- web/src/domains/avatar/trees` を見て、下のコードをそれに合わせる。受け持ちの分け方と合格の線は変えない。
 
 | 受け持ち | 今 | 後 |
 | --- | --- | --- |
@@ -636,6 +639,8 @@ async function showTrees(asked: TreesAsked) {
 
 6つの段の変更を、メモリー上で順に当てて確かめた（2026-12-23）。絵と速さの道具は 5.4 のもの。
 
+下の表は `b8eece31` の上で測った。鳥と海の生き物が commit された後（`5cd5dfea`）に変更を載せ替え、次をもう一度通した：全段の型検査（エラー0）、5章の新しい試験、`parts-boundary.test.ts`、後始末（鳥と海の生き物を足した16部品）。食い違ったのは `parts-boundary.test.ts` の表の1か所だけで、両方の行を残した。既存の試験・絵・GLSL・速さは測り直していない。
+
 | 確かめたこと | 結果 |
 | --- | --- |
 | 型検査（リポジトリ全体。各段の終わり。見本・文書の例を含む） | エラー0 |
@@ -647,7 +652,7 @@ async function showTrees(asked: TreesAsked) {
 | 見本のブラウザの試験 `avatar-parts.spec.ts` | 段4の終わりで23件、段6の終わりで（木の見本を足して）24件とも通る。前からある35枚の絵は、どちらも前と1画素も違わない |
 | テーマが GPU へ渡す GLSL（19通り） | 段1〜4も段6も、前後で同じ集合（車窓 42〜50本、散歩 42〜46、AI研究室 23〜26、飛行 37、海中 59、宇宙 55） |
 | テーマを閉じた後に残る WebGL の物 | 前より増えない |
-| 後始末（5.3） | 今のコードは `grass`・`craft`・`half` が落ちる。試作は14部品とも通る |
+| 後始末（5.3） | 今のコードは `grass`・`craft`・`half` が落ちる。試作は、後から足した `birds`・`creatures` も含めて16部品とも通る |
 | 1コマの時間（前後を並べて測る） | 段1〜4：車窓・散歩とも 0.0 ms。段6：車窓 +0.1〜0.2 ms、散歩 0.0 ms。同じもの同士の差は 0.00 ms |
 | 札の並びを作る時間（段6。地面のタイルができた時だけ） | 1枚に2,000本あるとして、0.05 ms が 0.17 ms に（中央値） |
 | 確かめ方が崩れを見つけるか | 次をわざと入れ、全部で「不合格」と出た：雪線・かすみ・影・空の更新・AI研究室の6つの値の置き忘れ、GLSL の数字1つ違い、`lighting`・空の材質・空・札の材質・道・砂丘の消し忘れ、半分の空が借りた材質を消す、1コマを 1.5 ms 遅くする |
@@ -695,10 +700,12 @@ function runtime(source: string) {
 | sky | `backdrop-gl` `clouds/march` `clouds/sky` `clouds/volume` `vector` | `backdrop-gl` `vector` |
 | skyscape | `backdrop-gl` `clouds/glsl` `mountains/erosion` `mountains/height` `mountains/kinds` `mountains/layout` `mountains/skyline` `sky/air` `sky/dome` `sky/lamps` `sky/map-glsl` `sky/model` `vector` | 左と `clouds/march` `clouds/sky` `clouds/volume` `sky/stars` `sky/three` |
 | rocks・clouds・corrosion | `backdrop-gl` `vector` | 同じ |
-| shoal・craft・waters | `value-noise`・`colour`・`backdrop-gl` | 同じ |
+| craft・waters | `colour`・`backdrop-gl` | 同じ |
+| creatures | なし | 同じ |
+| shoal | `creatures/glsl` `creatures/kinds` `creatures/load` `creatures/poses` `value-noise` | 同じ |
 | weather・mountains | `backdrop-gl` `post`・`making` `picture-stack` `vector` | 同じ |
 | dunes | `making` `noise` `picture-stack` `vector` と、`mountains/` の `erosion` `glsl` `height` `index` `kinds` `layout` `maps` `mountain-worker` `textures` | 同じ |
-| trees | `backdrop-gl` `climate/glsl` `sky/map-glsl` `vector` | 同じ |
+| trees・birds | `backdrop-gl` `climate/glsl` `sky/map-glsl` `vector` | 同じ |
 
 **試験2**：形の計算と GLSL のファイルが、よその three.js を連れてこない。「three.js を使うファイル」は、本文に `from "three` を含むもの（`import type` も数える）。それ以外の部品のファイルそれぞれから `runtime()` を間接まで含めてたどり、**自分の部品の外にある** three.js を使うファイルに着いたら1行にする。次とちょうど同じなら合格。今は `climate/glsl.ts` などから `clouds/sky.ts` に着くので落ちる。
 
@@ -739,7 +746,7 @@ paths/glsl.ts -> sun-shadows.ts
 | 4 | `craft.test.ts` に足す | 9種類とも、`disposeCraft` の後、全部の geometry・材質・絵の `dispose` がちょうど1回ずつ起きている | 落ちる |
 | 4 | `sky.test.ts` に足す | ①`../sky/lamps` の `turnedLamp([0, 0.6, -0.8], Math.PI / 2, 1)` が `[0.8, 0.6, 0]`、最後を `Math.PI / 6` にすると `[√3 / 2, 0.5, 0]`。②飛行の太陽と月が下の数値。どちらも小数12桁まで | ①は落ちる。②は見張り |
 | 4 | `parts-examples.ts` に足す | `createWeather(renderer)` が型エラーになる（`// @ts-expect-error`） | 落ちる |
-| 5 | `parts-docs.test.ts`（新） | `docs/avatar-parts.md` の ```` ```ts ```` すべてに印があり、名前と順が 3.6 の11個ちょうど。例の文字列が、`parts-examples.ts` の同じ名前の region と等しい（両方から import の行を除き、region は字下げを1つ除く）。ページにある `import … from "./…"` の行は、`"../…"` に替えた同じ行が `parts-examples.ts` にある | 落ちる |
+| 5 | `parts-docs.test.ts`（新） | `docs/avatar-parts.md` の ```` ```ts ```` すべてに印があり、名前と順が 3.6 の13個ちょうど。例の文字列が、`parts-examples.ts` の同じ名前の region と等しい（両方から import の行を除き、region は字下げを1つ除く）。ページにある `import … from "./…"` の行は、`"../…"` に替えた同じ行が `parts-examples.ts` にある | 落ちる |
 | 6 | `trees-stock.test.ts`（新）。`../trees/sprays` の `paintSprays` だけを、1画素の絵を返すもの（①の途中では失敗するもの）に `vi.mock` で差し替える | ①`treeStock([Kind.cedar])` は、失敗した後にもう一度作れる。`species` は全部杉で、`models` と同じ数。同じ種類を頼むと同じ物が返り、順が違っても同じ。`modelOf(Kind.pine, 3)` は例外。②`treeStock(Object.values(Kind))` の `species` は、`species.ts` の表と同じ物・同じ順。③`createTreeKit` に渡した入れ物のキーが増えない。札の `aAt` は `[x, 地面, z, 倍率]`、`aKind` は `[型, 番号, 明るさ, 向き]`。`kit.dispose()` で札の形が消える | 落ちる |
 | 6 | `parts-boundary.test.ts` に足す | テーマが読む `trees/` のファイルは `kinds`・`kit`・`standing`・`stock` だけ | 落ちる |
 | 6 | 見本の `showTrees`（`avatar-parts.spec.ts`）。目 `[0, 1.6, 0]`、見る先 `[0, 5, -40]`、`fov` 55、昼・夏で、木なし・近い木5本だけ・札8本だけの3枚 | `keep` が通り（`getError()` が0、コンソールにエラーが無い）、木なしの絵と `unlike` で比べて、近い木は 0.3 を、札は 0.015 を超える（試作では 0.44 と 0.024。`paint` を忘れると札は 0） | 落ちる |
@@ -805,13 +812,15 @@ function counting(gl: Record<string, any>) {
 | `dunes` | 光 | `make` の完了を待って `aim` |
 | `mountains` | なし | `[{ kind: mountainKinds.range, seed: 41, cells: 256 }]` で `createSceneMountains`、`raise` の完了を待つ |
 | `waters` | なし | `createSceneWaters` → `move(waterKinds.sea, 1)` |
-| `shoal` | なし | 6種類の mesh を1匹ずつ表示 |
+| `shoal` | なし | 6種類とも `room` を1以上にして `load()` を待ち、近い形と遠い形の全部の mesh を1匹ずつ表示 |
+| `creatures` | なし | `dolphin` を読み、`swim` の動きで `createPoses`、近い形と遠い形を1体ずつ描く。消すのは材質・`poses.dispose()`・`creature.dispose()` |
+| `birds` | 光 | `createSceneBirds`。5種の mesh が `group` に入るのを待って `update` を1回。消すのは `birds.dispose()` だけ |
 | `corrosion` | なし | 6×4×6 m の箱に `createCorrosion`（`Ship Hull (Waterline)`）と `createBarnacles`（200個） |
 | `craft` | なし | `buildCraft("Station", 7)` と平行光1つ。目は (0, 0, 5)。消すのは `disposeCraft` |
 | `weather` | なし | `createWeather(renderer, true)`、雨、`still: true` |
 | `trees`（段6で足す） | 光と、杉だけの `treeStock` | 近い杉1本、札の杉1本、`season(1)`、`paint("", 0, true)`、影も描く |
 
-空と雲は `light` と `half` の中で動く。別スレッドで作る部品のために、spec の `beforeAll` の組み立てに `mountains/mountain-worker.ts` と `mountains/skyline-worker.ts` を足す。動く見本は `prototype/disposal.ts` と `disposal-run.ts` にある。
+空と雲は `light` と `half` の中で動く。`shoal`・`creatures`・`birds` のために、`creatures/assets/` と `birds/assets/` の GLB も配る。別スレッドで作る部品のために、spec の `beforeAll` の組み立てに `mountains/mountain-worker.ts` と `mountains/skyline-worker.ts` を足す。動く見本は `prototype/disposal.ts` と `disposal-run.ts` にある。
 
 ### 5.4 絵と速さ
 
@@ -858,18 +867,18 @@ bun race.ts <前> <後>                                      # 終了コード 0
 
 どの段も今から順に始められる。どの段も、終わった時点で全テーマが動く。途中のための名前や関数は作らない。commit は利用者が頼んだときだけ行う。
 
-**別の作業との重なり**（2026-12-23 10時の作業ツリー）：どちらも編集中で、まだ commit されていない。
+**ほかの作業との重なり**：鳥（`birds/`）と海の生き物（`creatures/`）は `5cd5dfea` で commit され、この計画の一覧・試験・試作に取り込んである。
 
-| 相手 | この計画と重なるファイル | 扱い |
+| 部品 | この計画と重なるファイル | 扱い |
 | --- | --- | --- |
-| 鳥（`birds/`） | `train/scene.ts`・`walk/scene.ts`（`shared` を渡して鳥を足す）、`flight/scene.ts`・`train/index.ts`・`walk/index.ts`、`docs/avatar-parts.md`（新しい節）、`test/parts-boundary.test.ts` | 鳥は `common`・`landLight`（`climate/glsl.ts`）と `shared` だけを使い、どちらもこの計画の後に同じ名前で残る。相手の行を動かさずに置き換える |
-| 海の生き物（`creatures/`） | 見本と `avatar-parts.spec.ts`（魚群の部分）、`docs/avatar-parts.md`（魚群と、新しい節）、`test/parts-boundary.test.ts`、`shoal/` | 相手の行を残して、自分の行だけを足す。魚群の例は相手の新しい形のまま印を付ける |
+| 鳥（`birds/`） | `train/scene.ts`・`walk/scene.ts`（`shared` を渡して鳥を足す）、`train/index.ts`・`walk/index.ts`、`docs/avatar-parts.md`、`test/parts-boundary.test.ts` | 鳥は `common`・`landLight`（`climate/glsl.ts`）と `shared` だけを使い、どちらもこの計画の後に同じ名前で残る。鳥の行は動かさない |
+| 海の生き物（`creatures/`）と、それを使う魚群（`shoal/`） | 見本と `avatar-parts.spec.ts`（魚群の部分）、`docs/avatar-parts.md`、`test/parts-boundary.test.ts` | 光も空も読まないので、コードは変えない。文書の例に印を付けるだけ |
 
 着手時は、段ごとに次の順で合わせる。
 
 1. `git status` と `git diff` で、その段が書き込むファイルを見る。未 commit の変更は残したまま、取り込んだ形で書く。
-2. `b8eece31` より後に新しい部品のフォルダが commit されていたら、`parts-reach.test.ts` の試験1の一覧、5.3 の部品、文書の例（印・`parts-examples.ts`・`parts-docs.test.ts` の名前）に、その部品の分を足す。未 commit なら足さない。
-3. 行番号がずれていたら、`b8eece31` の行の中身で探す。
+2. `5cd5dfea` より後に新しい部品のフォルダが commit されていたら、`parts-reach.test.ts` の試験1の一覧、5.3 の部品、文書の例（印・`parts-examples.ts`・`parts-docs.test.ts` の名前）に、その部品の分を足す。未 commit なら足さない。
+3. 行番号がずれていたら、`5cd5dfea` の行の中身で探す。
 
 ## 7. 危険と、気付く所
 
@@ -906,7 +915,7 @@ bun race.ts <前> <後>                                      # 終了コード 0
 
 1. **空の更新を `lighting.set` に入れたこと（3.2）。** 空の地図を毎コマ別に更新したいテーマには合わない。今それを使う車窓・散歩・見本は、どれも毎コマ両方を更新しているので、呼び忘れない形を選んだ。
 2. **頼んでいない樹種を例外にしたこと（3.7）。** 別の木で埋めれば止まらないが、間違いに気付けない。車窓と散歩は全樹種を頼む。
-3. **`skyscape/` を増やしたこと。** 部品が16になる。代わりに、光・空・木・草・道・建物が雲と山を読まなくなる。
+3. **`skyscape/` を増やしたこと。** 部品が18になる。代わりに、光・空・木・草・道・建物が雲と山を読まなくなる。
 4. **飛行の雲海・海・氷、海中、宇宙を絵で比べないこと（5.4）。** GLSL の一致・残る物・数値・型・既存の試験で済ませる。
 
 ## 10. 自己評価
@@ -915,13 +924,13 @@ bun race.ts <前> <後>                                      # 終了コード 0
 
 | 軸 | 配点 | 点 | 根拠と、残る課題 |
 | --- | --- | --- | --- |
-| 現状の把握 | 15 | 15 | 引用した行を `b8eece31` の中身と1つずつ照合した |
+| 現状の把握 | 15 | 15 | 引用した行を基準の commit の中身と1つずつ照合した |
 | 目的・範囲との対応 | 10 | 10 | 合意した7項目だけを入れ、入れないものに理由を付けた |
 | 設計の具体性 | 25 | 25 | 6段とも、この文書のコードで試作し、型検査を通した |
-| 順番と他の作業 | 10 | 10 | 各段の終わりで全テーマが動く。並行中の2つの作業との合わせ方を書いた |
+| 順番と他の作業 | 10 | 10 | 各段の終わりで全テーマが動く。後から入った鳥と海の生き物に合わせてある |
 | 合格の線と試験 | 20 | 16 | 試験は今のコードで落ち、直すと通る。文書の説明文（例のコード以外）の直し忘れは、機械では見つからない（−4） |
 | 見た目と速さを変えない確認 | 10 | 10 | 14場面の絵、19通りの GLSL、並べて測る時間。わざと崩した版が不合格になることも確かめた |
 | 危険と捕まえ方 | 5 | 5 | 7章 |
 | 単独で読める | 5 | 3 | コードと一覧が多く、通読には長い（−2） |
 
-**採点の経過**：第1稿47点、第2稿61点、第3稿80点、第4稿91点。第4稿の点は、この計画を初めて読む採点者が付けた。その減点3件（段6の試作に文書の例と木の見本が無い、置き換え忘れを見つける試験が無い、木の見本が何も描かなくても通る）を直したのが今の版で、上の94点は書き手の採点。直した後の版を、別の人はまだ採点していない。
+**採点の経過**：第1稿47点、第2稿61点、第3稿80点、第4稿91点。第4稿の点は、この計画を初めて読む採点者が付けた。その減点3件（段6の試作に文書の例と木の見本が無い、置き換え忘れを見つける試験が無い、木の見本が何も描かなくても通る）を直したのが今の版で、上の94点は書き手の採点。直した後の版を、別の人はまだ採点していない。採点の後に、基準を `b8eece31` から `5cd5dfea` へ替え、鳥と海の生き物を一覧と試験に足した。点は付け直していない。

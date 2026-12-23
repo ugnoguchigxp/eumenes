@@ -3,7 +3,7 @@ import {
 	type AnimationAction,
 	type AnimationMixer,
 } from "three";
-import type { LabPose } from "../ai-lab/performance";
+import type { LabPose } from "@eumenes/backdrops/themes/ai-lab";
 
 /** The lower body, arms, dress and hair play in lockstep. The conversation mixer
  * still owns every facial track, including vowels, throughout a walk. */

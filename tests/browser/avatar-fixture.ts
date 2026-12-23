@@ -1,6 +1,7 @@
+import { fileAt, workers } from "@eumenes/backdrops/testing/files";
 import { test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -27,33 +28,12 @@ export function buildAvatarFixture() {
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
  b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
- const worker = await Bun.build({entrypoints:["mountains/mountain-worker.ts","mountains/skyline-worker.ts","dunes/dune-worker.ts","shoal/shoal-worker.ts"].map((path)=>"web/src/domains/avatar/"+path),naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
+ const worker = await Bun.build({entrypoints:${JSON.stringify(workers)},naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
 		],
 		{ stdio: "pipe" },
 	);
 	return directory;
-}
-
-/** Where the files of the creatures and the birds lie. */
-const models = ["creatures", "birds"].map(
-	(part) => `web/src/domains/avatar/${part}/assets`,
-);
-
-/** The workers of the themes and the files of the creatures and the birds, asked for beside the page's own script: what to answer. */
-export function workerAt(directory: string, path: string) {
-	const [, model] = /^\/assets\/([a-z0-9-]+\.(?:glb|webp))$/.exec(path) ?? [];
-	const folder = model && models.find((at) => existsSync(join(at, model)));
-	if (folder)
-		return {
-			contentType: model.endsWith(".glb") ? "model/gltf-binary" : "image/webp",
-			path: join(folder, model),
-		};
-	if (!/^\/[a-z]+-worker\.ts$/.test(path)) return;
-	return {
-		contentType: "text/javascript",
-		path: join(directory, path.slice(1).replace(".ts", ".js")),
-	};
 }
 
 /** Builds the fixture page before the file's tests and removes it after them. */
@@ -69,7 +49,7 @@ export function useAvatarFixture() {
 		get directory() {
 			return directory;
 		},
-		workerAt: (path: string) => workerAt(directory, path),
+		fileAt: (path: string) => fileAt(directory, path),
 	};
 }
 

@@ -14,9 +14,12 @@ import type { AvatarMotion } from "../../../../../api/domains/delivery/contracts
 import type { AvatarGait } from "../glb/gait";
 import { createGlbMotion } from "../glb/motion";
 import { GLB_CHEST_UP_ZOOM } from "../framing";
-import { createRoad } from "../walk/road";
-import { createWalker, gaits } from "../walk/walker";
-import { createWorld } from "../walk/world";
+import {
+	createRoad,
+	createWalker,
+	createWorld,
+} from "@eumenes/backdrops/testing";
+import { gaits } from "@eumenes/backdrops/themes/walk";
 
 const WALK = {
 	speed: gaits.walk.speed,

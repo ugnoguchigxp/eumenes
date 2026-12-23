@@ -2,16 +2,19 @@ import { expect, test } from "vitest";
 import {
 	BOW,
 	DECK_WIDEST,
-	PROJECTOR,
 	SEAT_TARGET,
 	deckOutline,
 	deckShape,
-	solveBridge,
+	project,
+	ray,
 	usualBridge,
+} from "@eumenes/backdrops/testing";
+import {
+	PROJECTOR,
+	solveBridge,
 	type Bridge,
-} from "../bridge";
+} from "@eumenes/backdrops/themes/space";
 import { projectionFrame } from "../glb/flight-view";
-import { project, ray } from "../space/camera";
 
 const figure = {
 	bottom: 0,

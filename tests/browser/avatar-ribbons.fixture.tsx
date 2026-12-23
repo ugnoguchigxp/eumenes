@@ -21,11 +21,7 @@ import {
 	type Space,
 	type Submarine,
 } from "../../web/src/domains/avatar";
-import { jump } from "../../web/src/domains/avatar/space/voyage";
-import {
-	createJourney,
-	shoalsMet,
-} from "../../web/src/domains/avatar/submarine";
+import { createJourney, jump, shoalsMet } from "@eumenes/backdrops/testing";
 import "../../web/src/app.css";
 
 type Scene = {

@@ -15,11 +15,11 @@ import type {
 import type { VowelMix } from "../../audio";
 import type { AvatarCue } from "../contracts";
 import type { AvatarView } from "../view";
-import type { LabPose } from "../ai-lab/performance";
+import type { LabPose } from "@eumenes/backdrops/themes/ai-lab";
 import { createCompanion, type AvatarGait } from "./gait";
 import { createLocomotion } from "./locomotion";
 import { createMouthMotion } from "./mouth";
-export { compileAhead } from "../compile-ahead";
+export { compileAhead } from "@eumenes/backdrops/parts/compile-ahead";
 export { createLabStage } from "./lab-stage";
 export { createFlightStage } from "./flight-stage";
 export { maidInstance } from "./flight-rig";

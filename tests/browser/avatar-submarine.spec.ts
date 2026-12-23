@@ -37,7 +37,7 @@ async function openSea(playwright: PlaywrightWorkerArgs["playwright"]) {
 			return route.fulfill({
 				path: join(fixture.directory, `avatar-ribbons.${path.slice(1)}`),
 			});
-		const worker = fixture.workerAt(path);
+		const worker = fixture.fileAt(path);
 		if (worker) return route.fulfill(worker);
 		return route.fulfill({
 			contentType: "text/html; charset=utf-8",

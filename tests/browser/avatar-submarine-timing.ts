@@ -11,7 +11,8 @@
 import { chromium } from "@playwright/test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { buildAvatarFixture, workerAt } from "./avatar-fixture";
+import { fileAt } from "@eumenes/backdrops/testing/files";
+import { buildAvatarFixture } from "./avatar-fixture";
 import type {} from "./avatar-ribbons.fixture";
 
 const [
@@ -104,7 +105,7 @@ try {
 			return route.fulfill({
 				path: join(directory, `avatar-ribbons.${path.slice(1)}`),
 			});
-		const worker = workerAt(directory, path);
+		const worker = fileAt(directory, path);
 		if (worker) return route.fulfill(worker);
 		if (path.startsWith("/avatars/"))
 			return route.fulfill({ path: join("web/public", path) });

@@ -19,9 +19,12 @@ import {
 	createAvatarShading,
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
-import { PROJECTOR, type Bridge } from "../bridge";
-import { SPACE_FOV } from "../space/camera";
-import type { FlightFrame } from "../space/flight";
+import {
+	PROJECTOR,
+	SPACE_FOV,
+	type Bridge,
+	type FlightFrame,
+} from "@eumenes/backdrops/themes/space";
 import { flightRig, type FlightAsset } from "./flight-rig";
 
 /** The colour of the ship's own lamps, as in its shader: pale teal, calmed with grey. */

@@ -4,11 +4,15 @@ import { expect, test, vi } from "vitest";
 import { parseEmbeddedGlb } from "../../../components/domains/glb-scene";
 import { flightRig, maidInstance } from "../glb/flight-rig";
 import { createFlightStage } from "../glb/flight-stage";
-import { PROJECTOR, SEAT_TARGET, solveBridge } from "../bridge";
+import {
+	SEAT_TARGET,
+	createVoyage,
+	jump,
+	project,
+} from "@eumenes/backdrops/testing";
+import { PROJECTOR, solveBridge } from "@eumenes/backdrops/themes/space";
 import { projectionFrame } from "../glb/flight-view";
-import { project } from "../space/camera";
 import { createGlbMotion } from "../glb/motion";
-import { createVoyage, jump } from "../space/voyage";
 
 const bytes = (name: string) =>
 	new Uint8Array(readFileSync("web/public/avatars/" + name + ".glb")).buffer;
