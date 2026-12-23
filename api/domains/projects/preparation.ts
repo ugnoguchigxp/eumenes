@@ -215,7 +215,7 @@ export function validatePreparedPlan(
 	};
 }
 
-export function changedEvaluationPaths(
+function changedEvaluationPaths(
 	previous: Evaluation | null,
 	scope: Record<string, string>,
 ) {
