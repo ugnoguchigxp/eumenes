@@ -8,6 +8,7 @@ import { createOthelloAdapter } from "./othello-adapter";
 import { waitFor } from "../../../api/infrastructure/wait-for";
 import { agendaFixture } from "../../../api/application/agency/always-on.fixture";
 import { harness } from "../../../api/application/toolchain/toolchain.fixture";
+import { systemContext } from "../../../api/infrastructure/system-context";
 import {
 	delegate,
 	handedStep,
@@ -21,6 +22,13 @@ import {
 	screenMove,
 	showScreen,
 } from "./othello-screen.fixture";
+
+// The scripted model tells its calls apart by the instructions themselves, whatever they come to say.
+const workIntent = systemContext("dialogue.contexts.local.work-intent", {});
+const featureSelection = systemContext(
+	"dialogue.contexts.local.feature-selection",
+	{},
+);
 
 test("the Othello screen is on the launcher and plays through the registered actions", async () => {
 	const h = await harness();
@@ -129,7 +137,7 @@ test("a follow-up opens the registered Othello board after reading earlier devel
 			liveRouting: true,
 			structuredResponse(messages) {
 				const instructions = messages[0]?.content ?? "";
-				if (instructions.includes("今回の依頼に合う登録済み機能を")) {
+				if (instructions.includes(featureSelection)) {
 					const { candidates, evidence } = JSON.parse(messages.at(-1)!.content);
 					expect(candidates).toContainEqual(
 						expect.objectContaining({ id: "othello.open" }),
@@ -140,7 +148,7 @@ test("a follow-up opens the registered Othello board after reading earlier devel
 					});
 					return { choice: "othello.open" };
 				}
-				if (!instructions.includes("調査・開発を着手する意思")) return;
+				if (!instructions.includes(workIntent)) return;
 				const input = JSON.parse(messages.at(-1)!.content);
 				if (input.user !== text) return { choice: "reply" };
 				if (!input.historyRead)
@@ -234,7 +242,7 @@ test("the main conversation requests the saved Othello board after earlier devel
 		harness: {
 			liveRouting: true,
 			structuredResponse(messages) {
-				if (!messages[0]?.content?.includes("調査・開発を着手する意思")) return;
+				if (!messages[0]?.content?.includes(workIntent)) return;
 				const input = JSON.parse(messages.at(-1)!.content);
 				if (input.user !== text) return { choice: "reply" };
 				expect(input.launchers).toContainEqual(

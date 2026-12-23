@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createTerminals, type SpawnPty } from "../../domains/terminals";
+import { systemContext } from "../../infrastructure/system-context";
 import {
 	afterUtterance,
 	findToolchain,
@@ -81,7 +82,11 @@ test("voice work intake saves one Claude Code delivery with a screen-only receip
 			terminals: claude.terminals,
 			voiceText: words,
 			structuredResponse(messages) {
-				if (messages[0]?.content.includes("調査・開発を着手する意思"))
+				if (
+					messages[0]?.content.includes(
+						systemContext("dialogue.contexts.local.work-intent", {}),
+					)
+				)
 					return {
 						choice: "execute",
 						kind: "development",
