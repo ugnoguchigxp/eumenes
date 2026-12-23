@@ -9,7 +9,11 @@ import { type CreateAudio } from "../../audio";
 import { createInputLedger } from "./input-timing";
 import { createVoiceMachine } from "./machine";
 import { createStreamCapture } from "./stream-capture";
-import { type InputSession, type RecognitionCandidate } from "./input-session";
+import {
+	sameVoiceInput,
+	type InputSession,
+	type RecognitionCandidate,
+} from "./input-session";
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type Ref<T> = MutableRefObject<T>;
 type Replacement = { id: string; previous: string | null } | null;
@@ -160,6 +164,15 @@ export function createSegmentUploader(deps: {
 					}
 				}
 				if (!live()) return;
+				if (
+					!sameVoiceInput(accepted, {
+						sessionId: active.id,
+						generation: active.generation,
+						sequence: admitted,
+						utteranceId: id,
+					})
+				)
+					throw new Error("voice_input_stale");
 				inputs.current.uploaded(id, timing);
 				replacement.current = { id, previous: machine.get().current };
 				cache.setQueryData(

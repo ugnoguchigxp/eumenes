@@ -1,5 +1,4 @@
 import { visibleHistory } from "./visible-history";
-export { recentUtterances } from "./visible-history";
 import { backgroundInput } from "./background-input";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../../infrastructure/system-context";

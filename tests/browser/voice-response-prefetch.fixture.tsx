@@ -225,7 +225,7 @@ function Fixture() {
 						utteranceId: turn.utteranceId,
 					});
 					setTurnId(turn.utteranceId);
-					screen!.committed(turn);
+					screen!.reserve()!(turn);
 				}}
 			>
 				確定

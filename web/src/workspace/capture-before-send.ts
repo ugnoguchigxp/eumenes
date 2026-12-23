@@ -66,6 +66,7 @@ export async function withCapture<T>(
 	prepare: (status: NonNullable<typeof route.capability>) => Promise<string[]>,
 	commit: (ids: string[]) => Promise<T | undefined>,
 	draft?: object,
+	stillCurrent: () => boolean = () => true,
 ) {
 	const status = await route.result.current;
 	if (session.aborted) return;
@@ -73,7 +74,7 @@ export async function withCapture<T>(
 	if (!status || !acceptsWebp(status) || preview?.revision !== status.revision)
 		throw new Error("artifact_capture_unavailable");
 	const ids = await prepare(status);
-	if (session.aborted) return;
+	if (session.aborted || !stillCurrent()) return;
 	const reset = () => {
 		preview.id = crypto.randomUUID();
 		preview.retry = undefined;
@@ -91,6 +92,7 @@ export async function withCapture<T>(
 		if (!preview.retry) {
 			const { file, observed } = await item.take(signal);
 			signal.throwIfAborted();
+			if (!stillCurrent()) return;
 			await client.uploadAttachment(conversationId, preview.id, file, {
 				...observed,
 				settingsRevision: preview.revision,

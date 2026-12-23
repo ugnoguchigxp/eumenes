@@ -1,4 +1,18 @@
+import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { StreamCapture } from "./stream-capture";
+
+type InputIdentity = Pick<
+	VoiceTurn,
+	"sessionId" | "generation" | "sequence" | "utteranceId"
+>;
+export function sameVoiceInput(turn: InputIdentity, input: InputIdentity) {
+	return (
+		turn.utteranceId === input.utteranceId &&
+		turn.sessionId === input.sessionId &&
+		turn.generation === input.generation &&
+		turn.sequence === input.sequence
+	);
+}
 
 /** An interaction deadline, not a speech or language classifier. */
 export const AUTOMATIC_INPUT_MS = 10_000;

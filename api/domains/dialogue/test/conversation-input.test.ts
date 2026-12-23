@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { recentUtterances } from "../service/visible-history";
 import type { Utterance } from "../../conversation";
 import type { ProfileItem, WindowSnapshot } from "../../memory";
 import {
@@ -6,7 +7,6 @@ import {
 	placeCutInTransaction,
 	recentMessages,
 	systemDigestOf,
-	recentUtterances,
 	withLastMessage,
 	type ConversationPrefix,
 } from "../service/conversation-input";

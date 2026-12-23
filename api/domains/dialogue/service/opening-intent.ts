@@ -5,6 +5,7 @@ import type { DialogueDeps } from "./context";
 import { conversationSystem } from "./conversation-input";
 import { recentDiagnostics } from "./diagnostic-evidence";
 import {
+	lastVisibleAgent,
 	visibleHistory,
 	WORK_HISTORY_LENGTH,
 	workHistoryOf,
@@ -69,14 +70,9 @@ function preview(
 			break;
 		limit *= 2;
 	}
-	const latest = recent.findLast((u) => u.speaker === "agent");
 	const routed = {
 		...(deps.agency?.assignWorkInTransaction ? workHistoryOf(recent) : {}),
-		resources: intakeResources(
-			deps,
-			db,
-			latest?.collapsedMessageIds ? null : (latest ?? null),
-		),
+		resources: intakeResources(deps, db, lastVisibleAgent(recent)),
 		diagnosticRefs: recentDiagnostics(deps, db, conversationId).map(
 			({ ref }) => ref,
 		),

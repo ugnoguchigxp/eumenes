@@ -201,10 +201,13 @@ function consultationAttachments(
 ) {
 	const preflighted = new Map<
 		string,
-		{ fingerprint: string; publication: string; expires: number }
+		{ fingerprint: string; publication: string; expires?: number }
 	>();
 	return {
 		async preflight(input: AttachmentPreflight) {
+			const id = input.requestId;
+			// A new attempt invalidates both a previous grant and an unfinished check.
+			preflighted.delete(id);
 			const shown = gate.forInput(input);
 			if (!shown?.publication) return true;
 			const { publication, screen } = shown;
@@ -225,33 +228,37 @@ function consultationAttachments(
 				screen,
 				...(!screen && { conversationEntry: true as const }),
 			};
-			const route = await (screen ? withRead : privateRead)((read) =>
-				classifyConsultation(
-					read,
-					input.text,
-					input.toolchainId === PROJECTS_TOOLCHAIN_ID,
-					store.read((db) => c.candidates(db, o, gate)),
-					AbortSignal.timeout(routingMs),
-					undefined,
-					!screen,
-				),
-			);
-			gate.requireOrigin(input.conversationId, shown);
-			for (const [id, entry] of preflighted)
-				if (Date.now() >= entry.expires) preflighted.delete(id);
-			if (route.route === "ordinary")
-				preflighted.set(input.requestId, {
-					fingerprint: attachmentDigest(input),
-					publication,
-					expires: Date.now() + 90000,
-				});
-			return route.route === "ordinary";
+			for (const [key, entry] of preflighted)
+				if (entry.expires && Date.now() >= entry.expires)
+					preflighted.delete(key);
+			const check = { fingerprint: attachmentDigest(input), publication };
+			preflighted.set(id, check);
+			try {
+				const route = await (screen ? withRead : privateRead)((read) =>
+					classifyConsultation(
+						read,
+						input.text,
+						input.toolchainId === PROJECTS_TOOLCHAIN_ID,
+						store.read((db) => c.candidates(db, o, gate)),
+						AbortSignal.timeout(routingMs),
+						undefined,
+						!screen,
+					),
+				);
+				gate.requireOrigin(input.conversationId, shown);
+				if (preflighted.get(id) !== check || route.route !== "ordinary")
+					return false;
+				preflighted.set(id, { ...check, expires: Date.now() + 90000 });
+				return true;
+			} finally {
+				if (preflighted.get(id) === check) preflighted.delete(id);
+			}
 		},
 		takePreflight(input: PublicSubmit, publication: string) {
 			const allowed = preflighted.get(input.requestId);
 			preflighted.delete(input.requestId);
 			return !!(
-				allowed &&
+				allowed?.expires &&
 				allowed.expires > Date.now() &&
 				allowed.publication === publication &&
 				allowed.fingerprint === attachmentDigest(input) &&
@@ -488,6 +495,18 @@ export function createConsultationDialogue(
 	>();
 	const conversations = new Map<string, Promise<void>>();
 	const intakes = new Map<string, Promise<void>>();
+	function reserveIntake(conversationId: string) {
+		// Keep ordinary acceptance in arrival order, even when the middle
+		// request is cancelled. A selected project leaves this queue immediately.
+		const priorIntake = intakes.get(conversationId);
+		const intake = Promise.withResolvers<void>();
+		const accepted = Promise.all([priorIntake, intake.promise]).then(() => {
+			if (intakes.get(conversationId) === accepted)
+				intakes.delete(conversationId);
+		});
+		intakes.set(conversationId, accepted);
+		return { priorIntake, releaseIntake: intake.resolve };
+	}
 	const { preflight, takePreflight } = consultationAttachments(
 		store,
 		c,
@@ -559,9 +578,20 @@ export function createConsultationDialogue(
 		trace.phase = "stage";
 		if (!shown) {
 			if (prior) throw unavailable();
-			// Receipts created before consultations can still reserve this request ID.
-			if (c.hasPrivateIntake(owner, id)) throw new Error("request_conflict");
-			return ordinary(input);
+			// A captionless image skips classification, but still belongs in the
+			// same acceptance order as the surrounding conversation.
+			const order =
+				!input.text && input.attachmentIds?.length
+					? reserveIntake(conversationId)
+					: undefined;
+			try {
+				if (order?.priorIntake) await order.priorIntake;
+				// Receipts created before consultations can still reserve this request ID.
+				if (c.hasPrivateIntake(owner, id)) throw new Error("request_conflict");
+				return await ordinary(input);
+			} finally {
+				order?.releaseIntake();
+			}
 		}
 		const { publication, screen } = shown;
 		if (prior && prior.publication !== publication) throw unavailable();
@@ -589,15 +619,7 @@ export function createConsultationDialogue(
 		const { promise, resolve, reject } = Promise.withResolvers<Run>();
 		inflight.set(id, { digest, promise, controller });
 		const previous = conversations.get(conversationId);
-		// Keep ordinary acceptance in arrival order, even when the middle
-		// request is cancelled. A selected project leaves this queue immediately.
-		const priorIntake = intakes.get(conversationId);
-		const intake = Promise.withResolvers<void>();
-		const accepted = Promise.all([priorIntake, intake.promise]).then(() => {
-			if (intakes.get(conversationId) === accepted)
-				intakes.delete(conversationId);
-		});
-		intakes.set(conversationId, accepted);
+		const { priorIntake, releaseIntake } = reserveIntake(conversationId);
 		const stage = store.write((db) => {
 			controller.signal.throwIfAborted();
 			gate.requireOrigin(conversationId, shown);
@@ -617,7 +639,7 @@ export function createConsultationDialogue(
 						resolve,
 						read,
 						trace,
-						intake.resolve,
+						releaseIntake,
 						previous,
 					),
 				),
@@ -641,7 +663,7 @@ export function createConsultationDialogue(
 				);
 			})
 			.finally(() => {
-				intake.resolve();
+				releaseIntake();
 				voice?.signal?.removeEventListener("abort", abortInput);
 				inflight.delete(id);
 			});

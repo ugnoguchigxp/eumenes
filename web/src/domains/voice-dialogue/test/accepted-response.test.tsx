@@ -8,8 +8,9 @@ import type { CreateAudio } from "../../audio";
 import { audioState } from "./audio-state.fixture";
 import { useVoiceDialogue } from "..";
 
-for (const newer of [false, true])
-	test(`a private receipt plays once even with the next capture pending: ${newer}`, async () => {
+for (const mode of ["single", "newer", "mute", "unmute", "interrupt"] as const)
+	test(`playback of a delayed private receipt: ${mode}`, async () => {
+		const newer = mode === "newer";
 		const cache = new QueryClient({
 			defaultOptions: { queries: { retry: false } },
 		});
@@ -107,16 +108,16 @@ for (const newer of [false, true])
 			};
 		};
 		const hook = renderHook(
-			() =>
+			({ autoSpeak }) =>
 				useVoiceDialogue(
 					client,
 					audioState().update,
 					audio,
-					undefined,
+					{ autoSpeak, outputVolume: 1, bargeIn: true } as never,
 					undefined,
 					screenId,
 				),
-			{ wrapper },
+			{ wrapper, initialProps: { autoSpeak: true } },
 		);
 		try {
 			await act(async () => hook.result.current.start());
@@ -135,7 +136,20 @@ for (const newer of [false, true])
 				record();
 				await waitFor(() => expect(hook.result.current.turn?.sequence).toBe(2));
 			}
+			if (mode === "mute" || mode === "unmute")
+				hook.rerender({ autoSpeak: false });
+			if (mode === "unmute") hook.rerender({ autoSpeak: true });
+			if (mode === "interrupt") act(() => hook.result.current.interrupt());
 			await act(async () => release.resolve());
+			if (mode !== "single" && !newer) {
+				await waitFor(() =>
+					expect(hook.result.current.inputStatus).toBe("sent"),
+				);
+				expect(commit).toHaveBeenCalledTimes(1);
+				expect(subscribe).not.toHaveBeenCalled();
+				expect(play).not.toHaveBeenCalled();
+				return;
+			}
 			await waitFor(() =>
 				expect(subscribe).toHaveBeenCalledExactlyOnceWith(first, screenId),
 			);

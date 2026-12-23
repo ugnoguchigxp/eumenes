@@ -78,85 +78,97 @@ export function useVoicePlayback(input: PlaybackInputs) {
 		setSubtitle(null);
 		setAvatarCue(null);
 	}, [machine]);
-	const releaseResponse = useCallback(() => {
+	const playbackEpoch = useRef(0);
+	const retireResponse = useCallback(() => {
 		current.current?.prefetch.retire();
 		current.current = null;
 		setResponse(null);
 	}, []);
-	const screen = useMemo(
-		() =>
-			screenId
-				? {
-						id: screenId,
-						committed(turn: VoiceTurn) {
-							const id = turn.utteranceId;
-							const session = machine.get().session;
-							if (
-								!linked(turn) ||
-								!session ||
-								session.inactive ||
-								turn.sessionId !== session.id ||
-								turn.generation !== session.generation ||
-								(machine.get().current !== id && !machine.ownsSpeech(id))
-							)
-								return;
-							if (
-								lastAccepted.current?.token === session.token &&
-								turn.sequence <= lastAccepted.current.sequence
-							) {
-								if (turn.sequence < lastAccepted.current.sequence)
-									void client.voiceCancel(id, "interrupted").catch(() => {});
-								return;
-							}
-							lastAccepted.current = {
-								token: session.token,
-								sequence: turn.sequence,
-							};
-							const previous = machine.get().current;
-							retainPendingCapture(replacement, id);
-							if (previous !== id) {
-								machine.dispatch({ type: "turn_selected", utteranceId: id });
-								if (previous && input.options.current?.bargeIn !== false) {
-									controller.current?.stopPlayback();
-									cancelPlayback();
-									void client
-										.voiceCancel(previous, "interrupted")
-										.catch(() => {});
-								}
-							}
-							current.current?.prefetch.retire();
-							const owner = {
-								screenId,
-								sessionId: turn.sessionId,
-								generation: turn.generation,
-							};
-							const next = {
-								id,
-								owner,
-								prefetch: createVoicePrefetch(client, id, owner),
-							};
-							current.current = next;
-							setResponse(next);
-						},
-					}
-				: undefined,
-		[
-			client,
-			screenId,
-			machine,
-			replacement,
-			controller,
-			input.options,
-			cancelPlayback,
-		],
-	);
+	const releaseResponse = useCallback(() => {
+		// Mute and explicit interruption revoke receipts still in flight.
+		playbackEpoch.current++;
+		retireResponse();
+	}, [retireResponse]);
+	const screen = useMemo(() => {
+		if (!screenId) return;
+		const committed = (turn: VoiceTurn) => {
+			const id = turn.utteranceId;
+			const session = machine.get().session;
+			if (
+				!linked(turn) ||
+				!session ||
+				session.inactive ||
+				turn.sessionId !== session.id ||
+				turn.generation !== session.generation ||
+				(machine.get().current !== id && !machine.ownsSpeech(id))
+			)
+				return;
+			if (
+				lastAccepted.current?.token === session.token &&
+				turn.sequence <= lastAccepted.current.sequence
+			) {
+				if (turn.sequence < lastAccepted.current.sequence)
+					void client.voiceCancel(id, "interrupted").catch(() => {});
+				return;
+			}
+			lastAccepted.current = {
+				token: session.token,
+				sequence: turn.sequence,
+			};
+			const previous = machine.get().current;
+			retainPendingCapture(replacement, id);
+			if (previous !== id) {
+				machine.dispatch({ type: "turn_selected", utteranceId: id });
+				if (previous && input.options.current?.bargeIn !== false) {
+					controller.current?.stopPlayback();
+					cancelPlayback();
+					void client.voiceCancel(previous, "interrupted").catch(() => {});
+				}
+			}
+			current.current?.prefetch.retire();
+			const owner = {
+				screenId,
+				sessionId: turn.sessionId,
+				generation: turn.generation,
+			};
+			const next = {
+				id,
+				owner,
+				prefetch: createVoicePrefetch(client, id, owner),
+			};
+			current.current = next;
+			setResponse(next);
+		};
+		return {
+			id: screenId,
+			reserve() {
+				if (input.options.current?.autoSpeak === false) return;
+				const epoch = playbackEpoch.current;
+				return (turn: VoiceTurn) => {
+					if (
+						epoch === playbackEpoch.current &&
+						input.options.current?.autoSpeak !== false
+					)
+						committed(turn);
+				};
+			},
+		};
+	}, [
+		client,
+		screenId,
+		machine,
+		replacement,
+		controller,
+		input.options,
+		cancelPlayback,
+	]);
 	useVoiceResponse(
 		client,
 		cache,
 		response,
 		(id) => {
 			if (current.current?.id !== id) return;
-			releaseResponse();
+			retireResponse();
 			if (machine.get().current !== id) return;
 			const session = machine.get().session;
 			const position = queue.current?.lastCompletedClause ?? null;
@@ -348,6 +360,7 @@ function followVoicePlayback(deps: {
 			cancelPlayback();
 			return;
 		}
+		if (options.current?.autoSpeak === false) return;
 		let playback = queue.current;
 		const audioGeneration = value.audioGeneration ?? 0;
 		const currentGeneration = () =>

@@ -1,3 +1,4 @@
+import { queryRoots } from "../../../queryKeys";
 import { inputClientFixture } from "./input-client.fixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -119,6 +120,12 @@ function setup(draft?: Parameters<typeof useVoiceDialogue>[7]) {
 		voiceCancel,
 		stopPlayback,
 		reads,
+		cached: (index: number) =>
+			cache.getQueryData<VoiceTurn>([
+				queryRoots.voiceDialogue,
+				client.identity,
+				ids[index],
+			]),
 		refresh: () => cache.invalidateQueries(),
 		disconnect: async (index: number, patch: Partial<VoiceTurn>) => {
 			await waitFor(() => expect(disconnects.has(ids[index]!)).toBe(true));
@@ -424,3 +431,154 @@ for (const reason of ["rejected", "upload"] as const)
 			h.done();
 		}
 	});
+
+for (const missing of ["reservation", "ids"] as const)
+	test(
+		"a lost picture cannot resubmit the recognition as text only: " + missing,
+		async () => {
+			const h = setup({
+				busy: false,
+				viewing: () => undefined,
+				sendImages: async (commit) =>
+					missing === "ids" ? commit([]) : undefined,
+			});
+			try {
+				await speak(h);
+				await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+				h.hook.rerender();
+				expect(h.voiceCommit).not.toHaveBeenCalled();
+				expect(h.hook.result.current.transcription?.text).toBe(readyInput.text);
+			} finally {
+				h.done();
+			}
+		},
+	);
+
+for (const reason of ["mismatch", "stopped", "oldRevision"] as const)
+	test(`a stale receipt cannot clear a reserved picture: ${reason}`, async () => {
+		const cleared = vi.fn();
+		const pending = Promise.withResolvers<void>();
+		const h = setup({
+			busy: false,
+			viewing: () => undefined,
+			sendImages: async (commit) => {
+				const receipt = await commit(["photo"]);
+				if (receipt?.runId) cleared();
+				return receipt;
+			},
+		});
+		h.voiceCommit.mockImplementationOnce(async (id) => {
+			const turn = await h.reads(id);
+			await pending.promise;
+			return {
+				...turn,
+				status: "responding",
+				runId: "wrong",
+				sessionId: reason === "mismatch" ? "other" : turn.sessionId,
+				revision: reason === "oldRevision" ? 1 : 3,
+			};
+		});
+		try {
+			await speak(h);
+			await waitFor(() => expect(h.voiceCommit).toHaveBeenCalledOnce());
+			if (reason === "stopped")
+				await act(async () => h.hook.result.current.stop());
+			await act(async () => pending.resolve());
+			expect(cleared).not.toHaveBeenCalled();
+			await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+			if (reason !== "stopped")
+				expect(h.hook.result.current.transcription?.text).toBe(readyInput.text);
+		} finally {
+			pending.resolve();
+			h.done();
+		}
+	});
+
+for (const reason of ["rejected", "failed"] as const)
+	test(`an unaccepted automatic send leaves a usable draft: ${reason}`, async () => {
+		const h = setup();
+		if (reason === "rejected")
+			h.voiceCommit.mockRejectedValueOnce(new Error("disconnected"));
+		else
+			h.voiceCommit.mockImplementationOnce(async (id) => ({
+				...(await h.reads(id)),
+				status: "failed",
+				text: null,
+				error: "voice_input_not_ready",
+				runId: null,
+			}));
+		try {
+			await speak(h);
+			await waitFor(() => expect(h.voiceCommit).toHaveBeenCalledOnce());
+			await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+			h.hook.rerender();
+			expect(h.hook.result.current.transcription?.text).toBe(readyInput.text);
+			expect(h.voiceCommit).toHaveBeenCalledOnce();
+		} finally {
+			h.done();
+		}
+	});
+
+test("an empty ready event cannot submit an image without an actual transcript", async () => {
+	const upload = vi.fn(async () => undefined);
+	const h = setup({
+		busy: false,
+		viewing: () => undefined,
+		sendImages: upload,
+	});
+	try {
+		await act(async () => h.hook.result.current.start());
+		h.speech();
+		h.segment();
+		await waitFor(() => expect(h.ids).toHaveLength(1));
+		await h.update(0, { ...readyInput, text: null });
+		await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+		expect(upload).not.toHaveBeenCalled();
+		expect(h.voiceCommit).not.toHaveBeenCalled();
+	} finally {
+		h.done();
+	}
+});
+
+test("a result from a different sequence cannot replace the admitted segment", async () => {
+	const h = setup();
+	try {
+		await act(async () => h.hook.result.current.start());
+		h.speech();
+		h.segment();
+		await waitFor(() => expect(h.ids).toHaveLength(1));
+		await h.update(0, { ...readyInput, sequence: 2, revision: 9 });
+		expect(h.voiceCommit).not.toHaveBeenCalled();
+		expect(h.cached(0)?.sequence).toBe(1);
+		await h.update(0, { ...readyInput, sequence: 1 });
+		await waitFor(() => expect(h.voiceCommit).toHaveBeenCalledOnce());
+	} finally {
+		h.done();
+	}
+});
+
+test("a lost receipt cannot reuse captured pixels for the next utterance", async () => {
+	const drafts: unknown[] = [];
+	const h = setup({
+		busy: false,
+		viewing: () => undefined,
+		sendImages: async (commit, _files, draft) => {
+			drafts.push(draft);
+			return commit(["photo"]);
+		},
+	});
+	h.voiceCommit.mockRejectedValueOnce(new TypeError("api_connection_failed"));
+	try {
+		await speak(h);
+		await waitFor(() => expect(h.hook.result.current.active).toBe(false));
+		await act(async () => h.hook.result.current.start());
+		h.speech();
+		h.segment();
+		await waitFor(() => expect(h.ids).toHaveLength(2));
+		await h.update(1, readyInput);
+		await waitFor(() => expect(h.voiceCommit).toHaveBeenCalledTimes(2));
+		expect(drafts[1]).not.toBe(drafts[0]);
+	} finally {
+		h.done();
+	}
+});

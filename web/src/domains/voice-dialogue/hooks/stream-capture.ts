@@ -2,6 +2,7 @@ import type {
 	Capture,
 	VoiceTurn,
 } from "../../../../../api/domains/voice-dialogue/contracts";
+import { sameVoiceInput } from "./input-session";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
 
 /** Serial, bounded PCM uploads. Only an explicit non-streaming admission permits the WAV upload. */
@@ -86,26 +87,14 @@ export function createStreamCapture(
 			bytes = 0;
 			return;
 		}
-		if (
-			turn.utteranceId !== input.utteranceId ||
-			turn.sessionId !== input.sessionId ||
-			turn.generation !== input.generation ||
-			turn.sequence !== input.sequence
-		)
-			throw new Error("voice_input_stale");
+		if (!sameVoiceInput(turn, input)) throw new Error("voice_input_stale");
 		capture = input;
 		latest = turn;
 		if (discarded) return cancel();
 		void client
 			.watchVoiceInput(input.utteranceId, signal, (value) => {
 				if (signal.aborted) return;
-				if (
-					value.sessionId !== input.sessionId ||
-					value.generation !== input.generation ||
-					value.utteranceId !== input.utteranceId ||
-					value.sequence !== input.sequence
-				)
-					throw new Error("voice_input_stale");
+				if (!sameVoiceInput(value, input)) throw new Error("voice_input_stale");
 				latest = value;
 				preview(value);
 				if (["failed", "cancelled", "interrupted"].includes(value.status)) {

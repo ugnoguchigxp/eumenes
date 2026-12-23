@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { VoiceTurn } from "../../../../../api/domains/voice-dialogue/contracts";
 import type { VoiceDialogueClient } from "../../../../../client/voice-dialogue";
+import { sameVoiceInput } from "./input-session";
 import { queryRoots } from "../../../queryKeys";
 
 export function useVoiceTurn(
@@ -20,7 +21,10 @@ export function useVoiceTurn(
 				cache.setQueryData<VoiceTurn>(
 					[queryRoots.voiceDialogue, client.identity, turnId],
 					(old) =>
-						old && old.revision > value.revision ? old : { ...old, ...value },
+						old &&
+						(old.revision > value.revision || !sameVoiceInput(old, value))
+							? old
+							: { ...old, ...value },
 				);
 			})
 			.catch(() => {
@@ -47,7 +51,10 @@ export function useVoiceTurn(
 		structuralSharing: (old, next) => {
 			const before = old as VoiceTurn | undefined;
 			const after = next as VoiceTurn;
-			return before && before.revision > after.revision ? before : after;
+			return before &&
+				(before.revision > after.revision || !sameVoiceInput(before, after))
+				? before
+				: after;
 		},
 	});
 }

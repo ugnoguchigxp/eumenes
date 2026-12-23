@@ -93,6 +93,11 @@ export function visibleHistory(
 	return recentUtterances(collapsed, input.pending, history.users);
 }
 
+export function lastVisibleAgent(recent: readonly CollapsedUtterance[]) {
+	const latest = recent.findLast((u) => u.speaker === "agent");
+	return latest?.collapsedMessageIds ? null : (latest ?? null);
+}
+
 export const WORK_HISTORY_LENGTH = 8;
 export function workHistoryOf(recent: readonly CollapsedUtterance[]) {
 	const rows = recent.slice(-WORK_HISTORY_LENGTH);

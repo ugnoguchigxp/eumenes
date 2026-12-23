@@ -412,6 +412,7 @@ for (const status of ["responding", "ready"] as const)
 		);
 		const voicePlayed = vi.fn(async (_id: string, _index?: number) => ({})),
 			voiceCancel = vi.fn(async (_id: string) => ({}));
+		const sequences = new Map<string, number>();
 		const client = inputClientFixture({
 			identity: "http://127.0.0.1:8787",
 			voiceStart: async (id: string) => {
@@ -419,7 +420,15 @@ for (const status of ["responding", "ready"] as const)
 				return {};
 			},
 			voiceStop: async () => ({}),
-			voiceSend: async () => ({}),
+			voiceSend: async (
+				_session: string,
+				_generation: number,
+				sequence: number,
+				id: string,
+			) => {
+				sequences.set(id, sequence);
+				return {};
+			},
 			voiceAudio,
 			voicePlayed,
 			voiceCancel,
@@ -427,7 +436,7 @@ for (const status of ["responding", "ready"] as const)
 				utteranceId: id,
 				sessionId,
 				generation: 1,
-				sequence: 1,
+				sequence: sequences.get(id)!,
 				status,
 				text: "質問",
 				runId: "run",
@@ -544,7 +553,7 @@ test("an unfinalized speech candidate neither cancels nor hides an accepted reco
 		utteranceId: id,
 		sessionId,
 		generation: 1,
-		sequence: 1,
+		sequence: voiceSend.mock.calls.find((call) => call[3] === id)![2],
 		status: "responding",
 		text: "認識できています。",
 		runId: "run",

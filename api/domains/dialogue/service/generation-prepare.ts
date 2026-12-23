@@ -1,4 +1,4 @@
-import { workHistoryOf } from "./visible-history";
+import { lastVisibleAgent, workHistoryOf } from "./visible-history";
 import { offerContext } from "./conversation-offers";
 import type { InputOrigin } from "../../../infrastructure/model-input";
 import { answerMessages, answerSessionContext } from "./answer-input";
@@ -278,7 +278,7 @@ function answerStateLines(
 }
 
 /** The host records needed by the conversation tools and argument extraction. */
-export function routedInputInTransaction(
+function routedInputInTransaction(
 	deps: DialogueDeps,
 	tx: Database,
 	input: {
@@ -532,8 +532,7 @@ export function createPrepare(
 			noticeText,
 			unresolved,
 		);
-		const latest = prefix.recent.findLast((u) => u.speaker === "agent");
-		const lastAgent = latest?.collapsedMessageIds ? null : (latest ?? null);
+		const lastAgent = lastVisibleAgent(prefix.recent);
 		const screenLines = screenLinesInTransaction(deps, tx, current);
 		const screenScope =
 			liveScreen &&

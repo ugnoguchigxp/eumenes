@@ -296,3 +296,29 @@ for (const interrupted of [false, true]) {
 		},
 	);
 }
+
+test("editing the transcript while the panel is being captured prevents upload", async () => {
+	const shot = capture();
+	let current = true;
+	const take = shot.item!.take;
+	shot.item!.take = async (signal) => {
+		const item = await take(signal);
+		current = false;
+		return item;
+	};
+	const { client, ready, result } = setup(shot);
+	await ready();
+	const commit = vi.fn(async () => ({ runId: "late" }));
+	await act(async () => {
+		await result.current.voiceDraft.sendImages!(
+			commit,
+			undefined,
+			undefined,
+			undefined,
+			() => current,
+		);
+	});
+	expect(client.uploadAttachment).not.toHaveBeenCalled();
+	expect(commit).not.toHaveBeenCalled();
+	expect(shot.finish).not.toHaveBeenCalled();
+});

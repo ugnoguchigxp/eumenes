@@ -85,10 +85,10 @@ export function useImageSend(
 				});
 				waiting.current = null;
 				if (signal.aborted || !stillCurrent()) return;
-				if (!ready) {
-					route.setError(describeError("artifact_capture_unavailable"));
-					throw new Error("artifact_capture_unavailable");
-				}
+			}
+			if ((capture?.pending || capture?.item) && !ready?.item) {
+				route.setError(describeError("artifact_capture_unavailable"));
+				throw new Error("artifact_capture_unavailable");
 			}
 			const prepare = async (status = route.capability) => {
 				signal.throwIfAborted();
@@ -113,6 +113,7 @@ export function useImageSend(
 							prepare,
 							submit,
 							draft,
+							stillCurrent,
 						),
 					)
 				: await submit(await prepare());
