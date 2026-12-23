@@ -20,6 +20,7 @@ import {
 import { barkLayerOf, barkTexture } from "./bark";
 import { createImpostorBaker } from "./impostor";
 import type { Surface } from "./mesh";
+import { barks, drawnAt, TWIG } from "./nearness";
 import { foliageAt } from "./seasons";
 import {
 	barkFragment,
@@ -39,46 +40,34 @@ import type { TreeStock } from "./stock";
 
 type Uniforms = Record<string, { value: unknown }>;
 
-const FULL = 30;
-const CLOSE = 12;
-const sizes = ["close", "full", "light"] as const;
-const THIN = [9, 21] as const;
+const finenesses = ["close", "full", "light"] as const;
 /** Numbers for each near tree given to TreeKit.plant. */
 export const PLANTED = 8;
 
-function makeStaticGeo(surf: Surface) {
-	const geometry = new BufferGeometry();
-	geometry.setAttribute("position", new BufferAttribute(surf.position, 3));
-	geometry.setAttribute("normal", new BufferAttribute(surf.normal, 3));
-	geometry.setAttribute("uv", new BufferAttribute(surf.uv, 2));
-	geometry.setAttribute("aPart", new BufferAttribute(surf.part, 4));
-	geometry.setAttribute("aStem", new BufferAttribute(surf.stem, 4));
-	geometry.setIndex(new BufferAttribute(surf.index, 1));
-	return geometry;
+/** What the graphics card holds of the surfaces: one copy each, however many geometries draw it. */
+function createSurfaces() {
+	const made = new Map<Surface, BufferGeometry>();
+	return (surf: Surface) => {
+		let geometry = made.get(surf);
+		if (geometry) return geometry;
+		geometry = new BufferGeometry();
+		geometry.setAttribute("position", new BufferAttribute(surf.position, 3));
+		geometry.setAttribute("normal", new BufferAttribute(surf.normal, 3));
+		geometry.setAttribute("uv", new BufferAttribute(surf.uv, 2));
+		geometry.setAttribute("aPart", new BufferAttribute(surf.part, 4));
+		geometry.setAttribute("aStem", new BufferAttribute(surf.stem, 4));
+		geometry.setIndex(new BufferAttribute(surf.index, 1));
+		made.set(surf, geometry);
+		return geometry;
+	};
 }
 
-function makeSurfaceGeo(surf: Surface) {
+/** `surface` drawn for up to `capacity` trees. */
+function roomFor(capacity: number, surface: BufferGeometry) {
 	const geometry = new InstancedBufferGeometry();
-	geometry.setAttribute("position", new BufferAttribute(surf.position, 3));
-	geometry.setAttribute("normal", new BufferAttribute(surf.normal, 3));
-	geometry.setAttribute("uv", new BufferAttribute(surf.uv, 2));
-	geometry.setAttribute("aPart", new BufferAttribute(surf.part, 4));
-	geometry.setAttribute("aStem", new BufferAttribute(surf.stem, 4));
-	geometry.setIndex(new BufferAttribute(surf.index, 1));
-	return geometry;
-}
-
-type Slot = {
-	geometry: InstancedBufferGeometry;
-	tree: InstancedBufferAttribute;
-	look: InstancedBufferAttribute;
-	capacity: number;
-	surf: Surface;
-	dispose: () => void;
-};
-
-function createSlot(surf: Surface, capacity: number): Slot {
-	const geometry = makeSurfaceGeo(surf);
+	for (const [name, attribute] of Object.entries(surface.attributes))
+		geometry.setAttribute(name, attribute);
+	geometry.setIndex(surface.index);
 	const tree = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
 	const look = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
 	tree.setUsage(DynamicDrawUsage);
@@ -86,14 +75,22 @@ function createSlot(surf: Surface, capacity: number): Slot {
 	geometry.setAttribute("aTree", tree);
 	geometry.setAttribute("aLook", look);
 	geometry.instanceCount = 0;
-	return {
-		geometry,
-		tree,
-		look,
-		capacity,
-		surf,
-		dispose: () => geometry.dispose(),
-	};
+	return { geometry, tree, look, capacity };
+}
+
+/** The trees of one model drawn one way: `count` of them are listed. */
+type Slot = ReturnType<typeof roomFor> & {
+	mesh: Mesh<InstancedBufferGeometry>;
+	surface: BufferGeometry;
+	count: number;
+};
+
+/** Disposes of `geometry`, but not of the surface it shares with others. */
+function letGo(geometry: InstancedBufferGeometry, surface: BufferGeometry) {
+	for (const name of Object.keys(surface.attributes))
+		geometry.deleteAttribute(name);
+	geometry.setIndex(null);
+	geometry.dispose();
 }
 
 function buildSpeciesData(layers: TreeStock["layers"]) {
@@ -112,7 +109,7 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 		data[o + 2] = b;
 		data[o + 3] = a;
 	};
-	species.forEach(({ look }, m) => {
+	species.forEach(({ look, habit }, m) => {
 		const [lStart, lCount, fStart, fCount] = layers[m]!;
 		const { bark } = look;
 		setRow(m, 0, 0, 0, 0, 0);
@@ -126,7 +123,7 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 		setRow(m, 7, bark.dark[0], bark.dark[1], bark.dark[2], bark.foot);
 		setRow(m, 8, bark.pale[0], bark.pale[1], bark.pale[2], bark.above);
 		setRow(m, 9, bark.upper[0], bark.upper[1], bark.upper[2], bark.rings);
-		setRow(m, 10, bark.plates, bark.bands, 0, 0);
+		setRow(m, 10, bark.plates, bark.bands, habit.tip * TWIG, 0);
 	});
 	const tex = new DataTexture(
 		data,
@@ -151,15 +148,19 @@ function createMaterials(uniforms: Uniforms) {
 			fragmentShader: barkFragment,
 			side: FrontSide,
 		}),
-		foliageFullMat: new ShaderMaterial({
-			uniforms,
-			vertexShader: foliageVertex,
-			fragmentShader: foliageFragment,
-			side: DoubleSide,
-			alphaToCoverage: true,
-			defines: { FULL: "1" },
+		/** For the trees on whose bark something is coming or going (./nearness.ts). */
+		dissolvingMats: finenesses.map((fineness) => {
+			const { from, to } = barks[fineness];
+			return new ShaderMaterial({
+				uniforms: { ...uniforms, uSeen: { value: new Vector2(from, to) } },
+				vertexShader: barkVertex,
+				fragmentShader: barkFragment,
+				side: FrontSide,
+				alphaToCoverage: true,
+				defines: { DISSOLVE: "1" },
+			});
 		}),
-		foliageLightMat: new ShaderMaterial({
+		foliageMat: new ShaderMaterial({
 			uniforms,
 			vertexShader: foliageVertex,
 			fragmentShader: foliageFragment,
@@ -183,9 +184,10 @@ function createMaterials(uniforms: Uniforms) {
 
 /**
  * Shared-material instanced tree renderer:
- * - Split opaque FrontSide bark (drawn first for Early-Z) and alpha-to-coverage foliage.
+ * - Split FrontSide bark (drawn first for Early-Z) and alpha-to-coverage foliage. The bark is solid but
+ *   for the few trees where a finer or coarser one is dissolving in or out (./nearness.ts).
  * - Foliage and foliage shadows skip completely when deciduous trees are bare.
- * - Shadow casters always use the lightweight LOD regardless of camera distance.
+ * - Shadow casters are the same at any distance.
  * - 4-view normal-baked MRT impostors relit dynamically in real time (zero sun-driven rebakes).
  */
 export function createTreeKit(
@@ -200,97 +202,62 @@ export function createTreeKit(
 	uniforms.uSprays = { value: sprayTex };
 	uniforms.uBarkTex = { value: barkTex };
 	uniforms.uSpeciesData = { value: speciesBuf.tex };
-	uniforms.uThin = { value: new Vector2(...THIN) };
 
-	// Only 5 shared scene materials across all 15 models and 3 LODs.
+	// A few materials, shared by all the models.
 	const {
 		barkMat,
-		foliageFullMat,
-		foliageLightMat,
+		dissolvingMats,
+		foliageMat,
 		barkShadowMat,
 		foliageShadowMat,
 	} = createMaterials(uniforms);
 
-	type ModelBundle = {
-		barkSlots: Slot[];
-		foliageSlots: Slot[];
-		barkMeshes: Mesh[];
-		foliageMeshes: Mesh[];
-		barkShadowSlot: Slot;
-		foliageShadowSlot: Slot;
-		barkCaster: Mesh;
-		foliageCaster: Mesh;
-	};
-
-	const bundles: ModelBundle[] = models.map((model) => {
-		const barkSlots = sizes.map((s) => createSlot(model[s].bark, 16));
-		const foliageSlots = sizes.map((s) => createSlot(model[s].foliage, 16));
-		const barkMeshes = barkSlots.map((slot) => {
-			const m = new Mesh(slot.geometry, barkMat);
-			m.frustumCulled = false;
-			m.visible = false;
-			// Render all opaque bark before alpha-tested foliage for maximum Early-Z rejection.
-			m.renderOrder = -4;
-			scene.add(m);
-			return m;
-		});
-		const foliageMeshes = foliageSlots.map((slot, place) => {
-			const m = new Mesh(
-				slot.geometry,
-				place === 2 ? foliageLightMat : foliageFullMat,
-			);
-			m.frustumCulled = false;
-			m.visible = false;
-			m.renderOrder = -3 + place;
-			scene.add(m);
-			return m;
-		});
-		const barkShadowSlot = createSlot(model.light.bark, 32);
-		const foliageShadowSlot = createSlot(model.light.foliage, 32);
-		const barkCaster = new Mesh(barkShadowSlot.geometry, barkShadowMat);
-		const foliageCaster = new Mesh(
-			foliageShadowSlot.geometry,
-			foliageShadowMat,
-		);
-		barkCaster.frustumCulled = false;
-		foliageCaster.frustumCulled = false;
-		barkCaster.visible = false;
-		foliageCaster.visible = false;
-		return {
-			barkSlots,
-			foliageSlots,
-			barkMeshes,
-			foliageMeshes,
-			barkShadowSlot,
-			foliageShadowSlot,
-			barkCaster,
-			foliageCaster,
-		};
-	});
+	const surfaceOf = createSurfaces();
+	const slots: Slot[] = [];
+	function createSlot(surf: Surface, material: ShaderMaterial, order?: number) {
+		const surface = surfaceOf(surf);
+		const room = roomFor(16, surface);
+		const mesh = new Mesh(room.geometry, material);
+		mesh.frustumCulled = false;
+		mesh.visible = false;
+		const slot: Slot = { ...room, mesh, surface, count: 0 };
+		slots.push(slot);
+		// (What casts a shadow is in the shadows' own scene.)
+		if (order !== undefined) {
+			mesh.renderOrder = order;
+			scene.add(mesh);
+		}
+		return slot;
+	}
+	const bundles = models.map((model) => ({
+		// All solid bark goes before the foliage, for maximum Early-Z rejection.
+		solid: finenesses.map((f) => createSlot(model[f].bark, barkMat, -4)),
+		dissolving: finenesses.map((f, i) =>
+			createSlot(model[f].bark, dissolvingMats[i]!, -3.5),
+		),
+		/** With the cards' second planes, and without. */
+		crossed: createSlot(model.full.foliage, foliageMat, -3),
+		single: createSlot(model.light.foliage, foliageMat, -2),
+		barkCast: createSlot(model.cast.bark, barkShadowMat),
+		foliageCast: createSlot(model.cast.foliage, foliageShadowMat),
+	}));
 
 	const noCaster = new Mesh();
 	noCaster.visible = false;
-	const draws: { mesh: Mesh; caster: Mesh }[] = [];
-	for (const b of bundles) {
-		for (let s = 0; s < sizes.length; s++) {
-			draws.push({
-				mesh: b.barkMeshes[s]!,
-				caster: s === 2 ? b.barkCaster : noCaster,
-			});
-			draws.push({
-				mesh: b.foliageMeshes[s]!,
-				caster: s === 2 ? b.foliageCaster : noCaster,
-			});
-		}
-	}
+	const draws = bundles.flatMap((b) => [
+		{ mesh: b.solid[0]!.mesh as Mesh, caster: b.barkCast.mesh as Mesh },
+		{ mesh: b.crossed.mesh as Mesh, caster: b.foliageCast.mesh as Mesh },
+		...[...b.solid.slice(1), ...b.dissolving, b.single].map(({ mesh }) => ({
+			mesh: mesh as Mesh,
+			caster: noCaster,
+		})),
+	]);
 
-	const bakeBarkGeos = models.map((m) => makeStaticGeo(m.full.bark));
-	const bakeFoliageGeos = models.map((m) => makeStaticGeo(m.full.foliage));
 	const impostor = createImpostorBaker(
 		renderer,
 		models,
-		bakeBarkGeos,
-		bakeFoliageGeos,
+		models.map((m) => surfaceOf(m.full.bark)),
+		models.map((m) => surfaceOf(m.full.foliage)),
 		speciesBuf.tex,
 		sprayTex,
 		barkTex,
@@ -304,120 +271,81 @@ export function createTreeKit(
 
 	function applyFoliageVisibility() {
 		bundles.forEach((b, m) => {
-			const alive = hasFoliage[m]!;
-			for (let s = 0; s < sizes.length; s++) {
-				b.foliageMeshes[s]!.visible =
-					alive && b.foliageSlots[s]!.geometry.instanceCount > 0;
-			}
-			b.foliageCaster.visible =
-				alive && b.foliageShadowSlot.geometry.instanceCount > 0;
+			for (const { mesh, count } of [b.crossed, b.single, b.foliageCast])
+				mesh.visible = hasFoliage[m]! && count > 0;
 		});
 	}
 
-	function uploadSlot(slot: Slot, count: number) {
-		slot.geometry.instanceCount = count;
-		if (count > 0) {
-			slot.tree.clearUpdateRanges();
-			slot.tree.addUpdateRange(0, count * 4);
-			slot.tree.needsUpdate = true;
-			slot.look.clearUpdateRanges();
-			slot.look.addUpdateRange(0, count * 4);
-			slot.look.needsUpdate = true;
-		}
-	}
-
-	function ensureCapacity(slot: Slot, needed: number, owner: Mesh) {
-		if (needed <= slot.capacity) return slot;
-		const next = createSlot(slot.surf, Math.ceil(needed * 1.5));
-		owner.geometry = next.geometry;
-		slot.dispose();
-		return next;
-	}
-
+	/**
+	 * Lists the trees to draw, PLANTED numbers each, seen from `x`, `z` until the next listing: by then
+	 * the eye may have gone `ahead` metres along x, and `about` any way. From `drawn` on they only cast
+	 * shadows.
+	 */
 	function plant(
 		trees: ArrayLike<number>,
 		x: number,
 		z: number,
-		ahead = 0,
+		{ ahead = 0, about = 0 },
 		drawn = trees.length,
 	) {
-		const row: { from: number; far: number; model: number; size: number }[] =
-			[];
+		const row: {
+			from: number;
+			far: number;
+			slots: Slot[];
+		}[] = [];
+		for (const slot of slots) slot.count = 0;
 		for (let from = 0; from < trees.length; from += PLANTED) {
+			const b = bundles[trees[from]!]!;
 			const along = trees[from + 1]! - x;
-			const far = Math.hypot(
-				along - Math.min(ahead, Math.max(0, along)),
-				trees[from + 3]! - z,
-			);
-			const size = far < CLOSE ? 0 : far < FULL ? 1 : 2;
-			row.push({ from, far, model: trees[from]!, size });
-		}
-		const casts = (from: number) => Number(from >= drawn);
-		row.sort((a, b) => casts(a.from) - casts(b.from) || a.far - b.far);
-
-		const visCounts = bundles.map(() => [0, 0, 0]);
-		const shdCounts = bundles.map(() => 0);
-		for (const item of row) {
-			shdCounts[item.model]!++;
-			if (item.from < drawn) visCounts[item.model]![item.size]!++;
-		}
-		bundles.forEach((b, m) => {
-			for (let s = 0; s < sizes.length; s++) {
-				const need = visCounts[m]![s]!;
-				b.barkSlots[s] = ensureCapacity(
-					b.barkSlots[s]!,
-					need,
-					b.barkMeshes[s]!,
-				);
-				b.foliageSlots[s] = ensureCapacity(
-					b.foliageSlots[s]!,
-					need,
-					b.foliageMeshes[s]!,
-				);
-			}
-			const needS = shdCounts[m]!;
-			b.barkShadowSlot = ensureCapacity(b.barkShadowSlot, needS, b.barkCaster);
-			b.foliageShadowSlot = ensureCapacity(
-				b.foliageShadowSlot,
-				needS,
-				b.foliageCaster,
-			);
-		});
-
-		const visCursor = bundles.map(() => [0, 0, 0]);
-		const shdCursor = bundles.map(() => 0);
-		const writeTo = (slot: Slot, idx: number, from: number, model: number) => {
-			const k = idx * 4;
-			for (let c = 0; c < 4; c++) slot.tree.array[k + c] = trees[from + 1 + c]!;
-			slot.look.array[k] = trees[from + 5]!;
-			slot.look.array[k + 1] = trees[from + 6]!;
-			slot.look.array[k + 2] = trees[from + 7]!;
-			slot.look.array[k + 3] = model;
-		};
-		for (const { from, model, size } of row) {
-			const b = bundles[model]!;
-			const sc = shdCursor[model]!++;
-			writeTo(b.barkShadowSlot, sc, from, model);
-			writeTo(b.foliageShadowSlot, sc, from, model);
+			const aside = trees[from + 3]! - z;
+			const least =
+				Math.hypot(along - Math.min(ahead, Math.max(0, along)), aside) - about;
+			const most =
+				Math.hypot(Math.max(Math.abs(along), Math.abs(along - ahead)), aside) +
+				about;
+			const into = [b.barkCast, b.foliageCast];
 			if (from < drawn) {
-				const vc = visCursor[model]![size]!++;
-				writeTo(b.barkSlots[size]!, vc, from, model);
-				writeTo(b.foliageSlots[size]!, vc, from, model);
+				const { bark, crossed } = drawnAt(least, most);
+				for (const { fineness, dissolving } of bark)
+					into.push(
+						b[dissolving ? "dissolving" : "solid"][
+							finenesses.indexOf(fineness)
+						]!,
+					);
+				into.push(crossed ? b.crossed : b.single);
+			}
+			for (const slot of into) slot.count++;
+			row.push({ from, far: least, slots: into });
+		}
+		for (const slot of slots) {
+			if (slot.count > slot.capacity) {
+				letGo(slot.geometry, slot.surface);
+				Object.assign(slot, roomFor(Math.ceil(slot.count * 1.5), slot.surface));
+				slot.mesh.geometry = slot.geometry;
+			}
+			slot.count = 0;
+		}
+		// The nearest first: they hide what is behind them.
+		row.sort((a, b) => a.far - b.far);
+		for (const { from, slots: into } of row)
+			for (const slot of into) {
+				const k = slot.count++ * 4;
+				for (let c = 0; c < 4; c++)
+					slot.tree.array[k + c] = trees[from + 1 + c]!;
+				for (let c = 0; c < 3; c++)
+					slot.look.array[k + c] = trees[from + 5 + c]!;
+				slot.look.array[k + 3] = trees[from]!;
+			}
+		for (const slot of slots) {
+			slot.geometry.instanceCount = slot.count;
+			slot.mesh.visible = slot.count > 0;
+			if (!slot.count) continue;
+			for (const attribute of [slot.tree, slot.look]) {
+				attribute.clearUpdateRanges();
+				attribute.addUpdateRange(0, slot.count * 4);
+				attribute.needsUpdate = true;
 			}
 		}
-
-		bundles.forEach((b, m) => {
-			for (let s = 0; s < sizes.length; s++) {
-				const c = visCursor[m]![s]!;
-				uploadSlot(b.barkSlots[s]!, c);
-				uploadSlot(b.foliageSlots[s]!, c);
-				b.barkMeshes[s]!.visible = c > 0;
-			}
-			const sc = shdCursor[m]!;
-			uploadSlot(b.barkShadowSlot, sc);
-			uploadSlot(b.foliageShadowSlot, sc);
-			b.barkCaster.visible = sc > 0;
-		});
 		applyFoliageVisibility();
 	}
 
@@ -452,21 +380,19 @@ export function createTreeKit(
 		season,
 		paint,
 		dispose() {
-			for (const b of bundles) {
-				for (const m of b.barkMeshes) scene.remove(m);
-				for (const m of b.foliageMeshes) scene.remove(m);
-				for (const s of b.barkSlots) s.dispose();
-				for (const s of b.foliageSlots) s.dispose();
-				b.barkShadowSlot.dispose();
-				b.foliageShadowSlot.dispose();
+			for (const { mesh, geometry, surface } of slots) {
+				scene.remove(mesh);
+				letGo(geometry, surface);
+				surface.dispose();
 			}
-			for (const g of bakeBarkGeos) g.dispose();
-			for (const g of bakeFoliageGeos) g.dispose();
-			barkMat.dispose();
-			foliageFullMat.dispose();
-			foliageLightMat.dispose();
-			barkShadowMat.dispose();
-			foliageShadowMat.dispose();
+			for (const material of [
+				barkMat,
+				...dissolvingMats,
+				foliageMat,
+				barkShadowMat,
+				foliageShadowMat,
+			])
+				material.dispose();
 			speciesBuf.tex.dispose();
 			sprayTex.dispose();
 			barkTex.dispose();

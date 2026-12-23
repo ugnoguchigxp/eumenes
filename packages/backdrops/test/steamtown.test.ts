@@ -290,6 +290,47 @@ test("the lanterns hang where the wall is lit by them: at every other joint of t
 	expect(met).toBeGreaterThan(100);
 });
 
+test("no pipe comes down to the ground before a shop, a door or a window", () => {
+	const half: Partial<Record<number, number>> = {
+		[Bay.window]: 0.55,
+		[Bay.door]: 0.6,
+		[Bay.low]: 0.6,
+		[Bay.entry]: 0.6,
+	};
+	let met = 0;
+	const road = createTownStreet(plan, 5);
+	for (let index = 0; index < 120; index++) {
+		const block = buildTown(road, index, false);
+		const houses = rowsOf(block.boxes).filter(
+			(row) => row[7] === Kind.facade && !row[16] && !row[18],
+		);
+		const pipes = rowsOf(block.rounds).filter(
+			(row) =>
+				row[7] === Kind.brass &&
+				row[4]! < 0.19 &&
+				row[5]! > 5 &&
+				row[1]! - road.at(row[12]!).y < 1,
+		);
+		for (const house of houses) {
+			const [side, long] = [Math.sign(house[13]!), house[4]! - 0.02];
+			const cell = long / Math.floor((house[17]! % TIMBER) / PER_BAY);
+			const wall = Math.abs(house[13]!) - house[6]! / 2;
+			for (const pipe of pipes) {
+				const x = pipe[12]! - house[12]!;
+				if (Math.sign(pipe[13]!) !== side || Math.abs(x) > long / 2) continue;
+				if (Math.abs(wall - Math.abs(pipe[13]!) - 0.2) > 0.01) continue;
+				const from = (long / 2 - side * x) / cell;
+				const bay = Math.floor(from);
+				const as = Math.floor(house[15]! / BAY_KINDS ** bay) % BAY_KINDS;
+				const off = Math.abs(from - bay - 0.5) * cell - pipe[4]! / 2;
+				expect(off).toBeGreaterThan(half[as] ?? Number.POSITIVE_INFINITY);
+				met++;
+			}
+		}
+	}
+	expect(met).toBeGreaterThan(10);
+});
+
 test("a tower beyond the houses neither comes nor goes while it is near and before the eye", () => {
 	const road = createTownStreet(plan, 1);
 	const towers = (here: number) => {

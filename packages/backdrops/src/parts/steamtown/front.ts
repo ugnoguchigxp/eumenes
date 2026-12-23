@@ -235,18 +235,39 @@ function lanterns(house: House) {
 				);
 }
 
+/** Metres from a bay's middle that its opening and what frames it take of the wall; a shop's front takes it all. */
+const openAs: Readonly<Record<BayKind, number>> = {
+	[Bay.window]: 0.72,
+	[Bay.shop]: Number.POSITIVE_INFINITY,
+	[Bay.door]: 0.77,
+	[Bay.shutter]: 1.17,
+	[Bay.low]: 0.95,
+	[Bay.entry]: 0.85,
+	[Bay.passage]: 1.17,
+};
 /** Risers up the front, over the ledges and away under the eaves; one of them leaks. */
 function pipes(house: House) {
-	const { draft, at, out, long, tall, random } = house;
+	const { draft, at, out, long, tall, cell, bays, random } = house;
 	const end = random() < 0.5 ? -1 : 1;
+	const free = cell / 2 - openAs[bays.at(end < 0 ? 0 : -1)!];
 	const many = 1 + Math.floor(random() * 3);
 	for (let i = 0; i < many; i++) {
-		const x = end * (long / 2 - 0.35 - i * 0.24);
-		const thick = 0.13 + random() * 0.06;
+		const off = 0.18 + i * 0.2;
+		const x = end * (long / 2 - off);
+		const thick = 0.13 + random() * 0.05;
 		const tint = i % 2 ? inks.brass : inks.copper;
 		const top = tall - 0.8 - i * 0.4;
-		draft.round(at(x), out(0.2), 0, [thick, top, thick], Kind.brass, tint);
-		for (let h = 1.4 + i * 0.3; h < top; h += 2.9)
+		// (Before a door or a window none goes down: it comes out of the wall over the ground floor.)
+		const foot = off + thick / 2 < free ? 0 : 4.15;
+		draft.round(
+			at(x),
+			out(0.2),
+			foot,
+			[thick, top - foot, thick],
+			Kind.brass,
+			tint,
+		);
+		for (let h = foot + 1.4 + i * 0.3; h < top; h += 2.9)
 			draft.round(
 				at(x),
 				out(0.2),
@@ -257,7 +278,7 @@ function pipes(house: House) {
 			);
 	}
 	if (random() < 0.45)
-		draft.vent(at(end * (long / 2 - 0.35)), out(0.45), 0.3 + random() * 5, 2.2);
+		draft.vent(at(end * (long / 2 - 0.18)), out(0.45), 4.5 + random() * 3, 2.2);
 }
 
 /** An opening in the first floor, framed in stone, and in it what drives the house: two wheels, their axles and a rod between them. */

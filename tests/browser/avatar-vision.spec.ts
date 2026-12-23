@@ -25,6 +25,25 @@ async function colours(picture: Buffer, beside = false) {
 	return (await sharp(part).stats()).channels.map(({ mean }) => mean);
 }
 
+/** The share of squares of two by two pixels, where the figure stands, that are not of one colour. */
+async function uneven(picture: Buffer) {
+	const [width, height] = [100, 290];
+	const all = await sharp(picture)
+		.removeAlpha()
+		.extract({ left: 430, top: 60, width, height })
+		.raw()
+		.toBuffer();
+	let count = 0;
+	for (let y = 0; y < height; y += 2)
+		for (let x = 0; x < width; x += 2) {
+			const at = (dx: number, dy: number) =>
+				all.readUIntBE(((y + dy) * width + x + dx) * 3, 3);
+			if ([at(1, 0), at(0, 1), at(1, 1)].some((one) => one !== at(0, 0)))
+				count++;
+		}
+	return count / ((width * height) / 4);
+}
+
 async function serve(page: Page) {
 	await page.route("http://127.0.0.1/**", (route) => {
 		const path = new URL(route.request().url()).pathname;
@@ -125,24 +144,40 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 				await page.waitForTimeout(4000);
 			}
 			const plain = await show({ theme, vision: "none" }, `${theme}-none`);
-			const seen: Buffer[] = [];
-			for (const vision of ["wireframe", "code", "flame"] as const) {
+			const seen: Partial<Record<string, Buffer>> = {};
+			for (const vision of [
+				"wireframe",
+				"code",
+				"flame",
+				"pixel",
+				"voxel",
+			] as const) {
 				const picture = await show({ theme, vision }, `${theme}-${vision}`);
 				if (theme === "none" && vision === "flame") {
 					// Nothing is there to burn.
 					expect(await difference(plain, picture)).toBeLessThan(0.001);
 					continue;
 				}
-				expect(await difference(plain, picture), vision).toBeGreaterThan(5);
-				for (const other of seen)
-					expect(await difference(other, picture), vision).toBeGreaterThan(1);
-				seen.push(picture);
+				expect(await difference(plain, picture), vision).toBeGreaterThan(1);
+				for (const other of Object.values(seen))
+					expect(await difference(other!, picture), vision).toBeGreaterThan(1);
+				seen[vision] = picture;
 			}
-			const code = await colours(seen[1]!);
+			const code = await colours(seen.code!);
 			expect(code[1]!).toBeGreaterThan(code[0]! * 1.5);
 			expect(code[1]!).toBeGreaterThan(code[2]! * 1.5);
-			if (seen[2]) {
-				const flame = await colours(seen[2], true);
+			// A dot is of one colour, two pixels each way at this size; what shows round the figure is not in dots.
+			expect(await uneven(seen.pixel!)).toBeLessThan(0.1);
+			expect(await uneven(plain)).toBeGreaterThan(0.2);
+			// Dots and cubes keep the figure's colours; in the sea it is usually made of light.
+			if (theme === "none") {
+				const usual = await colours(plain);
+				for (const vision of ["pixel", "voxel"])
+					for (const [i, mean] of (await colours(seen[vision]!)).entries())
+						expect(Math.abs(mean - usual[i]!), vision).toBeLessThan(12);
+			}
+			if (seen.flame) {
+				const flame = await colours(seen.flame, true);
 				expect(flame[0]!).toBeGreaterThan(flame[2]! * 2);
 			}
 			const again = await show({ theme, vision: "none" }, `${theme}-again`);

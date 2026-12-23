@@ -236,10 +236,10 @@ export const cherry: Species = {
 		seat: { how: "alternate", gap: 0.06, angle: 56 },
 	},
 	flowers: {
-		layout: "cluster",
-		twig: { sides: 6, angle: 38, reach: 0.28, bend: 0.1, fine: 0 },
-		leaf: { shape: "blossom", long: 0.078, wide: 1 },
-		seat: { how: "umbel", gap: 0.07, angle: 60 },
+		layout: "sprig",
+		umbels: 550,
+		flower: [0.034, 0.041],
+		far: { cover: 0.37, light: 0.645 },
 	},
 };
 

@@ -10,7 +10,7 @@ export type CardWriter = {
 		v: number,
 		four: readonly [number, number, number, number],
 		from: V,
-		last: number,
+		last?: number,
 	): void;
 	index: number[];
 	build(): Surface;
@@ -64,6 +64,12 @@ function pushHex(out: CardWriter, first: number) {
 	);
 }
 
+/** How a card is written: with its crossed second plane or without, at what size, and folded or flat. */
+export type CardStyle = { planes: 1 | 2; size: number; flat: boolean };
+
+/** The first number of a vertex: which of its card's crossed planes it belongs to. */
+const PLANE = [1, 2] as const;
+
 /**
  * Tight cutout card supporting 3 placement modes:
  * - `crown`: centered volumetric crossed 6-vert hexagons wrapping twigs with 3-way spherical normals.
@@ -74,12 +80,11 @@ export function writeCard(
 	out: CardWriter,
 	s: SprayData,
 	foliage: Foliage,
-	detailed: boolean,
-	grown: number,
+	{ planes: most, size, flat }: CardStyle,
 ) {
 	const placement = foliage.placement ?? "branch";
-	const long = foliage.long * s.size * grown;
-	const wide = foliage.wide * s.size * grown;
+	const long = foliage.long * s.size * size;
+	const wide = foliage.wide * s.size * size;
 	const right = unit(cross(s.dir, s.face));
 	const baseN = unit(add(scale(s.out, 0.74), s.face, 0.26));
 
@@ -114,7 +119,7 @@ export function writeCard(
 					0,
 				]),
 			);
-			out.vertex(p, n, u, v, [1, s.due, s.light, s.seed], s.at, s.rank);
+			out.vertex(p, n, u, v, [1, s.due, s.light, s.seed], s.at);
 		}
 		pushHex(out, vFirst);
 
@@ -132,44 +137,39 @@ export function writeCard(
 					[0, 0.88, 0],
 				),
 			);
-			out.vertex(p, n, u, v, [1, s.due, s.light, s.seed], s.at, s.rank);
+			out.vertex(p, n, u, v, [1, s.due, s.light, s.seed], s.at);
 		}
 		pushHex(out, hFirst);
 		return;
 	}
 
 	if (placement === "crown") {
-		const useCross = Boolean(foliage.crossed && detailed);
-		const boost = foliage.crossed && !detailed ? 1.14 : 1;
-		const cLong = long * boost;
-		const cWide = wide * boost;
-		const center = add(s.at, s.dir, cLong * 0.18);
-		const planes: readonly [V, V][] = useCross
-			? [
-					[right, s.dir],
-					[s.face, unit(add(s.dir, right, 0.25))],
-				]
-			: [[right, s.dir]];
-		for (const [axU, axV] of planes) {
+		const center = add(s.at, s.dir, long * 0.18);
+		const planes: readonly [V, V][] = [
+			[right, s.dir],
+			[s.face, unit(add(s.dir, right, 0.25))],
+		];
+		const many = foliage.crossed ? most : 1;
+		for (const [k, [axU, axV]] of planes.slice(0, many).entries()) {
 			const first = out.count;
 			for (const [u, v] of HEX_CLUSTER) {
 				const du = u - 0.5;
 				const dv = v - 0.5;
-				const p = add(add(center, axU, du * cWide), axV, dv * cLong);
+				const p = add(add(center, axU, du * wide), axV, dv * long);
 				const radial = unit(add(scale(axU, du * 2), axV, dv * 2));
 				const n = unit(
 					add(add(scale(s.out, 0.62), radial, 0.34), [0, 0.28, 0]),
 				);
-				out.vertex(p, n, u, v, [1, s.due, s.light, s.seed], s.at, s.rank);
+				out.vertex(p, n, u, v, [PLANE[k]!, s.due, s.light, s.seed], s.at);
 			}
 			pushHex(out, first);
 		}
 		return;
 	}
 
-	const sides = foliage.crossed ? [right, s.face] : [right];
+	const sides = foliage.crossed ? [right, s.face].slice(0, most) : [right];
 	const fold = foliage.crossed ? 0 : wide * 0.1;
-	for (const side of sides) {
+	for (const [k, side] of sides.entries()) {
 		const perp = unit(cross(side, s.dir));
 		const first = out.count;
 		const pt = (u: number, v: number, lift = 0): V => {
@@ -183,7 +183,7 @@ export function writeCard(
 		const nAt = (u: number, liftSign = 0) =>
 			unit(add(add(baseN, side, (u - 0.5) * 0.36), perp, liftSign * 0.18));
 
-		if (detailed && !foliage.crossed) {
+		if (!flat && !foliage.crossed) {
 			const verts: readonly [number, number, number, number][] = [
 				[0.5, 0.0, 0, 0],
 				[0.0, 0.24, -fold * 0.35, -0.5],
@@ -199,9 +199,8 @@ export function writeCard(
 					nAt(u, lSign),
 					u,
 					v,
-					[1, s.due, s.light, s.seed],
+					[PLANE[k]!, s.due, s.light, s.seed],
 					s.at,
-					s.rank,
 				);
 			}
 			out.index.push(
@@ -231,9 +230,8 @@ export function writeCard(
 					nAt(u, 0),
 					u,
 					v,
-					[1, s.due, s.light, s.seed],
+					[PLANE[k]!, s.due, s.light, s.seed],
 					s.at,
-					s.rank,
 				);
 			}
 			pushHex(out, first);

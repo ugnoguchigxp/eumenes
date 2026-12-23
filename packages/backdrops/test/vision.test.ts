@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
+import { blocksOf } from "../src/parts/vision/blocks";
 import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
 import { eyeParts } from "../src/parts/vision/picture";
 import { parseLabRoom } from "../src/themes/ai-lab/model";
@@ -115,6 +116,26 @@ test("the fire is lit anew where the clock stands, and burns on with it otherwis
 	}
 	// After the page has slept it goes on slowly, and does not leap.
 	expect(sum(fireSteps(65, 5).steps)).toBeCloseTo(1 / 12, 9);
+});
+
+test("dots are whole pixels of the screen, about as many whatever its size, and blocks cover all of it", () => {
+	for (const [width, height, pixels, dot] of [
+		[1920, 1080, 1, 5],
+		// Twice as fine a screen shows the same dots.
+		[3840, 2160, 2, 10],
+		[960, 540, 1, 2],
+		[333, 200, 1, 2],
+	] as const) {
+		const { block, size } = blocksOf("pixel", width, height, pixels);
+		expect(block[0] * width).toBeCloseTo(dot, 9);
+		expect(block[1] * height).toBeCloseTo(dot, 9);
+		expect(size[0] * dot).toBeGreaterThanOrEqual(width);
+		expect(size[1] * dot).toBeGreaterThanOrEqual(height);
+	}
+	const near = blocksOf("voxel", 1920, 1080, 1);
+	const fine = blocksOf("voxel", 3840, 2160, 2);
+	expect(fine.size).toEqual(near.size);
+	expect(fine.cube).toBe(near.cube * 2);
 });
 
 test("the lab's room is there as a shape, floor and all, in under 160 KB", async () => {

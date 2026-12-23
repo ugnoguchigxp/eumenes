@@ -20,6 +20,8 @@ export const isBlocky = (vision: Vision): vision is Blocky =>
 const dotsHigh = 240;
 /** How wide a cube is, about, in the page's pixels. */
 const cubeWide = 15;
+/** The smallest cubes of a landscape, an eighth of a metre: two to the power of this. */
+export const leastCube = -3;
 /** The pixels of a block, and the size of the small picture, for a picture of that size. */
 export function blocksOf(
 	vision: Blocky,
@@ -61,6 +63,8 @@ uniform vec2 uBlock;
 /** How wide a cube is to be, in pixels; or, if not 0, in metres, wherever it is. */
 uniform float uCube;
 uniform float uSize;
+/** Near by they are all as large: two to the power of this, in metres. */
+uniform float uLeast;
 /** Where all is as large however far off one would see only fronts: it is looked at from that much aside and above, turned about what is so deep. */
 uniform vec3 uLean;
 /** The inverse of uOut. */
@@ -82,29 +86,32 @@ float nearIn(vec2 uv) {
 }
 `;
 
-const gather = /* glsl */ `
+/** `side`: how many places of a block are looked at each way. */
+const gather = (side: number) => /* glsl */ `
 ${blockParts}
+const int SIDE = ${side};
+const int ALL = SIDE * SIDE;
+vec2 placeIn(int i) {
+	return min((floor(gl_FragCoord.xy) + (vec2(i % SIDE, i / SIDE) + 0.5) / float(SIDE)) * uBlock, vec2(0.9999));
+}
 vec4 vision(vec2 uv) {
-	vec2 from = floor(gl_FragCoord.xy) * uBlock;
-	float near[16];
+	float near[ALL];
 	float least = 1e9, most = 0.0;
-	for (int i = 0; i < 16; i++) {
-		vec2 at = min(from + (vec2(i & 3, i >> 2) + 0.5) * 0.25 * uBlock, vec2(0.9999));
-		near[i] = nearIn(at);
+	for (int i = 0; i < ALL; i++) {
+		near[i] = nearIn(placeIn(i));
 		least = min(least, near[i]);
 		most = max(most, near[i]);
 	}
 	// A rim goes through it: only the larger side counts.
 	float between = most > least * 1.12 ? (least + most) * 0.5 : -1.0;
 	int front = 0;
-	for (int i = 0; i < 16; i++) if (near[i] > between) front++;
-	bool ahead = front >= 8;
+	for (int i = 0; i < ALL; i++) if (near[i] > between) front++;
+	bool ahead = front * 2 >= ALL;
 	vec4 sum = vec4(0.0);
 	float count = 0.0;
-	for (int i = 0; i < 16; i++) {
+	for (int i = 0; i < ALL; i++) {
 		if ((near[i] > between) != ahead) continue;
-		vec2 at = min(from + (vec2(i & 3, i >> 2) + 0.5) * 0.25 * uBlock, vec2(0.9999));
-		sum += vec4(shownAt(at), near[i]);
+		sum += vec4(shownAt(placeIn(i)), near[i]);
 		count += 1.0;
 	}
 	return sum / count;
@@ -113,10 +120,40 @@ vec4 vision(vec2 uv) {
 
 const planes = /* glsl */ `
 ${blockParts}
+float nearOf(ivec2 id) {
+	return texelFetch(uGathered, clamp(id, ivec2(0), textureSize(uGathered, 0) - 1), 0).a;
+}
 vec4 vision(vec2 uv) {
 	ivec2 id = ivec2(floor(gl_FragCoord.xy));
-	float want = texelFetch(uGathered, id, 0).a;
+	float want = nearOf(id);
 	if (want == 0.0) return vec4(0.0);
+	/*
+	 * The flat piece that fits best to all that is as wide as a cube, and not what single pixels do:
+	 * a meadow then lies level whatever its blades do, and clouds, whose depth is never quite still,
+	 * keep their cubes. Over a flat piece the nearness goes evenly across the picture, so what lies as
+	 * far to either side is taken together: where one of the two is on something else, neither counts.
+	 */
+	vec3 across = vec3(0.0);
+	vec2 slope = vec2(0.0);
+	float sum = want, count = 1.0;
+	for (int i = 13; i < 25; i++) {
+		ivec2 o = ivec2(i % 5, i / 5) - 2;
+		float on = nearOf(id + o), back = nearOf(id - o);
+		if (on == 0.0 || back == 0.0 || abs(on + back - 2.0 * want) > 0.1 * want) continue;
+		vec2 f = vec2(o);
+		across += vec3(f.x * f.x, f.y * f.y, f.x * f.y);
+		slope += f * (on - back) * 0.5;
+		sum += on + back;
+		count += 2.0;
+	}
+	float whole = across.x * across.y - across.z * across.z;
+	if (whole > 0.5) {
+		float near = sum / count;
+		slope = vec2(slope.x * across.y - slope.y * across.z, slope.y * across.x - slope.x * across.z) / whole / (2.0 * uBlock);
+		vec2 ndc = (vec2(id) + 0.5) * uBlock * 2.0 - 1.0;
+		vec3 facing = normalize(mix(vec3(slope, near - dot(slope, ndc)), vec3(slope * KILO / (near * near), 1.0), uLevel) * uInto);
+		return vec4(dot(facing, uOut * vec3(ndc * (1.0 - uLevel), 1.0)) > 0.0 ? -facing : facing, near);
+	}
 	// Of a few places in the block, one that lies on what the block was given to.
 	vec2 best = vec2(0.5);
 	float off = 1e9;
@@ -164,15 +201,19 @@ vec3 vision(vec2 uv) {
 	ivec2 id = blockAt(uv);
 	vec4 me = dotAt(id);
 	bare = me.a == 0.0;
-	float l = dotAt(id - ivec2(1, 0)).a, r = dotAt(id + ivec2(1, 0)).a;
-	float d = dotAt(id - ivec2(0, 1)).a, u = dotAt(id + ivec2(0, 1)).a;
+	vec4 l = dotAt(id - ivec2(1, 0)), r = dotAt(id + ivec2(1, 0));
+	vec4 d = dotAt(id - ivec2(0, 1)), u = dotAt(id + ivec2(0, 1));
 	// The nearer of two things has the line, one dot wide.
-	float rim = me.a > 0.0 ? max(max(me.a - l, me.a - r), max(me.a - d, me.a - u)) / me.a : 0.0;
-	float bent = me.a > 0.0 ? (2.0 * me.a - l - r) / me.a : 0.0;
-	bent = max(bent, me.a > 0.0 ? (2.0 * me.a - d - u) / me.a : 0.0);
-	float line = smoothstep(0.10, 0.30, min(rim, bent) * uKeen);
-	vec3 lab = me.rgb * mix(1.0, 0.52, line);
-	return ofPalette(lab, id);
+	float line = 0.0;
+	if (me.a > 0.0) {
+		float rim = max(max(me.a - l.a, me.a - r.a), max(me.a - d.a, me.a - u.a));
+		float bent = max(2.0 * me.a - l.a - r.a, 2.0 * me.a - d.a - u.a);
+		line = smoothstep(0.10, 0.30, min(rim, bent) / me.a * uKeen);
+		// In a landscape what the air has made alike has none.
+		vec4 far = me.a - l.a == rim ? l : me.a - r.a == rim ? r : me.a - d.a == rim ? d : u;
+		if (uKeen == 1.0) line *= smoothstep(0.03, 0.16, distance(far.rgb, me.rgb));
+	}
+	return ofPalette(me.rgb * mix(1.0, 0.52, line), id);
 }
 `;
 
@@ -182,55 +223,68 @@ ${blockParts}
 float cubeAt(vec3 reach) {
 	if (uSize > 0.0) return uSize;
 	float wide = uAngle * uCube;
-	float patch_ = exp2(floor(log2(length(reach) * wide) + 0.5) + 3.0);
+	// Of the two sizes that may do, the patches are those of the larger: so they never overlap.
+	float larger = max(floor(log2(length(reach) * wide) + 1.0), uLeast);
+	float patch_ = exp2(larger + 3.0);
 	vec3 eye = vOnNet(uLow, uHigh, vec3(patch_));
 	vec3 middle = (floor(eye + reach / patch_) + 0.5 - eye) * patch_;
-	return exp2(floor(log2(max(length(middle), patch_ * 0.25) * wide) + 0.5));
+	return exp2(larger > uLeast && length(middle) * wide < exp2(larger - 0.5) ? larger - 1.0 : larger);
 }
-/** Where the eye is on the net of the cubes. Water and roads often lie at height 0: that is within a cube, not between two. */
+/** Where the eye is on the net of the cubes. Water and roads often lie at height 0: that is a little above where one ends and the next begins. */
 vec3 eyeOn(float size) {
-	return vOnNet(uLow, uHigh, vec3(size)) + vec3(0.0, 0.41, 0.0);
+	return vOnNet(uLow, uHigh, vec3(size)) + vec3(0.0, 0.03 / size, 0.0);
 }
 vec2 seenIn(vec3 reach) {
 	vec3 q = uInto * reach;
 	return q.z > 0.0 ? q.xy / mix(q.z, 1.0, uLevel) * 0.5 + 0.5 : vec2(-1.0);
 }
-/** Whether the surface seen at the middle of a cell goes through it. */
-bool solid(vec3 middle, float size) {
-	vec2 at = seenIn(middle);
-	if (at.x <= 0.0 || at.y <= 0.0 || at.x >= 1.0 || at.y >= 1.0) return false;
-	vec4 plane = texelFetch(uPlanes, blockAt(at), 0);
+/** The flat piece seen there; w: 0 where there is none. */
+vec4 planeAt(vec2 at) {
+	bool out_ = at.x <= 0.0 || at.y <= 0.0 || at.x >= 1.0 || at.y >= 1.0;
+	return out_ ? vec4(0.0) : texelFetch(uPlanes, blockAt(at), 0);
+}
+/**
+ * Whether there is a cube in a cell: whether the surface seen at its middle goes through it; seen:
+ * where that is. The more level that lies, a floor or a ceiling, the further from the eye its cubes
+ * are than itself, at most by one: so none stands up out of the ground, and where the next are twice
+ * as large it goes down, away from the eye, and not up.
+ */
+bool solid(vec3 middle, float size, out vec2 seen) {
+	seen = seenIn(middle);
+	vec4 plane = planeAt(seen);
+	if (plane.w == 0.0) return false;
+	middle.y -= sign(middle.y) * size * smoothstep(0.5, 0.95, abs(plane.y));
+	seen = seenIn(middle);
+	plane = planeAt(seen);
 	if (plane.w == 0.0) return false;
 	float depth = KILO / plane.w;
-	vec3 there = uOut * vec3((at * 2.0 - 1.0) * mix(depth, 1.0, uLevel), depth);
+	vec3 there = uOut * vec3((seen * 2.0 - 1.0) * mix(depth, 1.0, uLevel), depth);
 	vec3 a = abs(plane.xyz);
-	return abs(dot(plane.xyz, there - middle)) <= 0.5 * size * max(a.x, max(a.y, a.z)) && distance(there, middle) < size * 14.0;
+	float off = distance(there, middle);
+	return off < 0.5 * size || (off < 14.0 * size && abs(dot(plane.xyz, there - middle)) <= 0.5 * size * max(a.x, max(a.y, a.z)));
 }
 struct Cube {
 	bool there;
 	float size;
-	/** Its middle, from the eye. */
-	vec3 middle;
 	/** The side one looks at, and where on it, 0 to 1. */
 	vec3 side;
 	vec2 on;
 	float depth;
-	/** Where in the picture its surface is seen. */
+	/** Where in the picture its surface is seen, and how near that is. */
 	vec2 seen;
+	float near;
 };
-/** The first cube on the ray from there, about as deep as the plane; with sure, at the latest the one the surface itself is in. */
-Cube cubeOn(vec3 from, vec3 ray, vec4 plane, bool sure) {
+/** The first cube on the ray from there, about as deep as the plane. */
+Cube cubeOn(vec3 from, vec3 ray, vec4 plane) {
 	Cube cube;
 	float depth = KILO / plane.w;
 	float size = cubeAt(from + ray * depth);
 	vec3 eye = eyeOn(size);
-	vec3 start = eye + from / size;
 	vec3 way = ray / size;
-	vec3 last = floor(start + way * depth);
-	// Over ground seen at a slant the cubes stand up into the ray long before it.
-	float back = 1.0 / max(abs(dot(plane.xyz, normalize(ray))), 0.085) + 1.0;
+	// Seen at a slant, cubes of a wall stand out into the ray long before it.
+	float back = abs(plane.y) > 0.9 ? 1.5 : 1.0 / max(abs(dot(plane.xyz, normalize(ray))), 0.085) + 1.0;
 	float z = max(depth - back * size / length(ray), depth * 0.3);
-	vec3 p = start + way * z;
+	vec3 p = eye + from / size + way * z;
 	vec3 cell = floor(p);
 	vec3 go = sign(way);
 	vec3 each = 1.0 / max(abs(way), vec3(1e-9));
@@ -239,17 +293,15 @@ Cube cubeOn(vec3 from, vec3 ray, vec4 plane, bool sure) {
 	vec3 side = a.y >= max(a.x, a.z) ? vec3(0.0, sign(plane.y), 0.0) : a.x > a.z ? vec3(sign(plane.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(plane.z));
 	float gone = 0.0;
 	cube.there = false;
-	for (int i = 0; i < 18; i++) {
-		cube.middle = (cell + 0.5 - eye) * size;
-		vec3 off = abs(cell - last);
-		cube.seen = seenIn(cube.middle);
-		if (solid(cube.middle, size) || (sure && max(off.x, max(off.y, off.z)) < 0.5)) {
+	for (int i = 0; i < 22; i++) {
+		vec3 middle = (cell + 0.5 - eye) * size;
+		// Where they are of another size, others stand.
+		if (solid(middle, size, cube.seen) && cubeAt(middle) == size) {
 			cube.there = true;
+			cube.near = KILO / max(dot(middle, uAhead), 1e-3);
 			break;
 		}
-		vec3 least = step(next, min(next.yzx, next.zxy));
-		if (least.x > 0.0) least = vec3(1.0, 0.0, 0.0);
-		else if (least.y > 0.0) least = vec3(0.0, 1.0, 0.0);
+		vec3 least = next.x <= min(next.y, next.z) ? vec3(1.0, 0.0, 0.0) : next.y <= next.z ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
 		gone = dot(next, least);
 		next += least * each;
 		cell += least * go;
@@ -309,9 +361,9 @@ Cube leaning(vec2 ndc) {
 	vec3 side = -uOut[2];
 	float gone = 0.0;
 	for (i = 0; i < 22; i++) {
-		cube.middle = (cell + 0.5 - eye) * uSize;
-		if (within(cube.middle, ray, cube.seen)) {
+		if (within((cell + 0.5 - eye) * uSize, ray, cube.seen)) {
 			cube.there = true;
+			cube.near = texelFetch(uGathered, blockAt(cube.seen), 0).a;
 			break;
 		}
 		vec3 least = next.x <= min(next.y, next.z) ? vec3(1.0, 0.0, 0.0) : next.y <= next.z ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
@@ -329,14 +381,12 @@ Cube leaning(vec2 ndc) {
 /** The colour of the surface in it. */
 vec3 colourOf(Cube cube, vec2 uv) {
 	vec4 sum = vec4(0.0);
-	vec4 it = texelFetch(uGathered, blockAt(cube.seen), 0);
-	float near = uLean.z > 0.0 ? it.a : KILO / max(dot(cube.middle, uAhead), 1e-3);
 	float unlike = uLean.z > 0.0 ? 0.012 : 0.25;
 	vec2 step_ = 0.25 * cube.size / pixelAt(cube.depth) * uTexel;
 	for (int i = 0; i < 5; i++) {
 		vec2 o = i == 0 ? vec2(0.0) : vec2(i < 3 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0);
 		vec4 one = texelFetch(uGathered, blockAt(cube.seen + o * step_), 0);
-		if (abs(one.a - near) < near * unlike) sum += vec4(one.rgb, 1.0);
+		if (abs(one.a - cube.near) < cube.near * unlike) sum += vec4(one.rgb, 1.0);
 	}
 	return sum.a > 0.0 ? sum.rgb / sum.a : texelFetch(uGathered, blockAt(uv), 0).rgb;
 }
@@ -368,12 +418,13 @@ vec3 vision(vec2 uv) {
 	Cube cube;
 	cube.there = false;
 	if (uLean.z > 0.0) cube = leaning(ndc);
-	else if (front.w > own.w * 1.1) cube = cubeOn(from, ray, front, false);
-	if (!cube.there && own.w > 0.0 && uLean.z == 0.0) cube = cubeOn(from, ray, own, true);
+	else if (front.w > own.w * 1.1) cube = cubeOn(from, ray, front);
+	if (!cube.there && own.w > 0.0 && uLean.z == 0.0) cube = cubeOn(from, ray, own);
 	bare = !cube.there && (own.w == 0.0 || uLean.z > 0.0);
-	if (!cube.there) return own.w > 0.0 ? texelFetch(uGathered, blockAt(uv), 0).rgb : skyAt(ray, uv);
+	// What is too thin or ragged for cubes is left in its blocks.
+	if (!cube.there) return own.w > 0.0 ? texelFetch(uGathered, blockAt(uv), 0).rgb * 0.93 : skyAt(ray, uv);
 	vec3 colour = colourOf(cube, uv);
-	float light = cube.side.y > 0.5 ? 1.08 : cube.side.y < -0.5 ? 0.62 : abs(cube.side.x) > 0.5 ? 0.78 : 0.93;
+	float light = cube.side.y > 0.5 ? 1.08 : cube.side.y < -0.5 ? 0.7 : abs(cube.side.x) > 0.5 ? 0.78 : 0.93;
 	// A thin seam between one and the next.
 	float px = pixelAt(cube.depth) / cube.size / max(abs(dot(cube.side, normalize(ray))), 0.3);
 	vec2 rim = min(cube.on, 1.0 - cube.on);
@@ -383,4 +434,8 @@ vec3 vision(vec2 uv) {
 `;
 
 /** Of each: the pictures made first, in this order, and what is shown. */
-export const blockPictures = { gather, planes, pixel, voxel };
+export const blockPictures = {
+	pixel: { first: [gather(4)], shown: pixel },
+	// Its blocks are three pixels wide only.
+	voxel: { first: [gather(2), planes], shown: voxel },
+} satisfies Record<Blocky, { first: string[]; shown: string }>;

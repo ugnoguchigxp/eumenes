@@ -69,8 +69,17 @@ function rails(draft: Town, seg: TownStretch, from: number, to: number) {
 				scale(inks.iron, 1.5),
 				{ bend },
 			);
-	const plate = (s: number) =>
-		draft.round(s, u, 0, [2.1, 0.03, 2.1], Kind.brass, inks.iron);
+	const plate = (s: number) => {
+		draft.round(s, u, 0, [1.7, 0.03, 1.7], Kind.brass, inks.copper);
+		draft.round(
+			s,
+			u,
+			0,
+			[1.44, 0.04, 1.44],
+			Kind.brass,
+			scale(inks.brass, 0.55),
+		);
+	};
 	if (seg.begins && from === seg.from) plate(from);
 	if (to === seg.to && draft.road.stretches(to, to + 1)[0]?.begins) plate(to);
 }

@@ -209,8 +209,8 @@ vec4 vision(vec2 uv) {
 
 /** What dots and cubes are painted from, small, in the order they are made. */
 export const blockSteps: Record<Blocky, readonly string[]> = {
-	pixel: [seen + blockPictures.gather],
-	voxel: [seen + blockPictures.gather, seen + blockPictures.planes],
+	pixel: blockPictures.pixel.first.map((one) => seen + one),
+	voxel: blockPictures.voxel.first.map((one) => seen + one),
 };
 
 /** The last picture of each vision; the fire, dots and cubes need others made first. */
@@ -218,8 +218,8 @@ export const visionPictures: Record<Exclude<Vision, "none">, string> = {
 	wireframe,
 	code,
 	flame,
-	pixel: seen + blockPictures.pixel,
-	voxel: seen + blockPictures.voxel,
+	pixel: seen + blockPictures.pixel.shown,
+	voxel: seen + blockPictures.voxel.shown,
 };
 
 /** How each is brought to the screen: what glows of it, and from how bright on. */

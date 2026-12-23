@@ -22,7 +22,13 @@ test("the vision defaults to none, persists apart from the theme, and rejects ot
 			}).success,
 			String(avatarVision),
 		).toBe(false);
-	for (const avatarVision of ["wireframe", "code", "flame"] as const) {
+	for (const avatarVision of [
+		"wireframe",
+		"code",
+		"flame",
+		"pixel",
+		"voxel",
+	] as const) {
 		const settings = h.settings.get();
 		settings.general.avatarVision = avatarVision;
 		await h.settings.apply({

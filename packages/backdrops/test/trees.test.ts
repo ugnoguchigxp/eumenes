@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { grow, type Habit } from "../src/parts/trees/grow";
 import type { Species } from "../src/parts/trees/kinds";
 import type { Surface } from "../src/parts/trees/mesh";
+import { barks, drawnAt } from "../src/parts/trees/nearness";
 import { foliageAt } from "../src/parts/trees/seasons";
 import { Kind, modelOf, species } from "../src/parts/trees/species";
 import {
@@ -12,6 +13,7 @@ import {
 	buildAlphaMipmaps,
 	SIDE,
 } from "../src/parts/trees/sprays";
+import { blossomSprig } from "../src/parts/trees/sprigs";
 import { growTree } from "../src/parts/trees/stock";
 
 const nameOf = (s: Species) =>
@@ -44,7 +46,7 @@ test.each(models.map((m) => [nameOf(m.s), m] as const))(
 	(_, { s, model }) => {
 		expect(model.height).toBeGreaterThan(s.habit.height * 0.75);
 		expect(model.height).toBeLessThan(s.habit.height * 1.2);
-		for (const build of [model.close, model.full, model.light]) {
+		for (const build of [model.close, model.full, model.light, model.cast]) {
 			for (const surf of [build.bark, build.foliage]) {
 				const count = surf.position.length / 3;
 				expect(surf.position.every(Number.isFinite)).toBe(true);
@@ -59,7 +61,8 @@ test.each(models.map((m) => [nameOf(m.s), m] as const))(
 			b.bark.position.length / 3 + b.foliage.position.length / 3;
 		expect(verts(model.close)).toBeLessThan(33000);
 		expect(verts(model.full)).toBeLessThan(15000);
-		expect(verts(model.light)).toBeLessThan(5500);
+		expect(verts(model.light)).toBeLessThan(9000);
+		expect(verts(model.cast)).toBeLessThan(5500);
 		// Real trees' branches narrow by about 1.8 to 2.3 (Eloy 2011).
 		expect(model.exponent).toBeGreaterThan(1.65);
 		expect(model.exponent).toBeLessThan(2.35);
@@ -277,14 +280,85 @@ test("leaves in the light go first or last as the kind has it", () => {
 	expect(early(Kind.larch)).toBeLessThan(0.1);
 });
 
-test("the light model is some of the same sprays, larger", () => {
+test("every spray is there at any distance, in one place and of one size; from afar without its second plane", () => {
 	for (const { model } of models) {
-		const places = (surf: Surface) =>
-			new Set(corners(surf).map((c) => c.from.slice(0, 3).join()));
-		const all = places(model.full.foliage);
-		for (const place of places(model.light.foliage))
-			expect(all.has(place)).toBe(true);
+		expect(model.close.foliage).toBe(model.full.foliage);
+		const { position, part } = model.full.foliage;
+		const first: number[] = [];
+		for (let v = 0; v < position.length / 3; v++)
+			if (part[v * 4] === 1) first.push(...position.subarray(v * 3, v * 3 + 3));
+		expect(first).toEqual([...model.light.foliage.position]);
+		expect(model.light.foliage.part.every((n, i) => i % 4 || n === 1)).toBe(
+			true,
+		);
 	}
+});
+
+test("a tree is drawn solid but where something comes or goes, and always as some bark", () => {
+	const drawn = (least: number, most = least) =>
+		drawnAt(least, most).bark.map(
+			({ fineness, dissolving }) => `${fineness}${dissolving ? "~" : ""}`,
+		);
+	expect(drawn(5)).toEqual(["close"]);
+	expect(drawn(13)).toEqual(["close~"]);
+	expect(drawn(14.5)).toEqual(["close~", "full~"]);
+	expect(drawn(20)).toEqual(["full"]);
+	expect(drawn(33)).toEqual(["full~"]);
+	expect(drawn(37.5)).toEqual(["full~", "light"]);
+	expect(drawn(50)).toEqual(["light"]);
+	// What may come before the next listing is there already.
+	expect(drawn(11, 15)).toEqual(["close~", "full~"]);
+	expect(drawnAt(29.9, 40).crossed).toBe(true);
+	expect(drawnAt(30, 40).crossed).toBe(false);
+	// The bark that goes is whole until the one that comes is.
+	for (let far = 0; far < 60; far += 0.1) {
+		const whole = Object.values(barks).map(
+			({ from, to }) =>
+				Math.min(1, Math.max(0, to - far)) *
+				Math.min(1, Math.max(0, far - from)),
+		);
+		expect(Math.max(...whole)).toBeCloseTo(1, 5);
+	}
+});
+
+test("a sprig of cherry blossom bears flowers of their real size, within its card", () => {
+	const { flowers: picture, foliage } = first(Kind.cherry);
+	if (picture?.layout !== "sprig") throw new Error("no sprig");
+	const sprig = blossomSprig(foliage.long, picture, 1201);
+	expect(sprig.flowers.length).toBeGreaterThan(1900);
+	expect(sprig.flowers.length).toBeLessThan(2500);
+	for (const { at, size } of sprig.flowers) {
+		expect(size).toBeGreaterThanOrEqual(0.034);
+		expect(size).toBeLessThanOrEqual(0.041);
+		expect(Math.abs(at[0])).toBeLessThan(foliage.wide / 2);
+		expect(at[1]).toBeGreaterThan(0);
+		expect(at[1]).toBeLessThan(foliage.long);
+	}
+	expect(blossomSprig(foliage.long, picture, 1201)).toEqual(sprig);
+});
+
+test("a tile given a far look has it from the third level on, and its own before", () => {
+	const level0 = new Uint8Array(ATLAS_W * ATLAS_H * 4);
+	for (let y = 0; y < SIDE; y++)
+		for (let x = 0; x < SIDE; x++)
+			if (x % 16 < 8 && y % 16 < 8)
+				level0.set([200, 128, 0, 255], (y * ATLAS_W + x) * 4);
+	const mips = buildAlphaMipmaps(
+		level0,
+		new Map([[0, { cover: 0.6, light: 0.5 }]]),
+	);
+	const cover = (level: number) => {
+		const { data, width } = mips[level]!;
+		const side = SIDE >> level;
+		let hit = 0;
+		for (let y = 0; y < side; y++)
+			for (let x = 0; x < side; x++)
+				if (data[(y * width + x) * 4 + 3]! >= 128) hit++;
+		return hit / side ** 2;
+	};
+	expect(cover(2)).toBeCloseTo(0.25, 2);
+	expect(mips[2]!.data[0]).toBe(200);
+	expect(Math.abs(mips[3]!.data[0]! - 128)).toBeLessThan(2);
 });
 
 test("deciduous kinds, the larch too, are in leaf in summer and quite bare from late December to February; evergreens never", () => {

@@ -57,7 +57,7 @@ export function createForest(
 		for (const { index, trees } of lists) list(index, trees);
 		const drawn = planted.length;
 		for (const { index, shades } of lists) list(index, shades);
-		kit.plant(planted, distance - origin, 0, REFILL, drawn);
+		kit.plant(planted, distance - origin, 0, { ahead: REFILL }, drawn);
 	}
 
 	return {

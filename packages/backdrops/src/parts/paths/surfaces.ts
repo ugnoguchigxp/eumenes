@@ -160,7 +160,8 @@ Surface stonesPaving(vec2 p, float v, float out1) {
 	vec2 q = p * 17.0;
 	float here = fbm2(q);
 	vec2 worn = 0.0065 * vec2(fbm2(q + vec2(0.25, 0.0)) - here, fbm2(q + vec2(0.0, 0.25)) - here) / 0.0147 * middling;
-	vec2 tilt = lie + worn * (1.0 - joint) - vec2(way.x, rising * way.y) * 0.22 * edge * (1.0 - joint);
+	// (Rain fills the hollows and lies smooth over them.)
+	vec2 tilt = lie + worn * (1.0 - 0.9 * uWet) * (1.0 - joint) - vec2(way.x, rising * way.y) * 0.22 * edge * (1.0 - joint);
 	return Surface(colour, tilt, 0.12 * (1.0 - joint) * (1.0 - out1), 0.75 * (1.0 - 0.6 * joint), 0.0);
 }
 `;

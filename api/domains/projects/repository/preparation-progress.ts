@@ -4,6 +4,7 @@ import type {
 	PreparationRole,
 	ProjectPreparationProgress,
 } from "../preparation-contracts";
+import { planningChoice } from "../preparation-contracts";
 import { digestOf } from "../plan";
 import { requestState } from "./sources";
 
@@ -13,9 +14,24 @@ export function reservePreparationProgress(
 	choice: PlanningChoice,
 ) {
 	db.run(
-		"INSERT INTO project_preparation_progress(job_id,goal,assignee) VALUES(?,?,?)",
-		[job, choice.goal, choice.assignee],
+		"INSERT INTO project_preparation_progress(job_id,goal,assignee,external_research) VALUES(?,?,?,?)",
+		[job, choice.goal, choice.assignee, choice.externalResearch ?? "when_needed"],
 	);
+}
+
+export function priorPreparationChoice(db: Database, project: string, request: string) {
+	if (!db.query("SELECT 1 FROM sqlite_master WHERE name='project_preparation_progress'").get())
+		return null;
+	const saved = db.query<{ goal: string; assignee: string | null; externalResearch: string | null }, [string, string]>(
+		`SELECT g.goal,g.assignee,g.external_research AS externalResearch
+		FROM project_plan_jobs j JOIN project_preparation_progress g ON g.job_id=j.id
+		WHERE j.project_id=? AND j.request_id=? ORDER BY j.rowid DESC LIMIT 1`,
+	).get(project, request);
+	return saved ? planningChoice.parse({
+		...saved,
+		// A historical job did not record whether public search was allowed.
+		externalResearch: saved.externalResearch ?? "local_only",
+	}) : null;
 }
 
 export function setPreparationReason(

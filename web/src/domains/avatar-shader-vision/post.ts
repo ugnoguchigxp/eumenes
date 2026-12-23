@@ -146,7 +146,7 @@ export function createBlocksPost(
 		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
 	};
 	const boards = createBoards(renderer, uniforms);
-	let pass: ReturnType<typeof createVisionPass> | undefined;
+	const pass = createVisionPass(renderer, true);
 	let made: WebGLRenderTarget | undefined;
 	const size = new Vector2();
 	const before = new Color();
@@ -154,10 +154,10 @@ export function createBlocksPost(
 	const eye = new Vector3();
 	const ahead = new Vector3();
 	function drop() {
-		pass?.dispose();
+		pass.rest();
 		made?.depthTexture?.dispose();
 		made?.dispose();
-		pass = made = undefined;
+		made = undefined;
 	}
 	function pictureOf(width: number, height: number) {
 		if (made?.width === width && made.height === height) return made;
@@ -188,7 +188,6 @@ export function createBlocksPost(
 				.getWorldPosition(place)
 				.sub(camera.getWorldPosition(eye))
 				.dot(camera.getWorldDirection(ahead));
-			pass ??= createVisionPass(renderer, true);
 			uniforms.uFigure.value = pass.paint(vision, figure, {
 				camera: camera as VisionView["camera"],
 				clock: 0,
@@ -204,6 +203,7 @@ export function createBlocksPost(
 		rest: drop,
 		dispose() {
 			drop();
+			pass.dispose();
 			boards.dispose();
 		},
 	};

@@ -356,13 +356,26 @@ function planningChoice(
 ) {
 	if (action === "link") return s.folderWait;
 	if (action !== "plan" && action !== "revise") return null;
-	const prior = s.version?.payload.preparation;
-	return (
-		d.planning ??
-		s.folderWait ??
-		(prior && { goal: prior.goal, assignee: prior.assignee }) ??
-		(deps.plan.preparationEnabled ? defaultPlanning : null)
-	);
+	const version = s.version?.payload.preparation;
+	const prior = s.data.currentPlanning ??
+		(version && { goal: version.goal, assignee: version.assignee, externalResearch: "local_only" as const });
+	const { evidence, ...choice } = d.planning ?? {};
+	if (!prior)
+		return d.planning ? {
+			goal: d.planning.goal,
+			assignee: d.planning.assignee,
+			externalResearch: d.planning.externalResearch,
+		} : deps.plan.preparationEnabled ? defaultPlanning : null;
+	const quoted = (text: string | null | undefined) =>
+		!!text && s.data.input.text.includes(text);
+	return {
+		goal: quoted(evidence?.goal) ? (choice.goal ?? prior.goal) : prior.goal,
+		assignee: quoted(evidence?.assignee) ? (choice.assignee ?? prior.assignee) : prior.assignee,
+		externalResearch:
+			choice.externalResearch === "local_only" || quoted(evidence?.externalResearch)
+				? (choice.externalResearch ?? prior.externalResearch)
+				: prior.externalResearch,
+	};
 }
 
 function commitTurn(

@@ -94,6 +94,12 @@ export const projectStoreMigrations: readonly Migration[] = [
  PRIMARY KEY(goal_id,revision),UNIQUE(project_id,request_id),
  FOREIGN KEY(project_id,request_id) REFERENCES project_requests(project_id,id) ON DELETE CASCADE);`,
 	},
+	{
+		id: "projects/0021-preparation-policy",
+		after: ["projects/0020-goal-links"],
+		sql: `ALTER TABLE project_preparation_progress ADD COLUMN external_research TEXT
+ CHECK(external_research IN ('when_needed','local_only'));`,
+	},
 ];
 export const preparationTables = [
 	"project_preparations",

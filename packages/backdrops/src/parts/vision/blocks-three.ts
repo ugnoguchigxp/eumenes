@@ -8,16 +8,18 @@ import {
 	WebGLRenderTarget,
 	type Texture,
 } from "three";
-import { blocksOf, type Blocky } from "./blocks";
+import { blocksOf, leastCube, type Blocky } from "./blocks";
 import type { createBoards } from "./boards";
 import { inverse, type Sight } from "./fire";
 import { blockSteps } from "./picture";
 
 /** From how far aside and above cubes are looked at where there is no perspective. */
-const lean = [-0.14, 0.27] as const;
+const lean = [-0.14, 0.24] as const;
+/** How wide its cubes are else, about, in the page's pixels. */
+const figureWide = 6;
 /** What is told of a thing by itself, unlike a landscape. */
 export type Figure = {
-	/** How large its cubes are, in metres; in a landscape they go by how far off they are. */
+	/** How large its cubes are, in metres, where it is seen as large however far off: else they go by that. */
 	cube: number;
 	/** How much slighter a step in depth makes an outline. */
 	keen: number;
@@ -34,6 +36,7 @@ export function createBlocks() {
 		uBlock: { value: new Vector2(1, 1) },
 		uCube: { value: 1 },
 		uSize: { value: 0 },
+		uLeast: { value: leastCube },
 		uLevel: { value: 0 },
 		uKeen: { value: 1 },
 		uLean: { value: new Vector3() },
@@ -78,8 +81,9 @@ export function createBlocks() {
 				);
 			}
 			uniforms.uBlock.value.fromArray(block);
-			uniforms.uCube.value = cube;
-			uniforms.uSize.value = figure?.cube ?? 0;
+			uniforms.uCube.value = figure ? figureWide * pixels : cube;
+			uniforms.uSize.value = figure?.level ? figure.cube : 0;
+			uniforms.uLeast.value = figure ? -20 : leastCube;
 			uniforms.uLevel.value = figure?.level ? 1 : 0;
 			uniforms.uKeen.value = figure?.keen ?? 1;
 			uniforms.uLean.value.set(...lean, figure?.level ? figure.middle : 0);

@@ -6,30 +6,20 @@ import {
 	DataTexture,
 	FloatType,
 	Float32BufferAttribute,
-	Mesh,
 	NearestFilter,
-	PlaneGeometry,
 	RGBAFormat,
 	ShaderMaterial,
 	type IUniform,
-	type Material,
 	type Vector2,
 	type WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "../climate/atmosphere";
-import { createFeet } from "../megacity/feet";
+import { airOver, besideTheWay, farOff } from "../megacity/company";
 import { floorVertex } from "../megacity/floor-glsl";
 import { across, BLOCK, sectionOf, type Block } from "../megacity/kinds";
 import { urbanVertex } from "../megacity/prop-glsl";
 import { createSceneProps } from "../megacity/props";
-import { createSteam } from "../megacity/steam";
-import {
-	createSceneTown,
-	instanced,
-	rowsOf,
-	type Company,
-	type Layer,
-} from "../megacity/town";
+import { createSceneTown, type Layer } from "../megacity/town";
 import type { Finish } from "../post";
 import type { SceneSky } from "../sky/three";
 import { veilFragment } from "./air-glsl";
@@ -73,8 +63,6 @@ const seenOf = (block: Block, here: number): Block =>
 	block.index * BLOCK - here < SMALL
 		? block
 		: { ...block, props: block.props.filter(({ name }) => built.has(name)) };
-/** The far town is chosen anew after so many metres. */
-const FAR_EVERY = 60;
 
 function geometryOf({ position, normal, index }: Unit) {
 	const geometry = new BufferGeometry();
@@ -202,9 +190,6 @@ export function createSceneSteamtown(
 			fine: { unit: geometryOf(mouldedUnit()), within: FINE },
 			...pair(Shape.moulded),
 		};
-		const steam = createSteam(uniforms);
-		const feet = createFeet(uniforms, onGround);
-		const props = createSceneProps(shapes, uniforms);
 		const veil = createVeil();
 		return {
 			build: buildTown,
@@ -215,29 +200,14 @@ export function createSceneSteamtown(
 				fragmentShader: pavingFragment,
 			}),
 			company: [
-				farOff(road, box, round),
+				farOff(road, beyond, [box, round]),
 				veil,
-				{
-					objects: props.meshes,
-					casters: props.casters,
-					put: (blocks, { here, base }) =>
-						props.put(
-							blocks.map((block) => seenOf(block, here)),
-							here,
-							base,
-						),
-					dispose: props.dispose,
-				},
-				{
-					objects: [feet.mesh],
-					put: (blocks, { eye, base }) => feet.put(blocks, eye, base),
-					dispose: feet.dispose,
-				},
-				{
-					objects: [steam.mesh],
-					put: (blocks, { eye, base }) => steam.put(blocks, eye, base),
-					dispose: steam.dispose,
-				},
+				besideTheWay(
+					createSceneProps(shapes, uniforms),
+					uniforms,
+					onGround,
+					seenOf,
+				),
 				createOrbs(uniforms),
 				createAirships(uniforms, road),
 			],
@@ -260,65 +230,28 @@ function createVeil() {
 		uAir: { value: new Color() },
 		uVeil: { value: 0 },
 	};
-	const quad = new PlaneGeometry(2, 2);
-	const material = new ShaderMaterial({
-		uniforms,
-		vertexShader: urbanVertex,
-		fragmentShader: veilFragment,
-		transparent: true,
-		depthWrite: false,
-	});
-	const mesh = new Mesh(quad, material);
-	mesh.frustumCulled = false;
-	mesh.renderOrder = 12;
+	const air = airOver(
+		new ShaderMaterial({
+			uniforms,
+			vertexShader: urbanVertex,
+			fragmentShader: veilFragment,
+			transparent: true,
+			depthWrite: false,
+		}),
+	);
 	return {
-		objects: [mesh],
-		set(air: (i: number) => number, thick: number) {
-			(uniforms.uAir!.value as Color).setRGB(air(0), air(1), air(2));
+		objects: air.objects,
+		set(colour: (i: number) => number, thick: number) {
+			(uniforms.uAir!.value as Color).setRGB(colour(0), colour(1), colour(2));
 			uniforms.uVeil!.value = thick;
-			mesh.visible = thick > 0.002;
+			air.mesh.visible = thick > 0.002;
 		},
-		dispose() {
-			quad.dispose();
-			material.dispose();
-		},
+		dispose: air.dispose,
 	};
 }
 
-/** The town beyond the street (./far.ts), chosen anew now and then. */
-function farOff(
-	first: TownRoad,
-	...layers: readonly Pick<Layer, "unit" | "look">[]
-): Company<District> {
-	let road = first;
-	let chosen = Number.NEGATIVE_INFINITY;
-	let origin: readonly [number, number] = [0, 0];
-	const meshes = layers.map(({ look }: { look: Material }) => {
-		const mesh = new Mesh<BufferGeometry>(undefined, look);
-		mesh.frustumCulled = false;
-		return mesh;
-	});
-	return {
-		objects: meshes,
-		along(next) {
-			road = next;
-			chosen = Number.NEGATIVE_INFINITY;
-		},
-		light(_, __, { here, base }) {
-			if (Math.abs(here - chosen) > FAR_EVERY) {
-				const found = farTown(road, here);
-				chosen = here;
-				origin = found.origin;
-				[found.boxes, found.rounds].forEach((values, i) => {
-					meshes[i]!.geometry.dispose();
-					meshes[i]!.geometry = instanced(layers[i]!.unit, rowsOf(values));
-				});
-			}
-			for (const mesh of meshes)
-				mesh.position.set(origin[0] - base[0], 0, origin[1] - base[1]);
-		},
-		dispose() {
-			for (const mesh of meshes) mesh.geometry.dispose();
-		},
-	};
-}
+/** The town beyond the street (./far.ts), as `farOff` wants it. */
+const beyond = (road: TownRoad) => (here: number) => {
+	const { origin, boxes, rounds } = farTown(road, here);
+	return { origin, lists: [boxes, rounds] };
+};

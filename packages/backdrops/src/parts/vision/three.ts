@@ -48,11 +48,11 @@ uniform vec2 uRange;
 uniform mat4 uUnproject;
 uniform mat3 uAxes;
 ${blockSight}
+`;
+const whole = /* glsl */ `${host}
 bool openAt(vec2 uv) {
 	return texture2D(uDepth, uv).r >= 0.9999999;
 }
-`;
-const whole = /* glsl */ `${host}
 vec3 reachAt(vec2 uv) {
 	float z = uRange.x * uRange.y / (uRange.y - texture2D(uDepth, uv).r * (uRange.y - uRange.x));
 	vec4 ray = uUnproject * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
@@ -64,6 +64,10 @@ vec3 shownAt(vec2 uv) {
 `;
 /** Of a thing by itself, with nothing round it. */
 const apart = /* glsl */ `${host}
+bool openAt(vec2 uv) {
+	// Where something else would hide it, it has depth but no colour.
+	return texture2D(uDepth, uv).r >= 0.9999999 || texture2D(uScene, uv).a < 0.3;
+}
 vec3 reachAt(vec2 uv) {
 	float d = texture2D(uDepth, uv).r;
 	float z = mix(uRange.x * uRange.y / (uRange.y - d * (uRange.y - uRange.x)), mix(uRange.x, uRange.y, d), uLevel);
@@ -239,6 +243,8 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 		},
 		/** `source`, which keeps its depth (depthOf), painted anew. */
 		paint: paintAs,
+		/** Gives its pictures back; they are made again when next drawn. */
+		rest: drop,
 		dispose() {
 			disposed = true;
 			drop();

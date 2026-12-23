@@ -30,7 +30,7 @@ test("the patterns far off go on without a jump where the eye's place starts ove
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
 	}
-	for (const vision of ["wireframe", "code"] as const) {
+	for (const vision of ["wireframe", "code", "voxel"] as const) {
 		const { differences, light, error } = await page.evaluate(
 			(vision) => window.crossings(vision, [100, 512, 1024, 1536, 98_304]),
 			vision,

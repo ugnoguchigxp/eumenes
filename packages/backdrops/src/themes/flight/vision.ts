@@ -5,7 +5,12 @@ import {
 	type Started,
 } from "../../parts/backdrop-gl";
 import { fullVertex } from "../../parts/clouds/volume";
-import { blocksOf, blockSight, isBlocky } from "../../parts/vision/blocks";
+import {
+	blocksOf,
+	blockSight,
+	isBlocky,
+	leastCube,
+} from "../../parts/vision/blocks";
 import type { Vision } from "../../parts/vision/kinds";
 import {
 	broughtBack,
@@ -136,6 +141,7 @@ const uniforms = [
 	"uBlock",
 	"uCube",
 	"uSize",
+	"uLeast",
 	"uKeen",
 	"uLean",
 	"uOut",
@@ -154,6 +160,7 @@ const fragments = {
 	flame: host + visionPictures.flame + paint,
 	pixel: host + visionPictures.pixel + paint,
 	voxel: host + visionPictures.voxel + paint,
+	dots: host + blockSteps.pixel[0]! + keep,
 	gather: host + blockSteps.voxel[0]! + keep,
 	planes: host + blockSteps.voxel[1]! + keep,
 };
@@ -162,7 +169,7 @@ const needed: Record<Shown, readonly Name[]> = {
 	wireframe: ["wireframe", "show"],
 	code: ["code", "show"],
 	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
-	pixel: ["gather", "pixel", "show"],
+	pixel: ["dots", "pixel", "show"],
 	voxel: ["gather", "planes", "voxel", "show"],
 };
 
@@ -429,10 +436,11 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					gl.uniform2fv(at.uBlock!, block);
 					gl.uniform1f(at.uCube!, cube);
 					gl.uniform1f(at.uKeen!, 1);
+					gl.uniform1f(at.uLeast!, leastCube);
 					gl.uniformMatrix3fv(at.uOut!, false, out);
 					gl.uniformMatrix3fv(at.uInto!, false, into);
 				};
-				tell("gather", gathered);
+				tell(vision === "pixel" ? "dots" : "gather", gathered);
 				cover();
 				if (vision === "voxel") {
 					tell("planes", planes, gathered);

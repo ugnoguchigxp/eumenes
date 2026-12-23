@@ -68,7 +68,7 @@ const coloured = /* glsl */ `
 	${shaped}
 	${FACE_BLUSH_GLSL}
 	float day = mix(smoothstep(0.30, 0.42, lit), 1.0, plain * 0.7);
-	vec3 colour = base * mix(vec3(0.60, 0.58, 0.68), vec3(1.0), day) + base * rim * 0.12;
+	vec3 colour = base * mix(vec3(0.52, 0.50, 0.59), vec3(0.86), day) + base * rim * 0.12;
 	gl_FragColor = vec4(pow(clamp(colour, 0.0, 1.0), vec3(1.0 / 2.2)), diffuseColor.a);
 `;
 

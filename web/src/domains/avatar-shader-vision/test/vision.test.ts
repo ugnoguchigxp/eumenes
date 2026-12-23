@@ -70,6 +70,8 @@ test("there is a shader for the visions the figure takes part in: it does not bu
 	expect(visionAvatarShaders.map(({ id }) => id)).toEqual([
 		visionShaderId("wireframe"),
 		visionShaderId("code"),
+		visionShaderId("pixel"),
+		visionShaderId("voxel"),
 	]);
 	expect(visionAvatarShaders.every(({ whole }) => whole)).toBe(true);
 });
@@ -104,13 +106,17 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 	).toEqual(before);
 });
 
-test("the light on the ground is the vision's own, and mere lines throw none", () => {
+test("the light on the ground is the vision's own, mere lines throw none, and dots and cubes the usual shadow", () => {
 	const shade = createAvatarShading(new Group(), plugins);
 	const at = { rx: 10, ry: 2, x: 50, feet: 90, bgColor: null };
 	expect(shade.footShadow(at, visionShaderId("wireframe"))).toBe("none");
 	expect(shade.footShadow(at, visionShaderId("code"))).toContain(
 		"radial-gradient",
 	);
+	for (const vision of ["pixel", "voxel"] as const)
+		expect(shade.footShadow(at, visionShaderId(vision))).toBe(
+			shade.footShadow(at),
+		);
 });
 
 const linesOf = (root: Object3D) => {

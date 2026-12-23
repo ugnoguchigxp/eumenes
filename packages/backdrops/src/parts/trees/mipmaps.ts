@@ -4,6 +4,11 @@ export type MipLevel = {
 	height: number;
 };
 
+/** What a tile comes to look like where it is small: the share of it covered, and its mean light. */
+export type FarTile = { cover: number; light: number };
+/** The last level with a tile's own cover and light, a pixel to some 2 cm of a spray; the next has the far one's. */
+const OWN_LEVEL = 2;
+
 /** Two-pass color bleed inside a tile so bilinear sampling never pulls dark background RGB. */
 export function dilateTile(data: Uint8Array, w: number, h: number) {
 	const copy = new Uint8Array(data);
@@ -49,12 +54,14 @@ export function dilateTile(data: Uint8Array, w: number, h: number) {
 /**
  * Generates manual mipmaps preserving per-tile alpha coverage (Castaño 2010).
  * Levels 1..8 downsample strictly inside each tile so neighbors never bleed together.
+ * The tiles in `far` turn into what they are to look like far off: the card thickens as it goes away.
  */
 export function buildAlphaMipmaps(
 	level0: Uint8Array<ArrayBuffer>,
 	side: number,
 	cols: number,
 	rows: number,
+	far?: ReadonlyMap<number, FarTile>,
 	alphaRef = 128,
 ): MipLevel[] {
 	const atlasW = side * cols;
@@ -143,13 +150,15 @@ export function buildAlphaMipmaps(
 							rawAlpha[y * tileS + x] = sumA * 0.25;
 						}
 					}
-					const target = baseCoverage[ty * cols + tx]!;
+					const tile = ty * cols + tx;
+					const small = level > OWN_LEVEL ? far?.get(tile) : undefined;
+					const target = small?.cover ?? baseCoverage[tile]!;
 					let scale = 1;
 					if (tileS >= 2 && target > 0.005) {
 						let lo = 0.25;
-						let hi = 4.0;
+						let hi = small ? 32 : 4;
 						const count = tileS * tileS;
-						for (let iter = 0; iter < 8; iter++) {
+						for (let iter = 0; iter < (small ? 12 : 8); iter++) {
 							const mid = (lo + hi) * 0.5;
 							let hit = 0;
 							for (let p = 0; p < count; p++) {
@@ -160,9 +169,22 @@ export function buildAlphaMipmaps(
 						}
 						scale = (lo + hi) * 0.5;
 					}
+					let lighter = 1;
+					if (small) {
+						let sum = 0;
+						let weight = 0;
+						for (let p = 0; p < tileS * tileS; p++) {
+							const y = Math.floor(p / tileS);
+							const out = ((ty * tileS + y) * w + tx * tileS + (p % tileS)) * 4;
+							sum += data[out]! * rawAlpha[p]!;
+							weight += rawAlpha[p]!;
+						}
+						if (sum > 0) lighter = (small.light * 255 * weight) / sum;
+					}
 					for (let y = 0; y < tileS; y++) {
 						for (let x = 0; x < tileS; x++) {
 							const out = ((ty * tileS + y) * w + (tx * tileS + x)) * 4;
+							data[out] = Math.min(255, Math.round(data[out]! * lighter));
 							data[out + 3] = Math.min(
 								255,
 								Math.round(rawAlpha[y * tileS + x]! * scale),

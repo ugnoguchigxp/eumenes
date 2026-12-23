@@ -140,6 +140,8 @@ test("the vision is a section of its own right after the themes, whichever theme
 		["ワイヤーフレーム", "false"],
 		["Code", "false"],
 		["Flame", "false"],
+		["ドット絵", "false"],
+		["ボクセル", "false"],
 	]);
 	fireEvent.click(screen.getByRole("button", { name: "ワイヤーフレーム" }));
 	expect(onVision).toHaveBeenCalledExactlyOnceWith("wireframe");
@@ -150,7 +152,11 @@ test("the vision is a section of its own right after the themes, whichever theme
 		"false",
 		"false",
 		"true",
+		"false",
+		"false",
 	]);
+	hook.rerender(envisioned("none", "voxel"));
+	expect(note()).toBeUndefined();
 	// The snow globe's own scene is left as it is, and the menu says so.
 	hook.rerender(envisioned("snow-globe", "code"));
 	expect(note()).toBe("スノードームでは人物だけが変わります");

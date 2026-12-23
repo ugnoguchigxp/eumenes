@@ -64,10 +64,11 @@ void main() {
 			vec3 dir = vec3(dot(rd, vec3(out_.z, 0.0, -out_.x)), rd.y, max(-dot(rd, out_), 0.08));
 			col = houseFront(colour, light, m - vec2(0.0, ${FOOTING}), size.x, dir, reflect(rd, out_), seed, fine);
 		} else {
-			// Where it stood against another: bare stone.
-			colour *= (0.62 + 0.5 * dirt.r) * (level ? 1.0 : masonry(m, vec2(0.85, 0.36), seed, 0.4));
-			col = colour * light;
-			if (!level && ivied(seed, 0.4)) ivy(col, light, m, 9.0, seed, fine);
+			// Its side, seen where a street begins or its neighbour is lower: bare stone, and a window here and there.
+			colour *= 0.62 + 0.5 * dirt.r;
+			float d = 9.0;
+			col = level ? colour * light : windowed(colour, light, m - vec2(0.0, ${FOOTING + 1.2}), size.x / 3.0, 0.62, seed, fine, d);
+			if (!level && ivied(seed, 0.4)) ivy(col, light, m, d, seed, fine);
 		}
 	} else if (${is("far")}) {
 		col = level ? colour * light : farFront(colour * (0.8 + 0.4 * dirt.r), light, m, fw, seed);

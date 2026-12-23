@@ -36,7 +36,7 @@ const AHEAD = 1700;
 /** Road laid beyond the last stretch drawn: what a stretch looks ahead at (rails, lines, signs). */
 const LOOKAHEAD = 60;
 /** The whole trees are listed again after the walker has gone this far. */
-const REFILL = 8;
+const REFILL = 2;
 /** Or turned this far (radians); and trees out of view are left out, but for those this near the view's edge, in metres. */
 const RETURN = 0.15;
 const ASIDE = 20;
@@ -552,6 +552,7 @@ function createNearTrees(kit: TreeKit) {
 				wholeTrees(near(), eye, base[0], base[1], kit.heightOf, seen),
 				eye[0] - base[0],
 				eye[2] - base[1],
+				{ about: REFILL },
 			);
 		},
 		/** Has them listed again at the next picture: the scene's origin or its land has changed. */

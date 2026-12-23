@@ -9,7 +9,6 @@ import { readSource } from "../web-note/source-worktree";
 import {
 	allowedProjectSourcePath,
 	git,
-	maxFiles,
 	resolveSourceCommit,
 	sourceLines,
 } from "../web-note/source-snapshot";
@@ -85,7 +84,6 @@ export async function preparationSource(
 	}
 	if (!basis) throw new Error("project_workspace_inputs_changed");
 	const listed = [...new Set(files.filter(supported))].sort();
-	if (listed.length > maxFiles) throw new Error("inspect_source_limit");
 	const descriptions: Record<string, number> = Object.create(null);
 	for (const path of listed) {
 		const parts = path.split("/");

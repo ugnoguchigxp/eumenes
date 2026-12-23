@@ -21,7 +21,7 @@ import { stale } from "./repository/consultations";
 import { requirementsQuestionId } from "./repository/requirements";
 import * as results from "./repository/results";
 import { requestState } from "./repository/sources";
-import { preparationProgress } from "./repository/preparation-progress";
+import { preparationProgress, priorPreparationChoice } from "./repository/preparation-progress";
 import { describePlan, describePreparation } from "./preparation-status";
 import { pendingFolder } from "./repository/pending-folder";
 import type {
@@ -695,6 +695,10 @@ export function consultationContext(deps: ContextOptions) {
 			...(deps.preparationEnabled && { preparationEnabled: true }),
 			...(o.conversationEntry && { conversationEntry: true }),
 			...(registeredGoals && { registeredGoals }),
+			...(deps.preparationEnabled && request && !route.progressOnly && {
+				currentPlanning: folderWait ??
+					priorPreparationChoice(db, request.projectId, request.id),
+			}),
 			planState,
 			input: { ref: intakeId, text: input },
 			targetRef,

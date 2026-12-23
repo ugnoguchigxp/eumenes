@@ -129,9 +129,17 @@ vec3 shopWithin(vec2 p, vec3 dir, float wide, float seed) {
 /** What the glass of a wall mirrors: the houses over the street, and over their roofs the sky. */
 vec3 glassMirrors(float s, float u, float h, vec3 dir, vec3 ray) {
 	vec2 w = softAt(s);
-	float over = h + dir.y / dir.z * (w.x + w.y) - eavesAt(s);
-	vec3 houses = uFill * vec3(0.24, 0.23, 0.18) + uHaze * 0.12;
-	return mix(houses, skyAt(ray), smoothstep(-0.6, 0.6, over));
+	// (Where the look meets the wall over there: along it, and up.)
+	vec2 there = vec2(s, h) + dir.xy / dir.z * (w.x + w.y);
+	vec3 id = vec3(floor(there / vec2(2.3, 3.3)), 5.0);
+	vec2 c = abs(fract(there / vec2(2.3, 3.3)) - 0.5) * vec2(2.3, 3.3);
+	float e = 0.12 + 2.0 * px;
+	float pane = (1.0 - smoothstep(0.5 - e, 0.5 + e, c.x)) * (1.0 - smoothstep(0.95 - e, 0.95 + e, c.y));
+	float tone = hash(vec3(floor(there.x / 13.8), 2.0, 5.0));
+	vec3 houses = (uFill * 0.3 + uSunlight * 0.05) * mix(vec3(0.95, 0.88, 0.7), vec3(0.72, 0.8, 0.7), tone) + uHaze * 0.12;
+	houses *= (1.0 - 0.42 * pane) * (0.6 + 0.4 * smoothstep(0.0, 7.0, there.y));
+	houses += vec3(1.0, 0.68, 0.34) * 0.5 * uLamps * pane * step(hash(id), 0.4);
+	return mix(houses, skyAt(ray), smoothstep(-0.6, 0.6, there.y - eavesAt(s)));
 }
 `;
 
@@ -258,7 +266,7 @@ vec3 houseFront(vec3 stone, vec3 light, vec2 m, float wide, vec3 dir, vec3 ray, 
 		col *= 1.0 - 0.45 * smoothstep(0.36, 0.5, slat) * fine;
 	} else {
 		float on = (shop ? 1.0 : step(pick, ground ? 0.7 : 0.45)) * uLamps;
-		vec3 room = shop ? shopWithin(b, dir, cell * 0.5, seed + bay * 7.0) * mix(0.16, 1.4, uLamps)
+		vec3 room = shop ? shopWithin(b, dir, cell * 0.5, seed + bay * 7.0) * mix(vec3(0.32, 0.4, 0.5), vec3(1.4), uLamps)
 			: roomGlow(b, w, crown, seed + bay * 7.0 + float(storey) * 31.0, on) * (1.0 + 0.4 * on);
 		float mirrors = 0.05 + 0.75 * pow(1.0 - dir.z, 4.0) + 0.22 * (1.0 - uLamps);
 		col = mix(room, glassMirrors(vPath.x, vPath.y, m.y, dir, ray), min(mirrors, 0.85) * (1.0 - on * 0.6));
@@ -299,20 +307,24 @@ vec3 farFront(vec3 colour, vec3 light, vec2 m, vec2 fw, float seed) {
 	vec3 pane = mix(vec3(0.05, 0.06, 0.06), vec3(1.0, 0.7, 0.35), on);
 	return mix(colour * light, pane, (1.0 - smoothstep(-e, e, d)) * (1.0 - smoothstep(0.5, 1.6, e)) * mix(0.5, 1.0, on));
 }
-/** A turret's wall: 'm' runs round it. Eight windows to a storey, and more in a wide one. */
-vec3 turretWall(vec3 stone, vec3 light, vec2 m, float around, float seed, float fine) {
+/** A wall of storeys, each 'high', with an arched window in every 'cell' metres, or in so many of them: 'often'. d: metres to the nearest pane. */
+vec3 windowed(vec3 stone, vec3 light, vec2 m, float cell, float often, float seed, float fine, out float d) {
 	const float high = 3.2;
-	float cell = around / max(8.0, floor(around / 2.6 + 0.5));
 	vec2 id = floor(m / vec2(cell, high));
 	vec2 c = vec2(mod(m.x, cell) - cell * 0.5, mod(m.y, high));
 	float w = min(0.5, cell * 0.32);
 	stone *= masonry(m, vec2(0.8, 0.4), seed, 0.35);
-	float d = opening(c, w, 0.9, 2.0, true);
+	d = id.y < 0.0 || hash(vec3(id, seed + 2.0)) > often ? 9.0 : opening(c, w, 0.9, 2.0, true);
 	if (d < 0.13 && d > 0.0) stone *= 1.35;
 	stone *= 1.0 - 0.6 * line(min(abs(d - 0.13), abs(c.y - 0.1)), 0.4);
 	if (d > 0.0) return stone * light;
 	vec3 room = roomGlow(c, w, 2.0 + w, seed + id.x, step(hash(vec3(id, seed)), 0.7) * uLamps) * (1.0 + 0.3 * uLamps);
 	float bars = min(abs(c.x), abs(mod(c.y, 0.45) - 0.22));
 	return mix(room, vec3(0.1, 0.07, 0.05), (1.0 - smoothstep(0.02, 0.02 + px, bars)) * fine);
+}
+/** A turret's wall: 'm' runs round it. Eight windows to a storey, and more in a wide one. */
+vec3 turretWall(vec3 stone, vec3 light, vec2 m, float around, float seed, float fine) {
+	float d;
+	return windowed(stone, light, m, around / max(8.0, floor(around / 2.6 + 0.5)), 1.0, seed, fine, d);
 }
 `;

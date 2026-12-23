@@ -1,5 +1,5 @@
 import { createRandom } from "../backdrop-gl";
-import { writeCard } from "./cards";
+import { type CardStyle, writeCard } from "./cards";
 import type { Habit, Skeleton } from "./grow";
 import {
 	across,
@@ -45,13 +45,14 @@ export type Surface = {
 	normal: Float32Array;
 	uv: Float32Array;
 	/**
-	 * Bark: 0, branch seed, light, way along (metres, or nodes for a culm).
-	 * Sprays: 1, when its leaves go (0 first, 1 last), light, spray seed.
+	 * Bark: 0 (a spur: SPUR), branch seed, light, way along (metres, or nodes for a culm).
+	 * Sprays: 1 (on the card's crossed second plane 2), when its leaves go (0 first, 1 last), light,
+	 * spray seed.
 	 */
 	part: Float32Array;
 	/**
 	 * Bark: local axis direction (xyz) and radius from axis (w).
-	 * Sprays: anchor point on branch (xyz) and LOD rank (w).
+	 * Sprays: anchor point on branch (xyz); w is not used.
 	 */
 	stem: Float32Array;
 	index: Uint32Array;
@@ -62,10 +63,16 @@ export type Build = {
 	foliage: Surface;
 };
 
+/**
+ * One tree at three finenesses, `close` to `light` going away. Every spray is on all three, at one
+ * place and one size: only its second plane is missing from the light one.
+ */
 export type TreeModel = {
 	close: Build;
 	full: Build;
 	light: Build;
+	/** What casts the tree's shadow, at any distance. */
+	cast: Build;
 	half: number;
 	height: number;
 	nodes: number;
@@ -73,8 +80,10 @@ export type TreeModel = {
 	exponent: number;
 };
 
-export const KEPT = 0.36;
-export const GROWN = 1.48;
+/** Marks a spur among the bark, in the first number of `part`. */
+export const SPUR = -1;
+/** A shadow needs no more than some of the sprays, so much larger. */
+const CAST = { share: 0.36, size: 1.64, crossed: 1.14 };
 
 type Spray = {
 	at: V;
@@ -89,6 +98,7 @@ type Spray = {
 	limb: number;
 };
 
+/** Van der Corput's sequence: any first few of the sprays are spread over all of them. */
 function spread(i: number) {
 	let r = 0;
 	let f = 0.5;
@@ -279,7 +289,7 @@ function writer() {
 			v: number,
 			four: readonly [number, number, number, number],
 			from: V,
-			last: number,
+			last = 0,
 		) {
 			position.push(p[0], p[1], p[2]);
 			normal.push(n[0], n[1], n[2]);
@@ -320,6 +330,7 @@ function tube(
 	culm: boolean,
 	collarBlend = 0,
 	collarDir?: V,
+	mark = 0,
 ) {
 	if (rings.length < 2) return;
 	let a: V | undefined;
@@ -352,7 +363,7 @@ function tube(
 				n,
 				(k / sides) * wraps,
 				v,
-				[0, seed, ring.light, ring.along],
+				[mark, seed, ring.light, ring.along],
 				dir,
 				rad,
 			);
@@ -636,6 +647,9 @@ function spurs(
 				3,
 				random(),
 				false,
+				0,
+				undefined,
+				SPUR,
 			);
 		}
 	}
@@ -657,28 +671,24 @@ export function buildTree(
 		createRandom(seed + 77),
 	);
 
-	const closeBark = writer();
-	branches(closeBark, tree, habit, shade, fineness.close);
-	if (foliage.spurs)
-		spurs(closeBark, tree, foliage.spurs, shade, createRandom(seed + 91));
-	const closeFoliage = writer();
-	for (const s of sprays) writeCard(closeFoliage, s, foliage, true, 1);
-
-	const fullBark = writer();
-	branches(fullBark, tree, habit, shade, fineness.full);
-	const fullFoliage = writer();
-	for (const s of sprays) writeCard(fullFoliage, s, foliage, true, 1);
-
-	const lightBark = writer();
-	branches(lightBark, tree, habit, shade, {
+	const bark = (fine: Fineness, spurred = 0) => {
+		const out = writer();
+		branches(out, tree, habit, shade, fine);
+		if (spurred) spurs(out, tree, spurred, shade, createRandom(seed + 91));
+		return out.build();
+	};
+	const leaves = (some: readonly Spray[], style: CardStyle) => {
+		const out = writer();
+		for (const s of some) writeCard(out, s, foliage, style);
+		return out.build();
+	};
+	const whole = leaves(sprays, { planes: 2, size: 1, flat: false });
+	const lightBark = bark({
 		...fineness.light,
 		least: habit.tip * fineness.light.least,
 	});
-	const lightFoliage = writer();
-	for (const s of sprays)
-		if (s.rank < KEPT) writeCard(lightFoliage, s, foliage, false, GROWN);
-
-	const full: Build = { bark: fullBark.build(), foliage: fullFoliage.build() };
+	const crossed = foliage.crossed && foliage.placement === "crown";
+	const full: Build = { bark: bark(fineness.full), foliage: whole };
 	let half = 0;
 	let height = 0;
 	for (const surf of [full.bark, full.foliage]) {
@@ -692,9 +702,23 @@ export function buildTree(
 		}
 	}
 	return {
-		close: { bark: closeBark.build(), foliage: closeFoliage.build() },
+		close: { bark: bark(fineness.close, foliage.spurs), foliage: whole },
 		full,
-		light: { bark: lightBark.build(), foliage: lightFoliage.build() },
+		light: {
+			bark: lightBark,
+			foliage: leaves(sprays, { planes: 1, size: 1, flat: false }),
+		},
+		cast: {
+			bark: lightBark,
+			foliage: leaves(
+				sprays.filter((s) => s.rank < CAST.share),
+				{
+					planes: 1,
+					size: CAST.size * (crossed ? CAST.crossed : 1),
+					flat: true,
+				},
+			),
+		},
 		half,
 		height,
 		nodes: tree.at.length,
