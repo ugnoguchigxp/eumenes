@@ -1,9 +1,5 @@
 import { useEffect, useRef } from "react";
-import type {
-	AvatarBackground,
-	AvatarVision,
-	SnowGlobeView,
-} from "../../../domains/avatar";
+import type { AvatarBackground, AvatarVision } from "../../../domains/avatar";
 import type { AvatarBackdrop, AvatarTheme } from "./AvatarStage";
 import { SceneryChoice } from "./SceneryChoice";
 import { StageMenu } from "./StageMenu";
@@ -16,7 +12,6 @@ const themeChoices: readonly { id: AvatarTheme["kind"]; label: string }[] = [
 	{ id: "ribbons", label: "光のリボン" },
 	{ id: "space", label: "宇宙旅行" },
 	{ id: "train", label: "車窓" },
-	{ id: "snow-globe", label: "スノードーム" },
 	{ id: "submarine", label: "海中探索" },
 	{ id: "walk", label: "散歩" },
 	{ id: "ai-lab", label: "AI研究室" },
@@ -76,18 +71,13 @@ const visionChoices: readonly { id: AvatarVision; label: string }[] = [
 ];
 
 /** The themes with nothing behind the model that a vision could draw anew. */
-const plainKinds: readonly AvatarTheme["kind"][] = [
-	"none",
-	"ribbons",
-	"snow-globe",
-];
+const plainKinds: readonly AvatarTheme["kind"][] = ["none", "ribbons"];
 /** What of the picture stays as it is, where one might not expect it. */
 function visionNote({ kind, vision }: AvatarTheme) {
-	if (vision === "flame")
-		return plainKinds.includes(kind)
-			? "Flameは背景だけに効くので、このテーマでは変わりません"
-			: "Flameは背景だけが変わります";
-	return kind === "snow-globe" ? "スノードームでは人物だけが変わります" : "";
+	if (vision !== "flame") return "";
+	return plainKinds.includes(kind)
+		? "Flameは背景だけに効くので、このテーマでは変わりません"
+		: "Flameは背景だけが変わります";
 }
 
 /** How the model and the theme are both drawn; kept whichever theme is chosen. */
@@ -123,8 +113,6 @@ export function AvatarThemeControls({
 	open,
 	onOpenChange,
 	theme,
-	globe,
-	onGlobeChange,
 	background,
 	onBackgroundChange,
 	onBackgroundReset,
@@ -134,8 +122,6 @@ export function AvatarThemeControls({
 	onOpenChange(open: boolean): void;
 	/** Its own choice: the colour, the image and "既定の背景" never change it. */
 	theme?: AvatarTheme;
-	globe: SnowGlobeView;
-	onGlobeChange(patch: Partial<SnowGlobeView>): void;
 	background: AvatarBackground;
 	onBackgroundChange(background: AvatarBackground): void;
 	/** Back to the built-in gradient: the colour and the image go together. */
@@ -179,11 +165,7 @@ export function AvatarThemeControls({
 				<>
 					<ThemeChoice theme={theme} />
 					<VisionChoice theme={theme} />
-					<SceneryChoice
-						theme={theme}
-						globe={globe}
-						onGlobeChange={onGlobeChange}
-					/>
+					<SceneryChoice theme={theme} />
 				</>
 			)}
 			<fieldset className="avatar-view-section">

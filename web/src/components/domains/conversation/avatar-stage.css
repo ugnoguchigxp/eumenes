@@ -35,8 +35,7 @@
 .avatar-background canvas.avatar-submarine,
 .avatar-background canvas.avatar-walk,
 .avatar-background canvas.avatar-ai-lab,
-.avatar-background canvas.avatar-flight,
-.avatar-background canvas.avatar-snow-globe {
+.avatar-background canvas.avatar-flight {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
@@ -285,46 +284,4 @@
 	margin: 0;
 	color: #e8c4bc;
 	font-size: 11px;
-}
-.avatar-background canvas.avatar-snow-globe.interactive {
-	pointer-events: auto;
-	cursor: grab;
-	touch-action: pan-y pinch-zoom;
-}
-.avatar-background canvas.avatar-snow-globe.interactive:active {
-	cursor: grabbing;
-}
-.snow-globe-pull-back {
-	position: absolute;
-	bottom: max(4px, env(safe-area-inset-bottom));
-	left: 50%;
-	transform: translateX(-50%);
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	height: 32px;
-	padding: 0 14px 0 10px;
-	border: 1px solid #ffffff55;
-	border-radius: 18px;
-	background: #071321b8;
-	color: #fff;
-	font-size: 12px;
-	white-space: nowrap;
-	cursor: pointer;
-	pointer-events: auto;
-}
-.avatar-background:has(.snow-globe-pull-back) .avatar-menus {
-	bottom: calc(40px + env(safe-area-inset-bottom));
-}
-.snow-globe-pull-back:hover {
-	background: #0d172bef;
-}
-.snow-globe-pull-back:focus-visible {
-	outline: 2px solid #acd4ff;
-	outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-	.snow-globe-play {
-		display: none;
-	}
 }

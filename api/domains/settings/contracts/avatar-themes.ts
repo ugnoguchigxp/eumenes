@@ -2,15 +2,14 @@ import { z } from "zod";
 
 /**
  * What can move behind the avatar: nothing, ribbons of light that follow the agent's feeling and
- * tone of voice, or one full scene (space, train window, snow globe, the submarine's window, an
- * endless walk along a road, the AI lab, or an endless flight over clouds, ocean, desert or ice).
+ * tone of voice, or one full scene (space, train window, the submarine's window, an endless
+ * walk along a road, the AI lab, or an endless flight over clouds, ocean, desert or ice).
  */
 export const avatarThemes = [
 	"none",
 	"ribbons",
 	"space",
 	"train",
-	"snow-globe",
 	"submarine",
 	"walk",
 	"ai-lab",

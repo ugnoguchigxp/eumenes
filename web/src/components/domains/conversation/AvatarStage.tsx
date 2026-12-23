@@ -9,7 +9,6 @@ import {
 	createAerial,
 	createAiLab,
 	createRibbons,
-	createSnowGlobe,
 	createSpace,
 	createSubmarine,
 	createTrain,
@@ -47,7 +46,6 @@ import { AvatarViewControls, type AvatarWardrobe } from "./AvatarViewControls";
 import { keepLayer } from "./keepLayer";
 import { keepModel, useMaker } from "./keepModel";
 import { sceneryOf } from "./SceneryChoice";
-import { SnowGlobePullBack, useSnowGlobeView } from "./SnowGlobeControls";
 import { keepLook, useFigureView, type AskedFigure } from "./themeShading";
 import "./avatar-stage.css";
 
@@ -166,7 +164,6 @@ function keepScenery(
 		walk: MakeLayer<Walk>;
 		aiLab: MakeLayer<AiLab>;
 		flight: MakeLayer<Aerial>;
-		globe: () => ReturnType<typeof createSnowGlobe>;
 	},
 ) {
 	const space = keepLayer(
@@ -196,8 +193,7 @@ function keepScenery(
 		() => make.flight(host, onLost),
 		() => lend(null),
 	);
-	const globe = keepLayer(make.globe, () => lend(null));
-	const layers = [space, train, submarine, walk, aiLab, flight, globe];
+	const layers = [space, train, submarine, walk, aiLab, flight];
 	const paint =
 		(seconds: number, still: boolean) =>
 		(
@@ -230,18 +226,6 @@ function keepScenery(
 			if (chosen !== "walk") walk.drop();
 			if (chosen !== "ai-lab") aiLab.drop();
 			if (chosen !== "flight") flight.drop();
-			if (chosen !== "snow-globe") globe.drop();
-			if (chosen === "snow-globe")
-				return globe.draw((layer) => {
-					const moving = layer.render(
-						seconds,
-						still,
-						inputs.globe,
-						inputs.globeInteractive,
-					);
-					lend(layer.light ?? null);
-					return moving;
-				});
 			if (chosen === "space")
 				return space.draw((layer) => {
 					layer.vision(vision);
@@ -375,22 +359,19 @@ function useStageInputs(
 	theme: AvatarTheme | undefined,
 	cue: AvatarCue | null,
 	phase: "neutral" | "listening" | "thinking",
-	interactive: boolean,
 	themed: string | null,
 ) {
 	// null: the ribbons are not the chosen theme.
 	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
 	const scenery = sceneryOf(theme?.kind);
 	const vision = theme?.vision ?? "none";
-	const { globe, changeGlobe } = useSnowGlobeView();
-	const globeInteractive = interactive && scenery === "snow-globe";
 	const { time, season, weather, landscape } =
 		theme?.train ?? defaultTrainChoice;
 	const sea = theme?.submarine ?? defaultSubmarineChoice;
 	const walk = theme?.walk ?? defaultWalkChoice;
 	const lab = theme?.aiLab ?? defaultSceneryChoice;
 	const air = theme?.flight ?? defaultFlightChoice;
-	const inputs = useMemo(
+	return useMemo(
 		() => ({
 			cue,
 			phase,
@@ -398,8 +379,6 @@ function useStageInputs(
 			scenery,
 			themed,
 			vision,
-			globe,
-			globeInteractive,
 			train: { time, season, weather, landscape },
 			aiLab: { time: lab.time, season: lab.season, weather: lab.weather },
 			flight: { time: air.time, land: air.land },
@@ -436,15 +415,11 @@ function useStageInputs(
 			lab.weather,
 			air.time,
 			air.land,
-			globe,
-			globeInteractive,
 		],
 	);
-
-	return { inputs, changeGlobe };
 }
 
-type StageInputs = ReturnType<typeof useStageInputs>["inputs"];
+type StageInputs = ReturnType<typeof useStageInputs>;
 
 type AvatarStageProps = {
 	active: boolean;
@@ -503,14 +478,7 @@ export function AvatarStage({
 		lightColor.current = background;
 		redraw.current?.();
 	}, [background]);
-	const { inputs, changeGlobe } = useStageInputs(
-		theme,
-		cue,
-		phase,
-		interactive && active && menu !== "view",
-		themed,
-	);
-	const { globe, globeInteractive } = inputs;
+	const inputs = useStageInputs(theme, cue, phase, themed);
 	const latest = useRef(inputs);
 	// With reduced motion the loop rests between changes. Wake it for new controls or a cue.
 	const wake = useRef<(() => void) | undefined>(undefined);
@@ -566,7 +534,6 @@ export function AvatarStage({
 			walk: createWalkLayer,
 			aiLab: createAiLabLayer,
 			flight: createFlightLayer,
-			globe: () => createSnowGlobe(element, woken, changeGlobe),
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
 		const drawRibbons = (timestamp: number, mouth: number) => {
@@ -717,7 +684,6 @@ export function AvatarStage({
 		createWalkLayer,
 		createAiLabLayer,
 		createFlightLayer,
-		changeGlobe,
 	]);
 	return (
 		<div
@@ -752,17 +718,12 @@ export function AvatarStage({
 						open={menu === "theme"}
 						onOpenChange={openTheme}
 						theme={theme}
-						globe={globe}
-						onGlobeChange={changeGlobe}
 						background={background}
 						onBackgroundChange={pickColor}
 						onBackgroundReset={resetBackground}
 						backdrop={backdrop}
 					/>
 				</div>
-			)}
-			{globeInteractive && (
-				<SnowGlobePullBack view={globe} onChange={changeGlobe} />
 			)}
 		</div>
 	);

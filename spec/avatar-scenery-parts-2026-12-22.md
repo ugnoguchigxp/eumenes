@@ -228,7 +228,7 @@ scene.add(town.build(out.values));
 今はテーマを1つ足すたびに、テーマ名の一覧2か所（`avatar/index.ts`、`api/domains/settings/contracts/avatar-themes.ts`）、`AvatarStage.tsx`、`SceneryChoice.tsx`、操作パネルを直している。これを次の形にそろえ、Eumenes は選んだテーマを配列に並べるだけにする。
 
 ```ts
-export const scenery = [train, walk, flight, submarine, space, aiLab, snowGlobe];
+export const scenery = [train, walk, flight, submarine, space, aiLab];
 
 type Theme = {
 	id: string;

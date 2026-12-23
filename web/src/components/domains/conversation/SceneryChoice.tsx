@@ -1,23 +1,12 @@
-import type { AvatarThemeKind, SnowGlobeView } from "../../../domains/avatar";
+import type { AvatarThemeKind } from "../../../domains/avatar";
 import type { AvatarTheme } from "./AvatarStage";
 import { FlightControls } from "./FlightControls";
-import { SnowGlobeControls } from "./SnowGlobeControls";
 import { SubmarineControls } from "./SubmarineControls";
 import { TrainControls } from "./TrainControls";
 
 /** The chosen scene's own options, where it has any. */
-export function SceneryChoice({
-	theme,
-	globe,
-	onGlobeChange,
-}: {
-	theme: AvatarTheme;
-	globe: SnowGlobeView;
-	onGlobeChange(patch: Partial<SnowGlobeView>): void;
-}) {
+export function SceneryChoice({ theme }: { theme: AvatarTheme }) {
 	const { kind } = theme;
-	if (kind === "snow-globe")
-		return <SnowGlobeControls view={globe} onChange={onGlobeChange} />;
 	if (kind === "ai-lab" && theme.aiLab && theme.onAiLab)
 		return (
 			<TrainControls
@@ -73,7 +62,6 @@ export function SceneryChoice({
 export const sceneryOf = (kind?: AvatarThemeKind) =>
 	kind === "space" ||
 	kind === "train" ||
-	kind === "snow-globe" ||
 	kind === "submarine" ||
 	kind === "ai-lab" ||
 	kind === "walk" ||

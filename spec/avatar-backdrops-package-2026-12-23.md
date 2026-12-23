@@ -77,7 +77,6 @@ Eumenes の `web/src/domains/avatar/` に残るのは、人物（`glb/`・`frami
 | --- | --- |
 | テーマの形をそろえる（1つの配列に並べるだけにする） | 海中探索の名前や設定は、今も Eumenes 側の7ファイルにある。設定の保存の形が変わるので、別の設計書で決める |
 | 部品を1つずつ使える形に直す | 公開する入口をいまは4つに絞ってある。形が決まってから広げる |
-| スノードームの見え方の保存先 | テーマが自分で `localStorage` に保存している |
 
 鳥と海の生き物の作り元は、2026-12-23に web-blender から [`packages/backdrops/scripts/`](../packages/backdrops/scripts/README.md) へ移した。人物と操縦席の作り元は、人物の側なので [`models/avatars/`](../models/avatars/README.md) に置いた。
 

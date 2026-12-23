@@ -169,7 +169,6 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 		["none", "standard"],
 		["space", "rich"],
 		["train", "standard"],
-		["snow-globe", "rich"],
 		["submarine", "standard"],
 		["walk", "rich"],
 		["ribbons", "subtle"],
@@ -198,6 +197,7 @@ test("the avatar's theme defaults to the ribbons at subtle, persists apart from 
 	for (const general of [
 		{ avatarTheme: "" },
 		{ avatarTheme: "stars" },
+		{ avatarTheme: "snow-globe" },
 		{ avatarTheme: null },
 		{ avatarRibbons: "off" },
 		{ avatarRibbons: "strong" },
@@ -414,27 +414,6 @@ test("stored ribbons that were off and the stored space switch become the one th
 		);
 		expect(JSON.parse(row.document)).toEqual(expected);
 	}
-});
-test("a stored retired theme, the retro shooter, opens as the default theme and keeps the rest", async () => {
-	const h = await setup();
-	const original = h.settings.get();
-	const document = {
-		...original,
-		general: {
-			...original.general,
-			avatarTheme: "retro-fps",
-			avatarRibbons: "rich",
-			avatarBackgroundColor: "#123456",
-		},
-	};
-	await h.store.write((db) => save(db, document as never));
-	const reopened = await createSettings(h.store, { dbPath: h.dbPath, env: {} });
-	expect(reopened.get().general).toEqual({
-		...original.general,
-		avatarTheme: "ribbons",
-		avatarRibbons: "rich",
-		avatarBackgroundColor: "#123456",
-	});
 });
 test("a fresh install has no profile; the env import and saved choices survive reopening", async () => {
 	expect(defaults({}).larm.profile).toBeUndefined();

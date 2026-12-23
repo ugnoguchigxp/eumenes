@@ -74,20 +74,12 @@ export {
 	type SubmarineSight,
 	type SubmarineWater,
 } from "@eumenes/backdrops/themes/submarine";
-export {
-	createSnowGlobe,
-	readSnowGlobeView,
-	saveSnowGlobeView,
-	snowGlobeSeasons,
-	type SnowGlobeView,
-} from "@eumenes/backdrops/themes/snow-globe";
 /** One backdrop at a time. The image and colour remain independent of this choice. */
 export const avatarThemes = [
 	"none",
 	"ribbons",
 	"space",
 	"train",
-	"snow-globe",
 	"submarine",
 	"walk",
 	"ai-lab",

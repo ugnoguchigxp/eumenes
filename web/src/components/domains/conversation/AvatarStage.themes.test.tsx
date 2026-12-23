@@ -435,7 +435,6 @@ test("the theme behind the model is one choice in a menu of its own, apart from 
 		["光のリボン", "true"],
 		["宇宙旅行", "false"],
 		["車窓", "false"],
-		["スノードーム", "false"],
 		["海中探索", "false"],
 		["散歩", "false"],
 		["AI研究室", "false"],

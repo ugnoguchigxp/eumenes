@@ -88,27 +88,6 @@ test("Esc and a press outside close the theme menu; a press inside or in the ima
 	expect(options()).toBeNull();
 });
 
-test("the snow globe's season, shake and pause are in the theme menu; pulling back stays on the scene", () => {
-	render(stage("snow-globe"));
-	const button = (name: string) => screen.queryByRole("button", { name });
-	expect(button("視点を引く")).not.toBeNull();
-	expect(button("春の桜")).toBeNull();
-	theme();
-	fireEvent.click(button("春の桜")!);
-	expect(button("春の桜")!.getAttribute("aria-pressed")).toBe("true");
-	expect(button("揺らす")).not.toBeNull();
-	fireEvent.click(button("一時停止")!);
-	expect(button("再生")).not.toBeNull();
-	// The scene still takes gestures beside its own menu.
-	fireEvent.click(button("視点を引く")!);
-	expect(button("視点を引く")).toBeNull();
-	fireEvent.click(button("街へ戻る")!);
-	expect(button("視点を引く")).not.toBeNull();
-	// While the model is being framed the scene takes none.
-	view();
-	expect(button("視点を引く")).toBeNull();
-});
-
 test("the vision is a section of its own right after the themes, whichever theme is chosen", () => {
 	const onVision = vi.fn();
 	const envisioned = (kind: AvatarThemeKind, vision: AvatarVision) => {
@@ -157,11 +136,8 @@ test("the vision is a section of its own right after the themes, whichever theme
 	]);
 	hook.rerender(envisioned("none", "voxel"));
 	expect(note()).toBeUndefined();
-	// The snow globe's own scene is left as it is, and the menu says so.
-	hook.rerender(envisioned("snow-globe", "code"));
-	expect(note()).toBe("スノードームでは人物だけが変わります");
 	// The fire leaves the model as it is: with nothing else to burn, nothing changes.
-	for (const kind of ["none", "ribbons", "snow-globe"] as const) {
+	for (const kind of ["none", "ribbons"] as const) {
 		hook.rerender(envisioned(kind, "flame"));
 		expect(note(), kind).toBe(
 			"Flameは背景だけに効くので、このテーマでは変わりません",
