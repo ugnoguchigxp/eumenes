@@ -10,12 +10,10 @@ import {
 	createWalk,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
-	defaultSceneryChoice,
 	defaultFlightChoice,
 	defaultWalkChoice,
 	type AvatarVision,
 	type FlightChoice,
-	type SceneryChoice,
 	type SubmarineChoice,
 	type TrainChoice,
 	type AvatarCue,
@@ -38,7 +36,6 @@ type Scene = {
 	color: string | null;
 	image: string | null;
 	train: TrainChoice;
-	aiLab: SceneryChoice;
 	submarine: SubmarineChoice;
 	flight: FlightChoice;
 	walk: WalkChoice;
@@ -218,7 +215,6 @@ function Shell() {
 		color: null,
 		image: null,
 		train: defaultTrainChoice,
-		aiLab: defaultSceneryChoice,
 		submarine: defaultSubmarineChoice,
 		flight: defaultFlightChoice,
 		walk: defaultWalkChoice,
@@ -272,11 +268,6 @@ function Shell() {
 							setScene((now) => ({ ...now, walk: defaultWalkChoice })),
 						onKind: (theme) => setScene((now) => ({ ...now, theme })),
 						onRibbons: (strength) => setScene((now) => ({ ...now, strength })),
-						aiLab: scene.aiLab,
-						onAiLab: (next) =>
-							setScene((now) => ({ ...now, aiLab: { ...now.aiLab, ...next } })),
-						onAiLabReset: () =>
-							setScene((now) => ({ ...now, aiLab: defaultSceneryChoice })),
 						flight: scene.flight,
 						onFlight: (next) =>
 							setScene((now) => ({

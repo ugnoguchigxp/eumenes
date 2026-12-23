@@ -17,7 +17,7 @@ from fall import COLS, ROWS, Cloth, Legs
 
 WALK, RUN = 0.655 * 1.5 * 1000, 0.98 * 2.4 * 1000  # mm a second
 # clip: samples, wind, rounds until it repeats
-CLIPS = {"motion_walk": (64, WALK, 3), "motion_run": (48, RUN, 4), "motion_lab_turn": (30, 0, 1), "motion_greeting": (84, 0, 1)}
+CLIPS = {"motion_walk": (64, WALK, 3), "motion_run": (48, RUN, 4), "motion_greeting": (84, 0, 1)}
 
 
 def ease(a, b, x):

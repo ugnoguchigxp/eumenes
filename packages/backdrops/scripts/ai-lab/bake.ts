@@ -1,7 +1,6 @@
 /**
- * From AI-Lab-LowPoly.blend at the fixed standard lens in src/themes/ai-lab/layout.json, run in this package:
- *   blender -b /path/to/AI-Lab-LowPoly.blend --python-exit-code 1 -P scripts/bake-ai-lab.py -- verification-reports/images/ai-lab
- *   bun scripts/bake-ai-lab.ts [source-directory] [output-directory]
+ * The room by day and by night, and what moves in it, out of what bake.py has left (README.md):
+ *   bun scripts/ai-lab/bake.ts [source-directory] [output-directory]
  */
 import {
 	Document,
@@ -19,8 +18,8 @@ import { MeshoptEncoder } from "meshoptimizer";
 import { mkdir } from "node:fs/promises";
 import sharp from "sharp";
 
-const source = process.argv[2] ?? "verification-reports/images/ai-lab";
-const destination = process.argv[3] ?? "src/themes/ai-lab/assets";
+const source = process.argv[2] ?? "verification-reports/ai-lab";
+const destination = process.argv[3] ?? "verification-reports/ai-lab";
 type Layer = { position: number[]; color: number[]; radius: number[] };
 
 // Each layer needs only a few exact colours. Meshopt vertex streams use
@@ -173,8 +172,8 @@ const [model, day, night] = await Promise.all([
 ]);
 const original = await room.extractChannel("alpha").raw().toBuffer();
 const encoded = await sharp(night).extractChannel("alpha").raw().toBuffer();
-// Match the opacity correction in roomFragment. A different bake must not
-// expose the desk or window frames to the outdoor weather pass.
+// Whoever shows the room takes 240 and more for whole: none of the desk or the
+// window frames may fall below it.
 if (original.some((a, i) => a === 255 && encoded[i]! < 240))
 	throw new Error("AVIF alpha would let weather through the opaque interior");
 await mkdir(destination, { recursive: true });

@@ -134,7 +134,7 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 		const seen: Buffer[] = [uniform];
 		for (const [id, name, theme] of [
 			["knit", "ニット", "walk"],
-			["duffle", "ダッフルコート", "ai-lab"],
+			["duffle", "ダッフルコート", "train"],
 		] as const) {
 			await menu.click();
 			const choice = outfits.getByRole("button", { name, exact: true });

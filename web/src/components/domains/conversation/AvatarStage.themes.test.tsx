@@ -438,7 +438,6 @@ test("the theme behind the model is one choice in a menu of its own, apart from 
 		["車窓", "false"],
 		["海中探索", "false"],
 		["散歩", "false"],
-		["AI研究室", "false"],
 		["飛行", "false"],
 	]);
 	// Not inside the colour's and the image's own section.

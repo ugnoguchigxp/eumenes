@@ -8,7 +8,6 @@ import {
 	type AvatarGait,
 	type AvatarOutfit,
 	type GlbFigure,
-	type LabFrame,
 } from "../../../domains/avatar";
 import { createAvatarShading } from "../../../domains/avatar-shader-core";
 import { avatarShaderOptions, avatarShaders } from "./avatarShaderRegistry";
@@ -214,7 +213,6 @@ async function createModel(
 		let lastAspect = 0;
 		let lastShadowKey = "";
 		let currentBgColor: string | null = null;
-		let lab: LabFrame | undefined;
 		const paint = () =>
 			setShading.render({
 				renderer: gl,
@@ -262,9 +260,6 @@ async function createModel(
 			setGait(next: AvatarGait | null) {
 				stage.gait = next;
 			},
-			setLab(frame: LabFrame | undefined) {
-				lab = frame;
-			},
 			render(
 				time: number,
 				action: AvatarCue["motion"],
@@ -296,27 +291,7 @@ async function createModel(
 					vowels,
 					view,
 					view.walk ? stage.gait : null,
-					lab?.pose,
 				);
-				const seat = stage.placeInLab(lab);
-				if (seat) {
-					if (lastShadowKey !== "lab") {
-						canvas.style.backgroundImage = "none";
-						lastShadowKey = "lab";
-						lastFraming = undefined;
-						lights.focusShadow(null);
-					}
-					setShading.render({
-						renderer: gl,
-						scene,
-						camera: seat,
-						time,
-						pulse,
-						warmth,
-						zoom: 1,
-					});
-					return;
-				}
 				const aspect = canvas.width / canvas.height;
 				const frame = shown.frame(aspect);
 				const w = frame.width;

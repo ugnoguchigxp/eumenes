@@ -77,9 +77,6 @@ const settings: Settings = {
 		walkLand: "nature",
 		flightTime: "auto",
 		flightLand: "auto",
-		aiLabTime: "auto",
-		aiLabSeason: "auto",
-		aiLabWeather: "fine",
 		subtitles: { enabled: false, style: "netflix", size: "large" },
 	},
 };

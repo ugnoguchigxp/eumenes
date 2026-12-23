@@ -395,17 +395,6 @@ export function useAvatarBackdrop(client: EumenesClient) {
 	};
 }
 
-type AiLabChoice = {
-	time: Settings["general"]["aiLabTime"];
-	season: Settings["general"]["aiLabSeason"];
-	weather: Settings["general"]["aiLabWeather"];
-};
-const defaultAiLabChoice: AiLabChoice = {
-	time: "auto",
-	season: "auto",
-	weather: "fine",
-};
-
 /** The train window's time, season, weather and landscape, as the settings keep them. */
 type TrainChoice = {
 	time: Settings["general"]["trainTime"];
@@ -534,19 +523,6 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.avatarVision = choice.vision;
 		},
 	);
-	const aiLab = useHeldChoice(
-		change,
-		{
-			time: general?.aiLabTime ?? defaultAiLabChoice.time,
-			season: general?.aiLabSeason ?? defaultAiLabChoice.season,
-			weather: general?.aiLabWeather ?? defaultAiLabChoice.weather,
-		},
-		(general, choice) => {
-			general.aiLabTime = choice.time;
-			general.aiLabSeason = choice.season;
-			general.aiLabWeather = choice.weather;
-		},
-	);
 	const train = useHeldChoice(
 		change,
 		{
@@ -606,7 +582,6 @@ export function useAvatarTheme(client: EumenesClient) {
 	return {
 		ready: !!general,
 		...shown.choice,
-		aiLab: aiLab.choice,
 		flight: flight.choice,
 		train: train.choice,
 		submarine: submarine.choice,
@@ -640,8 +615,6 @@ export function useAvatarTheme(client: EumenesClient) {
 		selectFlight: flight.select,
 		/** The clock's time again, and any country in turn. */
 		resetFlight: () => flight.select(defaultFlightChoice),
-		selectAiLab: aiLab.select,
-		resetAiLab: () => aiLab.select(defaultAiLabChoice),
 		async selectWalk(next: Partial<WalkChoice>) {
 			walk.select(next);
 		},

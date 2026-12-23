@@ -6,8 +6,7 @@
 | --- | --- | --- |
 | [`creatures/`](creatures/GUIDE.md) | 海の動物・サンゴ・海綿・クジラの骨50点と、海草の絵（`src/parts/creatures/assets/`） | `bun creatures/make.ts <ID>…`、海草は `bun creatures/plants_webp.ts` |
 | [`birds/`](birds/README.md) | 鳥7種（使っているのは飛ぶ5種。`src/parts/birds/assets/`） | `bun birds/make.ts [ID…]` |
-| `ai-lab/AI-Lab-LowPoly.blend` | AI研究室の部屋の原本（Blender 5.3.1）。下の書き出しが読む。git には入れていない（このMacの同じ場所だけにある） | Blender で開いて直す |
-| `bake-ai-lab*.{py,ts}` | AI研究室の絵とモデル（`src/themes/ai-lab/assets/`） | 各ファイルの先頭 |
+| [`ai-lab/`](ai-lab/README.md) | AI研究室の部屋の原本 `AI-Lab-LowPoly.blend`（Blender 5.3.1）と、その書き出し。テーマ「AI研究室」は2026-12-24に外したので、**いまはどの画面でも使っていない**。部屋を作り直すときのために残している | `ai-lab/README.md` |
 | `megacity/` | 巨大都市の通りの小物 | `make.ts` の先頭 |
 | `steamtown/` | 石造りの古い町の小物13点（`src/parts/steamtown/assets/`） | `make.ts` の先頭 |
 | `ringtown/` | 宇宙ステーションの小物20点（野菜4種、蔓、低木と花、藻の培養塔、台車、灯籠、検査の門、組み立て中のモーター、寝台、ポンプ、案内の端末、消火器の箱、水槽の岩、展示の模型3種。`src/parts/ringtown/assets/`。1点 16,000 バイトまで） | `make.ts` の先頭 |

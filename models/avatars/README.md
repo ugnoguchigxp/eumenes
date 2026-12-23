@@ -1,6 +1,6 @@
 # 人物と小道具の作り元
 
-会話画面に出る AIメイドさん・執事（batler）・宇宙旅行の操縦席と投影台を、原図の採寸から作り直すためのスクリプトです。2026-12-23に、別のリポジトリ（web-blender）の git に入っていない作業フォルダから移しました。背景の鳥・海の生き物・AI研究室の作り元は `packages/backdrops/scripts/` にあります。
+会話画面に出る AIメイドさん・執事（batler）・宇宙旅行の操縦席と投影台を、原図の採寸から作り直すためのスクリプトです。2026-12-23に、別のリポジトリ（web-blender）の git に入っていない作業フォルダから移しました。背景の鳥・海の生き物などの作り元は `packages/backdrops/scripts/` にあります。
 
 | いま使っているファイル（`web/public/avatars/`） | 作り直し方 | 確かめたこと（2026-12-23） |
 | --- | --- | --- |
@@ -25,12 +25,12 @@
 | メイドさん | `figure` 造形 | `maid/source/` | 採寸データ（同じ場所の csv・json）、`maid/references/` の原図 | `maid/AI-Maid-san.blend`（711メッシュ、表情と口形25） |
 | | `light` 軽量化 | `maid/light/` | 上の `.blend` | `maid/light/AI-Maid-san_light.{blend,glb}` |
 | | `rig` 骨と会話の動き10本 | `maid/rig/` | 軽量版と、前の版の `maid/rig/AI-Maid-san-V12.glb` | `maid/rig/AI-Maid-san_light_Blender.glb`（骨68本） |
-| | `gait` 歩き・走り・研究室・アホ毛 | `maid/gait/` | 上の GLB | `maid/gait/AI-Maid-san.glb`（42本） |
+| | `gait` 歩き・走り・アホ毛 | `maid/gait/` | 上の GLB | `maid/gait/AI-Maid-san.glb`（38本） |
 | 私服 | `tailor` 裁つ | `maid/outfits/{knit,duffle,cloth}.py` | なし（形はスクリプトの中） | `maid/outfits/work/<服>.{npz,blend}` |
 | | `moves` 裾の動き | `maid/outfits/{moves,fall}.py` | 上の npz と、使っている `maid.glb` | `work/<服>-moves.npz` |
 | | `rig` 骨へ結ぶ、間引き、検査、圧縮 | `maid/outfits/{rig,check}.py`・`light.ts`・`pack.ts` | 上の2つと `maid.glb`・`cockpit.glb` | `work/maid-<服>.glb` |
 | 操縦席 | `props` 操縦席と投影台 | `cockpit/source/` | なし（形はスクリプトの中） | `Cockpit.blend`、50 KB 以内の2点 |
-| | `maid` 操縦の動き10本を足す | 同じ | `maid/gait/AI-Maid-san.glb` | `cockpit/work/AI-Maid-san-52.glb` ＝ `maid.glb` |
+| | `maid` 操縦の動き10本を足す | 同じ | `maid/gait/AI-Maid-san.glb` | `cockpit/work/AI-Maid-san-48.glb` ＝ `maid.glb` |
 | 執事 | `figure` 造形 | `batler/source/` | 採寸データと、同じ場所の原図3枚 | `batler/batler.blend`（381メッシュ） |
 | | `light` 軽量化 | `batler/light/` | 上の `.blend` | `batler/light/batler_light.blend` |
 | | `rig` 骨と会話の動き10本 | `batler/rig/` | 軽量版と、前の人物の `batler/rig/Midnight-r46-Idle.glb` | `batler/rig/batler_animated.blend`（骨68本） |
@@ -69,7 +69,6 @@ git -C ../web-blender show HEAD:examples/animation/Midnight-r46-Idle.glb > model
 | 色と材質 | `source/materials.py`、頬と唇は `gait/settings.json` の `cheekFade`・`lipPink`（0〜1） | `source/shading.py` |
 | 会話の動き | `rig/move.py` | `rig/rig_batler.py` |
 | 歩きと走り | `gait/settings.json`：歩幅 `stepMm`、毎秒の歩数 `stepsPerSecond`、腰の高さと揺れ `hipLowMm`・`bounceMm`・`swayMm`、腕 `armSwing`・`elbow`、リボン `ribbonLift`・`ribbonSwing`、アホ毛 `curlSway`（0〜2） | — |
-| 研究室での動き | `gait/lab.py` | — |
 | 操縦の動き、ボタンとレバー | `cockpit/source/pilot.py`、操縦席の形は `station.py`（軽い版は `mini_geometry.py`・`mini-pair.ts`） | — |
 
 - `maid.glb` の骨・動き・メッシュの名前を変えたら、私服も `maid/outfits/build.sh` で作り直します。私服は `maid.glb` の形と動きに合わせて裾を計算しています。

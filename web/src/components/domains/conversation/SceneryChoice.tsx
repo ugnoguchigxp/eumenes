@@ -7,16 +7,6 @@ import { TrainControls } from "./TrainControls";
 /** The chosen scene's own options, where it has any. */
 export function SceneryChoice({ theme }: { theme: AvatarTheme }) {
 	const { kind } = theme;
-	if (kind === "ai-lab" && theme.aiLab && theme.onAiLab)
-		return (
-			<TrainControls
-				name="AI研究室"
-				choice={theme.aiLab}
-				onChange={theme.onAiLab}
-				onReset={() => theme.onAiLabReset?.()}
-				error={theme.aiLabError}
-			/>
-		);
 	if (kind === "train" && theme.train && theme.onTrain)
 		return (
 			<TrainControls
@@ -63,7 +53,6 @@ export const sceneryOf = (kind?: AvatarThemeKind) =>
 	kind === "space" ||
 	kind === "train" ||
 	kind === "submarine" ||
-	kind === "ai-lab" ||
 	kind === "walk" ||
 	kind === "flight"
 		? kind

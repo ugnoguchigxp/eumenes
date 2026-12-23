@@ -7,23 +7,18 @@ import {
 import {
 	type AvatarView,
 	createAerial,
-	createAiLab,
 	createRibbons,
 	createSpace,
 	createSubmarine,
 	createTrain,
 	createWalk,
 	defaultFlightChoice,
-	defaultSceneryChoice,
 	defaultSubmarineChoice,
 	defaultTrainChoice,
 	defaultWalkChoice,
 	saveAvatarView,
 	type Aerial,
-	type AiLab,
 	type FlightChoice,
-	type LabFrame,
-	type SceneryChoice as Climate,
 	type AvatarBackground,
 	type AvatarCue,
 	type AvatarGait,
@@ -101,10 +96,6 @@ export type AvatarTheme = {
 	/** Time and season back to automatic, the weather to fine. */
 	onWalkReset?(): void;
 	walkError?: string | null;
-	aiLab?: Climate;
-	onAiLab?(next: Partial<Climate>): void;
-	onAiLabReset?(): void;
-	aiLabError?: string | null;
 	/** The flight's time and country; kept while another theme is chosen. */
 	flight?: FlightChoice;
 	/** Saves the parts given. Without it and `flight` the flight has no control. */
@@ -134,7 +125,6 @@ type AvatarModel = AskedFigure & {
 	): void;
 	/** How the voyage's own ship lies under the figure; null for a figure without a cockpit. */
 	bridge?(view: AvatarView, projector: boolean): Bridge | null;
-	setLab?(frame: LabFrame | undefined): void;
 	setBackgroundColor?(color: AvatarBackground): void;
 	/** The light of the theme behind (r, g, b, amount) on the figure: the ribbons', the star's on the voyage, or the window's; true when its lights changed. */
 	setRibbonLight?(light: ArrayLike<number> | null): boolean;
@@ -162,7 +152,6 @@ function keepScenery(
 		train: MakeLayer<Train>;
 		submarine: MakeLayer<Submarine>;
 		walk: MakeLayer<Walk>;
-		aiLab: MakeLayer<AiLab>;
 		flight: MakeLayer<Aerial>;
 	},
 ) {
@@ -185,21 +174,14 @@ function keepScenery(
 			walkAlong(null);
 		},
 	);
-	const aiLab = keepLayer(
-		() => make.aiLab(host, onLost),
-		() => lend(null),
-	);
 	const flight = keepLayer(
 		() => make.flight(host, onLost),
 		() => lend(null),
 	);
-	const layers = [space, train, submarine, walk, aiLab, flight];
+	const layers = [space, train, submarine, walk, flight];
 	const paint =
 		(seconds: number, still: boolean) =>
-		(
-			layer: Train | Submarine | Walk | AiLab | Aerial,
-			vision: AvatarVision,
-		) => {
+		(layer: Train | Submarine | Walk | Aerial, vision: AvatarVision) => {
 			layer.vision(vision);
 			const moving = layer.render(seconds, still);
 			lend(layer.light);
@@ -207,9 +189,6 @@ function keepScenery(
 		};
 	return {
 		flight: () => space.made?.flight,
-		get perform() {
-			return aiLab.made?.perform;
-		},
 		get made() {
 			return layers.find((layer) => layer.made)?.made;
 		},
@@ -224,7 +203,6 @@ function keepScenery(
 			if (chosen !== "train") train.drop();
 			if (chosen !== "submarine") submarine.drop();
 			if (chosen !== "walk") walk.drop();
-			if (chosen !== "ai-lab") aiLab.drop();
 			if (chosen !== "flight") flight.drop();
 			if (chosen === "space")
 				return space.draw((layer) => {
@@ -232,11 +210,6 @@ function keepScenery(
 					const moving = layer.render(seconds, still, bridge());
 					lend(layer.light);
 					return moving;
-				});
-			if (chosen === "ai-lab")
-				return aiLab.draw((layer) => {
-					layer.environment(inputs.aiLab);
-					return paint(seconds, still)(layer, vision);
 				});
 			if (chosen === "flight")
 				return flight.draw((layer) => {
@@ -369,7 +342,6 @@ function useStageInputs(
 		theme?.train ?? defaultTrainChoice;
 	const sea = theme?.submarine ?? defaultSubmarineChoice;
 	const walk = theme?.walk ?? defaultWalkChoice;
-	const lab = theme?.aiLab ?? defaultSceneryChoice;
 	const air = theme?.flight ?? defaultFlightChoice;
 	return useMemo(
 		() => ({
@@ -380,7 +352,6 @@ function useStageInputs(
 			themed,
 			vision,
 			train: { time, season, weather, landscape },
-			aiLab: { time: lab.time, season: lab.season, weather: lab.weather },
 			flight: { time: air.time, land: air.land },
 			submarine: { time: sea.time, sight: sea.sight, water: sea.water },
 			walk: {
@@ -410,9 +381,6 @@ function useStageInputs(
 			walk.weather,
 			walk.pace,
 			walk.land,
-			lab.time,
-			lab.season,
-			lab.weather,
 			air.time,
 			air.land,
 		],
@@ -439,7 +407,6 @@ type AvatarStageProps = {
 	createTrainLayer?: MakeLayer<Train>;
 	createSubmarineLayer?: MakeLayer<Submarine>;
 	createWalkLayer?: MakeLayer<Walk>;
-	createAiLabLayer?: MakeLayer<AiLab>;
 	createFlightLayer?: MakeLayer<Aerial>;
 };
 
@@ -460,7 +427,6 @@ export function AvatarStage({
 	createTrainLayer = createTrain,
 	createSubmarineLayer = createSubmarine,
 	createWalkLayer = createWalk,
-	createAiLabLayer = createAiLab,
 	createFlightLayer = createAerial,
 }: AvatarStageProps) {
 	const host = useRef<HTMLDivElement>(null);
@@ -532,7 +498,6 @@ export function AvatarStage({
 			train: createTrainLayer,
 			submarine: createSubmarineLayer,
 			walk: createWalkLayer,
-			aiLab: createAiLabLayer,
 			flight: createFlightLayer,
 		});
 		/** The ribbons share the model's loop and never take it down with them. */
@@ -588,15 +553,9 @@ export function AvatarStage({
 					stale = false;
 					try {
 						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
-						const { scenery, phase, cue } = latest.current;
-						const engage = phase !== "neutral" || !!cue || mouth > 0.02;
+						const { phase, cue } = latest.current;
 						const flight = inSpace ? scenes.flight() : undefined;
 						look.ask(model, flight, sync);
-						model.setLab?.(
-							kind === "glb-maid" && scenery === "ai-lab" && !reduced.matches
-								? scenes.perform?.(time, engage)
-								: undefined,
-						);
 						model.render(
 							time,
 							reduced.matches ? "neutral" : (cue?.motion ?? phase),
@@ -683,7 +642,6 @@ export function AvatarStage({
 		createTrainLayer,
 		createSubmarineLayer,
 		createWalkLayer,
-		createAiLabLayer,
 		createFlightLayer,
 	]);
 	return (

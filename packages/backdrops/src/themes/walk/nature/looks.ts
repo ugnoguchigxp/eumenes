@@ -164,7 +164,6 @@ export function createLooks(
 		...shared,
 		...mountains.skyline.uniforms,
 		uUnproject: { value: new Matrix4() },
-		uThick: { value: 0 },
 		uHaze: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
@@ -376,7 +375,6 @@ export function createLooks(
 			const clear = Math.min(1, Math.max(0, (light.visibility - 800) / 1200));
 			shared.uFogDistance!.value =
 				light.visibility * (1 + 0.9 * clear) * (1 - 0.5 * under);
-			skyUniforms.uThick.value = light.thick;
 			skyUniforms.uHaze.value = light.haze;
 			skyUniforms.uRidgeSea.value = sea;
 			skyUniforms.uRidgeSide.value = side;

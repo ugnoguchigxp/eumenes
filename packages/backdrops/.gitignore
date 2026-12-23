@@ -8,6 +8,8 @@ playwright-report/
 __pycache__/
 *.pyc
 *.blend
+# The one original that no script can make again.
+!/scripts/ai-lab/AI-Lab-LowPoly.blend
 *.blend1
 *.blend2
 /scripts/**/*.png

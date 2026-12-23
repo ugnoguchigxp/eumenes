@@ -11,6 +11,8 @@ const formerLands: readonly unknown[] = [
 	"plain",
 	"mountain",
 ];
+/** Avatar themes that are gone. */
+const retiredThemes: readonly unknown[] = ["retro-fps", "snow-globe", "ai-lab"];
 const isObject = (v: unknown): v is Json =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -36,7 +38,8 @@ const isObject = (v: unknown): v is Json =>
  * - Midnight selections follow batler; other retired or missing backgrounds use the default.
  * - The avatar's ribbons and its voyage through space became one choice, `general.avatarTheme`: ribbons that were
  *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
- * - The retired avatar themes "retro-fps" and "snow-globe" use the default theme.
+ * - The retired avatar themes "retro-fps", "snow-globe" and "ai-lab" use the default theme; the
+ *   lab's own time, season and weather are dropped.
  * - The walk's countries (any, coast, hills, forest, plain, mountain) became one land, "nature".
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
@@ -97,10 +100,18 @@ export function migrateStoredSettings(
 		}
 		if (
 			isObject(rest.general) &&
-			(rest.general.avatarTheme === "retro-fps" ||
-				rest.general.avatarTheme === "snow-globe")
+			retiredThemes.includes(rest.general.avatarTheme)
 		) {
 			const { avatarTheme: _retired, ...general } = rest.general;
+			rest.general = general;
+		}
+		if (isObject(rest.general)) {
+			const {
+				aiLabTime: _labTime,
+				aiLabSeason: _labSeason,
+				aiLabWeather: _labWeather,
+				...general
+			} = rest.general;
 			rest.general = general;
 		}
 		if (isObject(rest.general) && formerLands.includes(rest.general.walkLand))

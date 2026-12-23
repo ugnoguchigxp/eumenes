@@ -65,10 +65,10 @@ def check(m, frames=None, pairs=None):
     shoes = m.mesh(COLLECTIONS["shoes"])
     results = {}
     for clip in m.g["animations"]:
-        if clip["name"] not in {"motion_walk", "motion_run"} and not clip["name"].startswith("motion_lab_"):
+        if clip["name"] not in {"motion_walk", "motion_run"}:
             continue
         length = max(m.g["accessors"][s["input"]]["max"][0] for s in clip["samplers"])
-        n = frames or round(length * (48 if clip["name"].startswith("motion_lab_") else 192))
+        n = frames or round(length * 192)
         t = np.arange(n) * length / n
         world = m.read_clip(clip, t)
         result = {k: [] for k in pairs}

@@ -86,7 +86,6 @@ export function createCityScene<D extends string>(
 		...heaven.map,
 		...climate.uniforms,
 		uUnproject: { value: new Matrix4() },
-		uThick: { value: 0 },
 		uHaze: { value: 0 },
 		uRidgeSea: { value: 1 },
 		uRidgeSide: { value: 1 },
@@ -140,7 +139,6 @@ export function createCityScene<D extends string>(
 			.copy(camera.projectionMatrixInverse)
 			.premultiply(turning.extractRotation(camera.matrixWorld));
 		climate.set(light, clock);
-		skyUniforms.uThick.value = light.thick;
 		skyUniforms.uHaze.value = light.haze;
 		city.keep(walked, [eye[0], eye[2]], still);
 		// (The sky's own numbers first: the city is lit by its map.)

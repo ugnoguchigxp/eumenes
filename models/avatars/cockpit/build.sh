@@ -1,5 +1,5 @@
 #!/bin/sh
-# The pilot's seat, the projector, and the maid with her 42 motions and the ten of the pilot.
+# The pilot's seat, the projector, and the maid with her 38 motions and the ten of the pilot.
 #   sh build.sh [props|maid]     both without an argument; what is made lies in work/
 # Reads ../maid/gait/AI-Maid-san.glb. PYTHON needs numpy and scipy.
 set -eu
@@ -24,5 +24,5 @@ if [ "${1:-maid}" = maid ]; then
 	bun source/check-thin.ts
 	"$py" source/shared-grip.py
 	bun source/shared.ts
-	echo "work/AI-Maid-san-52.glb: web/public/avatars/maid.glb"
+	echo "work/AI-Maid-san-48.glb: web/public/avatars/maid.glb"
 fi

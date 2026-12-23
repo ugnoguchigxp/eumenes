@@ -5,10 +5,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from complexion import complexion
+from complexion import complexion, remove_nose_light
 from curl import animate_curl
 from io3d import D
-from lab import activities, remove_nose_light
 from model import Model
 from nape import strands
 from shape import controls, dress, expressions, tailor
@@ -31,7 +30,6 @@ for name in ["walk", "run"]:
     clip = m.emit(name, p, r, 2 / c["stepsPerSecond"], c, expressions(m, name, t))
     dress(m, clip, p, r, knees, t, name == "run")
 controls(m)
-activities(m)
 animate_curl(m, settings.get("curlSway", 0.82))
 strands(m)
 remove_nose_light(m)

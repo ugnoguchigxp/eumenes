@@ -1,7 +1,7 @@
 """Edit vertex colours on the original rig while preserving shape and skinning."""
 
 import numpy as np
-from io3d import arr, types
+from io3d import add, arr, types
 from model import step
 
 
@@ -68,3 +68,31 @@ def complexion(model, cheek_fade, lip_pink):
             tint(rgb, [219, 102, 138], 0.72 * lip_pink)
         else:
             tint(rgb, [255, 209, 200], cheek_fade)
+
+
+def remove_nose_light(model):
+    """Take the small lamp off the tip of her nose; the ones on her cheeks stay."""
+    g, b = model.g, model.b
+    mesh = next(n["mesh"] for n in g["nodes"] if n.get("name") == "Pearl lights • head")
+    primitive = g["meshes"][mesh]["primitives"][0]
+    assert "targets" not in primitive
+    assert g["materials"][primitive["material"]]["name"] == "Pearl lights"
+    attrs = primitive["attributes"]
+    x, y, z = arr(g, b, attrs["POSITION"]).T
+    drop = (abs(x) < 0.003) & (y > 1.394) & (y < 1.400) & (z > 0.105)
+    tri = arr(g, b, primitive["indices"]).reshape(-1, 3)
+    assert drop.sum() == 314 and len(x) == 910
+    assert np.all(drop[tri].sum(1) % 3 == 0) and drop[tri[:, 0]].sum() == 624
+    keep = ~drop
+    for key, i in {**attrs, "indices": primitive["indices"]}.items():
+        old = g["accessors"][i]
+        data = (
+            (keep.cumsum() - 1)[tri[keep[tri[:, 0]]]].ravel()
+            if key == "indices"
+            else arr(g, b, i)[keep]
+        )
+        add(g, b, data, old["type"], old["componentType"], key == "POSITION")
+        new = g["accessors"].pop()
+        if old.get("normalized"):
+            new["normalized"] = True
+        g["accessors"][i] = new

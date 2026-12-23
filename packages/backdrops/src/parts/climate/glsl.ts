@@ -128,39 +128,14 @@ void main() {
  * (../sky), clouds, and the mountains many kilometres off (../mountains/skyline.ts), which stay off
  * the sea's side where uRidgeSea says there is one (uRidgeSide: the side, along z). The clouds are
  * the shared volume (../clouds), already drawn for the whole picture, which vScreen runs over from
- * -1 to 1; with PAINTED_CLOUDS (the AI lab's small windows) they are painted here instead. The
- * alpha: how much of a star's light gets through.
+ * -1 to 1. The alpha: how much of a star's light gets through.
  */
 export const skyAlong = /* glsl */ `
-#ifndef PAINTED_CLOUDS
 ${cloudsOverSky}
-#endif
 ${skylineGlsl}
 ${skyGlsl}
-uniform float uThick;
-uniform float uTower;
 uniform float uHaze;
 uniform float uSnowLine;
-float noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = p - i;
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash(vec3(i, 0.0));
-	float b = hash(vec3(i + vec2(1.0, 0.0), 0.0));
-	float c = hash(vec3(i + vec2(0.0, 1.0), 0.0));
-	float d = hash(vec3(i + vec2(1.0, 1.0), 0.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm(vec2 p) {
-	float sum = 0.0;
-	float amp = 0.5;
-	for (int i = 0; i < 5; i++) {
-		sum += amp * noise(p);
-		p = p * 2.07 + vec2(1.7, 9.2);
-		amp *= 0.5;
-	}
-	return sum;
-}
 uniform float uRidgeSea;
 uniform float uRidgeSide;
 vec4 skyAlong(vec3 ray) {
@@ -168,43 +143,9 @@ vec4 skyAlong(vec3 ray) {
 	float around = atan(ray.x, -ray.z);
 	float open = 1.0;
 	vec3 colour = skyWithDiscs(skyShown(ray), ray);
-	#ifndef PAINTED_CLOUDS
 	vec4 clouded = cloudsOverSky(colour, vScreen * 0.5 + 0.5);
 	colour = clouded.rgb;
 	open = clouded.a;
-	#else
-	// High wispy cirrus layer on clearer days.
-	float height = max(up, 0.0) + 0.04;
-	vec2 cirrusUv = vec2(ray.x, -ray.z) / (height + 0.08) * 0.62 + vec2(uClock * 0.002, 0.0);
-	float cirrus = smoothstep(0.58, 0.84, fbm(cirrusUv * vec2(1.0, 2.8))) * smoothstep(0.04, 0.24, up) * (1.0 - uThick * 0.75);
-	vec3 cirrusCol = mix(uSkyAmbient * 1.18, uSunColour * 1.02, 0.4 * (1.0 - uNight));
-	colour = mix(colour, cirrusCol, cirrus * 0.34);
-	// Main clouds with 3-tap sunward self-shadowing for brighter rims and deeper bellies.
-	vec2 deck = vec2(ray.x, -ray.z) / height * 0.35 + vec2(uClock * 0.006, 0.0);
-	float shape = fbm(deck * 1.3);
-	vec2 sunStep = normalize(uSunDir.xz + vec2(1e-4)) * 0.09;
-	float shadowA = fbm(deck * 1.3 + sunStep);
-	float shadowB = fbm(deck * 1.3 + sunStep * 2.2);
-	float shadowC = fbm(deck * 1.3 + sunStep * 3.8);
-	float density = (shadowA * 0.5 + shadowB * 0.32 + shadowC * 0.18) - shape;
-	float cover = smoothstep(1.0 - uCloud * 0.95 - 0.08, 1.12 - uCloud * 0.95, shape + 0.15);
-	float lit = clamp(0.62 - density * 1.65 + max(dot(ray, uSunDir), 0.0) * 0.18, 0.0, 1.0);
-	vec3 bright = mix(uSkyAmbient * 1.32, uSunColour * 1.06, 0.50 * (1.0 - uNight) * (1.0 - uThick * 0.7));
-	vec3 belly = mix(uSkyAmbient * 0.76, vec3(dot(uSkyAmbient, vec3(0.33))) * 0.66, uThick);
-	vec3 cloudColour = mix(belly, bright, lit);
-	// Low evening light colours the clouds from below.
-	cloudColour = mix(cloudColour, uFog * 1.05, smoothstep(0.2, 0.9, uFog.r - uFog.b) * 0.5);
-	cover = mix(cover, smoothstep(0.2, 0.9, uCloud), 1.0 - smoothstep(0.0, 0.12, up));
-	float fade = smoothstep(-0.03, 0.02, up);
-	colour = mix(colour, cloudColour, cover * fade * mix(0.75, 0.95, uThick));
-	// Towering summer cloud standing on the horizon (positive offset avoids negative-zero fract seams).
-	float column = fbm(vec2(around * 3.0 + 50.0, 12.0));
-	float towerTop = 0.05 + 0.3 * smoothstep(0.45, 0.8, column) * uTower;
-	float billow = fbm(vec2(around * 14.0, up * 14.0) + uClock * 0.002);
-	float towerShape = (1.0 - smoothstep(towerTop - 0.05, towerTop, up - billow * 0.06)) * smoothstep(0.0, 0.03, up) * step(0.01, uTower);
-	vec3 towerColour = mix(uSkyAmbient * 1.1, uSunColour * 1.1, clamp(billow + ray.x * uSunDir.x, 0.2, 1.0));
-	colour = mix(colour, towerColour, towerShape * 0.9);
-	#endif
 	// The mountains many kilometres off, sunk out of sight on the sea's side.
 	float landward = 1.0 - uRidgeSea * smoothstep(-0.25, 0.35, uRidgeSide * normalize(ray.xz + vec2(1e-5)).y);
 	float over = up + 0.09 * (1.0 - landward);

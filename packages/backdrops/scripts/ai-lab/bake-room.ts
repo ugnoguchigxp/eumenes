@@ -1,8 +1,6 @@
 /**
- * The shape of the AI lab's room, which the visions paint anew (src/parts/vision); the lab itself
- * shows only its picture (bake-ai-lab.ts). Run in this package:
- *   blender -b /path/to/AI-Lab-LowPoly.blend --python-exit-code 1 -P scripts/bake-ai-lab.py -- verification-reports/images/ai-lab room
- *   bun scripts/bake-ai-lab-room.ts [source-directory] [output-directory]
+ * The shape of the room by itself, out of what bake.py has left (README.md):
+ *   bun scripts/ai-lab/bake-room.ts [source-directory] [output-directory]
  */
 import { Document, NodeIO } from "@gltf-transform/core";
 import {
@@ -11,8 +9,8 @@ import {
 } from "@gltf-transform/extensions";
 import { MeshoptEncoder } from "meshoptimizer";
 
-const source = process.argv[2] ?? "verification-reports/images/ai-lab";
-const destination = process.argv[3] ?? "src/themes/ai-lab/assets";
+const source = process.argv[2] ?? "verification-reports/ai-lab";
+const destination = process.argv[3] ?? "verification-reports/ai-lab";
 const corners = new Float32Array(
 	await Bun.file(`${source}/room.f32`).arrayBuffer(),
 );

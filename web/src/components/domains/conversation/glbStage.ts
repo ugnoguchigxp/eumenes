@@ -10,7 +10,6 @@ import {
 	loadGlbMotions,
 	type AvatarGait,
 	type AvatarOutfit,
-	type LabFrame,
 } from "../../../domains/avatar";
 import { disposeObject, parseEmbeddedGlb } from "../glb-scene";
 import { createStudioLighting } from "../studioLighting";
@@ -20,7 +19,6 @@ export const assets = {
 	"glb-maid": "/avatars/maid.glb",
 };
 
-type Actors = Awaited<ReturnType<typeof loadGlbMotions>>;
 type Asset = Awaited<ReturnType<typeof parseEmbeddedGlb>>;
 
 async function fetchGlb(url: string, signal: AbortSignal) {
@@ -51,10 +49,8 @@ export async function createGlbStage(
 	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 1);
 	let gl: WebGLRenderer | undefined;
 	let lights: ReturnType<typeof createStudioLighting> | undefined;
-	let laboratory: ReturnType<Actors["createLabStage"]> | undefined;
 	let held = 0;
 	function dispose() {
-		laboratory?.dispose();
 		lights?.dispose();
 		for (const asset of [body, ...clothes.values()]) disposeObject(asset.scene);
 		gl?.domElement.remove();
@@ -81,11 +77,6 @@ export async function createGlbStage(
 		incident: null as ArrayLike<number> | null,
 		/** The walk behind. */
 		gait: null as AvatarGait | null,
-		/** The camera on her in the laboratory; without a frame she has left it, whoever stood there. */
-		placeInLab(frame: LabFrame | undefined) {
-			if (frame) laboratory ??= actors.createLabStage(scene);
-			return laboratory?.place(frame);
-		},
 		hold() {
 			held++;
 		},

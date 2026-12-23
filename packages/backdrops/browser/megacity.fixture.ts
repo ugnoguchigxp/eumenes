@@ -72,7 +72,6 @@ async function open(asked: CityAsked) {
 			...heaven.map,
 			...climate.uniforms,
 			uUnproject: ray,
-			uThick: { value: 0 },
 			uHaze: { value: 0 },
 			uRidgeSea: { value: 1 },
 			uRidgeSide: { value: 1 },
@@ -135,7 +134,6 @@ async function open(asked: CityAsked) {
 				.premultiply(turning.extractRotation(camera.matrixWorld));
 			renderer.info.reset();
 			climate.set(light, clock);
-			skyMaterial.uniforms.uThick!.value = light.thick;
 			skyMaterial.uniforms.uHaze!.value = light.haze;
 			city.keep(here, [eye[0], eye[2]], whole);
 			// (The sky's own numbers first: the city is lit by its map.)

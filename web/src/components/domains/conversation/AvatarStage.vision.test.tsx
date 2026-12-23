@@ -54,7 +54,6 @@ function fixture(reduced: boolean) {
 		space: layer(),
 		submarine: layer(),
 		walk: layer(),
-		"ai-lab": layer(),
 		flight: layer(),
 	};
 	const createModel = async () => model;
@@ -66,7 +65,6 @@ function fixture(reduced: boolean) {
 				["createSpaceLayer", "space"],
 				["createSubmarineLayer", "submarine"],
 				["createWalkLayer", "walk"],
-				["createAiLabLayer", "ai-lab"],
 				["createFlightLayer", "flight"],
 			] as const
 		).map(([prop, kind]) => [prop, () => layers[kind] as never]),

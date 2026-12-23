@@ -141,13 +141,13 @@ class Model:
             k: (v * 1000, r) for k, (v, r) in skeleton(self.g, self.b, a, t).items()
         }
 
-    def emit(self, mode, p, r, length, config, weights=None, label=None):
+    def emit(self, mode, p, r, length, config, weights=None):
         g, b = self.g, self.b
         a = {
             "name": "motion_" + mode,
             "channels": [],
             "samplers": [],
-            "extras": {"gait": config} if label is None else {"lab": config},
+            "extras": {"gait": config},
         }
         n = len(p["Root"])
         t = np.linspace(0, length, n)
@@ -180,11 +180,11 @@ class Model:
                 track(i, "weights", weights, "SCALAR")
         g["animations"].append(a)
         ctrl["motions"].insert(
-            len(ctrl["motions"]) if label else int(mode == "run"),
+            int(mode == "run"),
             {
                 "group": "motion",
                 "key": mode,
-                "label": label or {"walk": "歩き", "run": "走り"}[mode],
+                "label": {"walk": "歩き", "run": "走り"}[mode],
                 "clip": a["name"],
             },
         )

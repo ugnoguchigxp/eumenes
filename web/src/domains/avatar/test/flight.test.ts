@@ -48,7 +48,7 @@ function loopSeam(clip: AnimationClip) {
 	return largest;
 }
 
-test("one rig supplies the 42 existing clips and the ten cockpit takes, aligned with the props within 50 kB", async () => {
+test("one rig supplies the 38 existing clips and the ten cockpit takes, aligned with the props within 50 kB", async () => {
 	const controls = bytes("cockpit");
 	const projection = bytes("hologram-base");
 	expect(controls.byteLength + projection.byteLength).toBeLessThanOrEqual(
@@ -58,7 +58,7 @@ test("one rig supplies the 42 existing clips and the ten cockpit takes, aligned 
 		[bytes("maid"), controls, projection].map(parseEmbeddedGlb),
 	);
 	const names = maid!.animations.map((c) => c.name);
-	expect(new Set(names).size).toBe(52);
+	expect(new Set(names).size).toBe(48);
 	const takes = maid!.animations.filter((c) =>
 		c.name.startsWith("motion_cockpit_"),
 	);

@@ -22,11 +22,6 @@ export {
 	type Space,
 } from "@eumenes/backdrops/themes/space";
 export {
-	createAiLab,
-	type AiLab,
-	type LabFrame,
-} from "@eumenes/backdrops/themes/ai-lab";
-export {
 	createWalk,
 	defaultWalkChoice,
 	walkLands,
@@ -82,7 +77,6 @@ export const avatarThemes = [
 	"train",
 	"submarine",
 	"walk",
-	"ai-lab",
 	"flight",
 ] as const;
 export type AvatarThemeKind = (typeof avatarThemes)[number];

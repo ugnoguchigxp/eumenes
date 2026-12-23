@@ -271,16 +271,16 @@ const data = rewrite({
 	rebuild: true,
 });
 const test = unpack(data);
-assert.equal(test.metrics.clips, 52);
+assert.equal(test.metrics.clips, 48);
 for (let i = 0; i < normal.g.bufferViews.length; i++)
 	if (!normal.vids.has(i)) assert(normal.packed(i).equals(test.packed(i)));
 const doc = await io.readBinary(data);
 assert.equal(doc.getRoot().listMeshes().length, A.listMeshes().length);
-assert.equal(doc.getRoot().listAnimations().length, 52);
+assert.equal(doc.getRoot().listAnimations().length, 48);
 for (const ext of doc.getRoot().listExtensionsUsed())
 	if (ext.extensionName === "EXT_meshopt_compression") ext.dispose();
 await io.write(join(work, "shared-plain.glb"), doc);
-await Bun.write(join(work, "AI-Maid-san-52.glb"), data);
+await Bun.write(join(work, "AI-Maid-san-48.glb"), data);
 console.log(
 	"Added morph bytes",
 	Array.from(extra.values()).reduce((s, b) => s + b.length, 0),

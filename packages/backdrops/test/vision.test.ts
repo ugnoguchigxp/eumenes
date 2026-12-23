@@ -1,5 +1,3 @@
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test } from "bun:test";
 import {
 	blocksOf,
@@ -11,8 +9,6 @@ import { broughtBack, fireSteps, metreIn } from "../src/parts/vision/fire";
 import type { Vision } from "../src/parts/vision/kinds";
 import { sketchFollows } from "../src/parts/vision/manga";
 import { eyeParts } from "../src/parts/vision/picture";
-import { parseLabRoom } from "../src/themes/ai-lab/model";
-import { labCamera } from "../src/themes/ai-lab/camera";
 import { deckFrom } from "../src/themes/flight/finishing";
 
 test("the eye's place is split so that both parts stay exact, on either side of nought", () => {
@@ -144,23 +140,6 @@ test("dots are whole pixels of the screen, about as many whatever its size, and 
 	const fine = blocksOf("voxel", 3840, 2160, 2);
 	expect(fine.size).toEqual(near.size);
 	expect(fine.cube).toBe(near.cube * 2);
-});
-
-test("the lab's room is there as a shape, floor and all, in under 160 KB", async () => {
-	const file = join(
-		import.meta.dirname,
-		"../src/themes/ai-lab/assets/room.glb",
-	);
-	expect(statSync(file).size).toBeLessThan(160_000);
-	const shape = await parseLabRoom(new Uint8Array(readFileSync(file)).buffer);
-	expect(shape.index!.count / 3).toBeGreaterThan(30_000);
-	const place = shape.getAttribute("position");
-	const lowest = Math.min(
-		...Array.from({ length: place.count }, (_, i) => place.getY(i)),
-	);
-	// It stands in the frame of the eye: the floor lies the eye's height below it.
-	expect(lowest).toBeCloseTo(-labCamera.height, 1);
-	expect(shape.boundingSphere!.radius).toBeLessThan(40);
 });
 
 test("cubes are remembered from one picture to the next, but not where it stands still or after a while", () => {

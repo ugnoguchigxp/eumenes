@@ -210,8 +210,7 @@ function select(clip, curves: Track[]) {
 			list.length === 1 ||
 			list[0].group === "stance" ||
 			clip.name.startsWith("motion_cockpit_") ||
-			clip.name === "motion_greeting" ||
-			clip.name.startsWith("motion_lab_")
+			clip.name === "motion_greeting"
 		)
 			continue;
 		const families = [new Map<string, Track[]>()];

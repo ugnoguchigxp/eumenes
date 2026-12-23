@@ -1,4 +1,4 @@
-"""See bake-ai-lab.ts for the two export commands.
+"""See README.md for the commands.
 
 Fixed 40 mm camera. Bake the interior twice with transparent glazing. Keep reflections from
 the city and the hologram, whose geometry will be drawn separately in the browser.
@@ -18,8 +18,7 @@ out = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 out.mkdir(exist_ok=True)
 scene = bpy.context.scene
 camera = scene.camera
-layout = json.loads((Path(__file__).resolve().parents[1] /
-                     "src/themes/ai-lab/layout.json").read_text())
+layout = json.loads((Path(__file__).resolve().parent / "layout.json").read_text())
 
 
 def part(obj):

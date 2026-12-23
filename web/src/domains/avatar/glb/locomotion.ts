@@ -8,8 +8,6 @@ import {
 } from "three";
 import { gaits } from "@eumenes/backdrops/themes/walk";
 import type { AvatarGait } from "./gait";
-import type { LabPose } from "@eumenes/backdrops/themes/ai-lab";
-import { labMotion } from "./lab-motion";
 
 /** Share bindings with conversation so the mixer also restores the resting
  * values of tracks that only exist in a walk (e.g. the dress morphs). */
@@ -55,7 +53,6 @@ export function createLocomotion(
 	}
 
 	const walking = steps(walk);
-	const room = labMotion(clips, mixer);
 	const runningSteps = steps(run);
 	/** Parts of each conversation clip that follow its action: the gesture's
 	 * upper body, and the rest, which fades out as we set off. */
@@ -70,10 +67,9 @@ export function createLocomotion(
 		action: AnimationAction,
 		part: AnimationAction | undefined,
 		share: number,
-		influence = action.weight,
 	) => {
 		if (!part) return;
-		const weight = action.isScheduled() ? influence * share : 0;
+		const weight = action.isScheduled() ? action.weight * share : 0;
 		if (!weight) {
 			if (part.isScheduled()) part.stop();
 			return;
@@ -107,14 +103,7 @@ export function createLocomotion(
 			});
 			return action;
 		},
-		update(
-			gait: AvatarGait | null | undefined,
-			amount: number,
-			idle: number,
-			lab?: LabPose,
-			dt = 0,
-		) {
-			const conversation = 1 - room(lab, dt);
+		update(gait: AvatarGait | null | undefined, amount: number, idle: number) {
 			// Both clips start on the left foot. Sample the exact step drawn by
 			// the road, even when the background and the model render at different rates.
 			if (gait) {
@@ -127,19 +116,8 @@ export function createLocomotion(
 			}
 			running = amount * jog;
 			for (const [action, { gesture, upper, rest }] of following) {
-				if (lab) {
-					// At the desk keep both feet planted and the skirt still.
-					// Leave room for the monitor by bringing the hands closer.
-					const reach = 0.68;
-					const hands = gesture
-						? action.weight * reach
-						: 1 - (1 - idle) * reach;
-					follow(action, upper, conversation, hands);
-					follow(action, rest, conversation, gesture ? 0 : 1);
-				} else {
-					follow(action, upper, gesture ? 1 - running : 1 - amount);
-					follow(action, rest, 1 - amount);
-				}
+				follow(action, upper, gesture ? 1 - running : 1 - amount);
+				follow(action, rest, 1 - amount);
 			}
 			// The upper bodies add up to one: the gestures' share the run takes
 			// over goes to the run, on top of its share of the idle.

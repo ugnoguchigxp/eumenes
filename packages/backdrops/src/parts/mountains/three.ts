@@ -83,7 +83,7 @@ const openSkyline = () =>
  * The far mountains for a three.js sky holding ./skyline.ts. They are never waited for: the sky
  * goes without until they are made, then they come in.
  */
-export function createSceneSkyline() {
+function createSceneSkyline() {
 	const data = new Uint8Array(AROUND * UP * 4 * bands.length);
 	const texture = new DataArrayTexture(data, AROUND, UP, bands.length);
 	texture.wrapS = RepeatWrapping;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The maid, from the drawing's measures to the model with her 42 motions (gait/AI-Maid-san.glb).
+# The maid, from the drawing's measures to the model with her 38 motions (gait/AI-Maid-san.glb).
 #   sh build.sh [figure|light|rig|gait]     from this step on; all of them without an argument
 # Each step reads what the one before left: AI-Maid-san.blend, light/, rig/AI-Maid-san_light_Blender.glb.
 # Afterwards ../cockpit/build.sh maid adds the pilot's ten motions and makes the file Eumenes shows.

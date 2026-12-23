@@ -218,7 +218,6 @@ export function createTrainScene(
 		uTanHalf: { value: Math.tan((FOV * Math.PI) / 360) },
 		uPitch: { value: PITCH },
 		uCrop: { value: CROP },
-		uThick: { value: 0 },
 		uHaze: { value: 0 },
 		uRidgeSea: { value: 0 },
 		uRidgeSide: { value: 1 },
@@ -339,7 +338,6 @@ export function createTrainScene(
 			else shared.uTunnelSpan.value.set(1e5, -1e5);
 			skyUniforms.uTravel.value = distance % 1e6;
 			skyline.come(clock, still);
-			skyUniforms.uThick.value = light.thick;
 			skyUniforms.uHaze.value = light.haze;
 			// How far either side the window sees, for each metre back.
 			const spread =
