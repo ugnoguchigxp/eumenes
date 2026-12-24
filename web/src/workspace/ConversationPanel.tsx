@@ -121,7 +121,7 @@ export function ConversationPanel({
 					onSubmarineReset: () => void avatarTheme.resetSubmarine(),
 					submarineError: avatarTheme.error,
 					flight: avatarTheme.flight,
-					onFlight: avatarTheme.selectFlight,
+					onFlight: (next) => void avatarTheme.selectFlight(next),
 					onFlightReset: avatarTheme.resetFlight,
 					flightError: avatarTheme.error,
 					walk: avatarTheme.walk,

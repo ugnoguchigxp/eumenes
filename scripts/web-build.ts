@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	readdirSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -19,13 +20,19 @@ import {
 } from "./web-build-files";
 
 const root = resolve(import.meta.dir, "..");
+/** Installed packages with files and threads of their own, by where they really lie. */
+const carried = ["@eumenes/backdrops"].map((name) =>
+	join(realpathSync(join(root, "node_modules", name)), "src"),
+);
 /** Where the app's own screen code lies. */
-const folders = ["web", "packages", "apps", "tests"].map((path) =>
-	join(root, path),
-);
-const threadFolders = ["web/src", "packages/backdrops/src", "apps"].map(
-	(path) => join(root, path),
-);
+const folders = [
+	...["web", "packages", "apps", "tests"].map((path) => join(root, path)),
+	...carried,
+];
+const threadFolders = [
+	...["web/src", "apps"].map((path) => join(root, path)),
+	...carried,
+];
 
 const developmentTailwind: BunPlugin = {
 	name: tailwind.name,

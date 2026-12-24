@@ -19,6 +19,11 @@ const script = /\.[cm]?[jt]sx?$/;
 const named = (path: string, bytes: Uint8Array | string, extension: string) =>
 	`${basename(path, extname(path))}-${Bun.hash(bytes).toString(36)}${extension}`;
 
+/** Below the folder and its own: not of a package installed inside it, which has to be named itself. */
+const within = (folder: string, path: string) =>
+	path.startsWith(`${folder}/`) &&
+	!path.slice(folder.length).includes("/node_modules/");
+
 /** Copies one file or folder. On APFS the copy shares the original's blocks and takes no room. */
 export function place(from: string, to: string) {
 	mkdirSync(dirname(to), { recursive: true });
@@ -33,8 +38,7 @@ export async function threadSources(folders: readonly string[]) {
 			cwd: folder,
 			absolute: true,
 		})) {
-			if (/\.(test|fixture)\./.test(path) || path.includes("/node_modules/"))
-				continue;
+			if (/\.(test|fixture)\./.test(path) || !within(folder, path)) continue;
 			for (const match of (await Bun.file(path).text()).matchAll(thread))
 				found.add(resolve(dirname(path), (match[1] ?? match[2])!));
 		}
@@ -94,11 +98,7 @@ export function neighbourFiles(
 				};
 			});
 			build.onLoad({ filter: /\.tsx?$/ }, async (args) => {
-				if (
-					args.path.includes("/node_modules/") ||
-					!folders.some((folder) => args.path.startsWith(`${folder}/`))
-				)
-					return;
+				if (!folders.some((folder) => within(folder, args.path))) return;
 				const text = await Bun.file(args.path).text();
 				if (!text.includes("import.meta.url")) return;
 				const contents = text.replace(
@@ -120,6 +120,8 @@ export function neighbourFiles(
 export async function checkBuild(outDir: string) {
 	// Each address that the built files name has to be a file among them.
 	const addresses = new Set<string>();
+	// A file still named by where its source lay was left out, and Bun says nothing of it.
+	const left = new Set<string>();
 	const sheets = new Map<string, string>();
 	for await (const path of new Bun.Glob("**/*.{js,css,html}").scan(outDir)) {
 		const text = await Bun.file(join(outDir, path)).text();
@@ -128,7 +130,15 @@ export async function checkBuild(outDir: string) {
 			/["'(](\/(?:assets|avatars)\/[\w.@-]+\.\w+)["')]/g,
 		))
 			addresses.add(match[1]!);
+		for (const match of text.matchAll(
+			/new URL\(\s*["'`](\.{1,2}\/[^"'`]+)["'`],\s*import\.meta\.url/g,
+		))
+			left.add(match[1]!);
 	}
+	if (left.size)
+		throw new Error(
+			`The build left out files that its scripts name: ${[...left].slice(0, 5).join(", ")}${left.size > 5 ? ` and ${left.size - 5} more` : ""}. The package they lie in has to be among the folders of web-build.ts.`,
+		);
 	const missing = [...addresses].filter(
 		(path) => !existsSync(join(outDir, path)),
 	);
