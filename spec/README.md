@@ -10,7 +10,7 @@
 
 会話背景の景色（宇宙旅行・車窓・海中探索・散歩・飛行）とその部品の設計書は、2026-12-24に [eumenes_background_theme](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/README.md) へ移しました。
 
-2026-12-24　**合意済み・実装中**　[背景テーマを別リポジトリ `eumenes_background_theme` へ移す](background-theme-repository-2026-12-24.md)　`packages/backdrops` を隣のリポジトリへ移し、tgz で取り込む。人物・人物のシェーダー・光のリボン・メニュー・設定は Eumenes に残す。境界線の表、tgz にすると今のビルドが素材と Worker を黙って落とす問題と直し方、取り込みの命令、文書70本の分け方、5段の順番と合格の線を記載。
+2026-12-24　**実装済み**（開発環境への反映と実機器は未確認）　[背景テーマを別リポジトリ `eumenes_background_theme` へ移す](background-theme-repository-2026-12-24.md)　`packages/backdrops` を隣のリポジトリへ移し、tgz で取り込む。人物・人物のシェーダー・光のリボン・メニュー・設定は Eumenes に残す。境界線の表、tgz にすると今のビルドが素材と Worker を黙って落とす問題と直し方、取り込みの命令、文書70本の分け方、5段の順番と合格の線を記載。
 
 2026-12-24　**実装済み**（固定試験と消音 Chromium で確認、実機器の画面は未確認）　[シェーダーとビジョンの統一：アバター用と背景用](avatar-shader-split-2026-12-24.md)　名前を「シェーダー」にそろえ、人物は「モデルの表示調整」、背景は「背景テーマ」で別々に選ぶ。それぞれの選択肢と保存先、両方が漫画のときの白フチ、海中探索・宇宙旅行の自動ホログラムとの優先順位、変えるファイル、人物の Flame・背景のアニメとホログラム・両方の錆・両方の並び順の統一を記載。
 

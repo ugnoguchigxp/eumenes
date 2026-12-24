@@ -1,6 +1,6 @@
 # 背景テーマを別リポジトリ `eumenes_background_theme` へ移す（計画書）
 
-2026-12-24　**合意済み・実装中**（同日、独立レビューの指摘8件を反映した後に進めるよう指示があった）。`packages/backdrops` を `../eumenes_background_theme` へ移し、Eumenes は `vendor/` の tgz で取り込む。[背景テーマのパッケージ化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-backdrops-package-2026-12-23.md)の続きで、[会話背景の部品化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-scenery-parts-2026-12-22.md)の「別プロジェクト化」の章を置き換える。
+2026-12-24　**実装済み**（同日、独立レビューの指摘8件を反映した後に進めるよう指示があった）。開発環境への反映と実機器は未確認。結果は[10章](#10-結果)。`packages/backdrops` を `../eumenes_background_theme` へ移し、Eumenes は `vendor/` の tgz で取り込む。[背景テーマのパッケージ化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-backdrops-package-2026-12-23.md)の続きで、[会話背景の部品化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-scenery-parts-2026-12-22.md)の「別プロジェクト化」の章を置き換える。
 
 ## 1. 依頼と決定
 
@@ -308,3 +308,49 @@ Eumenes の作業ツリーは約 24 MB 減り、tgz の 3.65 MB が増える。�
 1. GitHub に `ugnoguchigxp/eumenes_background_theme` を**公開**で作り、push する（ほかの `eumenes_*` と同じ）。
 2. Eumenes から `packages/backdrops/` と、移した文書48本と `docs/avatar-parts.md` を消す（git の履歴には残る）。
 3. 背景の確認用の絵を、Eumenes の `verification-reports/` から新しいリポジトリへ動かす。
+
+## 10. 結果
+
+2026-12-24に5段すべてを行った。
+
+| 段 | コミット |
+| --- | --- |
+| 1 | `d11244fe` |
+| 2 | `831ff5a5`。使われていない export 5つの削除 `e519b301`（移した元） |
+| 3 | `eumenes_background_theme@b4a81cf4` |
+| 4 | `bf445812`。取り込んだのは `eumenes_background_theme@1e63c384`、3,645,529 バイト |
+| 5 | git の外の物だけなので、コミットは無い |
+
+### 確かめたこと
+
+| 確かめること | 結果 |
+| --- | --- |
+| tgz の中の `src/` | 消す直前と差が無い |
+| 本番ビルド | 前後とも798ファイル。GLB 181点と絵、背景の Worker は名前まで同じ。素材や Worker への参照1,841か所に切れは無い。three.js を含むファイルの数は前後とも3 |
+| 背景の固定試験 | 883件合格（移す前の882件と、行数の試験1件） |
+| 背景のブラウザー試験 | `parts` 23件、`birds` 12件、`submarine` 4件が合格。残りの8本は新しい場所では走らせていない |
+| 選択肢をわざとずらす | 15種を両向き、30通りすべてで型検査が落ちる |
+| `bun run verify`（`avatar`・`avatar-shader-vision`・`settings`） | 合格 |
+| Eumenes のブラウザー試験 | 計画の5本（`avatar-view`・`avatar-ribbons`・`avatar-space-cockpit`・`avatar-submarine`・`avatar-vision`）と、背景が映るほかの4本（`avatar-flight`・`avatar-projector`・`avatar-ribbons-vision`・`avatar-outfit`）が合格 |
+| 文書のリンク | 切れは440件から438件。新しいリポジトリの側は0件 |
+| 取り込みの命令 | 2回目は「変更なし」。失敗させると元に戻る（`scripts/vendor-backdrops.test.ts`） |
+| 開発環境 | **未確認。** 段1の後は全素材が 200 で返った。段4の後は開発サーバーが動いていなかったので、代わりに本番ビルドの参照を調べた |
+
+### 計画に無かったこと
+
+| 分かったこと | したこと |
+| --- | --- |
+| Playwright は Node で動き、Node は `node_modules` の中の TypeScript を読まない。`testing/files` を読む試験が全部止まった | この入口だけを素の JavaScript（型は `.d.ts`）にした。背景側の試験が拡張子を見張る |
+| `verify` が、移行と無関係な `cubes.ts` の関数の長さ（426行）で止まった | 中の4つの仕事を別の関数に出した。人物40体分の出力が1ビットも変わらないことを確かめた |
+| `avatar-ribbons` の宇宙旅行の試験が1度落ちた。宇宙の準備が終わる前の明るい背景色でも、待つ条件が成り立っていた | 暗くなるまで待つようにした。しきい値は変えていない。落ちたときの絵は残っておらず、原因はこの穴と見ている |
+
+### 動かさなかった物
+
+確認用の絵と試作は、30個（2,342ファイル）と `packages/backdrops/verification-reports/models`（68ファイル）を動かした。次は Eumenes の `verification-reports/` に残した。
+
+| 物 | 理由 |
+| --- | --- |
+| `images/avatar-walk-tiny-2026-12-24` | 移した設計書だけが挙げているが、別の作業が書き込んでいる最中だった |
+| `images/` の `avatar-flight`・`avatar-view`・`avatar-train-landscape-2026-12-18`・`avatar-space-overhaul-2026-12-22`・`avatar-undersea-2026-12-22`、`batler` | 両方が挙げている。Eumenes の試験が今も書き出す物を含む |
+| `images/` の `shipboard-*` 36個（268 MB）、`ai-lab`・`ai-lab-glass`・`ai-lab-pack`、`avatar-undersea-life-2026-12-22`（77 MB）、`avatar-blocks-2026-12-23`・`avatar-dev-check`・`avatar-snow-globe`・`avatar-stones`・`avatar-train-study-2026-12-24`・`avatar-undersea-corals-2026-12-23`・`avatar-vision-eyes`・`backdrop-dot-marks-2026-12-24` | どちらもフォルダとしては挙げていない。多くは景色の試作に見える |
+| `packages/backdrops/data/keys/api.token` | 迷い込んだ鍵。利用者が扱いを決める（3.4） |
