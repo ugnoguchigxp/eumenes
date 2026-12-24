@@ -1,3 +1,4 @@
+import { resetPreferenceSpan } from "./agent-self";
 import { openingIntent } from "./opening-generation";
 import { previewWork } from "./conversation-offers";
 import { createInitiativeService } from "./initiative";
@@ -182,6 +183,7 @@ function registerHandlers(
 }
 
 interface DialogueServiceOptions {
+	avatarSelection?: DialogueDeps["avatarSelection"];
 	jointCodexIntake?: boolean;
 	externalOutput?: import("../contracts/external-output").ExternalOutputPort;
 	store: SqliteStore;
@@ -249,7 +251,10 @@ function createRecentPorts(deps: DialogueDeps) {
 					Date.parse(deps.clock()),
 				),
 			);
-			if (cleared) log.info("dialogue.input_cut", { reason: "user_cleared" });
+			if (cleared) {
+				resetPreferenceSpan(deps.conversation, conversationId);
+				log.info("dialogue.input_cut", { reason: "user_cleared" });
+			}
 			return cleared;
 		},
 	};

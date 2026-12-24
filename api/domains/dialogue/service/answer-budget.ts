@@ -1,3 +1,4 @@
+import { preferenceLine, type SelfContext } from "./agent-self";
 import { codexBoundary } from "./codex-boundary";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
 import {
@@ -55,6 +56,41 @@ function estimate(messages: AgentMessage[]) {
 	);
 }
 
+function fitPreferenceLine(
+	tail: AgentMessage[],
+	next: ConversationPrefix,
+	self?: Pick<SelfContext, "eligible" | "previous">,
+) {
+	const { eligible, previous } = self ?? {};
+	if (!eligible?.size || !tail[0]) return tail;
+	const kept = next.recent.filter(
+		(u) => u.messageId && eligible.has(u.messageId),
+	);
+	const count = kept.length;
+	if (count === eligible.size) return tail;
+	const first = tail[0];
+	const start = first.content.indexOf("## State\n");
+	const prior = preferenceLine(eligible.size, previous);
+	const pos = first.content.indexOf("\n" + prior, start);
+	if (start < 0 || pos < 0 || pos > first.content.indexOf("\n\n## ", start))
+		return tail;
+	return [
+		{
+			...first,
+			content:
+				first.content.slice(0, pos + 1) +
+				preferenceLine(
+					count,
+					previous && kept.some((u) => u.messageId === previous.id)
+						? previous
+						: undefined,
+				) +
+				first.content.slice(pos + 1 + prior.length),
+		},
+		...tail.slice(1),
+	];
+}
+
 export type FitHistory = (
 	messages: AgentMessage[],
 	tools: NativeTool[] | undefined,
@@ -76,6 +112,7 @@ export function createAnswerBudget(
 	limits: WorkingLimits,
 	plan: WindowPlan,
 	options: {
+		self?: Pick<SelfContext, "eligible" | "previous">;
 		requestId?: string;
 		codex?: boolean;
 		preview?: boolean;
@@ -252,11 +289,17 @@ export function createAnswerBudget(
 						log.info("dialogue.input_cut", { reason, runId: run.id });
 					}
 				};
+			const currentTail = (next: ConversationPrefix) =>
+				fitPreferenceLine(tail, next, options.self);
 			const projected = (next: ConversationPrefix) => {
 				planned = next;
-				return [system, ...next.messages.slice(1), ...tail];
+				return [system, ...next.messages.slice(1), ...currentTail(next)];
 			};
-			const assemble = () => [system, ...historicalMessages, ...tail];
+			const assemble = () => [
+				system,
+				...historicalMessages,
+				...currentTail(prefix),
+			];
 			let outgoing = prefix === initial ? messages : assemble();
 			const wireSize = (list: AgentMessage[]) =>
 				logInput

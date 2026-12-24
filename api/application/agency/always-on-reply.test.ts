@@ -6,7 +6,8 @@ import type { AgendaHostSnapshot } from "../../domains/dialogue";
 import { settle, waitFor } from "../../infrastructure/wait-for";
 import { imageFixture } from "../media/image.fixture";
 import { noteFromResult } from "./always-on-memory";
-import { agendaClock } from "./always-on-scope";
+import { agendaClock, createAgendaScope } from "./always-on-scope";
+import { speechSelf } from "./always-on-self";
 import {
 	type CallKind,
 	agendaFixture,
@@ -166,6 +167,60 @@ test("the reply's system holds the agenda's rules only where the agenda serves t
 	}
 });
 
+test("personal reactions use the existing emotion signal only when enabled", async () => {
+	const f = await agendaFixture();
+	try {
+		const settings = f.h.settings.get().agency;
+		for (const agenda of [true, false]) {
+			const enabled = agencyReplyParts({ ...settings, emotion: true }, agenda);
+			expect(enabled.emotionRules).toContain("その姿になった自分の気持ち");
+			expect(
+				agencyReplyParts({ ...settings, emotion: false }, agenda).emotionRules,
+			).toBeUndefined();
+		}
+	} finally {
+		await f.close();
+	}
+});
+
+test("a prepared remark about the figure survives a background shader change but not a new figure shader", async () => {
+	const f = await agendaFixture({ harness: { settingsEnv: {} } });
+	try {
+		const scope = createAgendaScope({
+			deps: f.deps,
+			id: "ao",
+			epoch: 1,
+			now: () => f.now,
+			text: () => null,
+			kick: () => {},
+		});
+		const { settings, store } = f.h;
+		const read = () => store.read((db) => speechSelf(f.deps, db, scope, f.now));
+		const original = read();
+		const current = () => store.read((db) => original.current(db, f.now));
+		const select = async (figure: "standard" | "plush") => {
+			const next = settings.get();
+			next.general.avatarShader = figure;
+			next.general.avatarVision = "rust";
+			await settings.apply({
+				requestId: crypto.randomUUID(),
+				expectedRevision: next.revision,
+				settings: next,
+				keys: [],
+			});
+		};
+		expect(original.text).toContain("人物用シェーダーは標準");
+		await select("standard");
+		expect(current()).toBe(true);
+		await select("plush");
+		expect(current()).toBe(false);
+		expect(read().text).toContain("人物用シェーダーはぬいぐるみ");
+		expect(read().text).not.toContain("シェーダーは錆");
+	} finally {
+		await f.close();
+	}
+});
+
 test("own speech rests on the user's recent words and the memory the model saw, not only on the line it cites", async () => {
 	let planned = false;
 	const f = await agendaFixture({
@@ -190,6 +245,8 @@ test("own speech rests on the user's recent words and the memory the model saw, 
 				spoken[0]!.id,
 			),
 		);
+		expect(f.calls("compose")[0]!.prompt).toContain("栗色の丸いボブ");
+		expect(f.calls("compose")[0]!.prompt).toContain("今の好みは未表明");
 		// The plan cited user-a; the model also saw user-b.
 		expect(input?.sources).toContain("user-b");
 		const current = () =>

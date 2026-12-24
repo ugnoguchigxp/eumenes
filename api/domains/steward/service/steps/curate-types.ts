@@ -53,7 +53,20 @@ export type Resolve = {
 	key: string | null;
 	negated?: boolean;
 };
+type AgentClaim = {
+	evidence: string;
+	quote: string;
+	agentRef?: string;
+	image?: string;
+	person?: string;
+	form?: string;
+	traits?: string;
+	variant?: string;
+	alias?: string;
+	negated: boolean;
+};
 export type CurateOutput = {
+	agentFacts: AgentClaim[];
 	remember: Remember[];
 	update: Update[];
 	resolve: Resolve[];
@@ -71,6 +84,7 @@ export type RequestEntry = {
 	event: string;
 };
 export type CurateContext = {
+	agentView: ReturnType<StepEnv["deps"]["memory"]["agentFacts"]["view"]>;
 	events: LabelTable;
 	/** The events this unit marks handled (`seq`): the ones the model may learn from. */
 	targetSeqs: number[];
@@ -171,5 +185,61 @@ export function parseCurate(raw: unknown): CurateOutput | null {
 			REQUESTS_PER_UNIT,
 		),
 	);
-	return { remember, update, resolve, dropped };
+	const claims = take(
+		elements<AgentClaim>(
+			raw.agentFacts,
+			(e) => {
+				const evidence = text(e.evidence, 16),
+					quote = text(e.quote, 1024);
+				const image = optionalText(e.image, 32) ?? undefined,
+					form = optionalText(e.form, 60) ?? undefined,
+					traits = optionalText(e.traits, 160) ?? undefined,
+					variant = optionalText(e.variant, 80) ?? undefined,
+					alias = optionalText(e.alias, 60) ?? undefined,
+					agentRef = optionalText(e.agentRef, 16) ?? undefined,
+					person = optionalText(e.person, 60) ?? undefined;
+				if (
+					!evidence ||
+					!quote ||
+					(!image && !alias && !agentRef && !(form && traits)) ||
+					typeof e.negated !== "boolean"
+				)
+					return null;
+				return {
+					evidence,
+					quote,
+					image,
+					alias,
+					person,
+					form,
+					traits,
+					variant,
+					agentRef,
+					negated: e.negated,
+				};
+			},
+			6,
+		),
+	);
+	// A single teaching can identify both the picture and an alias. Verify each claim against its own source.
+	const separated = claims.flatMap<AgentClaim>((claim) =>
+		claim.alias &&
+		(claim.image || claim.traits) &&
+		!claim.agentRef &&
+		!claim.negated
+			? [
+					{ ...claim, alias: undefined },
+					{
+						evidence: claim.evidence,
+						quote: claim.quote,
+						form: claim.form,
+						alias: claim.alias,
+						negated: false,
+					},
+				]
+			: [claim],
+	);
+	const agentFacts = separated.slice(0, 6);
+	dropped += separated.length - agentFacts.length;
+	return { remember, update, resolve, agentFacts, dropped };
 }

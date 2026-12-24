@@ -1,7 +1,9 @@
+import { sha256Hex } from "../../../infrastructure/digest";
 import type { Database } from "bun:sqlite";
 import type { ImmediateRejection } from "../../memory";
 import { isSystemPrompt } from "../contracts";
 import type { MemoryTargetRequest } from "../contracts";
+import { observedImage, type SelfContext } from "./agent-self";
 import type { ExecutorContext, ToolOutcome } from "./executor-context";
 import type { ParsedCall } from "./generation-tools";
 import type { MemoryArgs, MemoryRequestArgs } from "./memory-tool";
@@ -24,6 +26,24 @@ const normalized = (text: string) =>
 	text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 /** What a request asks, apart from its wording: the same request made again has the same key. */
 function requestKey(args: MemoryArgs): string {
+	if ("agent" in args && args.agent)
+		return (
+			"agent:" +
+			sha256Hex(
+				JSON.stringify([
+					args.kind,
+					args.agent.agentRef,
+					args.agent.image,
+					args.agent.person,
+					args.agent.form && normalized(args.agent.form),
+					!!args.agent.alias,
+					!!args.agent.wholeForm,
+					// The same image can be completed with observations in the same reply.
+					!!args.agent.image && !!args.agent.traits,
+					!!args.agent.negated,
+				]),
+			)
+		);
 	if (
 		(args.kind === "remember" || args.kind === "repair_goal_memory") &&
 		args.memory
@@ -84,13 +104,32 @@ export async function memory(
 				kind: args.kind,
 			});
 			// A retried generation asks again: the first call stands (a withdrawal must not take back another request).
-			outcome = first.created
-				? args.kind === "goal"
-					? goal(x, tx, args, latest, callKey)
-					: apply(x, tx, args, messageIds, callKey)
-				: needsResolution(args)
-					? resolving()
-					: applied();
+			if (!first.created) {
+				const waiting =
+					"agent" in args && args.agent
+						? needsAgentTarget(args.agent, input.selfContext?.facts?.enabled)
+						: needsResolution(args);
+				if (waiting) outcome = resolving();
+				else if (
+					"agent" in args &&
+					args.agent?.image &&
+					deps.memory &&
+					input.selfContext
+				)
+					outcome = agentReceipt(
+						args.agent,
+						deps.memory.agentFacts.view(
+							tx,
+							input.conversationId,
+							input.selfContext.labels,
+						),
+					);
+				else outcome = applied();
+			} else if ("agent" in args && args.agent)
+				outcome = agentOperation(x, tx, args, messageIds, callKey);
+			else if (args.kind === "goal")
+				outcome = goal(x, tx, args, latest, callKey);
+			else outcome = apply(x, tx, args, messageIds, callKey);
 		} catch (error) {
 			tx.exec("ROLLBACK TO memory_request");
 			tx.exec("RELEASE memory_request");
@@ -106,6 +145,155 @@ export async function memory(
 		if (done) handle(tx);
 		return outcome;
 	});
+}
+
+function needsAgentTarget(
+	args: NonNullable<MemoryRequestArgs["agent"]>,
+	enabled?: boolean,
+) {
+	return (
+		enabled &&
+		!args.agentRef &&
+		!args.wholeForm &&
+		(args.action === "forget" || (args.action === "correct" && !args.image))
+	);
+}
+// An image association alone is not evidence that the agent saved transferable clues.
+function agentReceipt(
+	args: NonNullable<MemoryRequestArgs["agent"]>,
+	view: NonNullable<SelfContext["facts"]>,
+) {
+	if (args.action === "forget" || args.negated || !args.image || !args.person)
+		return applied();
+	const digest = view.images[args.image]?.digest;
+	const saved = view.facts.find(
+		(f) =>
+			f.picture === digest && f.person === args.person && f.negated === false,
+	);
+	return applied({
+		recognition: saved?.traits ? "visual_clues" : "same_image",
+	});
+}
+
+function agentOperation(
+	x: ExecutorContext,
+	db: Database,
+	request: MemoryRequestArgs,
+	ids: string[],
+	requestId: string,
+): ToolOutcome {
+	const { deps, input } = x;
+	const args = request.agent!;
+	const memory = deps.memory;
+	const host = memory?.agentFacts;
+	const self = input.selfContext;
+	if (!memory || !host || !self?.facts) return rejected("memory_unavailable");
+	if (
+		args.wholeForm &&
+		(args.action !== "forget" ||
+			!args.form ||
+			args.alias ||
+			args.negated ||
+			args.traits ||
+			args.variant)
+	)
+		return rejected("invalid_form");
+	if (
+		args.image &&
+		(!Object.keys(self.labels).length ||
+			!Object.hasOwn(self.facts.images, args.image))
+	)
+		return rejected("unknown_image");
+	const id = ids.find((id) => {
+		const user = deps.conversation.sourceInTransaction(db, id);
+		return (
+			user.state === "available" &&
+			user.message.role === "user" &&
+			user.message.conversationId === input.conversationId &&
+			user.message.text.includes(args.quote) &&
+			!deps.memory?.isBlockedInTransaction(db, id)
+		);
+	});
+	if (!id) return rejected("invalid_source");
+	const snapshot = {
+		...self.facts,
+		facts: [...self.facts.facts, ...self.extra],
+	};
+	if (needsAgentTarget(args, snapshot.enabled)) {
+		if (!deps.steward || !deps.memoryTargets)
+			return rejected("agent_ref_required");
+		const user = deps.conversation.sourceInTransaction(db, id);
+		if (user.state !== "available") return rejected("invalid_source");
+		return pending(x, db, request, [id], requestId, {
+			messageId: id,
+			revision: user.revision,
+			labels: self.labels,
+			sources: snapshot.facts.map((f) => f.source),
+			image: args.image,
+			person: args.person,
+			alias: args.alias,
+			form: args.form,
+			traits: args.traits,
+			variant: args.variant,
+			negated: args.negated,
+		});
+	}
+	if (args.action === "forget") {
+		const result = host.forget(
+			db,
+			snapshot,
+			args.agentRef,
+			args.image,
+			args.person,
+			args.form,
+			args.wholeForm,
+		);
+		hideExcludedInTransaction(deps, db, {
+			messageIds: result.blockedMessageIds,
+		});
+		deps.agency?.memoryExcludedInTransaction?.(db, {
+			conversationId: input.conversationId,
+			itemIds: [],
+			messageIds: result.blockedMessageIds,
+		});
+		if (input.memory)
+			input.memory.blockedAtPrepare = [
+				...(input.memory.blockedAtPrepare ?? []),
+				...result.blockedMessageIds,
+			];
+		input.inputRevision =
+			deps.conversation.input.cutInTransaction(db, input.conversationId)
+				?.revision ?? 0;
+		self.forgotten = true;
+	} else {
+		const image = args.image ? snapshot.images[args.image] : undefined;
+		host.save(
+			db,
+			snapshot,
+			id,
+			args,
+			args.action,
+			image && observedImage(image, input.messages)
+				? image.attachment
+				: undefined,
+		);
+	}
+	// Refresh the versions checked at adoption, but grant no new sN until a read shows it.
+	const stale = new Set(
+		snapshot.facts.length
+			? memory.referenceInputs.staleInTransaction(
+					db,
+					snapshot.facts.map((f) => f.source),
+				)
+			: [],
+	);
+	const refreshed = host.view(db, input.conversationId, self.labels);
+	self.facts = {
+		...refreshed,
+		facts: self.facts.facts.filter((f) => !stale.has(f.source)),
+	};
+	self.extra = self.extra.filter((f) => !stale.has(f.source));
+	return agentReceipt(args, refreshed);
 }
 
 /** A goal request is the steward's, as before (the goal path is not part of the immediate layer). */
@@ -350,10 +538,12 @@ function pending(
 	args: MemoryRequestArgs,
 	messageIds: readonly string[],
 	requestId: string,
+	agent?: MemoryTargetRequest["agent"],
 ): ToolOutcome {
 	const { deps, input } = x;
 	if (!deps.memoryTargets) return rejected("target_resolution_unavailable");
 	const request: MemoryTargetRequest = {
+		...(agent ? { agent } : {}),
 		conversationId: input.conversationId,
 		runId: input.runId,
 		kind: args.kind as "correct" | "forget" | "suppress",

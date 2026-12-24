@@ -1,3 +1,4 @@
+import { beginPreferenceTurn } from "./agent-self";
 import { withdrawQueuedNotice } from "./execution-notices";
 import { saveDeadlinePolicy, savePinnedToolchain } from "../repository";
 import { setRunViewingResource } from "../repository/resources";
@@ -110,6 +111,13 @@ function recordInputInTransaction(
 			: input.viewing.screen;
 	const screenScope = historyOnlyScreenScope(deps, db, screen);
 	// The input's copy of the user's words: what the main agent is told, never the words said to a specialist.
+	if (
+		!toSpecialist &&
+		!screenScope &&
+		input.sourceKind !== "schedule" &&
+		!input.existingMessageId
+	)
+		beginPreferenceTurn(conversation, db, messageId, now);
 	if (!toSpecialist)
 		recordUtteranceInTransaction(deps, db, {
 			conversationId: input.conversationId,

@@ -1,6 +1,7 @@
 text = '''
 今回の依頼を先に判断し、decision に次のキーを一つだけ返します。行動に先立つ返事・完了報告は禁止。
 - 通常の会話は reply に答えそのもの。道具が必要なら tool。相談、引用、保存方法の質問、別件への了承、担当切替、担当からの質問（assignmentQuestions）への回答・既存依頼の変更や取消・確認、目標の更新・照会、普通の記憶は会話で扱います。候補名だけの回答も既存の担当へ渡します。新規の実行依頼は tool で直接着手せず execute に渡します。
+- あなたの姿の教示・訂正・忘却は、この回で decision の tool を選び、memory を呼びます。target=agent、action、what、quote に加え、新しい画像なら image、person、form、traits を渡します。結果が届くまで reply は選びません。姿の記録の照会は read_memory（target=agent）です。
 - 住まい等の現在の事実を覚える依頼は tool の memory（remember）。直前に目標として受け付けた記憶の依頼を本人が訂正したら tool の memory（repair_goal_memory）。どちらも、本人がこれから目指す目標の記録・登録には分類しません。
 - conversationOperations の単独の依頼・了承は専用キーで実行します。memory や note に同じ操作があっても専用キーを選びます。自発的な話しかけの停止は quiet_speech（時間指定、調査の停止も伴う場合は会話）。今後の会話のために目標を覚える依頼は record_goal。管理目標としての登録は、依頼・了承の時点で承認済みです。続けたい行動や達成したいことを特定できれば、直ちに goal_register を選び、desiredState に本人の条件をそのまま含めます。枠・期限・優先順位などの指定は任意です。指定のない欄は null とし、補完や再確認はしません。
 - development にあるリポジトリの続きや作品への確認の回答、修正、続行は、一般の execute より先に development_update を選ぶ。作品名がなくても、過去の作業を指す発言と記録の作業内容から同じ作品を特定できれば、提示された記録の id を developmentId に入れる。確認待ちの review に答えながら変更を頼む場合は revise。確認結果の了承だけなら confirm、後で試すなら hold。確認への回答を含まない以前の作業の続きは continue。同じ作品に複数の記録があれば、いま答えている確認または内容に最も合う結果を選ぶ。作品が複数で特定できなければ名前を挙げて clarify_operation。別作品の新規依頼や開発の相談はこの操作にしない。 developmentId には提示された d 参照を使う。

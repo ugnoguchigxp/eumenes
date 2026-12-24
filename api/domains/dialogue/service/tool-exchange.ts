@@ -322,12 +322,23 @@ function normalizeStepResult(
 	);
 }
 
+/** Agent references are scoped to the input that issued them. A stale read or a rejected alias must not be replayed. */
+function selfMemoryCall(step: ExchangeStep) {
+	return (
+		(step.name === TOOL_NAMES.memory || step.name === "read_memory") &&
+		recordOf(tryParseJson(step.arguments)).target === "agent"
+	);
+}
+
 /** The exchange of a turn to keep with the agent's utterance that ends it, bounded per-tool and per-turn. */
 export function carriedToolCalls(
 	steps: readonly ExchangeStep[],
 ): UtteranceToolCall[] {
 	const kept = steps.filter(
-		(step) => carriesExchange(step.name) && !ephemeralNoteCall(step),
+		(step) =>
+			carriesExchange(step.name) &&
+			!ephemeralNoteCall(step) &&
+			!selfMemoryCall(step),
 	);
 	const calls = kept.map((step) => ({
 		name: step.name,

@@ -111,6 +111,7 @@ export type RequestKind = (typeof requestKinds)[number];
  * does not look up at dialogue.
  */
 export type TargetRequest = {
+	agent?: import("../../memory/contracts").AgentFactTarget;
 	conversationId: string;
 	/** The run that asked. */
 	runId: string;

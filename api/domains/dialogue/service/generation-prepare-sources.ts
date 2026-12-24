@@ -14,6 +14,7 @@ export function recordPromptSources(
 		runId,
 		conversationId,
 		prefix,
+		agentSources,
 		pendingIds,
 		media,
 		notAdopted,
@@ -22,6 +23,7 @@ export function recordPromptSources(
 		conversationId: string;
 		prefix: ConversationPrefix;
 		pendingIds: ReadonlySet<string>;
+		agentSources?: string[];
 		media: ReadonlyArray<{ rootId: string }>;
 		notAdopted: boolean;
 	},
@@ -43,6 +45,7 @@ export function recordPromptSources(
 				...new Set([
 					...context.sources,
 					...pendingInput.sources,
+					...(agentSources ?? []),
 					...mediaInputs.flatMap((entry) => entry?.sources ?? []),
 				]),
 			],

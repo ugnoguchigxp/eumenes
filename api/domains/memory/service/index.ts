@@ -61,6 +61,7 @@ import {
 } from "./observed-result";
 import { executionReferences } from "./execution-references";
 import { createForget } from "./forget";
+import { createAgentFacts } from "./agent-facts";
 import { createForgetPort } from "./forget-port";
 import { createLedger } from "./ledger";
 import { createMemoryRecovery } from "./recovery";
@@ -373,6 +374,21 @@ export function createMemoryService(
 	purgeHooks.push(immediate.purgeInTransaction);
 
 	const settings = createMemorySettings({ health, windows, ledger });
+	const forgetPort = createForgetPort(
+		store,
+		forgetter,
+		health,
+		recoverWithRetry,
+	);
+	const agentFacts = createAgentFacts({
+		conversation,
+		records: referenceInputs,
+		enabled: (db) => healthy(db) && readSettings(db).enabled,
+		blocked: immediate.operations.withheldMessagesInTransaction,
+		forget: forgetPort.forgetInTransaction,
+	});
+	forgetPlans.push(agentFacts.plan);
+	purgeHooks.push(agentFacts.purge);
 
 	return {
 		maintenance: createMemoryMaintenance(
@@ -469,7 +485,8 @@ export function createMemoryService(
 			windows.recordImmediateInTransaction(db, "state_forget", null);
 			windows.purgeInTransaction(db);
 		},
-		...createForgetPort(store, forgetter, health, recoverWithRetry),
+		...forgetPort,
+		agentFacts,
 		...immediate.operations,
 		/**
 		 * Registers a purge that runs inside the forget transaction and during journal recovery when reapplied.

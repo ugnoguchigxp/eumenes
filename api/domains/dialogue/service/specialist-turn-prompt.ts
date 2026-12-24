@@ -45,7 +45,17 @@ const READ_DESCRIPTIONS: Record<SpecialistReadTool, string> = {
 const readToolDefinition = (name: SpecialistReadTool) => ({
 	id: name,
 	description: READ_DESCRIPTIONS[name],
-	inputSchema: readToolParameters(name),
+	inputSchema:
+		name === "read_memory"
+			? {
+					...readToolParameters(name),
+					properties: {
+						query: (
+							readToolParameters(name).properties as Record<string, unknown>
+						).query,
+					},
+				}
+			: readToolParameters(name),
 });
 
 /**

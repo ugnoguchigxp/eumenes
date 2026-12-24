@@ -114,6 +114,7 @@ export type RoutedInput = {
 };
 
 export interface GenerateInput {
+	selfContext?: import("./agent-self").SelfContext;
 	/** Intake's inference request, used only for preparing the two conversation threads. */
 	intakeRequestId?: string;
 	limits: import("./summary-format").WorkingLimits;
@@ -224,6 +225,7 @@ export type TerminalStatePortSnapshot = {
 
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
+	avatarSelection?: (db: import("bun:sqlite").Database) => string;
 	/** Only in-memory. The queue carries an opaque run ID, never an unclassified utterance. */
 	openings?: Map<string, import("./opening-generation").OpeningGeneration>;
 	/** Verified first choices, bound to accepted ordinary runs only. */

@@ -3,6 +3,7 @@ import { StaleAnswerInput } from "../../inference";
 import type { DialogueDeps, GenerateInput } from "./context";
 import type { generationTiming } from "./generation-timing";
 import { validateMemoryWindow } from "./memory-window";
+import { selfCurrent } from "./agent-self";
 import { validAttachmentContext } from "./attachment-context";
 import { byId } from "../repository";
 import { argumentMemoryCurrent } from "./argument-memory";
@@ -29,6 +30,8 @@ export function generationStale(
 		return null;
 	if (run?.status !== "running" || run.revision !== input.revision)
 		return "cancelled";
+	if (!selfCurrent(deps, db, input.conversationId, input.selfContext))
+		return "memory_stale";
 	if (!validAttachmentContext(deps, db, input, run.conversationId))
 		return "attachment_source_unavailable";
 	if (

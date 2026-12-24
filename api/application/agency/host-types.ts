@@ -28,7 +28,8 @@ export type AgencySettings = Settings["agency"];
 export type HostPersona = Pick<
 	Settings["general"],
 	"agentName" | "userName" | "persona"
->;
+> &
+	Partial<Pick<Settings["general"], "background" | "avatarOutfit">>;
 /**
  * A research note as a document of the Markdown domain: saved as a Markdown file (and in the document library when it
  * is connected) as the note arrives, so the notes are kept there when the agent's own list lets them go; a note the
@@ -273,6 +274,7 @@ export type AgencyHostDeps = {
 			Pick<
 				MemoryService,
 				| "referenceInputs"
+				| "agentFacts"
 				| "isBlockedInTransaction"
 				| "blockMessagesInTransaction"
 				| "referenceSourcesVisibleInTransaction"

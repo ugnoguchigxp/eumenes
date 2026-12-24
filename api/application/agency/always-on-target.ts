@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { LlmRequest } from "eumenes-agency";
+import { factLines } from "../../domains/dialogue";
 import type {
 	MemoryTargetPort,
 	MemoryTargetRequest,
@@ -79,9 +80,12 @@ export const targetSystem = [
 
 type Resolution = z.infer<typeof resolutionSchema>;
 type Item = ReturnType<AgencyHostDeps["memory"]["list"]>[number];
+type AgentView = ReturnType<
+	NonNullable<AgencyHostDeps["memory"]["agentFacts"]>["view"]
+>;
 type Candidate = {
 	ref: string;
-	kind: "memory" | "plan" | "agency" | "goal" | "utterance";
+	kind: "memory" | "plan" | "agency" | "goal" | "utterance" | "agent";
 	text: string;
 	/** The memory items the candidate stands for or rests on. */
 	items: Item[];
@@ -103,11 +107,42 @@ function candidatesFor(
 	db: Database,
 	c: AgendaScope,
 	request: TargetRequest,
-): { shown: Candidate[]; words: string[] } {
+): { shown: Candidate[]; words: string[]; agentView?: AgentView } {
 	const words = request.messageIds.flatMap((id) => {
 		const found = wordsOf(deps, db, id);
 		return found && found.message.role === "user" ? [found.text] : [];
 	});
+	if (request.agent) {
+		const asked = request.agent;
+		const host = deps.memory.agentFacts;
+		const shown: Candidate[] = [];
+		if (!host) return { shown, words };
+		const view = host.view(db, request.conversationId, asked.labels);
+		const descriptions = factLines(view);
+		const sources = new Set(asked.sources);
+		for (const [i, fact] of view.facts.entries()) {
+			if (
+				!sources.has(fact.source) ||
+				!host.matches(view, fact, {
+					image: asked.image,
+					person: asked.person,
+					form:
+						request.kind === "correct" && fact.picture ? undefined : asked.form,
+				})
+			)
+				continue;
+			shown.push({
+				ref: fact.ref,
+				kind: "agent",
+				text: descriptions[i]!,
+				items: [],
+				goalIds: [],
+				refs: [fact.source],
+			});
+			if (shown.length === CANDIDATE_LIMITS.items) break;
+		}
+		return { shown, words, agentView: view };
+	}
 	const wanted = unitsOf(
 		[request.what, request.detail ?? "", ...words].join("\n"),
 	);
@@ -215,19 +250,131 @@ function candidatesFor(
 	return { shown, words };
 }
 
+/** One pinned claim, through the same target queue and hold as ordinary requests. Never look in the user's State. */
+async function settleAgentTarget(
+	input: DecisionInput,
+	view: AgentView | undefined,
+	picked: Candidate[],
+	reasons: Map<string, string>,
+	rejected: string[],
+): Promise<TargetOutcome> {
+	const { deps, request, c } = input;
+	const args = request.agent!;
+	const host = deps.memory.agentFacts;
+	const target = picked[0];
+	if (
+		!view?.enabled ||
+		!host ||
+		!target ||
+		picked.length !== 1 ||
+		rejected.length ||
+		request.kind === "suppress"
+	)
+		return { status: "unresolved", reason: "ambiguous", rejected };
+	const blocked = await deps.store
+		.write((db) => {
+			if (c.closed.signal.aborted) return null;
+			const source = deps.conversation.sourceInTransaction(db, args.messageId);
+			if (
+				source.state !== "available" ||
+				source.revision !== args.revision ||
+				source.message.role !== "user" ||
+				source.message.conversationId !== request.conversationId ||
+				!request.messageIds.includes(args.messageId) ||
+				!request.quote ||
+				!source.message.text.includes(request.quote) ||
+				deps.memory.isBlockedInTransaction?.(db, args.messageId) ||
+				!host.current(db, view)
+			)
+				return undefined;
+			let ids: string[] = [];
+			if (request.kind === "forget") {
+				ids = host.forget(
+					db,
+					view,
+					target.ref,
+					args.image,
+					args.person,
+					args.form,
+				).blockedMessageIds;
+				deps.dialogueTargets?.hideExcludedInTransaction(db, {
+					itemIds: [],
+					messageIds: ids,
+				});
+			} else {
+				host.save(
+					db,
+					view,
+					args.messageId,
+					{
+						agentRef: target.ref,
+						image: args.image,
+						person: args.person,
+						quote: request.quote,
+						alias: args.alias,
+						form: args.form,
+						traits: args.traits,
+						variant: args.variant,
+						negated: args.negated,
+					},
+					"correct",
+				);
+			}
+			deps.steward?.settleTargetInTransaction(db, {
+				id: request.requestId,
+				outcome: "applied",
+			});
+			return ids;
+		})
+		.catch((error: unknown) => {
+			if (
+				error instanceof Error &&
+				[
+					"memory_stale",
+					"unknown_agent_ref",
+					"target_mismatch",
+					"unknown_image",
+					"invalid_alias",
+					"invalid_form",
+					"invalid_observation",
+					"invalid_source",
+					"invalid_person",
+					"memory_unavailable",
+				].includes(error.message)
+			)
+				return undefined;
+			throw error;
+		});
+	if (!blocked)
+		return {
+			status: "unresolved",
+			reason: blocked === null ? "aborted" : "not_chosen",
+			rejected,
+		};
+	if (request.kind === "forget") input.forget(c, [...target.refs, ...blocked]);
+	return {
+		status: "applied",
+		picked: [{ ref: target.ref, reason: reasons.get(target.ref) ?? "" }],
+		itemIds: [],
+		goalIds: [],
+		evidenceMessageIds: blocked,
+		rejected,
+	};
+}
+type DecisionInput = {
+	deps: AgencyHostDeps;
+	c: AgendaScope;
+	request: TargetRequest;
+	now(): number;
+	forget(c: AgendaScope, refs: readonly string[]): void;
+};
+
 /**
  * Picks the target of the request and applies the operation. `forget` excludes (reversible: the closure delete follows
  * from the memory's own forget), `suppress` marks the fact or stores the topic word, `correct` replaces the one
  * version named. Nothing is applied when the call fails, is called off, or picks nothing the host showed.
  */
-async function decide(input: {
-	deps: AgencyHostDeps;
-	c: AgendaScope;
-	request: TargetRequest;
-	now(): number;
-	/** The agent drops what rests on these references (after the write is kept). */
-	forget(c: AgendaScope, refs: readonly string[]): void;
-}): Promise<TargetOutcome> {
+async function decide(input: DecisionInput): Promise<TargetOutcome> {
 	const { deps, c, request } = input;
 	if (!agendaReady(deps) || c.closed.signal.aborted)
 		return { status: "unresolved", reason: "unavailable", rejected: [] };
@@ -281,6 +428,14 @@ async function decide(input: {
 			rejected.push(`target:unrelated`);
 		else picked.push(found);
 	}
+	if (request.agent)
+		return settleAgentTarget(
+			input,
+			prepared.agentView,
+			picked,
+			reasons,
+			rejected,
+		);
 	const term = value.term?.trim() ?? "";
 	// A topic word is the user's own: it stands in what they said.
 	const topic =

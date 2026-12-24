@@ -3,7 +3,7 @@ import {
 	markInput,
 	type InputOrigin,
 } from "../../../infrastructure/model-input";
-import { estimateMessageTokens } from "../../inference";
+import { estimateTextTokens, estimateMessageTokens } from "../../inference";
 import { exchangeEnd } from "../../../infrastructure/context-budget";
 import { imageReferenceText } from "../../conversation";
 import type { ChatMessage } from "./context";
@@ -46,6 +46,7 @@ export function answerMessages(
 	prefix: ConversationPrefix,
 	input: {
 		stateLines: string[];
+		self?: import("./agent-self").SelfContext;
 		askedRequest?: string;
 		agencyLines: string[];
 		media: readonly { line: string }[];
@@ -97,12 +98,30 @@ export function answerMessages(
 		? ["受領した生成画像:", ...media.map(({ line }) => line)]
 		: [];
 	const diagnosticLines = diagnostics.map(({ line }) => line);
-	const state = stateText([
+	const assembled = [
 		...stateLines,
 		...agencyLines,
 		...mediaLines,
 		...diagnosticLines,
-	]);
+	];
+	if (input.self) {
+		const own = input.self;
+		const admitted = new Set<string>();
+		for (const line of own.lines) {
+			if (estimateTextTokens(stateText([...assembled, line])) <= 1800) {
+				assembled.push(line);
+				admitted.add(line);
+			}
+		}
+		if (own.facts) {
+			const facts = own.facts;
+			facts.facts = facts.facts.filter((f) =>
+				admitted.has(own.byRef.get(f.ref)!),
+			);
+			if (own.imageLine && !admitted.has(own.imageLine)) own.labels = {};
+		}
+	}
+	const state = stateText(assembled);
 	const notice = section(INPUT_HEADINGS.notice, input.notice);
 	const words = input.texts.map(dataText);
 	const user = section(INPUT_HEADINGS.user, words);

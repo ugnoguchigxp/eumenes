@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { agendaFixture, composeSay, planNothing } from "./always-on.fixture";
+import { waitFor } from "../../infrastructure/wait-for";
+import {
+	agendaFixture,
+	composeSay,
+	noRecords,
+	planNothing,
+} from "./always-on.fixture";
 import { followUpPlanSchema } from "./background-plan";
 import { imageFixture } from "../media/image.fixture";
 
@@ -323,9 +329,14 @@ test.each(["ready", "lost", "failure", "mixed", "dig", "empty"] as const)(
 test("a refused checkpoint cannot start a lookup, even if a later checkpoint succeeds", async () => {
 	let checks = 0,
 		attempted = false,
-		refused = 0;
+		refused = 0,
+		savedAfterRefusal = false;
+	// The records writer checkpoints the same scope. Let the plan be refused
+	// first, then allow that independent write to succeed.
+	const records = Promise.withResolvers<ReturnType<typeof noRecords>>();
 	const f = await agendaFixture({
 		script(kind, request) {
+			if (kind === "records") return records.promise;
 			if (
 				kind !== "plan" ||
 				!Object.is(request.schema, followUpPlanSchema) ||
@@ -351,7 +362,9 @@ test("a refused checkpoint cannot start a lookup, even if a later checkpoint suc
 				refused++;
 				return false;
 			}
-			return save(...args);
+			const saved = save(...args);
+			if (refused && saved) savedAfterRefusal = true;
+			return saved;
 		};
 		f.deps.previewWorkInTransaction = () => {
 			checks++;
@@ -365,7 +378,12 @@ test("a refused checkpoint cannot start a lookup, even if a later checkpoint suc
 		for (let i = 0; i < 10; i++) await f.advance(2000);
 		expect(refused).toBe(1);
 		expect(checks).toBe(0);
+		records.resolve(noRecords());
+		await waitFor(() => savedAfterRefusal);
+		await f.advance(2000);
+		expect(checks).toBe(0);
 	} finally {
+		records.resolve(noRecords());
 		await f.close();
 	}
 });

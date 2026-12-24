@@ -257,7 +257,63 @@ function prepareStep(env: StepEnv, unit: PreparedUnit["unit"]) {
 	const shownMemory: CurateContext["shown"] = {};
 	for (const entry of memory.longTerm)
 		shownMemory[String(entry.ref)] = [String(entry.text)];
+	const labels: Record<string, string> = {};
+	for (const [label, event] of Object.entries(events)) {
+		if (event.by === "user" && event.messageId)
+			labels[label + "."] = event.messageId;
+	}
+	const { db, deps, conversationId } = env;
+	const recent = deps.conversation.input.latestUtterancesInTransaction(
+		db,
+		conversationId,
+		16,
+	);
+	const previous = recent.findLast(
+		(u) =>
+			u.speaker === "user" &&
+			u.messageId &&
+			!u.screenScope &&
+			!Object.values(labels).includes(u.messageId) &&
+			deps.conversation.imageReferencesInTransaction(db, u.messageId).length,
+	);
+	if (previous?.messageId) labels["previous."] = previous.messageId;
+	const agentView = deps.memory.agentFacts.view(db, conversationId, labels);
+	// Tie only the already shown answer to the image(s) it actually received. The
+	// memory service still verifies each quotation and its sources when saving.
+	const images = Object.entries(agentView.images);
+	const observations: { event: string; images: string[] }[] = [];
+	if (images.length) {
+		for (const [event, { by, messageId }] of Object.entries(events)) {
+			if (
+				by !== "agent" ||
+				!messageId ||
+				!recent.some(
+					(u) =>
+						u.messageId === messageId &&
+						u.speaker === "agent" &&
+						!u.screenScope,
+				)
+			)
+				continue;
+			const refs = deps.conversation.imageReferencesInTransaction(
+				db,
+				messageId,
+			);
+			const seen = images.flatMap(([label, image]) =>
+				refs.some(
+					(ref) =>
+						ref.answerEvidence &&
+						ref.messageId === image.id &&
+						ref.attachmentIds.includes(image.attachment),
+				)
+					? [label]
+					: [],
+			);
+			if (seen.length) observations.push({ event, images: seen });
+		}
+	}
 	const context: CurateContext = {
+		agentView,
 		events,
 		targetSeqs: targetEntries
 			.map((e) => e.loaded.seq)
@@ -282,6 +338,21 @@ function prepareStep(env: StepEnv, unit: PreparedUnit["unit"]) {
 			longTerm: memory.longTerm,
 			longTermCoverage: memory.coverage,
 			events: views,
+			agent: {
+				forms: [
+					...new Set(agentView.facts.flatMap((f) => (f.form ? [f.form] : []))),
+				],
+				images: Object.keys(agentView.images),
+				...(observations.length ? { observations } : {}),
+				facts: agentView.facts.map((f) => ({
+					ref: f.ref,
+					description: f.description,
+					form: f.form,
+					images: Object.entries(agentView.images)
+						.filter(([, image]) => image.digest === f.picture)
+						.map(([key]) => key),
+				})),
+			},
 			requests: requestViews,
 			...shelves.data,
 		},

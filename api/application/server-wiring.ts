@@ -1,3 +1,4 @@
+import { avatarPresentation } from "../domains/settings";
 import { dirname, resolve } from "node:path";
 import { claudeImageMaterial } from "./work/claude-image-material";
 import type { Capabilities } from "../domains/capabilities";
@@ -252,6 +253,8 @@ export function buildDialogueService(
 ) {
 	const enabled = config.toolchainEnabled;
 	return createDialogueService({
+		avatarSelection: (db) =>
+			avatarPresentation(deps.settings.inTransaction(db).general),
 		debugDiagnostics: {
 			enabled: (tx) =>
 				deps.settings.inTransaction(tx).agency.debugMode === true,

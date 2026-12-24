@@ -32,6 +32,7 @@ import { callsMark } from "./tool-exchange";
 import { lineText } from "./input-text";
 import { memoryItemLine } from "./result-text";
 import { messageDigests, readDiagnostic } from "./diagnostic-evidence";
+import { readAgentFacts } from "./agent-self";
 import { withheldIn } from "./memory-refs";
 import { reviewCitationRefs } from "../../memory";
 
@@ -270,17 +271,20 @@ function memoryFound(
 
 type Memory = NonNullable<DialogueDeps["memory"]>;
 
+type ReadMemory = z.infer<(typeof readToolInputs)["read_memory"]>;
+const fitMemory = (lines: string[]) => keptLines(memoryHeading(), lines).length;
+const memoryHeading = () =>
+	systemContext("dialogue.contexts.local.read-found", {
+		subject: toolOf("read_memory").subject,
+	});
 function memoryResult(
 	memory: Memory,
 	tx: Database,
 	lines: string[],
 	recalled: NonNullable<ReturnType<Memory["recallInTransaction"]>>,
 ): Found {
-	const head = systemContext("dialogue.contexts.local.read-found", {
-		subject: toolOf("read_memory").subject,
-	});
 	const shown = recalled.items
-		.slice(0, keptLines(head, lines).length)
+		.slice(0, fitMemory(lines))
 		.filter((item) => item.kind !== "tendency");
 	const itemIds = shown.map(({ id }) => id);
 	const shownIds = new Set(itemIds);
@@ -660,7 +664,10 @@ export async function read(
 		current(tx);
 		if (call.name === "read_memory") {
 			try {
-				records = memoryFound(x, tx, (call.args as { query?: string }).query);
+				const { target, query } = call.args as ReadMemory;
+				records = target
+					? readAgentFacts(deps, tx, input, query, fitMemory, LIMITS.memory)
+					: memoryFound(x, tx, query);
 			} catch {
 				records = null;
 			}
@@ -723,7 +730,8 @@ export function specialistRead(
 ): { text: string; sources?: ReadSources } {
 	const tool = toolOf(name);
 	const parsed = readToolSchemas[name].safeParse(raw ?? {});
-	if (!parsed.success) throw new Error("read_arguments_invalid");
+	if (!parsed.success || "target" in parsed.data)
+		throw new Error("read_arguments_invalid");
 	let records: Found | null;
 	try {
 		if (name === "read_memory") {

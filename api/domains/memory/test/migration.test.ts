@@ -55,6 +55,8 @@ test("adding the Seed migration preserves existing memory, conversation and conn
 				m.sql !== itemMarksMigration &&
 				m.sql !== inputBudgetMigration &&
 				m.sql !== sizeFirstInputBudgetMigration &&
+				m.id !== "memory/0020-agent-facts" &&
+				m.id !== "memory/0022-agent-forms" &&
 				m.sql !== restoredInputBudgetMigration &&
 				m.sql !== hostInputsMigration &&
 				m.sql !== executionReferencesMigration &&
@@ -260,6 +262,8 @@ test("memory/0016-item-marks and the input budget's migrations (0017 to 0019) co
 				m.sql !== itemMarksMigration &&
 				m.sql !== inputBudgetMigration &&
 				m.sql !== sizeFirstInputBudgetMigration &&
+				m.id !== "memory/0020-agent-facts" &&
+				m.id !== "memory/0022-agent-forms" &&
 				m.sql !== restoredInputBudgetMigration,
 		),
 	);

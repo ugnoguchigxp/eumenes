@@ -244,6 +244,7 @@ function supportingReplyTools(options: {
 			// The memory may change (a correction replaces A with A') while the tool reads: take the same
 			// read before and after the call and record both, so what the reply may have seen is never missed.
 			const query = memoryQuery(call.arguments);
+			if (query === null) return args.tools.call(call, signal);
 			const before = readMemoryRefs(deps, query, now());
 			const result = await args.tools.call(call, signal);
 			remember(c.given, run.runId, [

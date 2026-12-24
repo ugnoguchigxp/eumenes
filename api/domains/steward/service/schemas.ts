@@ -38,6 +38,20 @@ const stateKinds = ["preference", "personal_fact", "constraint", "habit"];
  */
 export const curateSchema = (requestLabels: readonly string[]) =>
 	obj({
+		agentFacts: list(
+			obj({
+				evidence: str,
+				quote: str,
+				agentRef: nullableStr,
+				image: nullableStr,
+				person: nullableStr,
+				form: nullableStr,
+				traits: nullableStr,
+				variant: nullableStr,
+				alias: nullableStr,
+				negated: bool,
+			}),
+		),
 		remember: list(
 			obj({
 				kind: enumOf(stateKinds),

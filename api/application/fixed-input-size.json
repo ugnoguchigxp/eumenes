@@ -7,40 +7,40 @@
 	},
 	"elements": {
 		"system.alwaysOn": {
-			"chars": 3633,
-			"tokens": 3113
+			"chars": 4254,
+			"tokens": 3629
 		},
 		"system.alwaysOn.Role": {
-			"chars": 1868,
-			"tokens": 1617
+			"chars": 1966,
+			"tokens": 1676
 		},
 		"system.alwaysOn.Speaking": {
 			"chars": 256,
 			"tokens": 227
 		},
 		"system.alwaysOn.Emotion": {
-			"chars": 232,
-			"tokens": 150
+			"chars": 305,
+			"tokens": 223
 		},
 		"system.alwaysOn.Input": {
-			"chars": 654,
-			"tokens": 566
+			"chars": 895,
+			"tokens": 802
 		},
 		"system.alwaysOn.Facts": {
-			"chars": 615,
-			"tokens": 553
+			"chars": 824,
+			"tokens": 701
 		},
 		"system.alwaysOnGoal": {
-			"chars": 4539,
-			"tokens": 3767
+			"chars": 5160,
+			"tokens": 4283
 		},
 		"tools.read": {
-			"chars": 984,
-			"tokens": 459
+			"chars": 1066,
+			"tokens": 503
 		},
 		"tool.read_memory": {
-			"chars": 250,
-			"tokens": 120
+			"chars": 332,
+			"tokens": 165
 		},
 		"tool.read_history": {
 			"chars": 400,
@@ -79,8 +79,8 @@
 			"tokens": 429
 		},
 		"tool.memory": {
-			"chars": 4125,
-			"tokens": 1570
+			"chars": 5997,
+			"tokens": 2523
 		},
 		"agency.planSystem": {
 			"chars": 4854,
@@ -103,16 +103,16 @@
 			"tokens": 963
 		},
 		"steward.curateMemory.instructions": {
-			"chars": 3784,
-			"tokens": 3039
+			"chars": 4776,
+			"tokens": 3804
 		},
 		"steward.curateMemory.schema": {
-			"chars": 1499,
-			"tokens": 515
+			"chars": 2051,
+			"tokens": 707
 		},
 		"steward.curateMemory.systemSent": {
-			"chars": 5298,
-			"tokens": 3417
+			"chars": 6842,
+			"tokens": 4320
 		},
 		"steward.curateGoals.instructions": {
 			"chars": 1233,

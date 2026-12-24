@@ -10,7 +10,7 @@ import {
 	type ConversationEvent,
 } from "../../continuity";
 import { createConversationService } from "../../conversation";
-import { defaults } from "../../settings";
+import { avatarPresentation, defaults } from "../../settings";
 import type { CallSession, DialogueInference, Receipt } from "../../inference";
 import { createMemoryService, type MemoryService } from "../../memory";
 import { createQueue } from "../../queue";
@@ -561,6 +561,7 @@ export async function setup(options: SetupOptions = {}) {
 	if (memory) await memory.recover();
 	const queue = createQueue(store, options.queue ?? {});
 	const dialogue = createDialogueService({
+		avatarSelection: () => avatarPresentation(options.settings?.general ?? {}),
 		externalOutput: options.externalOutput,
 		debugDiagnostics: options.debugDiagnostics,
 		store,

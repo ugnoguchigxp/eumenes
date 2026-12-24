@@ -1,4 +1,5 @@
 import { type firstReply, selectReply } from "./first-reply";
+import type { AppearanceHandoff } from "./appearance-intake";
 import { workIntake } from "../repository/work-intake";
 import type { LogDecision } from "./conversation-log";
 import { turnModelCall } from "./routed-model";
@@ -6,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import type { CallSession, Receipt } from "../../inference";
 import type { SpeechPreparation } from "../../delivery";
 import type { RoutedPipelineStep } from "../../tool-runtime";
-import { type DialogueStep, getLogger } from "../../../infrastructure/logger";
+import { getLogger } from "../../../infrastructure/logger";
 import { systemContext } from "../../../infrastructure/system-context";
 import { ValidationFailure } from "../../../infrastructure/validation-log";
 import {
@@ -30,7 +31,6 @@ import type {
 import { parseCall, TOOL_NAMES } from "./generation-tools";
 import { MEMORY_REQUEST_TOOL } from "./memory-tool";
 import { refusalText, toolResultText } from "./result-text";
-import { parseChoice, strictChoiceSchema } from "./routed-choice";
 import { createTalkWork } from "./routed-talk-work";
 import { routeWorkIntake } from "./routed-work-intake";
 import {
@@ -124,13 +124,18 @@ export async function runConversationTurn(
 		const first = select
 			? selectReply(deps, input, options.signal, turn.emotionEnabled)
 			: undefined;
-		if (first) await turn.talk(undefined, false, undefined, undefined, first);
+		if (first)
+			await turn.talk(undefined, false, undefined, undefined, {
+				selection: first,
+			});
 		if (first && !first.completed()) {
 			log.info("dialogue.first_reply", { count: turn.calls() });
 		} else {
-			if (first) await options.acceptOpening?.(true);
+			const teaching = first?.teaching();
+			if (first) await options.acceptOpening?.(true, teaching?.receipt);
 			work = await routeWorkIntake(turn);
-			if (!work && !turn.answered()) await turn.talk();
+			if (!work && !turn.answered())
+				await turn.talk(undefined, false, undefined, undefined, { teaching });
 		}
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
@@ -355,6 +360,7 @@ function createTurn(
 	};
 	const {
 		streamed: call,
+		choose,
 		unstreamed,
 		emotionEnabled,
 	} = turnModelCall(
@@ -365,6 +371,9 @@ function createTurn(
 			calls++;
 		},
 		() => outputHeld,
+		(answered) => {
+			receipt = answered;
+		},
 	);
 
 	const operate = createTurnOperation(
@@ -417,45 +426,7 @@ function createTurn(
 			said = text.trim();
 		},
 
-		/**
-		 * A silent choice held to `schema`: the object it returned, null when it is no choice (also a call that ended
-		 * with nothing in it), or `cut` when its output ran past the limit (the request turn passes to talk).
-		 */
-		async choose(
-			messages: ChatMessage[],
-			schema: Record<string, unknown>,
-			silent:
-				ReturnType<typeof import("../../inference").silentDecision> | undefined,
-			dialogueStep: DialogueStep,
-		): Promise<ReturnType<typeof parseChoice> | "cut"> {
-			let answered: Receipt;
-			try {
-				({ receipt: answered } = await call(
-					messages,
-					undefined,
-					{
-						outputSchema: schema,
-						cloudOutputSchema: silent?.format ?? strictChoiceSchema(schema),
-					},
-					dialogueStep,
-				));
-			} catch (error) {
-				if (signal.aborted || !(error instanceof Error)) throw error;
-				if (error.message === "chat_stream_incomplete") return "cut";
-				// The choice is the host's aid: a call that failed on its own leaves the turn to the talk turn.
-				if (callFailed(error.message)) {
-					if (error.message !== "chat_output_empty")
-						log.warn("dialogue.choice_failed", { reason: error.message });
-					return null;
-				}
-				throw error;
-			}
-			signal.throwIfAborted();
-			receipt = answered;
-			return parseChoice(
-				silent ? JSON.stringify(silent.decode(answered.value)) : answered.value,
-			);
-		},
+		choose,
 
 		/** One host operation through the generation's executor: its outcome, or the refusal of its arguments. */
 		act: operate,
@@ -477,9 +448,14 @@ function createTurn(
 			screenOnly = false,
 			decision?: LogDecision,
 			operationCurrentInTransaction?: (db: Database) => boolean,
-			selection?: ReturnType<typeof firstReply>,
+			entry?: {
+				selection?: ReturnType<typeof firstReply>;
+				teaching?: AppearanceHandoff;
+			},
 		): Promise<boolean | undefined> {
 			signal.throwIfAborted();
+			const selection = entry?.selection;
+			let teaching = entry?.teaching;
 			let initial = decision;
 			let talkImageAnswer: GenerationOutcome["imageAnswer"];
 			const { final, messages } = input;
@@ -536,6 +512,17 @@ function createTurn(
 							: {}),
 					chat: {
 						async complete(request, onDelta, chatSignal) {
+							if (teaching) {
+								chatSignal.throwIfAborted();
+								const tool = teaching.call();
+								if (!request.tools.some((t) => t.name === tool.name))
+									throw Error("memory_unavailable");
+								// Consume the accepted model proposal once through the same tool
+								// loop as a direct memory call, including its receipt and refusal.
+								receipt = teaching.receipt;
+								teaching = undefined;
+								return { text: "", toolCalls: [tool] };
+							}
 							const output = conversationOutput(onDelta, system);
 							// A port without the streamed call answers in one piece, as the agent loop's does.
 							if (!input.requestId || !deps.larm.executeStream) {

@@ -28,6 +28,9 @@ export type HarnessOptions = {
 	>;
 	/** A real memory service (its journal in the harness directory): what the conversation's `## Memory` shows. */
 	memory?: boolean;
+	steward?: Parameters<
+		typeof import("../../domains/dialogue").createDialogueService
+	>[0]["steward"];
 	beforeMemoryRecovery?(input: {
 		store: import("../../infrastructure/sqlite").SqliteStore;
 		memory: import("../../domains/memory").MemoryService;

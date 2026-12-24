@@ -23,6 +23,7 @@ import type { UnitRow, UnitTargets } from "../repository";
 /** What the steward uses of memory: the block ledger, the save contract, the forget, the vectors, the Window and the library's access policy (the closure delete reads what the library holds excluded). */
 type StewardMemory = Pick<
 	MemoryService,
+	| "agentFacts"
 	| "readyInTransaction"
 	| "policyRevisionInTransaction"
 	| "blockedMessageIdsInTransaction"

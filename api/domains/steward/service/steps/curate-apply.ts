@@ -596,6 +596,63 @@ export function applyCurate(
 		});
 	}
 
+	// Only the user's target events can support facts about the agent. Never infer identity from the reply.
+	for (const [index, claim] of output.agentFacts.entries()) {
+		const event = context.events[claim.evidence];
+		const messageId = event?.messageId;
+		let accepted = false;
+		if (
+			messageId &&
+			event.by === "user" &&
+			event.seq !== null &&
+			context.targetSeqs.includes(event.seq) &&
+			context.eventTexts[claim.evidence]?.includes(claim.quote) &&
+			!gone.blocked.has(messageId)
+		) {
+			const source = deps.conversation.sourceInTransaction(db, messageId);
+			if (
+				source.state === "available" &&
+				source.digest === context.digests[messageId]
+			) {
+				try {
+					deps.memory.agentFacts.save(
+						db,
+						context.agentView,
+						messageId,
+						claim,
+						"teach",
+					);
+					accepted = true;
+				} catch (error) {
+					if (
+						!(error instanceof Error) ||
+						![
+							"invalid_source",
+							"invalid_person",
+							"invalid_alias",
+							"invalid_form",
+							"invalid_observation",
+							"unknown_agent_ref",
+							"unknown_image",
+							"target_mismatch",
+							"memory_stale",
+							"memory_unavailable",
+						].includes(error.message)
+					)
+						throw error;
+				}
+			}
+		}
+		if (accepted) {
+			applied++;
+			changed = true;
+		} else rejected++;
+		described.push({
+			section: "agentFacts",
+			index,
+			status: accepted ? "applied" : "rejected",
+		});
+	}
 	// 2. The rest of the curation, without what the forget took.
 	const kept: Entry[] = [];
 	for (const entry of plan.entries) {

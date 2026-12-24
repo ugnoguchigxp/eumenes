@@ -93,7 +93,34 @@ const registeredGoalRequest = z.strictObject({
 	goal: goalOperation,
 });
 
-export type MemoryRequestArgs = z.infer<typeof memoryRequest>;
+const agentOperation = z.strictObject({
+	target: z.literal("agent"),
+	action: z.enum(["remember", "correct", "forget"]),
+	what: requestFields.what,
+	quote: requestFields.quote.unwrap(),
+	agentRef: z
+		.string()
+		.regex(/^(?:s[1-9]\d*|alias)$/u)
+		.optional(),
+	image: z
+		.string()
+		.regex(/^p?i[1-9]\d*$/u)
+		.optional(),
+	person: z.string().trim().min(1).max(60).optional(),
+	form: z.string().trim().min(1).max(60).optional(),
+	traits: z.string().trim().min(1).max(160).optional(),
+	variant: z.string().trim().min(1).max(80).optional(),
+	wholeForm: z.boolean().optional(),
+	alias: z.string().trim().min(1).max(60).optional(),
+	negated: z.boolean().optional(),
+});
+export const appearanceProposal = agentOperation
+	.pick({ quote: true, person: true, form: true, traits: true, variant: true })
+	.required({ person: true, form: true, traits: true })
+	.extend({ image: z.string().regex(/^i[1-9]\d*$/u) });
+export type MemoryRequestArgs = z.infer<typeof memoryRequest> & {
+	agent?: z.infer<typeof agentOperation>;
+};
 export type MemoryArgs =
 	| MemoryRequestArgs
 	| (z.infer<typeof registeredGoalRequest> & { ref?: never; memory?: never });
@@ -284,6 +311,16 @@ function decodeFlat<T>(input: unknown, canonical: z.ZodType<T>) {
 
 export function parseMemoryInput(input: unknown) {
 	const value = objectValue(input);
+	if (value?.target === "agent")
+		return agentOperation
+			.transform((agent): MemoryRequestArgs => ({
+				operation: "request",
+				kind: agent.action,
+				what: agent.what,
+				quote: agent.quote,
+				agent,
+			}))
+			.safeParse(input);
 	if (!value || !Object.hasOwn(value, "action"))
 		return memoryRequest.safeParse(input);
 	return isRegisteredAction(value.action)
@@ -382,7 +419,17 @@ function modelParameters(): Record<string, unknown> {
 			},
 		};
 	});
-	return compactToolSchema({ ...schema, allOf: [{ anyOf: branches }] }) as Data;
+	const own = z.toJSONSchema(agentOperation);
+	const properties = { ...own.properties, ...schema.properties };
+	return compactToolSchema({
+		...schema,
+		properties,
+		allOf: [
+			{
+				anyOf: [own, ...branches],
+			},
+		],
+	}) as Data;
 }
 
 export const MEMORY_REQUEST_TOOL: AgentToolDefinition = {

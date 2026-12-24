@@ -217,6 +217,7 @@ export async function runAgendaStep(host: CycleHost, c: AgendaScope) {
 			c.stepAdoption = stepAdoption;
 			let out: StepOutcome;
 			c.stepMemory = {};
+			delete c.stepSelf;
 			try {
 				c.stepDiagnostic = diagnosis;
 				c.stepWork = work;
@@ -419,6 +420,11 @@ async function handleTicket(
 		),
 	);
 	const speechAllowed = (db: Database) => {
+		if (
+			c.draftInput?.itemId === ticket.itemId &&
+			c.draftInput.selfCurrent?.(db, now()) === false
+		)
+			return "stale";
 		const state = speech(db);
 		if (state !== "ok" || promised) return state;
 		if (!reviewLineCurrent(deps, db, c, ticket.itemId, now())) return "stale";

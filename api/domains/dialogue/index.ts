@@ -21,6 +21,14 @@ export {
 	reportedResultsInTransaction,
 } from "./repository/reports";
 export type { GeneratedImagePort } from "./service/generated-images";
+export {
+	appearanceLines,
+	changedPresentation,
+	preferenceSpan,
+	preferenceLine,
+	recentChoices,
+	factLines,
+} from "./service/agent-self";
 export { registerDialogue } from "./controller";
 export { /** @public */ createScreenPresence } from "./service/screen-presence";
 export { /** @public */ migration } from "./repository";

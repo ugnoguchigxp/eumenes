@@ -53,6 +53,7 @@ import { ASK_STEP } from "./tool-exchange";
 import { screenLinesInTransaction } from "./resource-context";
 import { currentRunScreen, noticeScreenClosed } from "./run-screen";
 import { preparedMemoryInTransaction } from "./memory-refs";
+import { currentSelf } from "./agent-self";
 import { recordPromptSources } from "./generation-prepare-sources";
 import { parkGenerationInTransaction } from "./targets-hold";
 import { bindTextAnswerAuthority } from "./answer-adoption";
@@ -371,6 +372,52 @@ export function captureLlmRoute(
 	);
 }
 
+function answerState(
+	deps: DialogueDeps,
+	tx: Database,
+	current: Run,
+	prefix: ConversationPrefix,
+	liveScreen: NonNullable<ReturnType<typeof preparePrefix>>["liveScreen"],
+	nowMs: number,
+	handoff?: string,
+) {
+	const { conversationId } = current;
+	const lastAgent = lastVisibleAgent(prefix.recent);
+	const screenLines = screenLinesInTransaction(deps, tx, current);
+	const screenScope =
+		liveScreen &&
+		deps.toolchains?.screenInTransaction?.(tx, liveScreen.artifactRevisionId)
+			?.conversationScreen
+			? {
+					artifactRevisionId: liveScreen.artifactRevisionId,
+					sessionId: liveScreen.sessionId,
+				}
+			: undefined;
+	const state = stateProjectionInTransaction(deps, tx, {
+		conversationId,
+		run: current,
+		screenLines,
+		agencyLines: [],
+		nowMs,
+		lastAt: prefix.lastAt,
+		lastAgent,
+		state: deps.conversation.input.latestStateInTransaction(tx, conversationId),
+		...(handoff ? { handoff: handoffLine(handoff) } : {}),
+	});
+	return { lastAgent, screenLines, screenScope, state };
+}
+
+function shownMessages(
+	final: GenerateInput["final"],
+	prefix: ConversationPrefix,
+) {
+	return [
+		...new Set([
+			...(final.kind === "utterances" ? final.messageIds : []),
+			...(prefix.summarySourceRefs ?? []).filter((ref) => !ref.includes(":")),
+		]),
+	];
+}
 function preparePrefix(
 	deps: DialogueDeps,
 	tx: Database,
@@ -612,33 +659,15 @@ export function createPrepare(
 			noticeText,
 			unresolved,
 		);
-		const lastAgent = lastVisibleAgent(prefix.recent);
-		const screenLines = screenLinesInTransaction(deps, tx, current);
-		const screenScope =
-			liveScreen &&
-			deps.toolchains?.screenInTransaction?.(tx, liveScreen.artifactRevisionId)
-				?.conversationScreen
-				? {
-						artifactRevisionId: liveScreen.artifactRevisionId,
-						sessionId: liveScreen.sessionId,
-					}
-				: undefined;
-		const state = stateProjectionInTransaction(deps, tx, {
-			conversationId,
-			run: current,
-			screenLines,
-			agencyLines: [],
+		const { lastAgent, screenLines, screenScope, state } = answerState(
+			deps,
+			tx,
+			current,
+			prefix,
+			liveScreen,
 			nowMs,
-			lastAt: prefix.lastAt,
-			lastAgent,
-			state: deps.conversation.input.latestStateInTransaction(
-				tx,
-				conversationId,
-			),
-			...(claim.payload.specialistHandoff
-				? { handoff: handoffLine(claim.payload.specialistHandoff) }
-				: {}),
-		});
+			claim.payload.specialistHandoff,
+		);
 		const diagnostics = notice
 			? []
 			: recentDiagnostics(deps, tx, conversationId);
@@ -647,15 +676,16 @@ export function createPrepare(
 		const { offers, sources } = userTurn
 			? offerContext(deps, tx, current, state.lines)
 			: { offers: [], sources: [] };
-		if (!preview)
-			recordPromptSources(deps, tx, {
-				runId: run.id,
-				conversationId,
-				prefix,
-				pendingIds: new Set([...pendingIds, ...sources]),
-				media,
-				notAdopted,
-			});
+		const selfContext = userTurn
+			? currentSelf(
+					deps,
+					tx,
+					conversationId,
+					nowMs,
+					prefix,
+					attachments.sourceMessageId,
+				)
+			: undefined;
 		// Scheduled prompts can receive an answer but carry no authority to control or start work.
 		const routed = userTurn
 			? routedInputInTransaction(deps, tx, {
@@ -668,7 +698,9 @@ export function createPrepare(
 					prefix,
 				})
 			: undefined;
+
 		const messages = answerMessages(prefix, {
+			self: selfContext,
 			stateLines: answerStateLines(state.lines, screenLines, prefix, routed),
 			askedRequest: routed?.asked?.request,
 			agencyLines: agencyStateLines(deps, tx, conversationId),
@@ -681,12 +713,17 @@ export function createPrepare(
 				? { nowMs, noticeId: notice ? run.inputMessageId : undefined, origins }
 				: undefined,
 		});
-		const shownForMemory = [
-			...new Set([
-				...(final.kind === "utterances" ? final.messageIds : []),
-				...(prefix.summarySourceRefs ?? []).filter((ref) => !ref.includes(":")),
-			]),
-		];
+		if (!preview)
+			recordPromptSources(deps, tx, {
+				runId: run.id,
+				conversationId,
+				prefix,
+				pendingIds: new Set([...pendingIds, ...sources]),
+				agentSources: selfContext?.facts?.facts.map((f) => f.source),
+				media,
+				notAdopted,
+			});
+		const shownForMemory = shownMessages(final, prefix);
 		const budget = createAnswerBudget(
 			deps,
 			current,
@@ -698,6 +735,7 @@ export function createPrepare(
 				requestId: requestId ?? undefined,
 				codex,
 				preview: !!preview,
+				self: selfContext,
 				onCut: (reason) => {
 					cutAtSend = reason;
 				},
@@ -708,6 +746,7 @@ export function createPrepare(
 			input: {
 				runId: run.id,
 				inputMessageId: run.inputMessageId,
+				selfContext,
 				intakeRequestId: deps.openingIntents?.get(run.id)?.requestId,
 				lastSeq: events.latestSeqInTransaction(tx, conversationId),
 				jobId: claim.jobId,

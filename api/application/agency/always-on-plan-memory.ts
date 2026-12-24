@@ -52,6 +52,12 @@ export function memoryInputCurrent(
 	db: Database,
 	input: InputContext,
 ) {
+	const facts = input.sources.filter((r) => r.startsWith("agent-record:"));
+	if (
+		facts.length &&
+		deps.memory.referenceInputs?.staleInTransaction(db, facts).length !== 0
+	)
+		return false;
 	if (!input.complete || !noteInputsCurrent(deps, db, input.sources))
 		return false;
 	const ids = input.sources
@@ -70,10 +76,12 @@ export function keepDecisionInputs(c: AgendaScope, out: StepOutcome) {
 			c.draftInput = {
 				itemId: out.compose.itemId,
 				input: c.stepMemory.compose,
+				selfCurrent: c.stepSelf,
 			};
 		else delete c.draftInput;
 	}
 	c.stepMemory = {};
+	delete c.stepSelf;
 	if (c.planInputs.size) {
 		const open = new Set(
 			c.agent

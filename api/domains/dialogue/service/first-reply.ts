@@ -4,6 +4,7 @@ import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
 import type { Receipt } from "../../inference";
 import { READ_TOOLS } from "../../capabilities";
 import { MEMORY_REQUEST_TOOL } from "./memory-tool";
+import { appearanceIntake, type AppearanceHandoff } from "./appearance-intake";
 import { noteCallInput, NOTE_TOOL } from "./note-tool";
 
 const HANDOFF = "request_intake";
@@ -21,16 +22,20 @@ export function selectReply(
 	signal: AbortSignal,
 	emotion: boolean,
 ) {
-	return firstReply((receipt) => {
-		signal.throwIfAborted();
-		if (
-			receipt.requestId !== input.requestId ||
-			!deps.store.read((db) =>
-				deps.larm.validateReceiptInTransaction?.(db, receipt),
+	return firstReply(
+		(receipt) => {
+			signal.throwIfAborted();
+			if (
+				receipt.requestId !== input.requestId ||
+				!deps.store.read((db) =>
+					deps.larm.validateReceiptInTransaction?.(db, receipt),
+				)
 			)
-		)
-			throw Error("work_intake_source_changed");
-	}, emotion);
+				throw Error("work_intake_source_changed");
+		},
+		emotion,
+		appearanceIntake(deps, input),
+	);
 }
 
 /** The agency strips a leading pictograph when emotion is enabled. Wait for
@@ -45,13 +50,16 @@ function hasBody(text: string, emotion: boolean) {
 export function firstReply(
 	validate: (receipt: Receipt) => void,
 	emotion = false,
+	appearance?: ReturnType<typeof appearanceIntake>,
 ) {
+	let teaching: AppearanceHandoff | undefined;
 	let delegated = false;
 	let first = true;
 
 	return {
 		firstReply: true,
 		completed: () => delegated,
+		teaching: () => teaching,
 		offeredNotes() {},
 		request(messages: AgentMessage[], tools: AgentToolDefinition[]) {
 			const offered: AgentToolDefinition[] = [];
@@ -92,7 +100,11 @@ export function firstReply(
 						},
 					});
 			}
-			if (first) offered.push(handoff);
+			const teachingOffer =
+				first && offered.some((t) => t.name === MEMORY_REQUEST_TOOL.name)
+					? appearance
+					: undefined;
+			if (first) offered.push(teachingOffer?.handoff ?? handoff);
 			const canHandOff = first;
 			first = false;
 			const head = messages[0]!;
@@ -166,8 +178,11 @@ export function firstReply(
 						if (!args || typeof args !== "object" || Array.isArray(args))
 							throw Error("invalid_output");
 						if (call.name === HANDOFF) {
-							if (!canHandOff || published || Object.keys(args).length)
-								throw Error("invalid_output");
+							if (!canHandOff || published) throw Error("invalid_output");
+							if (Object.keys(args).length) {
+								if (!teachingOffer) throw Error("invalid_output");
+								teaching = teachingOffer.propose(args, call.id, result);
+							}
 							delegated = true;
 							return result;
 						}

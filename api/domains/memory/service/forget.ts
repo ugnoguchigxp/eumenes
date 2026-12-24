@@ -1,3 +1,8 @@
+import {
+	dependentAnswers,
+	teachingMessages,
+	recordsForMessages,
+} from "../repository/agent-facts";
 import { listAllState } from "./state-snapshot";
 import type { Database } from "bun:sqlite";
 import { CONTRACT_VERSIONS, LIMITS_LIFECYCLE } from "eumenes-memory";
@@ -64,7 +69,11 @@ export type ForgetDeps = {
 	planHooks?: ReadonlyArray<
 		(
 			db: Database,
-			input: { messageIds: readonly string[]; itemIds: readonly string[] },
+			input: {
+				messageIds: readonly string[];
+				itemIds: readonly string[];
+				derived?: ForgetDerived;
+			},
 		) => ForgetDerived
 	>;
 };
@@ -216,6 +225,49 @@ function factItems(db: Database, access: AccessContext, itemId: string) {
 	return fact.status === "ok" ? fact.itemIds : null;
 }
 
+/** The run partners (B3): everything the run of each message produced. */
+function withPartners(
+	conversation: ConversationService,
+	db: Database,
+	messageIds: Iterable<string>,
+): string[] {
+	const all = new Set<string>();
+	for (const id of messageIds) {
+		const found = conversation.messageInTransaction(db, id);
+		if (!found) continue;
+		all.add(id);
+		if (found.message.runId)
+			for (const entry of conversation.messagesOfRunInTransaction(
+				db,
+				found.message.conversationId,
+				found.message.runId,
+			))
+				all.add(entry.message.id);
+	}
+	return [...all];
+}
+
+function agentForgetScope(
+	db: Database,
+	conversation: ConversationService,
+	input: ForgetInput,
+	evidence: readonly string[],
+) {
+	const originals = withPartners(conversation, db, evidence);
+	const records =
+		input.derived?.["memory.agent.selection"] ??
+		recordsForMessages(db, originals);
+	if (!records.length) return { messageIds: originals, records };
+	// Closing one fact must cover older statements too, without recursively forgetting an independent sibling.
+	const messageIds = [
+		...new Set([
+			...originals,
+			...withPartners(conversation, db, teachingMessages(db, records)),
+			...dependentAnswers(db, records),
+		]),
+	];
+	return { messageIds, records };
+}
 export function createForget(deps: ForgetDeps) {
 	const { access, atMs, windows, conversation, continuity } = deps;
 
@@ -345,24 +397,6 @@ export function createForget(deps: ForgetDeps) {
 			);
 	}
 
-	/** The run partners (B3): everything the run of each message produced. */
-	function withPartners(db: Database, messageIds: Iterable<string>): string[] {
-		const all = new Set<string>();
-		for (const id of messageIds) {
-			const found = conversation.messageInTransaction(db, id);
-			if (!found) continue;
-			all.add(id);
-			if (found.message.runId)
-				for (const entry of conversation.messagesOfRunInTransaction(
-					db,
-					found.message.conversationId,
-					found.message.runId,
-				))
-					all.add(entry.message.id);
-		}
-		return [...all];
-	}
-
 	/**
 	 * Section 6.2, step 4: everything derived from the forgotten items and messages. Idempotent, so a restart can
 	 * run it again for a journal line. Returns whether it changed anything the next prompt could show.
@@ -461,12 +495,20 @@ export function createForget(deps: ForgetDeps) {
 				derived = { ...derived, [SEED_IMPORT_FENCE]: [seedDigest] };
 			// The evidence of the items (B1) and the exchange partners (B3) are blocked. Other items that rest on the
 			// same messages stay: they are facts the user did not ask to forget (the message only leaves the context).
-			const messageIds = withPartners(db, [
-				...evidenceMessages(db, itemIds),
-				...input.messageIds,
-			]);
+			const { messageIds, records } = agentForgetScope(
+				db,
+				conversation,
+				input,
+				[...evidenceMessages(db, itemIds), ...input.messageIds],
+			);
 			for (const plan of deps.planHooks ?? []) {
-				const planned = plan(db, { messageIds, itemIds: [...itemIds] });
+				const planned = plan(db, {
+					messageIds,
+					itemIds: [...itemIds],
+					derived: records.length
+						? { ...input.derived, "memory.agent.selection": records }
+						: input.derived,
+				});
 				if (!isDerived(planned)) return refuse("invalid_forget");
 				for (const [key, ids] of Object.entries(planned))
 					derived = {

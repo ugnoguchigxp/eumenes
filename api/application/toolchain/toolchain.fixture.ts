@@ -41,7 +41,7 @@ import { join } from "node:path";
 import { openStore } from "../../infrastructure/sqlite";
 import { migrations } from "../migrations";
 import { createConversationService } from "../../domains/conversation";
-import { createSettings } from "../../domains/settings";
+import { avatarPresentation, createSettings } from "../../domains/settings";
 import {
 	createInference,
 	dialogueInference,
@@ -658,6 +658,9 @@ export async function harness(options: HarnessOptions = {}) {
 				})
 			: undefined;
 	const dialogue = createDialogueService({
+		steward: options.steward,
+		avatarSelection: (db) =>
+			avatarPresentation(settings.inTransaction(db).general),
 		diagnostics: options.schedules
 			? createSchedulerDiagnostics({ scheduler, queue })
 			: undefined,

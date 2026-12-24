@@ -1,3 +1,4 @@
+import { recordSelfUse, selfCurrent } from "./agent-self";
 import { runViewingResource } from "../repository/resources";
 import { saveLatestSearch } from "../repository/search-offers";
 import {
@@ -94,7 +95,7 @@ function retryNotAdopted(
 	run: Run,
 	input: GenerateInput | null | undefined,
 	payload: GeneratePayload,
-	/** Retry even when no action was committed (the reply rested on something forgotten meanwhile). */
+	/** Retry even without a committed action if a source or the agent's presentation changed. */
 	force = false,
 ): boolean {
 	if (!input || payload.notAdopted) return false;
@@ -113,7 +114,16 @@ function retryNotAdopted(
 		scope: "dialogue",
 		kind: GENERATE_KIND,
 		dedupeKey: `not-adopted:${run.id}:${run.revision}`,
-		payload: { runId: run.id, notAdopted: true },
+		payload: {
+			runId: run.id,
+			notAdopted: true,
+			...(input.selfContext?.forgotten
+				? {
+						commandNote:
+							"依頼されたあなたの姿についての忘却は適用済みです。操作は繰り返さず、結果を伝えます。",
+					}
+				: {}),
+		},
 		subjectRef: run.id,
 		lane: "interactive",
 		resourceKey: "inference.llm",
@@ -311,6 +321,24 @@ function adoptArtifactRequest(
 		: { text: "指定された画面の公開状態が変わったため、開けませんでした。" };
 }
 
+// A settings change can arrive after the last streamed token, before adoption.
+function settleStale(
+	deps: DialogueDeps,
+	tx: Database,
+	run: Run,
+	input: GenerateInput,
+	payload: GeneratePayload,
+	reason: string,
+) {
+	const refresh =
+		reason === "memory_stale" &&
+		(!!input.argumentMemory ||
+			!selfCurrent(deps, tx, input.conversationId, input.selfContext));
+	return retryNotAdopted(deps, tx, run, input, payload, refresh)
+		? ("applied" as const)
+		: fail(deps, tx, run, reason, input);
+}
+
 /**
  * The adoption of a generation in the queue writer transaction (the ContextWindow specification, sections 8 and
  * 11.3): the speech becomes the assistant message and the agent's `said` event, the handled utterances join the
@@ -341,17 +369,7 @@ export function createGenerationSettlement(
 			)
 				return "stale";
 			const stale = generationStale(deps, tx, input);
-			if (stale)
-				return retryNotAdopted(
-					deps,
-					tx,
-					run,
-					input,
-					claim.payload,
-					stale === "memory_stale" && !!input.argumentMemory,
-				)
-					? "applied"
-					: fail(deps, tx, run, stale, input);
+			if (stale) return settleStale(deps, tx, run, input, claim.payload, stale);
 			if (result.operationApplied !== undefined) {
 				const intake = workIntake(tx, run.id);
 				if (
@@ -496,7 +514,7 @@ export function createGenerationSettlement(
 						clock(),
 					);
 				}
-				said(deps, tx, run, messageId, text, result);
+				said(deps, tx, run, messageId, text, result, input);
 				if (artifactRequest?.resultOf)
 					conversation.input.markScreenResultInTransaction(
 						tx,
@@ -631,7 +649,9 @@ function said(
 	messageId: string,
 	text: string,
 	result: GenerationResult,
+	input: GenerateInput,
 ) {
+	recordSelfUse(deps, tx, input, messageId, text);
 	const events = deps.continuity.events;
 	const at = jstSeconds(Date.parse(deps.clock()));
 	const screen = sentScreen(tx, run.id);

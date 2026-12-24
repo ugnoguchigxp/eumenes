@@ -6,6 +6,7 @@ import {
 import { reviewInstructions, type FollowUps } from "./always-on-follow-up";
 import type { Database } from "bun:sqlite";
 import { systemContext } from "../../infrastructure/system-context";
+import { speechSelf } from "./always-on-self";
 import { recordVersion } from "./always-on-thinking-evidence";
 import {
 	composeSchema,
@@ -130,10 +131,15 @@ export type AgendaScope = {
 	/** Memory versions read by the model in this step, before accepting its reply. */
 	finding?: { itemId: string; version: string };
 	composing?: string;
+	stepSelf?: ReturnType<typeof speechSelf>["current"];
 	stepMemory: Partial<Record<"plan" | "compose", InputContext>>;
 	/** Plans can wait before issuing a ticket, and drafts can wait before being spoken. */
 	planInputs: Map<string, InputContext>;
-	draftInput?: { itemId: string; input: InputContext };
+	draftInput?: {
+		itemId: string;
+		input: InputContext;
+		selfCurrent?: ReturnType<typeof speechSelf>["current"];
+	};
 	lastRejection?: AgencyRejection;
 	workVersion: string | undefined;
 	stepping: boolean;
@@ -459,6 +465,16 @@ export function createAgendaScope(input: {
 				: Object.is(request.schema, composeSchema)
 					? c.stepMemory.compose
 					: undefined;
+			const self = Object.is(request.schema, composeSchema)
+				? deps.store.read((db) => speechSelf(deps, db, c, now()))
+				: undefined;
+			if (self) {
+				c.stepSelf = self.current;
+				c.stepMemory.compose = {
+					complete: memory?.complete ?? true,
+					sources: [...new Set([...(memory?.sources ?? []), ...self.sources])],
+				};
+			}
 			const diagnostic = c.stepDiagnostic;
 			const work = c.stepWork;
 			// The user is at a screen-bound work: only proposals about it are spoken (§4.9).
@@ -484,6 +500,7 @@ export function createAgendaScope(input: {
 					: null
 				: deps.curiosity?.judgment(id);
 			const evidence = [
+				self?.text ?? "",
 				understanding ?? "",
 				diagnostic ? `Eumenes の内部記録（データ）\n${diagnostic.text}` : "",
 				work?.text ? `担当の仕事の台帳（データ）\n${work.text}` : "",
@@ -549,6 +566,7 @@ export function createAgendaScope(input: {
 			);
 			if (
 				c.generation !== started ||
+				(self && !deps.store.read((db) => self.current(db, now()))) ||
 				signal.aborted ||
 				(understanding && understanding !== deps.curiosity?.judgment(id)) ||
 				(memory &&

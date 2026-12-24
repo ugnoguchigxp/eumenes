@@ -178,7 +178,9 @@ test("a plain exchange can answer without calling its offered tools", async () =
 	expect(system).toContain("今実行を頼まれていることを見分けます");
 	expect(h.state.searchSlots).toEqual([]);
 	const last = talk.messages.at(-1)!.content;
-	expect(last).toMatch(/^## State\n今: [^\n]+\n\n## User\nこんにちは$/);
+	expect(last).toMatch(
+		/^## State\n今: [^\n]+\nAIメイドさんはあなたの姿の一つ。栗色の丸いボブ、髪の内側のピンク、頭頂の輪のような毛束、青い瞳、金縁のピンクの四芒星と小さな星の髪飾り。メイド服・赤いニット・ダッフルコートなど服は変わる。\n現在の保存済み表示設定はAIメイドさんのメイド服、人物用シェーダーは標準。実際の画面は未確認。添付画像とは別。\n今の好みは未表明。以前の好みは当時のもの。\n\n## User\nこんにちは$/,
+	);
 });
 
 test("the talk turn's recent conversation is the last two of the user's utterances and the reply before them", async () => {

@@ -1,10 +1,11 @@
 import { emotionEmojis } from "eumenes-agency";
 import {
 	type DialogueStep,
+	getLogger,
 	withLogContext,
 } from "../../../infrastructure/logger";
 import type { NativeTool } from "../../../infrastructure/chat-stream";
-import type { AnswerInference, CallSession } from "../../inference";
+import type { AnswerInference, CallSession, Receipt } from "../../inference";
 import type { AgentMessage } from "../contracts";
 import type { ChatMessage, DialogueDeps, GenerateInput } from "./context";
 import {
@@ -14,6 +15,10 @@ import {
 } from "./conversation-log";
 import { preparedScreenIsCurrent } from "./run-screen";
 import type { RoutedTurnOptions } from "./routed-turn";
+import { parseChoice, strictChoiceSchema } from "./routed-choice";
+import { callFailed } from "./call-failures";
+
+const log = getLogger("dialogue");
 
 function assertScreenCurrent(
 	deps: Pick<DialogueDeps, "screens">,
@@ -52,6 +57,7 @@ export function turnModelCall(
 	options: RoutedTurnOptions,
 	onCall: () => void,
 	outputHeld: () => boolean,
+	onChoice: (receipt: Receipt) => void,
 ) {
 	const { signal } = options;
 	const session = callSession(input, options);
@@ -176,6 +182,46 @@ export function turnModelCall(
 	return {
 		emotionEnabled,
 		streamed,
+		/**
+		 * A silent choice held to `schema`: the object it returned, null when it is no choice (also a call that ended
+		 * with nothing in it), or `cut` when its output ran past the limit (the request turn passes to talk).
+		 */
+		async choose(
+			messages: ChatMessage[],
+			schema: Record<string, unknown>,
+			silent:
+				ReturnType<typeof import("../../inference").silentDecision> | undefined,
+			dialogueStep: DialogueStep,
+		): Promise<ReturnType<typeof parseChoice> | "cut"> {
+			let answered: Receipt;
+			try {
+				({ receipt: answered } = await streamed(
+					messages,
+					undefined,
+					{
+						outputSchema: schema,
+						cloudOutputSchema: silent?.format ?? strictChoiceSchema(schema),
+					},
+					dialogueStep,
+				));
+			} catch (error) {
+				if (signal.aborted || !(error instanceof Error)) throw error;
+				if (error.message === "chat_stream_incomplete") return "cut";
+				// The choice is the host's aid: a call that failed on its own leaves the turn to the talk turn.
+				if (callFailed(error.message)) {
+					if (error.message !== "chat_output_empty")
+						log.warn("dialogue.choice_failed", { reason: error.message });
+					return null;
+				}
+				throw error;
+			}
+			signal.throwIfAborted();
+			onChoice(answered);
+			return parseChoice(
+				silent ? JSON.stringify(silent.decode(answered.value)) : answered.value,
+			);
+		},
+
 		unstreamed(messages: ChatMessage[], signal: AbortSignal) {
 			assertScreenCurrent(deps, input);
 			return deps.larm.answer(messages, signal);

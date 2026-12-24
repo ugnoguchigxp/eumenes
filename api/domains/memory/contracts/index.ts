@@ -245,6 +245,20 @@ export type CurationResult =
 
 /** One forget call accepts at most this many explicit `itemIds` (before the expansion by versions, merge lineage and evidence). More throws `forget_limit`. */
 export const FORGET_MAX_ITEMS = 5;
+/** Facts the requesting turn could see. The resolver may only select an unchanged one. */
+export type AgentFactTarget = {
+	messageId: string;
+	revision: string;
+	labels: Record<string, string>;
+	sources: string[];
+	image?: string;
+	person?: string;
+	form?: string;
+	traits?: string;
+	variant?: string;
+	alias?: string;
+	negated?: boolean;
+};
 /** The steward's forget request: State items (every version goes), messages it also found, and the conversation they came up in. */
 export type ForgetInput = {
 	conversationId: string;

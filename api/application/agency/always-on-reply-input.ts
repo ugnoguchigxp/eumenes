@@ -114,7 +114,11 @@ export function memoryQuery(argumentsJson: string) {
 		const parsed = readToolInputs.read_memory.safeParse(
 			JSON.parse(argumentsJson),
 		);
-		return parsed.success ? parsed.data.query : undefined;
+		return parsed.success
+			? parsed.data.target === "agent"
+				? null
+				: parsed.data.query
+			: undefined;
 	} catch {
 		return undefined;
 	}

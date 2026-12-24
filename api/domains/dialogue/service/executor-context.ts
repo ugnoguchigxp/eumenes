@@ -18,6 +18,7 @@ import type { DialogueDeps, GenerateInput } from "./context";
 import type { ArtifactRequest } from "./artifact-open";
 import { operationRejection } from "./operation-authority";
 import { consumeAnswer } from "./result-intake";
+import { selfCurrent } from "./agent-self";
 import { argumentMemoryCurrent } from "./argument-memory";
 import { StaleAnswerInput } from "../../inference";
 
@@ -208,6 +209,8 @@ export function createExecutorContext(
 			settle: { runId: run.id },
 		});
 		if (rejected) throw new Error(rejected);
+		if (!selfCurrent(deps, tx, input.conversationId, input.selfContext))
+			throw new StaleAnswerInput();
 		if (!argumentMemoryCurrent(tx, deps.memory, input.argumentMemory))
 			throw new StaleAnswerInput();
 		if (

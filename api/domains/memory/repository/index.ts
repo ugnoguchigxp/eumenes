@@ -1,3 +1,4 @@
+import { agentFactsMigration, agentFormsMigration } from "./agent-facts";
 import type { Database } from "bun:sqlite";
 import type { Migration } from "../../../infrastructure/sqlite";
 import type { MemoryInputBudget } from "../contracts/recall";
@@ -340,5 +341,15 @@ export const migrations: readonly Migration[] = [
 		id: "memory/0019-restored-input-budget",
 		after: ["memory/0018-size-first-input-budget"],
 		sql: restoredInputBudgetMigration,
+	},
+	{
+		id: "memory/0020-agent-facts",
+		after: ["memory/0019-restored-input-budget"],
+		sql: agentFactsMigration,
+	},
+	{
+		id: "memory/0022-agent-forms",
+		after: ["memory/0020-agent-facts"],
+		sql: agentFormsMigration,
 	},
 ];

@@ -291,6 +291,7 @@ export type StewardExclusion = {
  * immediate operations. The conversation agent is told "resolving" at once.
  */
 export type MemoryTargetRequest = {
+	agent?: import("../../memory/contracts").AgentFactTarget;
 	conversationId: string;
 	/** The run that asked: the change the agency makes carries it as its `sourceRunId`. */
 	runId: string;

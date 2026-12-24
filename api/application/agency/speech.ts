@@ -57,6 +57,7 @@ export function appendAssistantMessage(
 			: {}),
 	});
 	deps.memory.referenceInputs?.recordMessageInTransaction(db, messageId, input);
+	deps.memory.agentFacts?.recordUse(db, messageId, input.sources);
 	deps.recordSpokeInTransaction(db, {
 		conversationId,
 		messageId,

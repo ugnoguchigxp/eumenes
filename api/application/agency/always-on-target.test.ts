@@ -375,3 +375,105 @@ test("the queue's flow: a request is put in the inbox, the call the main convers
 		await f.close();
 	}
 });
+
+test("an agent forget resolves only within the shown avatar records, even with an identical user preference", async () => {
+	const f = await agendaFixture({ script: targetScript(picks(["s1"])) });
+	try {
+		const state = inbox(f);
+		await f.start();
+		const m = f.h.memory!,
+			facts = m.agentFacts;
+		await f.user("other", "ao", "私はミナが好きです");
+		const independent = await saveItem(f.h.store, m, {
+			conversationId: "ao",
+			messageId: "other",
+			kind: "preference",
+			semanticKey: "user.preference",
+			text: "私はミナが好きです",
+		});
+		await f.user("alias", "ao", "あなたの愛称はミナ");
+		await f.h.store.write((db) =>
+			facts.save(
+				db,
+				facts.view(db, "ao", {}),
+				"alias",
+				{ alias: "ミナ", quote: "愛称はミナ" },
+				"teach",
+			),
+		);
+		const quote = "あなたの愛称を忘れて";
+		await f.user("user-b", "ao", quote);
+		const agent = f.h.store.read((db) => {
+			const source = f.h.conversation.sourceInTransaction(db, "user-b");
+			if (source.state !== "available") throw Error("missing_source");
+			return {
+				messageId: "user-b",
+				revision: source.revision,
+				labels: {},
+				sources: facts.view(db, "ao", {}).facts.map((f) => f.source),
+			};
+		});
+		const requested = await ask(f, state, {
+			agent,
+			what: "あなたの愛称",
+			quote,
+		});
+		expect(state.settled).toContainEqual({
+			id: requested.requestId,
+			outcome: "applied",
+		});
+		expect(f.calls("target")[0]!.prompt).not.toContain("私はミナが好きです");
+		expect(state.hidden).toContainEqual(["alias"]);
+		expect(f.h.store.read((db) => facts.view(db, "ao", {})).facts).toHaveLength(
+			0,
+		);
+		expect(m.list().map((x) => x.id)).toEqual([independent.id]);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a delayed forget cannot pick a different form even if the two aliases are identical", async () => {
+	const f = await agendaFixture({ script: targetScript(picks(["s1"])) });
+	try {
+		const state = inbox(f);
+		await f.start();
+		const a = f.h.memory!.agentFacts;
+		for (const form of ["執事", "鳥"]) {
+			const quote = form + "の愛称はアオ";
+			await f.user(form, "ao", quote);
+			await f.h.store.write((db) =>
+				a.save(
+					db,
+					a.view(db, "ao", {}),
+					form,
+					{ quote, alias: "アオ", form },
+					"remember",
+				),
+			);
+		}
+		const quote = "鳥の愛称だけ忘れて";
+		await f.user("user-b", "ao", quote);
+		const read = () => f.h.store.read((db) => a.view(db, "ao", {}).facts);
+		const source = f.h.store.read((db) =>
+			f.h.conversation.sourceInTransaction(db, "user-b"),
+		);
+		if (source.state !== "available") throw Error("missing_source");
+		await ask(f, state, {
+			what: "鳥の愛称",
+			quote,
+			agent: {
+				form: "鳥",
+				messageId: "user-b",
+				revision: source.revision,
+				labels: {},
+				sources: read().map((f) => f.source),
+			},
+		});
+		expect(read().map((f) => f.form)).toEqual(["鳥", "執事"]);
+		expect(state.hidden).toHaveLength(0);
+		expect(f.calls("target")[0]!.prompt).not.toContain("執事の愛称");
+	} finally {
+		await f.close();
+	}
+});

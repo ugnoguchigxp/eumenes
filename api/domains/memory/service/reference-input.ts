@@ -18,6 +18,7 @@ import type { ConversationService } from "../../conversation";
 import type { MemoryItemDto } from "../contracts";
 import { PROFILE_SCOPE } from "../contracts";
 import { sha256Hex } from "../../../infrastructure/digest";
+import { currentFact, factPrefix } from "../repository/agent-facts";
 import { readHostInput, writeHostInput } from "../repository/host-inputs";
 
 /** The actual source versions shown by a host. Bodies remain with their owning store. */
@@ -31,6 +32,16 @@ type Stamp = {
 	scope: string;
 	policy: string;
 };
+function staleFacts(
+	db: Database,
+	refs: readonly string[],
+	enabled: (db: Database) => boolean,
+) {
+	return refs.filter(
+		(ref) =>
+			ref.startsWith(factPrefix) && (!enabled(db) || !currentFact(db, ref)),
+	);
+}
 const PREFIX = "memory-input:";
 const encode = (stamp: Stamp) => PREFIX + JSON.stringify(stamp);
 function decode(ref: string): Stamp | null {
@@ -283,6 +294,7 @@ export function createReferenceInputs(deps: {
 			const current = new Set(now.sources);
 			return [
 				...revoked,
+				...staleFacts(db, refs, deps.enabled),
 				...stamps.filter(({ ref }) => !current.has(ref)).map(({ ref }) => ref),
 			];
 		},

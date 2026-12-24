@@ -1,3 +1,7 @@
+import {
+	agentFactsMigration,
+	agentFormsMigration,
+} from "../repository/agent-facts";
 import { hostInputsMigration } from "../repository/host-inputs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,6 +79,8 @@ export const memoryTestMigrations = [
 	executionReferencesMigration,
 	...memoryPackageMigrations,
 	hostInputsMigration,
+	agentFactsMigration,
+	agentFormsMigration,
 	immediateLayerMigration,
 	tendencyRunMigration,
 	explicitRequestedMigration,

@@ -9,6 +9,7 @@ export {
 } from "./repository";
 export { registerSettings } from "./controller";
 export type { Settings, Purpose, Connection, Resource } from "./contracts";
+export { avatarPresentation } from "./service/avatar-presentation";
 export { isAgentConnection } from "./contracts";
 export { migrations } from "./repository";
 export {

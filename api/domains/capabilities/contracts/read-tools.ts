@@ -73,6 +73,7 @@ const historyTime = z
 export const readToolInputs = {
 	read_memory: z
 		.object({
+			target: z.literal("agent").optional(),
 			query: z.string().trim().min(1).max(60).optional(),
 		})
 		.strict(),
@@ -125,11 +126,11 @@ export type ReadTool = {
 export const READ_TOOLS: readonly ReadTool[] = [
 	{
 		name: "read_memory",
-		revision: 3,
+		revision: 4,
 		title: "記憶の確認",
 		subject: "記憶",
 		description:
-			"「## Memory」に無い、覚えている記録（本人の好み・事実・習慣）を確かめる。query は記録に出てきそうな短い語。本人全体を聞かれたら query なし。",
+			"「## Memory」に無い、覚えている記録（本人の好み・事実・習慣）を確かめる。query は記録に出てきそうな短い語。本人全体を聞かれたら query なし。あなた自身の姿について教わった情報だけを読む場合は target=agent。",
 		useWhen: [
 			"「記憶を確認して」「メモリーをチェックして」と、覚えている記録を確かめたい",
 			"「私について何を覚えてる？」と、本人について覚えていることを聞いている",
