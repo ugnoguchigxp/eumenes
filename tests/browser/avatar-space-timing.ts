@@ -8,6 +8,7 @@
  * card has finished it, coasting and through a jump. Run it alone: another browser or a build at
  * the same time shows up in the figures. It is no test and passes no judgement.
  */
+import { fileAt } from "@eumenes/backdrops/testing/files";
 import { chromium, type Page } from "@playwright/test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -116,10 +117,12 @@ async function open(page: Page, directory: string) {
 			});
 		if (path.startsWith("/avatars/"))
 			return route.fulfill({ path: join("web/public", path) });
-		return route.fulfill({
-			contentType: "text/html; charset=utf-8",
-			body: '<link rel="stylesheet" href="/fixture.css"><body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
-		});
+		return route.fulfill(
+			fileAt(directory, path) ?? {
+				contentType: "text/html; charset=utf-8",
+				body: '<link rel="stylesheet" href="/fixture.css"><body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module" src="/fixture.js"></script></body>',
+			},
+		);
 	});
 	await page.addInitScript(observe);
 	await page.goto(`http://127.0.0.1/?glb&seed=${seed}`);

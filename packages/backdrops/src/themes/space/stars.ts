@@ -13,9 +13,20 @@ import {
 	Vector4,
 } from "three";
 import { createRandom } from "../../parts/backdrop-gl";
-import { starField, starLook } from "../../parts/sky/stars";
-import { ahead, type SpaceCamera } from "./camera";
+import { heats, starField, starLook } from "../../parts/sky/stars";
+import {
+	SPACE_FOCAL,
+	add,
+	ahead,
+	ballAxes,
+	times,
+	unit,
+	type SpaceCamera,
+	type Vec3,
+} from "./camera";
+import type { Layout } from "./layout";
 import { laying, precision } from "./passes";
+import { darkCloud } from "./sky";
 import type { StarSystem } from "./systems";
 import { STAR_DEPTH, type SpaceFrame } from "./voyage";
 
@@ -40,6 +51,7 @@ uniform vec2 lens;
 uniform float pixels;
 uniform float shows;
 uniform vec4 pole;
+uniform vec4 hood;
 out vec4 shade;
 void main() {
 	vec3 v = vec3(towards.x, towards.y * view.x - towards.z * view.y, towards.z * view.x + towards.y * view.y);
@@ -49,6 +61,8 @@ void main() {
 	float bright = look.w * (0.75 + 0.9 * exp(-across * across));
 	gl_PointSize = v.z > 0.0 ? starSize(bright, 1.25, 2.3) * pixels : 0.0;
 	shade = vec4(starShade(look.rgb, bright, 0.17, 1.15), 0.0) * shows;
+	// A cloud of dark dust stands before most of them.
+	if (hood.w > 0.0) shade *= 1.0 - 0.9 * (1.0 - smoothstep(0.55, 1.05, acos(clamp(dot(towards, hood.xyz), -1.0, 1.0)) / hood.w));
 	if (v.z <= 0.0) gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
 }`;
 const starFragment = `${precision}
@@ -135,6 +149,54 @@ function fixedField() {
 	return geometry;
 }
 
+const CLUSTER = 90;
+/** Room for the stars of a cluster, which are drawn as the others are. */
+function clusterField() {
+	const geometry = new BufferGeometry();
+	const float = (width: number) =>
+		new BufferAttribute(new Float32Array(CLUSTER * width), width);
+	geometry.setAttribute("towards", float(3));
+	geometry.setAttribute("look", float(4));
+	return geometry;
+}
+/** The stars of one cluster: most of them young and blue, a few grown orange, thickest in its middle. */
+function gather(
+	geometry: BufferGeometry,
+	seed: number,
+	reach: number,
+	at: Vec3,
+) {
+	const random = createRandom(Math.floor(seed * 65536) + 1);
+	const towards = geometry.getAttribute("towards");
+	const look = geometry.getAttribute("look");
+	const { right, up } = ballAxes(at);
+	const count = 40 + Math.floor(random() * (CLUSTER - 40 + 1));
+	const wide = reach / SPACE_FOCAL;
+	for (let i = 0; i < count; i++) {
+		const turn = random() * Math.PI * 2;
+		const far = wide * random() ** 0.85;
+		const way = unit(
+			add(
+				at,
+				add(
+					times(right, Math.cos(turn) * far),
+					times(up, Math.sin(turn) * far),
+				),
+			),
+		);
+		towards.setXYZ(i, ...way);
+		const old = random() < 0.07;
+		const heat = heats[old ? 1 : random() < 0.75 ? 5 : 4]!;
+		look.setXYZW(
+			i,
+			...heat,
+			old ? 0.8 + 0.4 * random() : 0.18 + 0.95 * random() ** 3,
+		);
+	}
+	towards.needsUpdate = look.needsUpdate = true;
+	geometry.setDrawRange(0, count);
+}
+
 function streakField() {
 	const random = createRandom(23);
 	const stars = new Float32Array(STREAKS * 8);
@@ -199,6 +261,7 @@ export function createStars(plane: BufferGeometry) {
 		pixels: { value: 1 },
 		shows: { value: 1 },
 		pole: { value: new Vector4(0, 1, 0, 1) },
+		hood: { value: new Vector4() },
 	});
 	const rushing = raw(streakVertex, streakFragment, {
 		travel: { value: 0 },
@@ -218,10 +281,13 @@ export function createStars(plane: BufferGeometry) {
 	const points = new Points(fixedField(), fixed);
 	const streaks = new LineSegments(streakField(), rushing);
 	const dust = new Mesh(dustField(plane), drifting);
-	points.renderOrder = 1;
+	const cluster = new Points(clusterField(), fixed);
+	/** Which way the cluster lies whose stars were gathered last. */
+	let gathered: Vec3 | undefined;
+	points.renderOrder = cluster.renderOrder = 1;
 	streaks.renderOrder = 2;
 	dust.renderOrder = 8;
-	const meshes = [points, streaks, dust];
+	const meshes = [points, cluster, streaks, dust];
 	for (const mesh of meshes) mesh.frustumCulled = false;
 	const calm = new Vector3();
 	return {
@@ -229,6 +295,7 @@ export function createStars(plane: BufferGeometry) {
 		draw(
 			frame: SpaceFrame,
 			system: StarSystem,
+			layout: Layout,
 			camera: SpaceCamera,
 			height: number,
 			ratio: number,
@@ -238,6 +305,15 @@ export function createStars(plane: BufferGeometry) {
 			// At speed the streaks take the still stars' place.
 			fixed.uniforms.shows!.value = 1 - Math.min(1, frame.warp * 1.6);
 			points.visible = fixed.uniforms.shows!.value > 0 && frame.tunnel < 1;
+			const at = system.things.findIndex(({ kind }) => kind === "cluster");
+			const way = layout.things[at];
+			cluster.visible = points.visible && !!way;
+			if (way && way !== gathered) {
+				const { seed, reach } = system.things[at]!;
+				gather(cluster.geometry, seed, reach, way);
+				gathered = way;
+			}
+			fixed.uniforms.hood!.value.set(...darkCloud(system, layout));
 			fixed.uniforms.view!.value.set(Math.cos(pitch), Math.sin(pitch));
 			fixed.uniforms.lens!.value.set(focal / aspect, focal);
 			fixed.uniforms.pixels!.value = ratio;

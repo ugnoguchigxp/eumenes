@@ -23,6 +23,8 @@ export type Spec = {
 	share?: number;
 	/** How far off its size it may be, in metres: what grows is never quite as large as another time. */
 	loose?: number;
+	/** How many bytes its file may have, where that is not what the others may. */
+	most?: number;
 };
 
 /** One Blender at a time: waits while any other runs. */
@@ -80,11 +82,12 @@ async function check(
 	most: number,
 ) {
 	const { size, wall, ends, loose: free } = spec;
+	const allowed = spec.most ?? most;
 	const faults: string[] = [];
 	const must = (fine: boolean, fault: string) => {
 		if (!fine) faults.push(`${name}: ${fault}`);
 	};
-	must(bytes.length <= most, `${bytes.length} bytes, over ${most}`);
+	must(bytes.length <= allowed, `${bytes.length} bytes, over ${allowed}`);
 	const shapes = await readProp(name, bytes.slice().buffer);
 	const counts: number[] = [];
 	let footprint = "";
@@ -143,7 +146,8 @@ async function check(
 
 /**
  * Makes the props of `town` (scripts/<town>/build.py into src/parts/<town>/assets), those that the command
- * line names or all: `[name...] [--work <directory>]`. No file may be larger than `most` bytes.
+ * line names or all: `[name...] [--work <directory>]`. No file may be larger than `most` bytes,
+ * or than its own spec says.
  */
 export async function makeProps(
 	town: string,

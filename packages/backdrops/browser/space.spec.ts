@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import type { Sight } from "./space.fixture";
+import { showpieceKinds } from "../src/themes/space/systems";
 import { evidencePath } from "./evidence";
+import { fileAt } from "./files";
 
-const folder = evidencePath("avatar-space-overhaul-2026-12-22");
+const folder = evidencePath("avatar-space-richness-2026-12-24");
 const middle = (list: number[]) =>
 	[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]!;
 
@@ -48,14 +50,17 @@ for (const [name, width, height, columns] of [
 			page.on("console", (message) => {
 				if (message.type() === "error") errors.push(message.text());
 			});
-			await page.route("http://127.0.0.1/**", (route) =>
-				new URL(route.request().url()).pathname === "/fixture.js"
-					? route.fulfill({ path: join(directory, "space.fixture.js") })
-					: route.fulfill({
-							contentType: "text/html; charset=utf-8",
-							body: '<body><script type="module" src="/fixture.js"></script></body>',
-						}),
-			);
+			await page.route("http://127.0.0.1/**", (route) => {
+				const path = new URL(route.request().url()).pathname;
+				if (path === "/fixture.js")
+					return route.fulfill({ path: join(directory, "space.fixture.js") });
+				return route.fulfill(
+					fileAt(directory, path) ?? {
+						contentType: "text/html; charset=utf-8",
+						body: '<body><script type="module" src="/fixture.js"></script></body>',
+					},
+				);
+			});
 			await page.goto("http://127.0.0.1/");
 			await page.waitForFunction(() => window.spaceReady);
 			await page.evaluate(() => window.spaceReady());
@@ -69,32 +74,41 @@ for (const [name, width, height, columns] of [
 			for (let seed = 1; seed <= 8; seed++)
 				for (let index = 0; index < 5; index++)
 					sights.push(await look(seed, index));
-			// The showpieces, the clouds from close by and the worlds under haze come seldom.
+			// One of each showpiece; and what comes seldom: large worlds of cloud, worlds under haze,
+			// a star at the edge of its world, belts, broken moons and
+			// stars that look over the edge of their world.
 			const rare: Sight[] = [];
 			for (const [seed, index] of [
-				[1, 14],
 				[1, 21],
+				[3, 13],
+				[1, 20],
 				[3, 5],
-				[1, 23],
-				[1, 45],
-				[5, 36],
-				[6, 43],
-				[2, 5],
-				[1, 15],
-				[2, 12],
+				[1, 41],
+				[1, 30],
+				[1, 16],
+				[3, 20],
+				[1, 39],
+				[3, 38],
+				[3, 19],
+				[6, 37],
+				[2, 7],
+				[1, 24],
+				[1, 31],
+				[2, 26],
+				[5, 10],
 			] as const)
 				rare.push(await look(seed, index));
-			// While the viewer coasts, dust shows it: open space, a crescent and a horizon.
+			// While the viewer coasts, dust shows it: before open space, a crescent and a world lit from the side.
 			for (const [seed, index] of name === "wide"
 				? ([
-						[2, 2],
-						[3, 1],
-						[2, 3],
+						[2, 1],
+						[3, 6],
+						[2, 0],
 					] as const)
 				: ([
-						[3, 2],
-						[4, 2],
-						[2, 2],
+						[1, 5],
+						[4, 5],
+						[2, 0],
 					] as const)) {
 				const [across, down] = name === "wide" ? [1920, 1080] : [width, height];
 				const { count, astray, speeds } = await page.evaluate(
@@ -149,7 +163,10 @@ for (const [name, width, height, columns] of [
 			);
 
 			const showpiece = ({ kind }: Sight) =>
-				["black-hole", "galaxy", "nebula"].includes(kind);
+				(showpieceKinds as readonly string[]).includes(kind);
+			expect(new Set(rare.filter(showpiece).map(({ kind }) => kind)).size).toBe(
+				showpieceKinds.length,
+			);
 			const usual = sights.filter((sight) => !showpiece(sight));
 			// Space is dark, but neither empty nor grey.
 			const dark = middle(usual.map((sight) => sight.dark));

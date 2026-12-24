@@ -205,6 +205,12 @@ function paint(colour: Rgb) {
 	return most > mostThrown ? made.multiplyScalar(mostThrown / most) : made;
 }
 
+/**
+ * How the finished parts are fitted: the longest side 2 round the middle of them all; round the
+ * builder's own origin, the farthest corner 1 away; or left in the builder's own measure.
+ */
+export type Fit = "box" | "origin" | "own";
+
 /** The parts of one craft, gathered by finish, to be merged and fitted to the common size. */
 export class Kit {
 	private readonly parts = new Map<Finish, BufferGeometry[]>();
@@ -269,9 +275,9 @@ export class Kit {
 
 	/**
 	 * The finished craft: one mesh for each finish, its middle at the origin and its longest side 2,
-	 * +Y up and −Z forward, as the facilities and ships have always been placed.
+	 * +Y up and −Z forward, as the facilities and ships have always been placed (see `Fit`).
 	 */
-	build(look: Palette, roll: Dice, about: "box" | "origin" = "box") {
+	build(look: Palette, roll: Dice, about: Fit = "box") {
 		const merged = new Map<Finish, BufferGeometry>();
 		const materials: MeshStandardMaterial[] = [];
 		try {
@@ -295,7 +301,7 @@ export class Kit {
 		materials: MeshStandardMaterial[],
 		look: Palette,
 		roll: Dice,
-		about: "box" | "origin",
+		about: Fit,
 	) {
 		for (const [finish, list] of this.parts) {
 			const geometry = mergeGeometries(list, false);
@@ -313,7 +319,10 @@ export class Kit {
 		const middle = low.clone().add(high).multiplyScalar(0.5);
 		const span = high.clone().sub(low);
 		let scale = 2 / Math.max(span.x, span.y, span.z);
-		if (about === "origin") {
+		if (about === "own") {
+			middle.set(0, 0, 0);
+			scale = 1;
+		} else if (about === "origin") {
 			// Round a centre of its own (a swarm round its star): that stays put, and the farthest
 			// corner from it is 1 away.
 			middle.set(0, 0, 0);

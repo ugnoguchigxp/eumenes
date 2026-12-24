@@ -99,6 +99,12 @@ export type World = {
 	 * ground is taken (about 0.1, scattered domes; 1, cities everywhere). Null where nobody lives.
 	 */
 	towns: { amount: number; light: Rgb } | null;
+	/** A moon that something has struck: a third of it is gone, and pieces of it lie beside it. */
+	broken: boolean;
+	/** The light round its poles on the night side; null where there is none. */
+	aurora: { colour: Rgb; strength: number } | null;
+	/** How strongly thunderstorms light its clouds from within by night: 0 none (`shape.storms` are its whirls). */
+	lightning: number;
 };
 
 /**
@@ -141,18 +147,73 @@ export const sunKinds = [
 ] as const;
 export type SunKind = (typeof sunKinds)[number];
 
-export const showpieceKinds = ["black-hole", "galaxy", "nebula"] as const;
+export const showpieceKinds = [
+	"black-hole",
+	"galaxy",
+	"nebula",
+	"ring-nebula",
+	"remnant",
+	"globular",
+] as const;
 export type ShowpieceKind = (typeof showpieceKinds)[number];
+/**
+ * What makes one showpiece differ from another of its kind. The four numbers mean, for a
+ * - black-hole: how far its disc reaches, which way it turns (1 or -1);
+ * - galaxy: its arms, how tightly they are wound, how strong its bar is, how large its bulge;
+ * - nebula: how wide its wings open, how it leans in the picture, how much shorter one wing is;
+ * - ring-nebula: how thick the ring is, how flat, how wide its green-blue middle, how strong the outer shell;
+ * - remnant: how torn its shell is, how fine its threads, how strong the light in its middle;
+ * - globular: how close its stars crowd, how flat it is, how many of them are red.
+ */
+export type ShowpieceForm = {
+	seed: number;
+	shape: readonly [number, number, number, number];
+	tints: readonly [Rgb, Rgb];
+};
+
+/** A belt of rocks across the area: how it leans (radians), and how many of them pass near by. */
+export type Belt = { kind: "belt"; tilt: number; near: number };
+/**
+ * A comet: the radius of its head, the lengths of its two tails (all in half heights: the straight
+ * one of ions, and the one of dust, which bends by so many radians).
+ */
+export type Comet = {
+	kind: "comet";
+	seed: number;
+	head: number;
+	ion: number;
+	dust: number;
+	bend: number;
+};
+/** A second star beside the first, or a bright one where the first is out of sight; its radius in half heights. */
+export type Companion = {
+	kind: "companion";
+	seed: number;
+	colour: Rgb;
+	size: number;
+};
+/** What is seen in a system besides its worlds, its star and what is built: two of them at most. */
+export type Extra = Belt | Comet | Companion;
+
+/** What there is to see among the stars: a cluster of them, a galaxy far off, a cloud of dark dust. `reach`: half its width in half heights. */
+export type FarThing = {
+	kind: "cluster" | "galaxy" | "dark-cloud";
+	reach: number;
+	seed: number;
+	/** A galaxy near enough to show its arms. */
+	arms: boolean;
+};
+/** At most this many far galaxies stand in one sky. */
+export const FAR_GALAXIES = 3;
 
 /**
  * What a system's picture is made of: a crescent against its star, a world lit from the side by a
- * star out of sight, the edge of a near world as a horizon, a ringed giant whole, a world with a
- * large moon, or nothing near at all.
+ * star out of sight, a ringed giant whole, a world with a large moon, or nothing near at all. No
+ * picture has a world across the way ahead: the viewer flies there at the next jump.
  */
 export const compositionKinds = [
 	"crescent",
 	"side-lit",
-	"horizon",
 	"ringed",
 	"pair",
 	"far",
@@ -181,6 +242,9 @@ export type Sky = {
 };
 export const CLOUD_COUNT = 3;
 
+/** A star that goes behind its world, or that looks over its edge and comes out. */
+export type StarEdge = "sets" | "rises";
+
 export type StarSystem = {
 	index: number;
 	life: Life;
@@ -203,13 +267,25 @@ export type StarSystem = {
 		halo: number;
 	};
 	sky: Sky;
+	extras: Extra[];
+	/** What its star is to do at the edge of its world while the viewer coasts, where there is room. */
+	edge: StarEdge | null;
+	/** A moon may cross the face of its world, where nothing is in orbit there. */
+	crossing: boolean;
+	things: FarThing[];
 	/**
-	 * Now and then a system is a showpiece: a black hole, a spiral galaxy or a bipolar nebula as
-	 * the Butterfly, worked out in three dimensions and large in the view. Nothing else of the
+	 * Now and then a system is a showpiece: a black hole, a spiral galaxy, a bipolar nebula as the
+	 * Butterfly, a ring nebula, what a supernova has left or a globular cluster, large in the
+	 * view. Nothing else of the
 	 * system is drawn then: no worlds, no star, no clouds of gas, nobody in space, no debris; only
 	 * the stars behind. `turn` and `incline` are where it is seen from (radians). Null in most.
 	 */
-	showpiece: { kind: ShowpieceKind; turn: number; incline: number } | null;
+	showpiece: {
+		kind: ShowpieceKind;
+		turn: number;
+		incline: number;
+		form: ShowpieceForm;
+	} | null;
 	/** One to three; the system's own is always among them, but in a showpiece system there is none. */
 	worlds: World[];
 };

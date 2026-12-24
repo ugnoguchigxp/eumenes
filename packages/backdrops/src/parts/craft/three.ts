@@ -4,8 +4,9 @@ import { cruiser } from "./cruiser";
 import { gate } from "./gate";
 import { freighter, tug } from "./haulers";
 import { dice, type Dice } from "./dice";
-import type { CraftKind } from "./kinds";
+import type { CraftKind, Moored } from "./kinds";
 import { Kit } from "./kit";
+import { moorings } from "./moorings";
 import { palette } from "./palette";
 import { courier, shuttle } from "./ships";
 import { station } from "./station";
@@ -43,6 +44,20 @@ export function buildCraft(kind: CraftKind, design: number) {
 	const craft = kit.build(look, roll, about);
 	craft.name = kind;
 	craft.userData.style = style;
+	return craft;
+}
+
+/**
+ * What lies moored round a facility, as one model measured in half the facility's length. Of the
+ * facility's own number it has the facility's own colours.
+ */
+export function buildMoorings(design: number, things: readonly Moored[]) {
+	const roll = dice(design);
+	const look = palette(roll);
+	const kit = new Kit();
+	moorings(kit, roll, things);
+	const craft = kit.build(look, roll, "own");
+	craft.name = "Moorings";
 	return craft;
 }
 

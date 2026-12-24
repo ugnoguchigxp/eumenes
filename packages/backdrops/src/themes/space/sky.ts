@@ -17,7 +17,14 @@ import {
 	type WebGLRenderer,
 	Scene,
 } from "three";
-import { minus, type SpaceCamera, type Vec3 } from "./camera";
+import {
+	SPACE_FOCAL,
+	minus,
+	unit,
+	type SpaceCamera,
+	type Vec3,
+} from "./camera";
+import type { Layout } from "./layout";
 import { createPlane } from "./passes";
 import { skyBakeFragment, skyFragment, skyVertex } from "./sky-shaders";
 import { CLOUD_COUNT, type StarSystem } from "./systems";
@@ -39,6 +46,16 @@ const faces = [
 	[1, 0, 0, 0, -1, 0, 0, 0, 1],
 	[-1, 0, 0, 0, -1, 0, 0, 0, -1],
 ].map((columns) => new Matrix3().fromArray(columns));
+
+/** Which way a cloud of dark dust lies, and how far it reaches (radians); no reach where there is none. */
+type DarkCloud = readonly [number, number, number, number];
+export function darkCloud(system: StarSystem, layout: Layout): DarkCloud {
+	const at = system.things.findIndex(({ kind }) => kind === "dark-cloud");
+	const way = layout.things[at];
+	return way
+		? [...way, Math.atan(system.things[at]!.reach / SPACE_FOCAL)]
+		: [0, 0, 1, 0];
+}
 
 const picture = (size: number) =>
 	new WebGLCubeRenderTarget(size, {
@@ -74,6 +91,7 @@ export function createSky(
 			band: { value: new Vector2() },
 			sunward: { value: new Vector3() },
 			sunColour: { value: new Vector4() },
+			hood: { value: new Vector4() },
 			towards: {
 				value: Array.from({ length: CLOUD_COUNT }, () => new Vector4()),
 			},
@@ -107,18 +125,20 @@ export function createSky(
 		"replace",
 	);
 	/** What the sky was last worked out for. */
-	let painted: { system: StarSystem; sunward: Vec3 } | undefined;
+	let painted:
+		{ system: StarSystem; sunward: Vec3; dark: DarkCloud } | undefined;
 	/** Rows of the fine sky done so far, over all six faces. */
 	let done = 0;
 	let mixed = 0;
 
-	function describe(system: StarSystem, sunward: Vec3) {
+	function describe(system: StarSystem, sunward: Vec3, dark: DarkCloud) {
 		const { sky, sun, showpiece } = system;
 		const at = material.uniforms;
 		at.seed!.value = sky.seed;
 		at.pole!.value.set(...sky.band.pole, sky.band.width);
 		at.band!.value.set(sky.band.glow, sky.band.dust);
 		at.sunward!.value.set(...sunward);
+		at.hood!.value.set(...dark);
 		// A showpiece stands alone: its light throws no glow on dust.
 		at.sunColour!.value.set(
 			...sun.colour,
@@ -163,22 +183,25 @@ export function createSky(
 		 */
 		follow(
 			system: StarSystem,
-			sunward: Vec3,
+			layout: Layout,
 			covered: boolean,
 			due: number,
 			still: boolean,
 		) {
 			const { turned, before } = plane.uniforms;
 			const seen = !covered && !still;
+			const sunward = unit(layout.sun.at);
+			const dark = darkCloud(system, layout);
 			// In another shape of the area the star stands elsewhere, and its glow on the dust with it.
 			if (
 				painted?.system !== system ||
-				Math.hypot(...minus(sunward, painted.sunward)) > 0.004
+				Math.hypot(...minus(sunward, painted.sunward)) > 0.004 ||
+				dark.some((value, i) => Math.abs(value - painted!.dark[i]!) > 0.004)
 			) {
 				// The old system's sky shows until the tunnel is whole.
 				if (painted && painted.system.index !== system.index && seen) return;
-				painted = { system, sunward };
-				describe(system, sunward);
+				painted = { system, sunward, dark };
+				describe(system, sunward, dark);
 				done = 0;
 				mixed = seen ? 0 : 1;
 				if (seen) {

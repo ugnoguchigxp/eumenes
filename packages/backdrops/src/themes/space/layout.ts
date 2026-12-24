@@ -1,6 +1,7 @@
 import { createRandom } from "../../parts/backdrop-gl";
 import {
 	add,
+	ahead,
 	axisOf,
 	ballAxes,
 	cross,
@@ -20,6 +21,8 @@ import {
 import {
 	WIDE,
 	type Lighting,
+	type ShowpieceKind,
+	type StarEdge,
 	type StarSystem,
 	type World,
 	type WorldKind,
@@ -33,6 +36,12 @@ export type Layout = {
 	sun: Placed & { inFrame: boolean };
 	/** In the order of the system's worlds. */
 	worlds: Placed[];
+	/** Where the star stands at its world's very edge: whether it goes behind it or comes out. */
+	edge: StarEdge | null;
+	/** The way of a moon across the face of its world: which of the worlds it is, and how far it goes (see `layoutAt`). */
+	crossing: { world: number; by: Vec3 } | null;
+	/** Which way the things among the stars lie, in the order of the system's. */
+	things: Vec3[];
 	/** The square a showpiece is drawn in: `half` is half its side in half heights. */
 	showpiece: (Placed & { half: number }) | null;
 	/** Which side of the figure the largest thing stands on: -1 left, 1 right. */
@@ -56,8 +65,23 @@ const trueSizes: Record<WorldKind, number> = {
 };
 /** The figure stands in this share of the area's width: no small thing shows behind it. */
 export const MIDDLE = 0.4;
+/**
+ * The viewer's way passes every world this many of its radii from its middle: setting off, the
+ * viewer flies past it and never into it.
+ */
+export const CLEARANCE = 1.3;
+/** The way passes the middle of a showpiece's square at least this much of half its side away. */
+export const SHOWPIECE_CLEARANCE = 0.8;
 /** The star in sight keeps this far from every world's edge. */
 export const SUN_MARGIN = 0.14;
+/** Of an eclipse: the gap between the star and the edge as the coasting begins, and the seconds until its middle is behind it. */
+export const ECLIPSE_GAP = 0.012;
+export const ECLIPSE_SECONDS = 45;
+/** Of a star that rises: how far its middle is behind the edge at first, and the least and most that comes out in as many seconds, in its own radii. */
+export const DAWN_DEPTH = 0.5;
+export const DAWN_RISE = [0.55, 1.9] as const;
+/** Its rays reach far: it stands so much farther from the figure than another star. */
+const dawnRoom = 0.08;
 /** The star of a swarm is seen from near by. `SWARM_STAR` is its radius inside a swarm of radius 1. */
 export const SWARM_STAR = 0.78;
 const swarmSize = 0.26;
@@ -99,6 +123,23 @@ export function shown(
 	};
 }
 
+/** Whether the viewer's way, straight ahead from the start, keeps clear of a ball. */
+const clearOfWay = ({ at, radius }: Placed) =>
+	Math.hypot(at[0], at[1]) >= radius * CLEARANCE;
+
+/** Beyond this share of the way to its world a system has faded out: what is there is not met. */
+const metUntil = 0.9;
+/** Whether the viewer's way goes through a world's ring, while the system still shows. */
+export function crossesRing({ at }: Placed, radius: number, world: World) {
+	const { ring, lean } = world;
+	if (!ring) return false;
+	const pole = outOf(ballAxes(at), axisOf(lean, ring.open));
+	const met = dot(at, pole) / pole[2];
+	if (met <= 0 || met >= Math.hypot(...at) * metUntil) return false;
+	const out = Math.hypot(...minus([0, 0, met], at)) / radius;
+	return out > ring.inner * 0.9 && out < ring.outer * 1.1;
+}
+
 /** How much of a ball's face, as seen from `eye`, the star lights: 0 none, 1 all. */
 export function lit(body: Vec3, sun: Vec3, eye: Vec3) {
 	return (1 + dot(unit(minus(eye, body)), unit(minus(sun, body)))) / 2;
@@ -106,8 +147,8 @@ export function lit(body: Vec3, sun: Vec3, eye: Vec3) {
 
 /**
  * Where everything of a system stands for this shape of the area, the same each time. The numbers
- * are drawn until the picture keeps its rules: nothing small behind the figure or behind the
- * viewer's own ship, the star clear of every world's edge.
+ * are drawn until the picture keeps its rules: nothing in the way ahead, nothing small behind the
+ * figure or behind the viewer's own ship, the star clear of every world's edge.
  */
 export function compose(
 	seed: number,
@@ -124,9 +165,14 @@ export function compose(
 	let best: Layout | undefined;
 	let least = Infinity;
 	const side = random() < 0.5 ? -1 : 1;
-	for (let tries = 0; tries < 60 && least > 0; tries++) {
+	for (
+		let tries = 0;
+		tries < (system.showpiece ? 72 : 60) && least > 0;
+		tries++
+	) {
 		const { layout, wrong } = system.showpiece
-			? alone(system, camera, side, random)
+			? // Where it finds no room at its own size it is made smaller.
+				alone(system, camera, side, random, 0.9 ** Math.max(0, tries - 59))
 			: attempt(system, camera, mask, side, random);
 		if (wrong >= least) continue;
 		least = wrong;
@@ -135,26 +181,47 @@ export function compose(
 	return best!;
 }
 
+/** Half the side of the square each showpiece is drawn in, in half heights. */
+const showpieceSizes: Record<ShowpieceKind, readonly [number, number]> = {
+	"black-hole": [0.65, 0.8],
+	galaxy: [0.7, 0.85],
+	nebula: [0.62, 0.75],
+	"ring-nebula": [0.55, 0.7],
+	remnant: [0.62, 0.78],
+	globular: [0.5, 0.65],
+};
+/** In an area narrower than this for its height a showpiece finds no room beside the way ahead. */
+const roomy = 1.45;
 /** A showpiece stands large to one side of the figure, in the upper part of the area. */
 function alone(
 	system: StarSystem,
 	camera: SpaceCamera,
 	side: number,
 	random: () => number,
+	shrunk: number,
 ) {
 	const between = (from: number, to: number) => from + (to - from) * random();
 	const { kind } = system.showpiece!;
 	const { aspect } = camera;
 	const half =
-		(kind === "galaxy"
-			? between(0.7, 0.85)
-			: kind === "nebula"
-				? between(0.62, 0.75)
-				: between(0.65, 0.8)) * Math.min(1, Math.max(0.6, aspect));
+		shrunk *
+		between(...showpieceSizes[kind]) *
+		Math.min(1, Math.max(0.6, aspect));
 	const x =
 		side *
 		Math.min(between(0.42, 0.6) * aspect, Math.max(0, aspect - half * 0.7));
-	const y = kind === "nebula" ? between(0.15, 0.3) : between(0.2, 0.38);
+	// Where the area is narrow it stands higher, over the way ahead and not in it.
+	const y =
+		aspect < roomy
+			? between(0.25, 0.52)
+			: kind === "nebula"
+				? between(0.15, 0.3)
+				: between(0.2, 0.38);
+	const [aheadX, aheadY] = ahead(camera);
+	let wrong = 0;
+	if (Math.hypot(x - aheadX, y - aheadY) < SHOWPIECE_CLEARANCE * half)
+		wrong += 10;
+	if (y + 0.8 * half > 0.98) wrong++;
 	const reach = 1e9;
 	const at = times(ray(camera, x, y), reach);
 	const radius = trueRadius(camera.focal, half, reach);
@@ -162,12 +229,15 @@ function alone(
 		lighting: "back",
 		sun: { at, radius, inFrame: true },
 		worlds: [],
+		edge: null,
+		crossing: null,
+		things: [],
 		showpiece: { at, radius, half },
 		side,
 		reach,
 		speed: (reach * 0.02) / 60,
 	};
-	return { layout, wrong: 0 };
+	return { layout, wrong };
 }
 
 /** Where the system's own world shows and how large, by the kind of the composition. */
@@ -179,20 +249,6 @@ function mainSpot(
 	narrow: number,
 	between: (from: number, to: number) => number,
 ): Shown {
-	if (composition === "horizon") {
-		// The edge rises from the lower corner on one side to about half way up the other.
-		const low = -1 - between(0, 0.15);
-		const high = -1 + 2 * between(0.45, 0.7);
-		const chord = Math.hypot(2 * aspect, high - low);
-		const r = Math.max(between(1.6, 2.6) * narrow, chord * 0.54);
-		const drop = Math.sqrt(r * r - (chord / 2) ** 2);
-		const slope = (high - low) / chord;
-		return {
-			x: side * slope * drop,
-			y: (low + high) / 2 - ((2 * aspect) / chord) * drop,
-			r,
-		};
-	}
 	if (composition === "ringed") {
 		// The whole ring stays inside the area.
 		const outer = own.ring!.outer * Math.cos(own.lean);
@@ -219,9 +275,51 @@ function mainSpot(
 		(composition === "pair" ? between(0.4, 0.6) : between(0.45, 0.85)) * narrow;
 	return {
 		x: side * between(composition === "pair" ? 0.6 : 0.5, 0.85) * aspect,
-		y: between(-0.05, 0.42),
+		// In a tall area it stands beside the way ahead only where it stands above it as well.
+		y: aspect < WIDE ? between(0.12, 0.55) : between(-0.05, 0.42),
 		r,
 	};
+}
+
+/** A ball of a given radius, as far off as it has to be to show so large. */
+function standing(camera: SpaceCamera, { x, y, r }: Shown, radius: number) {
+	const distance = (radius * Math.hypot(r, camera.focal)) / r;
+	return { at: times(ray(camera, x, y), distance), radius };
+}
+
+/** How far the viewer comes straight on until this body shows at so large a radius. */
+function wayToGrow(camera: SpaceCamera, body: Placed, r: number) {
+	let near = 0;
+	let far = Math.hypot(...body.at) * 0.5;
+	for (let i = 0; i < 24; i++) {
+		const middle = (near + far) / 2;
+		const grown = shown(camera, body, [0, 0, middle]);
+		if (grown && grown.r < r) near = middle;
+		else far = middle;
+	}
+	return near;
+}
+
+/**
+ * Whether a star that began at the edge of a world is where it should be once that world has grown:
+ * behind it, or a little way out. It grows away from the point ahead: it comes to cover a star
+ * beyond it, and one on the nearer side comes out.
+ */
+function hasPassed(edge: StarEdge, star: Shown, world: Shown) {
+	const out = Math.hypot(star.x - world.x, star.y - world.y) - world.r;
+	if (edge === "sets") return out < -0.02 * world.r;
+	const risen = out / star.r + DAWN_DEPTH;
+	return risen > DAWN_RISE[0] && risen < DAWN_RISE[1];
+}
+
+/** The share of the edge that is in the area and lies behind the viewer's own ship. */
+function edgeCovered({ x, y, r }: Shown, aspect: number, mask: Mask) {
+	const edge = around
+		.map(([c, s]) => [x + c * r, y + s * r] as const)
+		.filter(([x, y]) => Math.abs(x) < aspect && Math.abs(y) < 1);
+	return edge.length
+		? edge.filter(([x, y]) => covers(mask, x, y)).length / edge.length
+		: 0;
 }
 
 function attempt(
@@ -239,30 +337,17 @@ function attempt(
 	let wrong = 0;
 	const own = system.worlds.find((world) => world.role === "main")!;
 	const size = trueSizes[own.kind];
-	const put = (x: number, y: number, r: number, radius: number): Placed => {
-		// The radius is given and the distance follows from how large it shows.
-		const distance = (radius * Math.hypot(r, focal)) / r;
-		return { at: times(ray(camera, x, y), distance), radius };
-	};
-
 	const main = mainSpot(system, own, side, aspect, narrow, between);
-	const centre = put(main.x, main.y, main.r, size);
+	const centre = standing(camera, main, size);
 	const reach = Math.hypot(...centre.at);
+	// Before every other rule: nothing the viewer would fly into.
+	if (!clearOfWay(centre)) wrong += 10;
+	if (crossesRing(centre, size, own)) wrong += 10;
 	// Coasting for a minute, the world grows by about a tenth; far off it hardly changes.
 	const growth =
 		composition === "far" ? between(0.02, 0.03) : between(0.09, 0.13);
 	/** How far the viewer comes in that minute. */
-	const minute = ((): number => {
-		let near = 0;
-		let far = reach * 0.5;
-		for (let i = 0; i < 24; i++) {
-			const middle = (near + far) / 2;
-			const grown = shown(camera, centre, [0, 0, middle]);
-			if (grown && grown.r < main.r * (1 + growth)) near = middle;
-			else far = middle;
-		}
-		return near;
-	})();
+	const minute = wayToGrow(camera, centre, main.r * (1 + growth));
 	const later: Vec3 = [0, 0, minute];
 	const after = shown(camera, centre, later)!;
 
@@ -280,14 +365,7 @@ function attempt(
 				spot.r + other.r + margin,
 		);
 
-	// No more than three tenths of the edge that is in the area lie behind the viewer's own ship.
-	if (composition !== "horizon") {
-		const edge = around
-			.map(([c, s]) => [main.x + c * main.r, main.y + s * main.r] as const)
-			.filter(([x, y]) => Math.abs(x) < aspect && Math.abs(y) < 1);
-		const under = edge.filter(([x, y]) => covers(mask, x, y)).length;
-		if (under > edge.length * 0.3) wrong++;
-	}
+	if (edgeCovered(main, aspect, mask) > 0.3) wrong++;
 
 	/** The star beside the area: opposite the world and above, so that it lights its near face. */
 	function fromTheSide(): Placed & { inFrame: boolean } {
@@ -295,19 +373,8 @@ function attempt(
 		const line = fromView(camera, [0, 0, 1]);
 		let sun: Vec3 = towards;
 		for (let tries = 0; tries < 80; tries++) {
-			// Over a horizon it stands low and to one side: night begins in the picture, and every
-			// height throws a shadow. From behind the viewer the ground would be flat and pale.
-			const low = composition === "horizon";
-			// Air and cloud spread the edge of the night: there it stands a little further back.
-			const [least, most] = !low
-				? [73.5, 119]
-				: own.kind === "gas" || own.kind === "haze"
-					? [102, 119]
-					: own.kind === "barren" || own.kind === "volcanic"
-						? [73.5, 97]
-						: [88, 112];
-			const apart = between(least!, most!) * degrees;
-			const rise = (low ? between(8, 50) : between(5, 55)) * degrees;
+			const apart = between(73.5, 119) * degrees;
+			const rise = between(5, 55) * degrees;
 			const across = unit(
 				minus([-side, 0, 0], times(towards, dot([-side, 0, 0], towards))),
 			);
@@ -339,7 +406,12 @@ function attempt(
 		const large = composition === "pair";
 		const r = large
 			? between(0.12, 0.22) * narrow
-			: between(0.035, composition === "far" ? 0.05 : 0.08) * narrow;
+			: (moon.broken
+					? // Beside a world far off it stays the smaller of the two.
+						Math.min(between(0.07, 0.11), (0.7 * main.r) / narrow)
+					: between(0.035, composition === "far" ? 0.05 : 0.08)) * narrow;
+		// The pieces of a broken one lie round it.
+		const room = moon.broken ? r * 1.6 : r;
 		const ring = own.ring;
 		const lean = own.lean;
 		let kept: Placed | undefined;
@@ -375,30 +447,27 @@ function attempt(
 			} else {
 				const x =
 					(random() < 0.8 ? side : -side) *
-					between(MIDDLE * aspect + r, Math.max(MIDDLE * aspect, aspect - r));
-				const near =
-					composition === "horizon"
-						? between(0.6, 1.8)
-						: 1 + between(-6, 6) * (size / reach);
+					between(
+						MIDDLE * aspect + room,
+						Math.max(MIDDLE * aspect, aspect - room),
+					);
+				const near = 1 + between(-6, 6) * (size / reach);
 				at = times(ray(camera, x, between(-0.4, 0.86)), reach * near);
 			}
 			const distance = Math.hypot(...at);
 			const made = { at, radius: trueRadius(focal, r, distance) };
 			const spot = shown(camera, made);
 			kept ??= made;
-			if (!spot || distance < reach * 0.35) continue;
+			if (!spot || distance < reach * 0.35 || !clearOfWay(made)) continue;
 			const apart = Math.hypot(...minus(at, centre.at)) / size;
 			// As near and as far as such a moon goes; a little beyond where it finds no place there.
-			const [least, most] = large
-				? [1.6, 3]
-				: composition === "horizon"
-					? [1.5, 7]
-					: [2.5, 6];
+			const [least, most] = large ? [1.6, 3] : [2.5, 6];
 			const ease = tries < 60 ? 0 : tries < 78 ? 0.1 : 1;
 			if (apart < least - ease || apart > most + ease) continue;
-			if (!inside(spot) || hidden(spot)) continue;
+			const whole = { ...spot, r: room };
+			if (!inside(whole) || hidden(whole)) continue;
 			// A large moon may reach towards the figure; a small one stays beside it.
-			if (large ? Math.abs(spot.x) < 0.3 * aspect : !beside(spot)) continue;
+			if (large ? Math.abs(spot.x) < 0.3 * aspect : !beside(whole)) continue;
 			// One that passes in front of the world is seen whole on its face.
 			const over = Math.hypot(spot.x - main.x, spot.y - main.y);
 			// Coasting, it is seen to move against the world: that is what shows the depth.
@@ -412,8 +481,8 @@ function attempt(
 				) < 0.015
 			)
 				continue;
-			const crossing = over < main.r + r + 0.02;
-			if (crossing && (distance > reach || large || over > main.r - r))
+			const crossing = over < main.r + room + 0.02;
+			if (crossing && (distance > reach || large || over > main.r - room))
 				continue;
 			if (
 				!taken
@@ -421,11 +490,11 @@ function attempt(
 					.every(
 						(other) =>
 							Math.hypot(spot.x - other.x, spot.y - other.y) >
-							r + other.r + 0.08,
+							room + other.r + 0.08,
 					)
 			)
 				continue;
-			taken.push(spot);
+			taken.push(whole);
 			return made;
 		}
 		wrong += 1 + nth;
@@ -463,15 +532,53 @@ function attempt(
 				: farWorld(),
 	);
 
+	/** The star at the edge of the world that is to cover it or lets it out; null where it finds no such place. */
+	function atTheEdge(r: number, edge: StarEdge): Shown | null {
+		const rises = edge === "rises";
+		const gap = rises ? -DAWN_DEPTH * r : r + ECLIPSE_GAP;
+		const room = rises ? dawnRoom * aspect : 0;
+		const then = shown(camera, centre, times(later, ECLIPSE_SECONDS / 60))!;
+		const first = random() * Math.PI * 2;
+		for (let i = 0; i < 90; i++) {
+			const turn = first + (i / 90) * Math.PI * 2;
+			const far = main.r + gap;
+			const spot = {
+				x: main.x + Math.cos(turn) * far,
+				y: main.y + Math.sin(turn) * far,
+				r,
+			};
+			if (
+				beside({ ...spot, r: r + room }) &&
+				spot.y > -0.1 &&
+				Math.abs(spot.x) + r < aspect * 0.98 &&
+				Math.abs(spot.y) + r < 0.97 &&
+				!hidden(spot) &&
+				hasPassed(edge, spot, then) &&
+				taken
+					.slice(1)
+					.every(
+						(other) =>
+							Math.hypot(spot.x - other.x, spot.y - other.y) >
+							r + other.r + SUN_MARGIN,
+					)
+			)
+				return spot;
+		}
+		return null;
+	}
+
 	/** The star in sight: across from the world where there is room, in the upper part of the area. */
-	function inSight(): Placed & { inFrame: boolean } {
+	function inSight(): Placed & { inFrame: boolean; edge?: StarEdge | null } {
 		const r = system.swarm
 			? swarmSun(aspect)
 			: system.sun.size * Math.max(0.8, narrow);
 		// A swarm needs the room of its farthest collector.
 		const room = system.swarm ? r / SWARM_STAR : r;
-		let spot: Shown = { x: -side * 0.7 * aspect, y: 0.7, r };
-		let found = false;
+		const edge = system.edge && atTheEdge(r, system.edge);
+		// Where the world stands badly for it, it is worth another try.
+		if (system.edge === "rises" && !edge) wrong += 0.5;
+		let spot: Shown = edge ?? { x: -side * 0.7 * aspect, y: 0.7, r };
+		let found = !!edge;
 		for (let tries = 0; tries < 120 && !found; tries++) {
 			const across =
 				(tries < 60 || tries % 2 ? -side : side) *
@@ -479,15 +586,7 @@ function attempt(
 					MIDDLE * aspect + room,
 					Math.max(MIDDLE * aspect + room, aspect * 0.97 - room),
 				);
-			let y = between(0.12, 0.92 - room);
-			if (composition === "horizon" && Math.abs(across - main.x) < main.r)
-				// Close over the edge, where it lights the air from behind.
-				y =
-					main.y +
-					Math.sqrt(
-						(main.r + room + SUN_MARGIN) ** 2 - (across - main.x) ** 2,
-					) +
-					between(0.01, 0.22);
+			const y = between(0.12, 0.92 - room);
 			spot = { x: across, y, r };
 			const whole = { x: across, y, r: room };
 			found =
@@ -502,14 +601,18 @@ function attempt(
 			at: times(ray(camera, spot.x, spot.y), distance),
 			radius: trueRadius(focal, r, distance),
 			inFrame: true,
+			edge: edge && system.edge,
 		};
 	}
 
-	const sun = beyond ?? inSight();
+	const sun: ReturnType<typeof inSight> = beyond ?? inSight();
 	const layout: Layout = {
 		lighting,
-		sun,
+		sun: { at: sun.at, radius: sun.radius, inFrame: sun.inFrame },
 		worlds,
+		edge: sun.edge ?? null,
+		crossing: null,
+		things: [],
 		showpiece: null,
 		side,
 		reach,

@@ -258,14 +258,22 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 	});
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
+	/** The voyage's only files: any other model asked for is a mistake. */
+	const rocks = [
+		"asteroid-a",
+		"asteroid-b",
+		"asteroid-c",
+		"asteroid-d",
+		"shattermoon",
+	].map((name) => `/assets/${name}.glb`);
 	const requested: string[] = [];
 	try {
 		await page.route("http://127.0.0.1/**", (route) => {
 			const path = new URL(route.request().url()).pathname;
-			// Nothing of the voyage is a file: any model asked for is a mistake.
 			if (path.endsWith(".glb")) {
 				requested.push(path);
-				return route.abort();
+				const file = rocks.includes(path) && fixture.fileAt(path);
+				return file ? route.fulfill(file) : route.abort();
 			}
 			if (path === "/fixture.js")
 				return route.fulfill({
@@ -322,9 +330,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 			.poll(async () => (await sky(page, "coast")).lit, { timeout: 15_000 })
 			.toBeGreaterThan(3000);
 		await page.waitForTimeout(1500);
-		// Sky, worlds and ships are one picture, and nothing is fetched for any of them.
+		// Sky, worlds and ships are one picture.
 		await expect(page.locator(`${host} canvas`)).toHaveCount(2);
-		expect(requested).toEqual([]);
 		const coasting = await sky(page, "coast");
 		expect(coasting.red + coasting.green + coasting.blue).toBeLessThan(185);
 		expect(coasting.white).toBeLessThan(0.002);
@@ -360,7 +367,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await tunnelled(page, false);
 		await sky(page, "arrival");
 		await page.waitForTimeout(3000);
-		expect(requested).toEqual([]);
+		// Each of them once, and none of them again for another system.
+		expect(requested).toEqual(rocks);
 		const arrived = await sky(page, "arrived");
 		// The tunnel is blue all over; a system is not, whatever the colour of its world.
 		expect(arrived.blue - arrived.red).toBeLessThan(
@@ -401,7 +409,8 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await tunnelled(page, true);
 		await tunnelled(page, false);
 		await page.waitForTimeout(1800);
-		expect(requested).toEqual([]);
+		// Another voyage may fetch them again, and nothing else.
+		expect([...new Set(requested)]).toEqual(rocks);
 		expect((await sky(page, "swarm")).white).toBeLessThan(0.002);
 		await scene({ theme: "none" });
 		await expect(page.locator(space)).toHaveCount(0);

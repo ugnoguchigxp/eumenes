@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { Camera, type WebGLRenderer } from "three";
 import type { Vec3 } from "../src/themes/space/camera";
+import type { Layout } from "../src/themes/space/layout";
 import { createGrain, planeGeometry } from "../src/themes/space/passes";
 import { createSky } from "../src/themes/space/sky";
-import { createSystem } from "../src/themes/space/systems";
+import { createSystem, type StarSystem } from "../src/themes/space/systems";
 
 /** The sky with a renderer that only notes how large the picture is that each strip goes into. */
 function painted() {
@@ -19,9 +20,18 @@ function painted() {
 	return {
 		sky,
 		/** The strips of this frame: how many of the coarse sky, how many of the fine one. */
-		frame(...args: Parameters<typeof sky.follow>) {
+		frame(
+			system: StarSystem,
+			sunward: Vec3,
+			...rest: [covered: boolean, due: number, still: boolean]
+		) {
 			strips.length = 0;
-			sky.follow(...args);
+			// Of where everything stands the sky asks only for the star and for what lies in it.
+			const layout = {
+				sun: { at: sunward },
+				things: system.things.map(() => [0, 0, 1]),
+			} as unknown as Layout;
+			sky.follow(system, layout, ...rest);
 			const coarse = strips.filter((width) => width < 1024).length;
 			return { coarse, fine: strips.length - coarse };
 		},

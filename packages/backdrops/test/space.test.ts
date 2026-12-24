@@ -14,6 +14,8 @@ import {
 	planOf,
 	showpieceKinds,
 	worldKinds,
+	type ShowpieceForm,
+	type ShowpieceKind,
 	type StarSystem,
 } from "../src/themes/space/systems";
 import {
@@ -95,20 +97,18 @@ test("every system but a showpiece has one to three worlds in calm colours, one 
 test("the pictures come as often as they are meant to, and never the same one twice in a row", () => {
 	const meant = {
 		wide: {
-			crescent: 15,
-			"side-lit": 35,
-			horizon: 18,
-			ringed: 12,
-			pair: 10,
-			far: 10,
+			crescent: 16,
+			"side-lit": 44,
+			ringed: 13,
+			pair: 13,
+			far: 14,
 		},
 		tall: {
-			crescent: 5,
-			"side-lit": 45,
-			horizon: 20,
-			ringed: 10,
-			pair: 8,
-			far: 12,
+			crescent: 7,
+			"side-lit": 46,
+			ringed: 13,
+			pair: 20,
+			far: 14,
 		},
 	} as const;
 	for (const [shape, besides] of [
@@ -143,8 +143,6 @@ test("the pictures come as often as they are meant to, and never the same one tw
 });
 
 test("each picture holds what it is made of, and the voyage opens on a world lit from the side", () => {
-	let ordinary = 0;
-	let cloudHorizons = 0;
 	for (const wide of [true, false])
 		for (const seed of [9, 77]) {
 			const first = createSystem(seed, 0, wide);
@@ -157,11 +155,9 @@ test("each picture holds what it is made of, and the voyage opens on a world lit
 			for (let index = 0; index < 200; index++) {
 				const system = createSystem(seed, index, wide);
 				if (system.showpiece) continue;
-				ordinary++;
 				const { composition, lighting, worlds, sky, sun, swarm } = system;
 				const main = mainOf(system)!;
 				const moons = worlds.filter((world) => world.role === "moon").length;
-				const cloud = main.kind === "gas" || main.kind === "haze";
 				if (composition === "ringed") {
 					expect(main.ring).not.toBeNull();
 					expect(moons).toBeGreaterThanOrEqual(1);
@@ -169,16 +165,10 @@ test("each picture holds what it is made of, and the voyage opens on a world lit
 				if (composition === "pair") expect(moons).toBeGreaterThanOrEqual(1);
 				if (composition === "far")
 					expect(sky.clouds.length).toBeGreaterThanOrEqual(1);
-				if (composition === "horizon" && cloud) cloudHorizons++;
-				// Against its star a near world shows only by its air.
-				if (composition === "horizon" && lighting === "back")
-					expect(main.air).not.toBeNull();
 				// A wonder and the star of a swarm are there to be seen.
 				if (swarm || sun.kind !== "star") expect(lighting).toBe("back");
 			}
 		}
-	expect(cloudHorizons).toBeGreaterThan(0);
-	expect(cloudHorizons / ordinary).toBeLessThanOrEqual(0.06);
 });
 
 test("the same system is shown in a picture of its own in a wide area and in a tall one", () => {
@@ -533,11 +523,20 @@ test("now and then a wonder stands at a system's heart: a red or white dwarf, a 
 	]);
 });
 
-test("now and then a system is a showpiece: a black hole, a galaxy or the Butterfly, and nothing else", () => {
+test("now and then a system is a showpiece of one of six kinds, and nothing else", () => {
+	/** How far each is tilted: a galaxy shows its arms and a ring nebula its ring; the others are seen nearly from their edge. */
+	const tilts: Record<ShowpieceKind, readonly [number, number]> = {
+		"black-hole": [8, 30],
+		galaxy: [25, 70],
+		nebula: [12, 22],
+		"ring-nebula": [52, 80],
+		remnant: [12, 22],
+		globular: [12, 22],
+	};
 	let total = 0;
 	let showpieces = 0;
-	const seen = new Set<string>();
-	for (const seed of [9, 77, 5]) {
+	const seen = new Map<ShowpieceKind, ShowpieceForm[]>();
+	for (const seed of [9, 77, 5, 21, 340]) {
 		expect(createSystem(seed, 0).showpiece).toBeNull();
 		let previous = "";
 		for (let index = 0; index < 600; index++) {
@@ -545,25 +544,24 @@ test("now and then a system is a showpiece: a black hole, a galaxy or the Butter
 			total++;
 			const { showpiece, sun } = system;
 			const kind = showpiece?.kind ?? "";
-			// A galaxy or a nebula never follows another one.
-			const drifting = ["galaxy", "nebula"];
-			expect(drifting.includes(kind) && drifting.includes(previous)).toBe(
-				false,
-			);
+			// Besides the black holes none follows another.
+			const rare = (kind: string) => kind !== "" && kind !== "black-hole";
+			expect(rare(kind) && rare(previous)).toBe(false);
 			previous = kind;
 			if (!showpiece) {
 				expect(sun.kind).not.toBe("black-hole");
 				continue;
 			}
 			showpieces++;
-			seen.add(showpiece.kind);
+			seen.set(showpiece.kind, [
+				...(seen.get(showpiece.kind) ?? []),
+				showpiece.form,
+			]);
 			expect(showpiece.kind === "black-hole").toBe(sun.kind === "black-hole");
-			// A galaxy is seen from well above its plane, where its arms show; the others nearly from
-			// their edge.
-			const [from, to] = showpiece.kind === "galaxy" ? [25, 70] : [12, 22];
+			const [from, to] = tilts[showpiece.kind];
 			const degrees = (showpiece.incline * 180) / Math.PI;
-			expect(degrees).toBeGreaterThanOrEqual(from!);
-			expect(degrees).toBeLessThanOrEqual(to!);
+			expect(degrees).toBeGreaterThanOrEqual(from);
+			expect(degrees).toBeLessThanOrEqual(to);
 			expect(Math.abs(showpiece.turn)).toBeLessThanOrEqual(Math.PI);
 			// Nothing else of the system: no worlds, no gas, nobody.
 			expect(system.worlds).toEqual([]);
@@ -576,9 +574,16 @@ test("now and then a system is a showpiece: a black hole, a galaxy or the Butter
 			}
 		}
 	}
-	expect(showpieces / total).toBeGreaterThan(0.1);
-	expect(showpieces / total).toBeLessThan(0.2);
-	expect([...seen].sort()).toEqual([...showpieceKinds].sort());
+	expect(showpieces / total).toBeGreaterThan(0.13);
+	expect(showpieces / total).toBeLessThan(0.17);
+	expect([...seen.keys()].sort()).toEqual([...showpieceKinds].sort());
+	// Two of a kind are never the same one again.
+	for (const forms of seen.values()) {
+		expect(forms.length).toBeGreaterThan(10);
+		expect(new Set(forms.map(({ shape }) => shape.join())).size).toBe(
+			forms.length,
+		);
+	}
 });
 
 test("now and then debris comes from far ahead and sweeps by on one side, the same for the same voyage", () => {

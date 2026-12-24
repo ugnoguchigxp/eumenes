@@ -1,6 +1,7 @@
 import { createRandom } from "../../parts/backdrop-gl";
 import {
 	add,
+	ahead,
 	fromView,
 	minus,
 	project,
@@ -16,6 +17,7 @@ import {
 	type Layout,
 	type Placed,
 } from "./layout";
+import { moor } from "./moorings";
 import { landmarkTurn, type LandmarkKind, type StarSystem } from "./systems";
 import type { SpaceFrame } from "./voyage";
 
@@ -122,8 +124,17 @@ const busy = {
 	spacefaring: { distant: [0, 1], orbit: 0.35, lanes: [2, 3] },
 	thriving: { distant: [1, 2], orbit: 0.8, lanes: [4, 6] },
 } as const;
+/** The same for a people that gathers its star's light: about twice what they had before, mostly facilities. */
+const swarmBusy = {
+	spacefaring: { distant: [3, 3], orbit: 0.6, lanes: [3, 4] },
+	thriving: { distant: [5, 6], orbit: 0.9, lanes: [7, 9] },
+} as const;
+/** How far off the facilities stand; the first beside a swarm stands nearer, where there is room. */
+const farOff = [2.5, 8.5] as const;
+const nearSwarm = [1.6, 2.4] as const;
 
-type Spot = { x: number; y: number; radius: number };
+/** A disc of the area, in half heights. */
+export type Spot = { x: number; y: number; radius: number };
 
 /**
  * The rest of a people's activity in space, from its own sequence of numbers: facilities far off,
@@ -161,7 +172,8 @@ function activity(
 	const whole = ([from, to]: readonly [number, number]) =>
 		Math.floor(between(from, to + 1 - 1e-9));
 	const number = () => Math.floor(random() * 2 ** 31);
-	const amounts = busy[life];
+	const swarm = near === "Swarm";
+	const amounts = (swarm ? swarmBusy : busy)[life];
 	const { aspect } = camera;
 	const others: Other[] = [];
 	const clear = (x: number, y: number, radius: number) =>
@@ -174,24 +186,27 @@ function activity(
 	const offset = Math.floor(random() * kinds.length);
 	for (let i = 0, count = whole(amounts.distant); i < count; i++) {
 		const kind = kinds[(offset + i) % kinds.length]!;
-		const distance = between(2.5, 8.5);
-		const radius = nearSpan(kind, aspect) / distance;
+		const distances = [
+			...(swarm && !i ? [between(...nearSwarm)] : []),
+			between(...farOff),
+		];
 		const base = {
 			motion: "distant" as const,
 			kind,
 			design: number(),
-			distance,
 			bank: (random() - 0.5) * 0.32,
 			phase: random() * Math.PI * 2,
 		};
-		for (let attempt = 0; attempt < 24; attempt++) {
+		for (let attempt = 0; attempt < 24 * distances.length; attempt++) {
+			const distance = distances[Math.floor(attempt / 24)]!;
+			const radius = nearSpan(kind, aspect) / distance;
 			const side = where() < 0.5 ? -1 : 1;
 			const x =
 				side * between(0.44 * aspect + radius, 0.96 * aspect - radius, where);
 			const y = between(-0.4 + radius, 0.85 - radius, where);
 			if (!clear(x, y, radius)) continue;
 			taken.push({ x, y, radius });
-			others.push({ ...base, x: x / aspect, y, side });
+			others.push({ ...base, distance, x: x / aspect, y, side });
 			break;
 		}
 	}
@@ -202,10 +217,7 @@ function activity(
 			at,
 			spot: shown(camera, layout.worlds[at]!),
 		}))
-		.filter(
-			({ spot }) =>
-				spot && spot.r >= 0.2 && spot.r < 1 && system.composition !== "horizon",
-		);
+		.filter(({ spot }) => spot && spot.r >= 0.2 && spot.r < 1);
 	const inOrbit = random() < amounts.orbit;
 	const orbiter = {
 		motion: "orbit" as const,
@@ -326,15 +338,48 @@ export function traffic(
 		y = bottom + up * Math.max(0.04, top - bottom);
 		taken.push({ x: x * aspect, y: y - 0.1 / distance, radius: span + 0.12 });
 	}
+	const others = inSpace
+		? activity(seed, system, layout, camera, taken, landmark)
+		: [];
+	// The small things lie round the facility near by; beside a swarm, round the nearest of the others.
+	const round =
+		landmark === "Swarm"
+			? others.find(
+					(other): other is Distant =>
+						other.motion === "distant" && other.distance <= nearSwarm[1],
+				)
+			: { kind: landmark, x, y, distance, design };
+	const far = others.flatMap((other) =>
+		other.motion === "distant" && other !== round
+			? [
+					{
+						x: other.x * aspect,
+						y: other.y,
+						radius: nearSpan(other.kind, aspect) / other.distance,
+					},
+				]
+			: [],
+	);
+	const escorted = landmark !== "Swarm" && landmark !== "Gate";
 	return {
 		system,
 		layout,
 		camera,
 		landmark: inSpace ? landmark : null,
 		ship: inSpace ? ship : null,
-		others: inSpace
-			? activity(seed, system, layout, camera, taken, landmark)
-			: [],
+		others,
+		moorings:
+			inSpace && round
+				? moor(
+						seed,
+						system,
+						aspect,
+						round,
+						nearSpan(round.kind, aspect) / round.distance,
+						escorted,
+						far,
+					)
+				: null,
 		side,
 		phase,
 		bank,
@@ -367,7 +412,7 @@ export type Pose = {
 /** Smaller than this in half heights (three pixels in all) a craft is gone. */
 export const SMALLEST = 0.0033;
 /** Things as far as worlds are drawn on this shell, in front of nothing but the sky (kilometres). */
-const shell = 4000;
+export const shell = 4000;
 
 /** Where a craft shows and how large, in half heights; null behind the eye. */
 export function spotOf(camera: SpaceCamera, pose: Pose) {
@@ -390,9 +435,9 @@ function inView(camera: SpaceCamera, pose: Pose) {
  * How much nearer everything of the system's own size is because the viewer sets off or is still
  * braking, in units of a thing's own distance: the craft rush past before the worlds do.
  */
-const rushed = (frame: SpaceFrame) =>
+export const rushed = (frame: SpaceFrame) =>
 	5 * frame.leaving - 40 * (1 - frame.arrival);
-const hidden = ({ tunnel, arrival, leaving }: SpaceFrame) =>
+export const hidden = ({ tunnel, arrival, leaving }: SpaceFrame) =>
 	tunnel > 0 || arrival <= 0 || leaving >= 1;
 
 /** A facility on its straight way past the viewer, from where it stood when the coasting began. */
@@ -508,6 +553,56 @@ function escort(
 	};
 }
 
+/**
+ * What the facilities take up of the area after so many seconds of coasting, with room for a ship
+ * or two beside them. One in orbit takes up all of the space round its world.
+ */
+export function fleetSpots(plan: Traffic, seconds: number): Spot[] {
+	const { camera, layout, others, landmark, x, y, distance } = plan;
+	const { aspect } = camera;
+	const [aheadX, aheadY] = ahead(camera);
+	const passing = others.filter((other) => other.motion === "distant");
+	const list = [
+		...(landmark && landmark !== "Swarm"
+			? [{ kind: landmark, x, y, distance }]
+			: []),
+		...passing,
+	];
+	const spots = list.flatMap(({ kind, x, y, distance }) => {
+		// Straight out of the point ahead, and as much larger as it is nearer.
+		const left = 1 - seconds / (approaches[kind].seconds * distance);
+		if (left <= 0.05) return [];
+		return [
+			{
+				x: aheadX + (x * aspect - aheadX) / left,
+				y: aheadY + (y - aheadY) / left,
+				radius: (1.3 * nearSpan(kind, aspect)) / distance / left,
+			},
+		];
+	});
+	for (const other of others) {
+		if (other.motion !== "orbit") continue;
+		const spot = shown(camera, layout.worlds[other.world]!);
+		if (spot) spots.push({ x: spot.x, y: spot.y, radius: spot.r * 1.6 });
+	}
+	return spots;
+}
+
+/** What lies moored round a facility, where it is in this moment: it passes as its facility does. */
+export function mooringsInView(
+	{ moorings, camera }: Traffic,
+	frame: SpaceFrame,
+	view = camera,
+): Pose | null {
+	if (!moorings || hidden(frame)) return null;
+	const { kind, x, y, distance } = moorings.round;
+	const { at, facing } = approach(kind, x, y, distance, frame, camera);
+	const { half } = approaches[kind];
+	const pose = { at, half, facing, pitch: 0, yaw: 0, roll: 0, behind: null };
+	// They reach out to twice their facility's size.
+	return inView(view, { ...pose, half: half * 1.5 }) ? pose : null;
+}
+
 /** A place on a station's orbit round its world, in kilometres as the world's own. */
 function onOrbit(
 	orbit: Orbiting,
@@ -568,13 +663,14 @@ function onLane(lane: Lane, elapsed: number, camera: SpaceCamera): Pose | null {
 		at[1] * flat,
 		at[2] * laneDepth,
 	];
-	const ahead = times(place(minus(far, near)), lane.inbound ? 1 : -1);
+	const heading = times(place(minus(far, near)), lane.inbound ? 1 : -1);
 	return {
 		at: fromView(camera, place(spot)),
 		half: shipSpan(aspect) * shipSizes[lane.kind] * lane.size * flat,
 		facing: fromView(camera, [0, 0, 1]),
-		pitch: 0.3 + 0.6 * Math.atan2(ahead[1], Math.hypot(ahead[0], ahead[2])),
-		yaw: Math.atan2(-ahead[0], ahead[2]),
+		pitch:
+			0.3 + 0.6 * Math.atan2(heading[1], Math.hypot(heading[0], heading[2])),
+		yaw: Math.atan2(-heading[0], heading[2]),
 		roll: (route() - 0.5) * 0.3,
 		behind: null,
 	};

@@ -1,6 +1,9 @@
 import {
+	AdditiveBlending,
 	DirectionalLight,
+	DoubleSide,
 	Euler,
+	Float32BufferAttribute,
 	Group,
 	HemisphereLight,
 	Matrix4,
@@ -11,19 +14,30 @@ import {
 	PCFShadowMap,
 	PointLight,
 	Quaternion,
+	RingGeometry,
 	SphereGeometry,
-	Vector2,
 	Vector3,
 	type Scene,
 	type WebGLRenderer,
 } from "three";
 import { pause } from "../../parts/compile-ahead";
 import { ballAxes, minus, unit, type SpaceCamera, type Vec3 } from "./camera";
-import type { CraftKind } from "../../parts/craft/kinds";
-import { buildCraft, disposeCraft } from "../../parts/craft/three";
+import { area, dress, placed, type Hide } from "./dress";
+import type { CraftKind, Moored } from "../../parts/craft/kinds";
+import {
+	buildCraft,
+	buildMoorings,
+	disposeCraft,
+} from "../../parts/craft/three";
 import { SWARM_STAR, lit, shown, type Layout } from "./layout";
 import type { StarSystem } from "./systems";
-import { othersInView, passage, type Pose, type Traffic } from "./traffic";
+import {
+	mooringsInView,
+	othersInView,
+	passage,
+	type Pose,
+	type Traffic,
+} from "./traffic";
 import type { SpaceFrame } from "./voyage";
 
 /** The craft's place in the order: over the worlds and the debris, under the dust. */
@@ -35,44 +49,37 @@ export const AMBIENT = 0.08;
 const planetShine = 0.3;
 const shadowSize = 1024;
 
-/** three.js looks along -z where the voyage flies along +z. */
-const placed = (at: Vec3, into = new Vector3()) =>
-	into.set(at[0], at[1], -at[2]);
-
-/** The world's disc on the screen that hides a craft, shared by all its materials. */
-type Hide = { value: Vector3 };
-const area = { value: new Vector2(1, 1) };
-
-/**
- * Fits a craft's material to the common picture: its light is brought to the screen's own scale,
- * which the last step expects, and what lies behind a world's disc is left out.
- */
-function dress(material: MeshStandardMaterial, hide: Hide) {
-	material.onBeforeCompile = (shader) => {
-		shader.uniforms.uHide = hide;
-		shader.uniforms.uArea = area;
-		shader.fragmentShader = shader.fragmentShader
-			.replace(
-				"void main() {",
-				`uniform vec3 uHide;
-uniform vec2 uArea;
-void main() {
-	if (uHide.z > 0.0
-		&& length(gl_FragCoord.xy / uArea.y - vec2(uArea.x, 1.0) - uHide.xy) < uHide.z) discard;`,
-			)
-			.replace(
-				"#include <opaque_fragment>",
-				`#include <opaque_fragment>
-	gl_FragColor.rgb = pow(max(gl_FragColor.rgb, vec3(0.0)), vec3(0.45454545));`,
-			);
-	};
-	material.customProgramCacheKey = () => "voyage-craft";
+/** A round that fills any gate's opening (parts/craft/gate.ts): dim in its middle, brighter outwards. */
+function curtainShape() {
+	const shape = new RingGeometry(0, 0.63, 48, 6);
+	const places = shape.getAttribute("position");
+	const light = Array.from({ length: places.count }, (_, i) => {
+		const far = Math.hypot(places.getX(i), places.getY(i)) / 0.63;
+		return 0.3 + 0.7 * far ** 2.4;
+	});
+	shape.setAttribute(
+		"color",
+		new Float32BufferAttribute(
+			light.flatMap((value) => [value, value, value]),
+			3,
+		),
+	);
+	return shape;
 }
 
-type Craft = { kind: CraftKind; design: number; model: Object3D; hide: Hide };
+/** What is to be built: a craft of its kind, or what lies moored round one. */
+type Order = {
+	kind: CraftKind | "Moorings";
+	design: number;
+	things?: Moored[];
+};
+type Craft = Order & { model: Object3D; hide: Hide };
 
-function make(kind: CraftKind, design: number): Craft {
-	const model = buildCraft(kind, design);
+function make({ kind, design, things = [] }: Order): Craft {
+	const model =
+		kind === "Moorings"
+			? buildMoorings(design, things)
+			: buildCraft(kind, design);
 	const hide: Hide = { value: new Vector3() };
 	model.traverse((part) => {
 		if (!(part instanceof Mesh)) return;
@@ -95,7 +102,7 @@ function make(kind: CraftKind, design: number): Craft {
 
 /**
  * The craft of a system: the facility the viewer passes with its ship, facilities far off, one in
- * orbit and ships on their lanes. Each stands at its true distance and is lit by the system's
+ * orbit, ships on their lanes, and the small things moored round a facility. Each stands at its true distance and is lit by the system's
  * star from where the star stands; the near ones throw shadows on themselves and each other.
  */
 export function createFleet(renderer: WebGLRenderer, scene: Scene) {
@@ -118,12 +125,27 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 	const y = new Vector3();
 	const z = new Vector3();
 	let plan: Traffic | undefined;
-	/** The facility, its ship, and the others in the order of the plan; undefined until built. */
+	/** The facility, its ship, the others in the order of the plan and the moorings; undefined until built. */
 	let crafts: (Craft | undefined)[] = [];
-	let waiting: { slot: number; kind: CraftKind; design: number }[] = [];
+	let waiting: (Order & { slot: number })[] = [];
+	/** Whether the last frame has built one. */
+	let built = false;
 	/** One of each make-up of material, never shown: their programs stay for the craft to come. */
 	const samples = new Group();
 	samples.visible = false;
+	/** What fills a gate while its ship goes through: pale light, stronger towards the ring. */
+	const veil = new MeshBasicMaterial({
+		vertexColors: true,
+		transparent: true,
+		blending: AdditiveBlending,
+		depthWrite: false,
+		side: DoubleSide,
+	});
+	const curtain = new Mesh(curtainShape(), veil);
+	curtain.renderOrder = order;
+	curtain.visible = false;
+	curtain.frustumCulled = false;
+	scene.add(curtain);
 	/** Whether the shadow picture holds the shadow of anything. */
 	let shaded = false;
 
@@ -140,17 +162,22 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			next.landmark && { kind: next.landmark, design: next.design },
 			next.ship && { kind: next.ship, design: next.shipDesign },
 			...next.others.map(({ kind, design }) => ({ kind, design })),
+			next.moorings && {
+				kind: "Moorings" as const,
+				design: next.moorings.round.design,
+				things: next.moorings.things,
+			},
 		];
 		return list.flatMap((item, slot) => (item ? [{ slot, ...item }] : []));
 	}
-	function build({ slot, kind, design }: (typeof waiting)[number]) {
+	function build({ slot, ...order }: (typeof waiting)[number]) {
 		try {
-			const craft = make(kind, design);
+			const craft = make(order);
 			crafts[slot] = craft;
 			group.add(craft.model);
 		} catch (error) {
 			// It is left out, but says why: a bug here would otherwise only show as an empty sky.
-			console.error("voyage: a craft could not be built", kind, error);
+			console.error("voyage: a craft could not be built", order.kind, error);
 		}
 	}
 	function place({ model, hide }: Craft, pose: Pose) {
@@ -181,7 +208,7 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			// Building one takes a while: the page gets its turn before each.
 			for (const kind of kinds) {
 				await pause();
-				samples.add(make(kind, 7).model);
+				samples.add(make({ kind, design: 7 }).model);
 			}
 			group.add(samples);
 		},
@@ -200,14 +227,20 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 			from: Vec3,
 			sunlight: Vec3,
 			height: number,
+			/** How strongly the gate shines as its ship goes through: 0 not at all, 1 most. */
+			glow: number,
 		) {
 			if (plan !== next) {
 				// In another shape of the area the same craft stand elsewhere: they are kept.
 				const old = crafts;
-				crafts = Array.from({ length: 2 + next.others.length });
+				crafts = Array.from({ length: 3 + next.others.length });
 				waiting = wanted(next).filter(({ slot, kind, design }) => {
+					// (What is moored lies elsewhere round its facility: that is built anew.)
 					const at = old.findIndex(
-						(craft) => craft?.kind === kind && craft.design === design,
+						(craft) =>
+							kind !== "Moorings" &&
+							craft?.kind === kind &&
+							craft.design === design,
 					);
 					if (at < 0) return true;
 					[crafts[slot]] = old.splice(at, 1);
@@ -216,19 +249,17 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 				release(old);
 				plan = next;
 			}
-			// One a frame, so that no frame waits long; a still picture has no later frame.
-			for (
-				let some = frame.moving ? 1 : waiting.length;
-				some > 0 && waiting.length;
-				some--
-			)
-				build(waiting.shift()!);
+			// One in every other frame, so that no frame waits long; a still picture has no later frame.
+			if (!frame.moving) for (const order of waiting.splice(0)) build(order);
+			built = !built && waiting.length > 0;
+			if (built) build(waiting.shift()!);
 			area.value.set(view.aspect, height / 2);
 			const pass = passage(next, frame, view);
 			const poses = [
 				pass?.main ?? null,
 				pass?.vessel ?? null,
 				...othersInView(next, frame, view),
+				mooringsInView(next, frame, view),
 			];
 			let some = false;
 			for (const [slot, craft] of crafts.entries()) {
@@ -240,7 +271,18 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 				place(craft, pose);
 			}
 			group.visible = some;
-			if (!some) return;
+			curtain.visible = glow > 0 && next.landmark === "Gate" && !!pass?.main;
+			if (curtain.visible) {
+				const gate = crafts[0]?.model;
+				curtain.visible = !!gate;
+				if (gate) {
+					curtain.position.copy(gate.position);
+					curtain.quaternion.copy(gate.quaternion);
+					curtain.scale.copy(gate.scale);
+				}
+				veil.color.setRGB(0.5, 0.68, 0.74).multiplyScalar(0.62 * glow);
+			}
+			// The light is set even where no craft is: the rocks of a belt are lit by it too.
 			const swarm = next.landmark === "Swarm" && !!pass;
 			const towardsSun = unit(minus(layout.sun.at, from));
 			key.color.setRGB(...sunlight);
@@ -303,6 +345,8 @@ export function createFleet(renderer: WebGLRenderer, scene: Scene) {
 		dispose() {
 			release(crafts);
 			disposeCraft(samples);
+			curtain.geometry.dispose();
+			veil.dispose();
 			key.shadow.dispose();
 		},
 	};

@@ -2,16 +2,24 @@ import { expect, test } from "bun:test";
 import { deckOutline, usualBridge } from "../src/themes/space/bridge";
 import {
 	SPACE_FOCAL,
+	ahead,
 	minus,
 	type SpaceCamera,
 } from "../src/themes/space/camera";
+import { peeking } from "../src/themes/space/edge-light";
 import {
+	CLEARANCE,
+	DAWN_DEPTH,
+	ECLIPSE_GAP,
+	ECLIPSE_SECONDS,
 	MIDDLE,
+	SHOWPIECE_CLEARANCE,
 	SUN_MARGIN,
 	SWARM_STAR,
 	coasting,
 	compose,
 	covers,
+	crossesRing,
 	eye,
 	lit,
 	shown,
@@ -92,7 +100,6 @@ test("the system's own world is as large as its picture asks, to one side of the
 	const sizes = {
 		crescent: [0.45, 0.85],
 		"side-lit": [0.45, 0.85],
-		horizon: [1.6, 2.6],
 		ringed: [0.3, 0.5],
 		pair: [0.4, 0.6],
 		far: [0, 0.14],
@@ -105,17 +112,7 @@ test("the system's own world is as large as its picture asks, to one side of the
 		expect(main.r, name).toBeLessThanOrEqual(to + 1e-6);
 		expect(Math.sign(main.x), name).toBe(layout.side);
 		if (layout.side < 0) left++;
-		if (system.composition === "horizon") {
-			// Its edge climbs from a lower corner on one side to about half way up the other.
-			const edge = [-1, 1].map(
-				(side) =>
-					main.y +
-					Math.sqrt(main.r ** 2 - (side * camera.aspect - main.x) ** 2),
-			);
-			expect(Math.min(...edge), name).toBeLessThan(-0.9);
-			expect(Math.max(...edge), name).toBeGreaterThan(-0.1 - 1e-6);
-			expect(Math.max(...edge), name).toBeLessThan(0.4 + 1e-6);
-		} else if (system.composition === "ringed") {
+		if (system.composition === "ringed") {
 			// The whole ring is in the area.
 			const { ring, lean } = system.worlds[mainAt(system)]!;
 			const reach = main.r * ring!.outer * Math.cos(lean);
@@ -128,6 +125,43 @@ test("the system's own world is as large as its picture asks, to one side of the
 	// Either side comes up often.
 	expect(left / ordinary.length).toBeGreaterThan(0.35);
 	expect(left / ordinary.length).toBeLessThan(0.65);
+});
+
+test("the viewer flies into nothing: the way ahead misses every world, every ring and every showpiece", () => {
+	let rings = 0;
+	let showpieces = 0;
+	for (const aspect of [16 / 9, 1.6, 1.33, 1.2, 1, 420 / 820])
+		for (const [camera, mask] of [
+			[flat(aspect), []],
+			[usualBridge(aspect).camera, deckOutline(usualBridge(aspect))],
+		] as const)
+			for (let seed = 1; seed <= 12; seed++)
+				for (let index = 0; index < 40; index++) {
+					const name = `${seed}/${index} at ${aspect.toFixed(2)}, ${mask.length ? "with" : "without"} a deck`;
+					const system = createSystem(seed, index, aspect >= WIDE);
+					const layout = compose(seed, system, camera, mask);
+					if (layout.showpiece) {
+						showpieces++;
+						const { x, y } = shown(camera, layout.showpiece)!;
+						const [aheadX, aheadY] = ahead(camera);
+						expect(
+							Math.hypot(x - aheadX, y - aheadY) / layout.showpiece.half,
+							name,
+						).toBeGreaterThanOrEqual(SHOWPIECE_CLEARANCE);
+					}
+					system.worlds.forEach((world, i) => {
+						const body = layout.worlds[i]!;
+						expect(
+							Math.hypot(body.at[0], body.at[1]) / body.radius,
+							name,
+						).toBeGreaterThanOrEqual(CLEARANCE);
+						if (world.role !== "main" || !world.ring) return;
+						rings++;
+						expect(crossesRing(body, body.radius, world), name).toBe(false);
+					});
+				}
+	expect(rings).toBeGreaterThan(500);
+	expect(showpieces).toBeGreaterThan(400);
 });
 
 test("nothing small stands behind the figure, over the edge of the area or behind the viewer's own ship", () => {
@@ -151,8 +185,8 @@ test("nothing small stands behind the figure, over the edge of the area or behin
 });
 
 test("no more than three tenths of a world's edge lie behind the viewer's own ship", () => {
-	for (const { name, system, camera, mask, main } of cases) {
-		if (!mask.length || system.composition === "horizon") continue;
+	for (const { name, camera, mask, main } of cases) {
+		if (!mask.length) continue;
 		const edge = Array.from({ length: 24 }, (_, i) => (i / 24) * Math.PI * 2)
 			.map(
 				(turn) =>
@@ -184,16 +218,61 @@ test("a star in sight stands beside the figure, clear of the edge of every world
 		expect(covers(mask, x, y), name).toBe(false);
 		for (const body of layout.worlds) {
 			const world = shown(camera, body)!;
-			expect(
-				Math.hypot(world.x - x, world.y - y) - world.r - whole,
-				name,
-			).toBeGreaterThanOrEqual(SUN_MARGIN - 1e-9);
+			const gap = Math.hypot(world.x - x, world.y - y) - world.r - whole;
+			// Only where it is to go behind its world or to come out does it stand at the edge of that one.
+			if (layout.edge && body === layout.worlds[mainAt(system)])
+				expect(gap, name).toBeCloseTo(
+					layout.edge === "sets" ? ECLIPSE_GAP : -(1 + DAWN_DEPTH) * r,
+					6,
+				);
+			else expect(gap, name).toBeGreaterThanOrEqual(SUN_MARGIN - 1e-9);
 		}
 		// Seen from near by where collectors gather, and as large as the system says elsewhere.
 		if (system.swarm) expect(r, name).toBeCloseTo(swarmSun(camera.aspect));
 		else expect(r / system.sun.size, name).toBeLessThanOrEqual(1 + 1e-9);
 	}
 	expect(inSight).toBeGreaterThan(500);
+});
+
+test("now and then the star goes behind its world: seen at first, its middle gone after three quarters of a minute", () => {
+	let eclipses = 0;
+	for (const { name, system, camera, layout } of cases) {
+		if (layout.edge !== "sets") continue;
+		eclipses++;
+		expect(system.edge, name).toBe("sets");
+		const world = layout.worlds[mainAt(system)]!;
+		const from = after(layout, ECLIPSE_SECONDS);
+		const star = shown(camera, layout.sun, from)!;
+		const face = shown(camera, world, from)!;
+		expect(Math.hypot(star.x - face.x, star.y - face.y), name).toBeLessThan(
+			face.r,
+		);
+	}
+	expect(eclipses).toBeGreaterThan(5);
+});
+
+test("now and then the star looks over the edge of its world, beside the figure, and comes out slowly", () => {
+	let dawns = 0;
+	for (const { name, system, camera, layout } of cases) {
+		if (layout.edge !== "rises") continue;
+		dawns++;
+		expect(system.edge, name).toBe("rises");
+		const world = layout.worlds[mainAt(system)]!;
+		let before = -DAWN_DEPTH;
+		for (const seconds of [15, 30, 45]) {
+			const from = after(layout, seconds);
+			const star = shown(camera, layout.sun, from)!;
+			const { gap, bare, rays } = peeking(star, shown(camera, world, from)!);
+			expect(gap, name).toBeGreaterThan(before);
+			// It is never out all at once, and its rays are seen for all of the shortest stay.
+			expect(gap - before, name).toBeLessThan(1.5);
+			expect(rays, name).toBeGreaterThan(0.3);
+			expect(bare, name).toBeGreaterThan(0.1);
+			before = gap;
+		}
+		expect(before, name).toBeGreaterThan(0);
+	}
+	expect(dawns).toBeGreaterThan(20);
 });
 
 test("at least 35 percent of a world's face is lit where its star is out of sight, and never where it is in sight", () => {
@@ -344,13 +423,14 @@ test("a showpiece stands alone, large and to one side in the upper part of the a
 				expect(Math.sign(spot.x)).toBe(layout.side);
 				expect(spot.r).toBeCloseTo(layout.showpiece!.half);
 				expect(spot.y).toBeGreaterThan(0.1);
-				expect(spot.y).toBeLessThan(0.4);
+				expect(spot.y).toBeLessThan(aspect < 1.45 ? 0.55 : 0.4);
 				if (aspect < WIDE) continue;
 				expect(Math.abs(spot.x) / aspect).toBeGreaterThanOrEqual(0.4);
 				expect(Math.abs(spot.x) / aspect).toBeLessThanOrEqual(0.6);
-				expect(spot.r).toBeGreaterThanOrEqual(0.6);
+				// The star cluster is the smallest of them, a galaxy the largest.
+				expect(spot.r).toBeGreaterThanOrEqual(0.49);
 				expect(spot.r).toBeLessThanOrEqual(0.86);
-				// It hardly grows, whichever of the three it is.
+				// It hardly grows, whichever of them it is.
 				const later = shown(camera, layout.showpiece!, after(layout, 60))!;
 				expect(later.r / spot.r).toBeGreaterThan(1);
 				expect(later.r / spot.r).toBeLessThan(1.03);

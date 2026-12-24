@@ -25,6 +25,8 @@ const drawing = [
 	"craft/gate.ts",
 	"craft/haulers.ts",
 	"craft/kit.ts",
+	"craft/load.ts",
+	"craft/moorings.ts",
 	"craft/parts.ts",
 	"craft/pictures.ts",
 	"craft/ships.ts",

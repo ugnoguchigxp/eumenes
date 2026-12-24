@@ -113,23 +113,28 @@ test("what is built, and from which number, does not depend on the shape of the 
 	// The farther ones too: there may be no room for one of them, but none turns into another.
 	let several = 0;
 	for (let index = 0; index < 200; index++) {
-		const known = new Map<string, string>();
+		/** What each number builds. */
+		const known = new Map<number, string>();
+		const distant = new Set<number>();
 		const lanes = [420 / 820, 1, 1.3, 1.76, 16 / 9].map((aspect) => {
 			const { others } = visit(7, index, aspect).plan;
 			for (const { motion, kind, design } of others) {
 				if (motion === "lane") continue;
-				// There is one in orbit, and of those far off no two are of a kind.
-				const one = motion === "orbit" ? motion : kind;
-				const now = `${kind} ${design}`;
-				expect(known.get(one) ?? now).toBe(now);
-				if (known.has(one)) several++;
-				known.set(one, now);
+				const now = `${motion} ${kind}`;
+				expect(known.get(design) ?? now).toBe(now);
+				if (known.has(design)) several++;
+				known.set(design, now);
+				if (motion === "distant") distant.add(design);
 			}
 			return others
 				.filter(({ motion }) => motion === "lane")
 				.map(({ kind, design }) => ({ kind, design }));
 		});
 		for (const list of lanes) expect(list).toEqual<unknown>(lanes[0]);
+		// In no shape of the area is there another facility than in the others: at most these in all.
+		const { landmark } = visit(7, index).plan;
+		expect(distant.size).toBeLessThanOrEqual(landmark === "Swarm" ? 6 : 2);
+		expect(known.size - distant.size).toBeLessThanOrEqual(1);
 	}
 	expect(several).toBeGreaterThan(100);
 });
@@ -176,10 +181,11 @@ test("the small ship passes through the centre of the gate from front to back", 
 
 test("a jump carries the fleet past the viewer, hides it in the tunnel and brings the next one from afar", () => {
 	const aspect = 1;
-	const voyage = createVoyage(1, false);
+	// Someone is in space in this voyage's first system and in its second.
+	const voyage = createVoyage(2, false);
 	const advance = () => {
 		const frame = { ...voyage.step(0.1, false) };
-		const { plan, spot } = visit(1, frame.system.index, aspect);
+		const { plan, spot } = visit(2, frame.system.index, aspect);
 		expect(plan.system).toEqual(frame.system);
 		const main = passage(plan, frame)?.main;
 		return { frame, plan, spot, now: main ? spot(main) : null };

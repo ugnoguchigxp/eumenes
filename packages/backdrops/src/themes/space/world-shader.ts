@@ -31,6 +31,9 @@ uniform vec3 ember;
 uniform vec3 gloom;
 uniform vec2 marks;
 uniform vec3 lamp;
+// The light round its poles; and in a giant's clouds up to two thunderstorms, in the eye's axes.
+uniform vec3 aurora;
+uniform vec4 bolts[2];
 uniform float clock;
 uniform float age;
 uniform sampler2D skin;
@@ -72,6 +75,9 @@ vec2 pits(vec3 x, vec3 towards) {
 	}
 	return sum;
 }
+float townLights(vec3 p) {
+	return smoothstep(0.5, 1.0, noise(askew * p));
+}
 float crest(vec3 p) {
 	return 1.0 - abs(2.0 * noise(p) - 1.0);
 }
@@ -93,6 +99,24 @@ float lanes(float far, float step_) {
 // How much more air a slanting ray passes than one straight up; finite at the horizon.
 float slant(float cosine, float lowest) {
 	return 1.0 / (max(cosine, 0.0) + lowest);
+}
+// Curtains of light round the poles, seen in the night: folds that wander and rays that come and go.
+vec3 curtains(vec3 p, float towards, float mu) {
+	if (aurora.r + aurora.g + aurora.b <= 0.0) return vec3(0.0);
+	float night = 1.0 - smoothstep(-0.16, 0.06, towards);
+	float pole_ = abs(p.y);
+	if (night <= 0.0 || pole_ < 0.86) return vec3(0.0);
+	float round_ = atan(p.z, p.x);
+	float fold = 0.011 * sin(round_ * 3.0 + clock * 0.12) + 0.03 * (noise(vec3(p.xz * 7.0, clock * 0.035)) - 0.5);
+	float off = pole_ - 0.948 + fold;
+	// Sharp along the side towards the equator, drawn out towards the pole.
+	float sheet = off < 0.0 ? exp(-square(off / 0.008)) : exp(-off / 0.016);
+	float rays = 0.3 + 0.95 * noise(vec3(p.xz * 46.0, clock * 0.09))
+		* (0.35 + 1.1 * noise(vec3(p.xz * 5.0 + 9.0, clock * 0.05)));
+	// Looked at along the ground there is more of it before the eye.
+	float glow = sheet * rays * night * min(1.9, 0.8 + 0.4 / max(mu, 0.25));
+	// Where the folds lie over one another it comes near its brightest, and never over it.
+	return aurora * (1.0 - exp(-glow));
 }
 vec4 over(vec4 top, vec4 under) {
 	return top + under * (1.0 - top.a);
@@ -325,10 +349,15 @@ void main() {
 			// Seen near, a town is many small lights and not one patch.
 			float town = textureGrad(lamps, where, sx, sy).r;
 			float near = 1.0 - smoothstep(0.003, 0.008, grainSize);
-			town *= mix(1.0, 2.4 * smoothstep(0.64, 0.88, noise(askew * p * 460.0)) * smoothstep(0.04, 0.3, town), near);
+			// However large the world shows, each is a few pixels wide and soft: finer or harder ones
+			// would come and go from pixel to pixel as it turns.
+			float coarse = max(0.0, log2(grainSize * 460.0 * 5.5));
+			float pitch = 460.0 * exp2(-floor(coarse));
+			float lights = mix(townLights(p * pitch), townLights(p * pitch * 0.5), fract(coarse));
+			town *= mix(1.0, (0.12 + 0.8 * lights) * smoothstep(0.04, 0.3, town), near);
 			body += lamp * town * night * (1.0 - 0.7 * veil) * 3.4;
 		}
-		body = body * kept + glow;
+		body = body * kept + glow + curtains(p, towards, mu);
 		float solid = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, reach);
 		whole = over(vec4(body, 1.0) * solid, whole);
 	}
@@ -367,6 +396,17 @@ void main() {
 		float sight = 1.0 - exp(-depth * slant(mu, lowest * 1.6));
 		body = paint * (reaching * 1.5 * day * seen + gloom);
 		body = mix(body, air.rgb * reaching * dusk * seen * ahead * 0.62, sight * 0.62);
+		body += curtains(p, towards, mu) * exp(-above / (0.5 * H));
+		#ifdef GAS
+		// Lightning deep in the clouds: they swell with light from within, and nothing is seen to strike.
+		for (int i = 0; i < 2; i++) {
+			vec3 off = n - bolts[i].xyz;
+			float far_ = dot(off, off);
+			if (bolts[i].w <= 0.0 || far_ > 0.06) continue;
+			body += vec3(0.62, 0.68, 0.86) * bolts[i].w * exp(-far_ / 0.0055)
+				* (0.3 + 0.7 * noise(s * 11.0 + pull * 3.0 + look.x));
+		}
+		#endif
 		// The same air on both sides of the edge: no step where the cloud ends.
 		float h = above / H;
 		#ifdef GAS

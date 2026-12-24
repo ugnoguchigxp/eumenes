@@ -23,6 +23,7 @@ uniform vec4 pole;
 uniform vec2 band;
 uniform vec3 sunward;
 uniform vec4 sunColour;
+uniform vec4 hood;
 uniform vec4 towards[${CLOUD_COUNT}];
 uniform vec4 emission[${CLOUD_COUNT}];
 uniform vec4 reflection[${CLOUD_COUNT}];
@@ -65,10 +66,29 @@ void main() {
 	vec3 dusty = exp(-vec3(1.7, 2.2, 2.9) * band.y * (0.95 * lanes + 0.45 * veins));
 	colour += stars * glow * band.x * dusty;
 
+	float mu = dot(d, sunward);
+	// A cloud of dust that gives no light of its own: black before the band, torn at its edge, and
+	// faintly lit there on the side towards the star.
+	if (hood.w > 0.0) {
+		float off = acos(clamp(dot(d, hood.xyz), -1.0, 1.0)) / hood.w;
+		if (off < 2.0) {
+			vec3 p = d * (1.5 / hood.w) + own + 77.0;
+			vec3 w = grains(p * 0.8).gba - 0.5;
+			float reach = 1.0 - off - (w.x + w.y) * 1.1;
+			float body = fine(p * 1.6 + w * 1.7);
+			// Thick in its folds and thin between them, so that a little of the band shows through.
+			float folds = 0.78 + 0.3 * smoothstep(0.3, 0.7, noise(p * 2.4 + w * 2.0 + 5.0));
+			float dense = smoothstep(-0.25, 0.62, reach + 1.25 * (body - 0.5)) * folds;
+			float lee = smoothstep(-0.25, 0.62, reach + 1.25 * (fine(p * 1.6 + w * 1.7 + sunward * 0.3) - 0.5)) * folds;
+			colour *= exp(-vec3(1.9, 2.15, 2.5) * dense * (0.4 + 0.6 * dense));
+			colour += (0.4 + 0.6 * sunColour.rgb) * vec3(0.105, 0.088, 0.078)
+				* dense * max(0.0, 1.15 - dense) * (0.5 + 1.9 * max(0.0, dense - lee + 0.12));
+		}
+	}
+
 	// The clouds: thin gas in front of the band, denser and darker in its folds.
 	float through = 1.0;
 	vec3 gas = vec3(0.0);
-	float mu = dot(d, sunward);
 	// Dust throws the light on, mostly the way it was going: bright towards the star.
 	float phase = 0.55 + 0.32 * (1.0 - 0.3) / pow(1.3 - 1.1 * mu, 1.5);
 	for (int c = 0; c < ${CLOUD_COUNT}; c++) {

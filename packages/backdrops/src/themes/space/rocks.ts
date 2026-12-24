@@ -10,7 +10,13 @@ import {
 	type Data3DTexture,
 } from "three";
 import { ahead, toView, unit, type SpaceCamera, type Vec3 } from "./camera";
-import { DEBRIS_COUNT, DEBRIS_FAR, DEBRIS_STRIDE } from "./debris";
+import {
+	DEBRIS_COUNT,
+	DEBRIS_FAR,
+	DEBRIS_STRIDE,
+	FLOCK_COUNT,
+	flock,
+} from "./debris";
 import { grainChunk, laying, precision } from "./passes";
 import type { StarSystem } from "./systems";
 import type { SpaceFrame } from "./voyage";
@@ -18,6 +24,8 @@ import type { SpaceFrame } from "./voyage";
 /** A piece of debris is drawn out by how far it moves in this many seconds. */
 const shutter = 1 / 90;
 const longestSmear = 1.6;
+/** The pieces that come by now and then, and those of a flock beside them. */
+const MOST = DEBRIS_COUNT + FLOCK_COUNT;
 /** How far the pieces' own space lies behind the screen, in half heights. */
 const lens = Math.sqrt(3);
 
@@ -85,7 +93,7 @@ export function createRocks(plane: BufferGeometry, grain: Data3DTexture) {
 	geometry.setIndex(plane.index);
 	const attribute = (name: string, width: number) => {
 		const made = new InstancedBufferAttribute(
-			new Float32Array(DEBRIS_COUNT * width),
+			new Float32Array(MOST * width),
 			width,
 		);
 		made.setUsage(DynamicDrawUsage);
@@ -111,6 +119,7 @@ export function createRocks(plane: BufferGeometry, grain: Data3DTexture) {
 	const mesh = new Mesh(geometry, material);
 	mesh.frustumCulled = false;
 	mesh.renderOrder = 5;
+	const pieces = new Float32Array(MOST * DEBRIS_STRIDE);
 	return {
 		mesh,
 		/** `towardsSun`: which way the star lies. */
@@ -121,15 +130,22 @@ export function createRocks(plane: BufferGeometry, grain: Data3DTexture) {
 			towardsSun: Vec3,
 			sunlight: Vec3,
 			height: number,
+			/** A flock that is passing. */
+			passing: { since: number; seed: number } | null,
 		) {
 			// At speed the stars' streaks take over: the pieces are gone before the jump.
 			const shows = 1 - frame.warp * 3;
 			// A showpiece stands alone: nothing sweeps past it.
-			mesh.visible = frame.pieces > 0 && shows > 0 && !system.showpiece;
-			if (!mesh.visible) return;
+			mesh.visible = false;
+			if (shows <= 0 || system.showpiece) return;
+			pieces.set(frame.debris.subarray(0, frame.pieces * DEBRIS_STRIDE));
+			const count = passing
+				? flock(passing.seed, passing.since, pieces, frame.pieces)
+				: frame.pieces;
+			if (!count) return;
+			mesh.visible = true;
 			const [middleX, middleY] = ahead(view);
-			const pieces = frame.debris;
-			for (let piece = 0; piece < frame.pieces; piece++) {
+			for (let piece = 0; piece < count; piece++) {
 				const o = piece * DEBRIS_STRIDE;
 				const far = pieces[o + 2]!;
 				const reach = lens / far;
@@ -161,7 +177,7 @@ export function createRocks(plane: BufferGeometry, grain: Data3DTexture) {
 			}
 			for (const attribute of [spots, ways, bodies, tints])
 				attribute.needsUpdate = true;
-			geometry.instanceCount = frame.pieces;
+			geometry.instanceCount = count;
 			const [x, y, z] = toView(view, unit(towardsSun));
 			material.uniforms.light!.value.set(x, y, -z);
 			material.uniforms.aspect!.value = view.aspect;

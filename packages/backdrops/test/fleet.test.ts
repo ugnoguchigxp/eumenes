@@ -59,6 +59,7 @@ function fleet() {
 				eye(layout, now),
 				[1, 1, 1],
 				900,
+				0,
 			);
 			const meshes: Mesh[] = [];
 			scene.traverseVisible((node) => {

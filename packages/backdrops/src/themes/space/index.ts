@@ -2,10 +2,9 @@ import { deckOutline, usualBridge, type Bridge } from "./bridge";
 import { drawingRatio } from "../../parts/pixels";
 import { SPACE_FOCAL, project, toView, unit, type SpaceCamera } from "./camera";
 import type { Look, Vision } from "../../parts/vision/kinds";
-import { compose, type Layout } from "./layout";
 import type { SpaceScene } from "./scene";
+import { arrange, type Stage } from "./stage";
 import { WIDE, type StarSystem } from "./systems";
-import { traffic, type Traffic } from "./traffic";
 import { createVoyage } from "./voyage";
 
 /** How much of the star's light, and of the tunnel's, falls on the figure; and the tunnel's colour. */
@@ -52,9 +51,10 @@ export function createSpace(
 	let disposed = false;
 	let scene: SpaceScene | undefined;
 	let previous: number | undefined;
+	/** Whether the models that no first picture waits for are on their way. */
+	let fetching = false;
 	/** Where everything of the system stands, and for which system and shape of the area. */
-	let layout: Layout | undefined;
-	let plan: Traffic | undefined;
+	let stage: Stage | undefined;
 	let composed:
 		{ system: StarSystem; aspect: number; aboard: boolean } | undefined;
 	const whenLost = () => {
@@ -125,8 +125,7 @@ export function createSpace(
 			const view = bridge ? { ...bridge.camera, aspect } : level;
 			const aboard = !!bridge;
 			if (
-				!layout ||
-				!plan ||
+				!stage ||
 				composed?.system !== system ||
 				composed.aspect !== aspect ||
 				composed.aboard !== aboard
@@ -134,13 +133,14 @@ export function createSpace(
 				// Composed for the usual framing: moving the hologram does not move the worlds.
 				const usual = aboard ? usualBridge(aspect) : null;
 				const camera = usual?.camera ?? level;
-				layout = compose(seed, system, camera, usual ? deckOutline(usual) : []);
-				plan = traffic(seed, system, layout, camera);
+				stage = arrange(seed, system, camera, usual ? deckOutline(usual) : []);
 				composed = { system, aspect, aboard };
 			}
 			if (scene && !lost)
 				try {
-					scene.draw(frame, view, layout, plan, bridge);
+					scene.draw(frame, view, stage, bridge);
+					if (!fetching) void scene.load();
+					fetching = true;
 				} catch (error) {
 					console.warn("Space unavailable:", error);
 					giveUp();
@@ -153,10 +153,11 @@ export function createSpace(
 			for (let i = 0; i < 3; i++)
 				light[i] = colour[i]! + (tunnelLight[i]! - colour[i]!) * frame.tunnel;
 			light[3] = star + (tunnelShare - star) * frame.tunnel;
-			const spot = layout.sun.inFrame ? project(view, layout.sun.at) : null;
+			const { sun } = stage.layout;
+			const spot = sun.inFrame ? project(view, sun.at) : null;
 			const [x, y] = spot
 				? [spot.x / aspect, spot.y]
-				: toView(view, unit(layout.sun.at));
+				: toView(view, unit(sun.at));
 			light[4] = clamped(x);
 			light[5] = clamped(y);
 			light[6] = 0.68 * (1 - frame.tunnel * 0.35);

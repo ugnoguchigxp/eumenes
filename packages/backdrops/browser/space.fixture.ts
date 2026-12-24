@@ -1,9 +1,9 @@
 import { deckOutline, usualBridge } from "../src/themes/space/bridge";
 import { ahead } from "../src/themes/space/camera";
-import { compose, covers, eye, shown } from "../src/themes/space/layout";
+import { covers, eye, shown } from "../src/themes/space/layout";
 import { createSpaceScene } from "../src/themes/space/scene";
+import { arrange } from "../src/themes/space/stage";
 import { createSystem, WIDE } from "../src/themes/space/systems";
-import { traffic } from "../src/themes/space/traffic";
 import { createVoyage } from "../src/themes/space/voyage";
 
 /** What one system's picture says in numbers. Levels are 0 to 255, shares are of the whole area. */
@@ -24,7 +24,8 @@ export type Sight = {
 	agrees: boolean | null;
 	/**
 	 * The widest step between neighbours across the edge of a world under haze: nine tenths of
-	 * the edge stay below it. The rest may have a star or a ship beside it.
+	 * the edge stay below it. The rest may have a star or a ship beside it. Measured without the
+	 * world's ring and aurora.
 	 */
 	limb: number | null;
 	/** How much a piece of a cloudy world that fills the area varies: standard deviation. */
@@ -62,7 +63,10 @@ declare global {
 const canvas = document.createElement("canvas");
 document.body.append(canvas);
 const scene = createSpaceScene(canvas)!;
-window.spaceReady = () => scene.compile();
+window.spaceReady = async () => {
+	await scene.compile();
+	await scene.load();
+};
 
 /** A system in an area of this size, and what draws a moment of it. */
 function visit(seed: number, index: number, width: number, height: number) {
@@ -74,8 +78,11 @@ function visit(seed: number, index: number, width: number, height: number) {
 	const bridge = usualBridge(aspect);
 	const view = bridge.camera;
 	const deck = deckOutline(bridge);
-	const layout = compose(seed, system, view, deck);
-	const plan = traffic(seed, system, layout, view);
+	const stage = {
+		...arrange(seed, system, view, deck),
+		// Dust is told from the rest by what moves: nothing else is to happen then.
+		happenings: [],
+	};
 	const frame = {
 		...createVoyage(seed, aspect >= WIDE).step(0, true),
 		system,
@@ -88,11 +95,11 @@ function visit(seed: number, index: number, width: number, height: number) {
 	copy.height = height;
 	const pen = copy.getContext("2d", { willReadFrequently: true })!;
 	const draw = (change: Partial<typeof frame> = {}) => {
-		scene.draw({ ...frame, ...change }, view, layout, plan, bridge);
+		scene.draw({ ...frame, ...change }, view, stage, bridge);
 		pen.drawImage(canvas, 0, 0);
 		return pen.getImageData(0, 0, width, height).data;
 	};
-	return { system, view, deck, layout, frame, copy, draw };
+	return { system, view, deck, layout: stage.layout, frame, copy, draw };
 }
 
 window.spaceDust = (seed, index, width, height) => {
@@ -166,12 +173,24 @@ window.spaceSight = (seed, index, width, height) => {
 		width,
 		height,
 	);
+	const own = system.worlds.findIndex((world) => world.role === "main");
+	const world = system.worlds[own];
+	/** Its own world without its ring and its aurora: they cross its edge, which is to be measured. */
+	const plain =
+		world?.kind === "haze"
+			? draw({
+					system: {
+						...system,
+						worlds: system.worlds.map((one) =>
+							one === world ? { ...one, ring: null, aurora: null } : one,
+						),
+					},
+				})
+			: null;
 	const pixels = draw();
-	const level = (x: number, y: number) => {
+	const level = (x: number, y: number, of = pixels) => {
 		const i = (Math.round(y) * width + Math.round(x)) * 4;
-		return (
-			0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!
-		);
+		return 0.2126 * of[i]! + 0.7152 * of[i + 1]! + 0.0722 * of[i + 2]!;
 	};
 	/** A place on the screen, counted in half heights, as pixels. */
 	const pixel = (at: { x: number; y: number; r: number }) => ({
@@ -205,8 +224,6 @@ window.spaceSight = (seed, index, width, height) => {
 			else white++;
 		}
 
-	const own = system.worlds.findIndex((world) => world.role === "main");
-	const world = system.worlds[own];
 	const place = world ? shown(view, layout.worlds[own]!, from) : null;
 	const disc = place && pixel(place);
 	let agrees: boolean | null = null;
@@ -233,10 +250,12 @@ window.spaceSight = (seed, index, width, height) => {
 				light[half]! += level(px, py);
 				count[half]!++;
 			}
-		if (Math.min(...count) > 500)
+		// Of a thin rim nearly all has to be in the area: a single lamp of a town outshines the rest.
+		if (Math.min(...count) > (least ? 900 : 500))
 			agrees = light[0]! / count[0]! > light[1]! / count[1]!;
 	}
-	if (disc && world?.kind === "haze" && !small) {
+	// The haze is as thick as the world is large: over a few pixels no edge is soft.
+	if (disc && plain && disc.r > height * 0.22) {
 		const steps: number[] = [];
 		for (let turn = 0; turn < 360; turn++) {
 			const [c, s] = [
@@ -246,31 +265,36 @@ window.spaceSight = (seed, index, width, height) => {
 			let step = -1;
 			for (let out = disc.r * 0.97; out < disc.r * 1.05; out++) {
 				const [x, y] = [disc.x + c * out, disc.y + s * out];
-				if (!open(x, y) || !open(x + c, y + s)) continue;
-				step = Math.max(step, Math.abs(level(x + c, y + s) - level(x, y)));
+				// The rail of the viewer's own ship stands a little over its deck.
+				if (!open(x, y) || !open(x + c, y + s + height * 0.06)) continue;
+				step = Math.max(
+					step,
+					Math.abs(level(x + c, y + s, plain) - level(x, y, plain)),
+				);
 			}
 			if (step >= 0) steps.push(step);
 		}
 		steps.sort((a, b) => a - b);
 		limb = steps[Math.floor(steps.length * 0.9)] ?? null;
 	}
-	if (disc && cloudy && system.composition === "horizon") {
+	// By night there is no pattern to see.
+	if (disc && cloudy && system.lighting === "side" && disc.r > height * 0.3) {
 		// The most varied of the pieces that lie wholly on the world and above the ship.
-		for (let y = 0; y + 256 < height * 0.62; y += 64)
-			for (let x = 0; x + 256 < width; x += 64) {
-				const corners = [0, 256].flatMap((a) =>
-					[0, 256].map((b) => Math.hypot(x + a - disc.x, y + b - disc.y)),
+		for (let y = 0; y + 128 < height * 0.62; y += 32)
+			for (let x = 0; x + 128 < width; x += 32) {
+				const corners = [0, 128].flatMap((a) =>
+					[0, 128].map((b) => Math.hypot(x + a - disc.x, y + b - disc.y)),
 				);
 				if (Math.max(...corners) > disc.r * 0.97) continue;
 				let sum = 0;
 				let squares = 0;
-				for (let b = 0; b < 256; b += 2)
-					for (let a = 0; a < 256; a += 2) {
+				for (let b = 0; b < 128; b += 2)
+					for (let a = 0; a < 128; a += 2) {
 						const here = level(x + a, y + b);
 						sum += here;
 						squares += here * here;
 					}
-				const count = 128 * 128;
+				const count = 64 * 64;
 				cloud = Math.max(
 					cloud ?? 0,
 					Math.sqrt(squares / count - (sum / count) ** 2),

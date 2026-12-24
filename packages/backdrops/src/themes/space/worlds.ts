@@ -25,9 +25,12 @@ import { createPlane, type Plane } from "./passes";
 import { createSkins } from "./skins";
 import { WORLD_COUNT, type StarSystem, type World } from "./systems";
 import type { SpaceFrame } from "./voyage";
+import { stormAt } from "./weather";
 import { CASTERS, worldFragment } from "./world-shader";
 
 const dark = [0, 0, 0] as const;
+/** An aurora never adds more than so much of its own colour: 90 of 255 in its strongest channel. */
+const brightestAurora = 0.54;
 /** The worlds are drawn from this place in the order on, the farthest first. */
 const order = 4;
 
@@ -81,6 +84,8 @@ export function createWorlds(
 				gloom: { value: new Vector3() },
 				marks: { value: new Vector2() },
 				lamp: { value: new Vector3() },
+				aurora: { value: new Vector3() },
+				bolts: { value: [new Vector4(), new Vector4()] },
 				clock: { value: 0 },
 				age: { value: 0 },
 				skin: { value: null },
@@ -126,6 +131,8 @@ export function createWorlds(
 			gloom: Vec3,
 			present: number,
 			height: number,
+			/** One of the worlds that is drawn elsewhere; -1 for none. */
+			without: number,
 		) {
 			for (const { mesh } of all) mesh.visible = false;
 			if (present <= 0) return;
@@ -138,7 +145,14 @@ export function createWorlds(
 				const spot = shown(view, body, from);
 				const away = far[slot]! / body.radius;
 				// None of it from inside the ball, or before its picture is painted.
-				if (!skin || !spot || away < 1.02 || spot.r * height < 0.6) return;
+				if (
+					slot === without ||
+					!skin ||
+					!spot ||
+					away < 1.02 ||
+					spot.r * height < 0.6
+				)
+					return;
 				const { mesh, uniforms, put } = planes[slot]![variantOf(world)]!;
 				const { ring, air } = world;
 				const reach = ring
@@ -172,9 +186,15 @@ export function createWorlds(
 					c * level[2] - s * third[2],
 				);
 				uniforms.axis!.value.set(...pole);
-				uniforms.light!.value.set(
-					...along(axes, unit(minus(layout.sun.at, body.at))),
-				);
+				const light = along(axes, unit(minus(layout.sun.at, body.at)));
+				uniforms.light!.value.set(...light);
+				uniforms
+					.aurora!.value.set(...(world.aurora?.colour ?? dark))
+					.multiplyScalar((world.aurora?.strength ?? 0) * brightestAurora);
+				for (const which of [0, 1] as const)
+					uniforms.bolts!.value[which].set(
+						...stormAt(world.seed, which, world.lightning, light, frame.clock),
+					);
 				uniforms.sunlight!.value.set(...sunlight);
 				const casters = uniforms.others!.value as Vector4[];
 				for (const caster of casters) caster.set(0, 0, 0, 0);

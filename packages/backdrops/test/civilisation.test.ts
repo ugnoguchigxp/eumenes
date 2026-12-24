@@ -9,6 +9,7 @@ import {
 } from "../src/themes/space/systems";
 import {
 	SMALLEST,
+	mooringsInView,
 	othersInView,
 	passage,
 	spotOf,
@@ -116,6 +117,78 @@ test("a people that has spread through its system has more about than one just i
 		expect(kinds).toContain(kind);
 });
 
+test("round a gathered star there is twice as much in space as elsewhere, facilities above all", () => {
+	/** Facilities and ships in a system, the swarm itself left out. */
+	const counts = {
+		spacefaring: { swarm: [] as number[][], other: [] as number[][] },
+		thriving: { swarm: [] as number[][], other: [] as number[][] },
+	};
+	for (let seed = 0; seed < 25; seed++)
+		for (const system of systems(seed, 60)) {
+			if (system.life !== "spacefaring" && system.life !== "thriving") continue;
+			const { plan } = about(seed, system, 16 / 9);
+			const facilities = plan.others.filter(({ motion }) => motion !== "lane");
+			counts[system.life][system.swarm ? "swarm" : "other"].push([
+				facilities.length + (system.swarm ? 0 : 1),
+				plan.others.length - facilities.length + (plan.ship ? 1 : 0),
+			]);
+		}
+	const mean = (list: number[][], which: number) =>
+		list.reduce((sum, one) => sum + one[which]!, 0) / list.length;
+	// What there was round such a star before (measured on 2026-12-24): 3.3 and 6.9 in all.
+	for (const [life, before] of [
+		["spacefaring", 0.69 + 2.58],
+		["thriving", 1.95 + 4.92],
+	] as const) {
+		const { swarm, other } = counts[life];
+		expect(swarm.length).toBeGreaterThan(40);
+		const now = (mean(swarm, 0) + mean(swarm, 1)) / before;
+		expect(now).toBeGreaterThan(1.85);
+		expect(now).toBeLessThan(2.15);
+		expect(mean(swarm, 0)).toBeGreaterThan(1.5 * mean(other, 0));
+	}
+});
+
+test("small things lie moored round one near facility, on its side of the figure", () => {
+	const frame = createVoyage().step(0, false);
+	const seen = { swarm: 0, passing: 0 };
+	const kinds = new Set<string>();
+	for (const aspect of [420 / 820, 1, 16 / 9])
+		for (const seed of [0, 3, 11])
+			for (const system of systems(seed, 80)) {
+				const { plan, spot } = about(seed, system, aspect);
+				const { moorings } = plan;
+				if (!moorings) continue;
+				const { round, things } = moorings;
+				seen[system.swarm ? "swarm" : "passing"]++;
+				expect(things.length).toBeLessThanOrEqual(
+					system.swarm ? 6 : system.life === "thriving" ? 3 : 2,
+				);
+				// Never two mirrors: side by side they would look like loose panels.
+				expect(new Set(things.map(({ kind }) => kind)).size).toBe(
+					things.length,
+				);
+				const pose = mooringsInView(plan, { ...frame, system, jumps: 0 })!;
+				const facility = spot(pose);
+				expect(facility.x / aspect).toBeCloseTo(round.x, 4);
+				for (const { kind, at, size } of things) {
+					kinds.add(kind);
+					// 0.07 to 0.18 of the facility's length, and clear of it.
+					expect(size).toBeGreaterThanOrEqual(0.035);
+					expect(size).toBeLessThanOrEqual(0.09);
+					expect(Math.hypot(at[0], at[1])).toBeGreaterThanOrEqual(1.249);
+					const x = facility.x + at[0] * facility.span;
+					expect(Math.sign(x)).toBe(Math.sign(facility.x));
+					expect(Math.abs(x) - size * facility.span).toBeGreaterThan(
+						MIDDLE * aspect,
+					);
+				}
+			}
+	expect(seen.swarm).toBeGreaterThan(20);
+	expect(seen.passing).toBeGreaterThan(60);
+	expect(kinds.size).toBe(6);
+});
+
 test("the rest of the activity keeps out of the figure's way, and is the same for the same moment", () => {
 	const frame = createVoyage().step(0, false);
 	let seen = 0;
@@ -160,14 +233,15 @@ test("a facility far off is smaller than one near by, and comes nearer as slowly
 			const { plan, spot } = about(seed, system);
 			for (const [i, other] of plan.others.entries()) {
 				if (other.motion !== "distant") continue;
-				expect(other.distance).toBeGreaterThan(2.4);
+				// Only beside a swarm does one stand nearer.
+				expect(other.distance).toBeGreaterThan(system.swarm ? 1.6 : 2.5);
 				const at = (age: number) =>
 					spot(othersInView(plan, { ...frame, system, age, jumps: 0 })[i]!);
 				const [first, later] = [at(0), at(60)];
 				checked++;
-				expect(first.span).toBeLessThan(0.2);
+				expect(first.span).toBeLessThan(system.swarm ? 0.29 : 0.2);
 				expect(later.span).toBeGreaterThan(first.span);
-				expect(later.span / first.span).toBeLessThan(1.45);
+				expect(later.span / first.span).toBeLessThan(system.swarm ? 1.8 : 1.45);
 			}
 		}
 	expect(checked).toBeGreaterThan(20);
@@ -241,7 +315,8 @@ test("a station in orbit goes behind its world, and nothing shows in the tunnel 
 				expect(pose).toBeNull();
 				hidden++;
 			}
-			if (Math.sin(turn) < -0.2) {
+			// A world well beside the way ahead is seen aslant: near half begins a little later there.
+			if (Math.sin(turn) < -0.4) {
 				// On the near half nothing hides it, unless its world has carried it out of the area.
 				if (pose) {
 					expect(pose.behind).toBeNull();

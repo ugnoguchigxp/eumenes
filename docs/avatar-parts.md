@@ -690,6 +690,10 @@ craft.userData.style; // 選ばれた形の名前
 - +y が上、−z が前です。`Gate` は開口部の中心、`Swarm` は恒星の位置が原点になり、一番遠い所が1です。
 - 消すときは、Group の中の mesh の `geometry` と `material`（貼った絵も）を `dispose()` します。
 
+施設のそばに係留する小物は `buildMoorings(design, things)` で作ります。`things` に種類（`buoy`・`stack`・`scaffolding`・`tanks`・`mast`・`mirror`）・位置・長さ・向きを渡すと、全部をまとめた Group が1つ返ります。位置と長さは施設の半分の長さを1とした値で、`design` に施設と同じ番号を渡すと同じ色になります。
+
+岩は Blender で作ったモデルです（`craft/load.ts`）。`loadRock(name)` が、近く・中くらい・遠くの3段の形を返します。`name` は小惑星4種（`asteroid-a`〜`asteroid-d`、一番長い所が2）と、砕けた月（`shattermoon`、球の部分の半径が1）です。原点は岩の中心で、色は頂点に入っています（`vertexColors: true` の材質で描く）。使い終えたら3段とも `dispose()` します。作り元は `packages/backdrops/scripts/craft/` です。
+
 ## 錆と付着
 
 沈没船・船体・配管などの鉄に、錆・塗装の剥がれ・錆ダレ・貫通穴・フジツボ・藻・塩・緑青を重ねる部品です。模様はすべてその場で計算するので、画像も UV も要りません。物体の座標（メートル）で模様を読むため、継ぎ目は出ません。
@@ -815,7 +819,7 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | `browser/megacity.spec.ts`（`cd packages/backdrops && bunx playwright test browser/megacity.spec.ts`） | 夜市の小雨・昼・夜・雪と、ほかの7地区の小雨・夜・昼・雪が描けて GPU の誤りがないこと、夜の明暗の幅、歩いても捨てても残り物がないこと、原点を移しても同じ絵になること |
 | `walk-way.test.ts`・`browser/walk-city.spec.ts` | 街を歩く位置と見る先、見回してもアバターが手すりの内側にいること、壁の光がアバターへ移ること。散歩で街と自然を行き来しても、1つの画面のまま残り物が出ないこと |
 | `birds.test.ts` | 鳥のファイルの大きさと羽ばたき、近づきすぎないこと、画面の外から入って跳ばないこと、下の物を越えること、夜と雨、土地ごとの種類 |
-| `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ |
+| `craft.test.ts` | 番号ごとの違い、同じ番号で同じ船、大きさ、係留する小物、岩5点の寸法と容量、宇宙旅行が読むファイルの合計 |
 | `corrosion.test.ts` | 切った機能がコードに残らない、同じ番号で同じフジツボ、群れと喫水線の中だけに付くこと、殻の形、外した材質が元に戻ること |
 | `climate.test.ts` | 時刻・天候の切り替え |
 | `trees-shed.test.ts`・`browser/trees-shed.spec.ts` | 樹種ごとに散る季節、風の流れの式、出所が樹冠の中にあること。季節外れ・常緑樹・木から遠い所で描画が増えないこと、風が強いほど多く散ること、原点の移し替えと一覧の並べ替えで同じ絵になること、捨てた後に残り物がないこと |

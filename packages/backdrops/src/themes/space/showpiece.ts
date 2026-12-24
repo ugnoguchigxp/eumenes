@@ -15,6 +15,7 @@ import {
 	RepeatWrapping,
 	Scene,
 	Vector2,
+	Vector3,
 	Vector4,
 	WebGLRenderTarget,
 	type Camera,
@@ -34,29 +35,58 @@ import {
 	galaxyFragment,
 	galaxyStarFragment,
 	galaxyStarVertex,
+	globularFragment,
+	globularVertex,
 	layFragment,
 	nebulaFragment,
 	pictureVertex,
+	remnantFragment,
+	ringNebulaFragment,
 } from "./showpiece-shaders";
 import type { ShowpieceKind, StarSystem } from "./systems";
+import type { Rgb } from "../../parts/colour";
 
 /**
  * How each showpiece is seen inside its square: how much it is enlarged (so that the whole of it
  * fits with room for its glow) and how the view is turned about its line of sight.
  */
 const views: Record<ShowpieceKind, { magnification: number; roll: number }> = {
+	// For a disc that reaches as far as VOID's: a larger one is enlarged less.
 	"black-hole": { magnification: 1.5, roll: 0.23 },
 	galaxy: { magnification: 1.35, roll: 0.45 },
 	nebula: { magnification: 1.72, roll: 0 },
+	"ring-nebula": { magnification: 2, roll: 0.6 },
+	remnant: { magnification: 2, roll: 0 },
+	globular: { magnification: 1, roll: 0.5 },
 };
-const fragments: Record<ShowpieceKind, string> = {
+const usualDisc = 9.6;
+/** What is worked out pixel by pixel; a globular cluster is nothing but points. */
+const fragments: Record<Exclude<ShowpieceKind, "globular">, string> = {
 	"black-hole": blackHoleFragment,
 	galaxy: galaxyFragment,
 	nebula: nebulaFragment,
+	"ring-nebula": ringNebulaFragment,
+	remnant: remnantFragment,
+};
+/** These do not change while they are looked at: one picture is enough. */
+const still = new Set<ShowpieceKind>(["ring-nebula", "remnant", "globular"]);
+/** A calm colour as one of light: its strongest channel 1, and as deep again as before it was calmed. */
+function lightOf(colour: Rgb, deep: number) {
+	const most = Math.max(...colour);
+	return new Vector3(...colour.map((channel) => (channel / most) ** deep));
+}
+const deepness: Record<ShowpieceKind, number> = {
+	"black-hole": 2.2,
+	galaxy: 1,
+	nebula: 1.8,
+	"ring-nebula": 1.4,
+	remnant: 1.3,
+	globular: 1.5,
 };
 /** The square is worked out at no more pixels than this a side. */
 const largestPicture = 1024;
 const GALAXY_STARS = 100000;
+const CLUSTER_STARS = 24000;
 /** A picture that hardly changes is worked out in so many parts, one a frame. */
 const bands = 8;
 
@@ -69,7 +99,10 @@ function lcg(seed: number) {
 	};
 }
 
-/** The galaxy's stars: a bulge, a bar and two arms with a scatter between them (VOID's). */
+/**
+ * The galaxy's stars: a bulge, a bar and arms with a scatter between them (VOID's). How many arms
+ * there are and how they wind is worked out as they are drawn (`galaxyStarVertex`).
+ */
 function galaxyStars() {
 	const random = lcg(1986);
 	const gaussian = () =>
@@ -78,37 +111,36 @@ function galaxyStars() {
 	const places = new Float32Array(GALAXY_STARS * 3);
 	const colours = new Float32Array(GALAXY_STARS * 3);
 	const sizes = new Float32Array(GALAXY_STARS);
+	const arms = new Float32Array(GALAXY_STARS);
 	for (let i = 0; i < GALAXY_STARS; i++) {
 		let x: number;
 		let y: number;
 		let z: number;
 		let r: number;
+		let arm = -1;
 		if (i < 17000) {
+			arm = -2;
 			x = gaussian();
 			z = gaussian();
 			y = gaussian() * 0.48;
 			r = Math.hypot(x, z);
 		} else if (i < 29000) {
+			arm = -3;
 			x = gaussian() * 2.1;
 			z = gaussian() * 0.5;
 			y = gaussian() * 0.2;
 			r = Math.hypot(x, z);
 		} else {
 			r = 2.4 + random() ** 0.65 * 9.5;
-			const arm =
-				random() < 0.78
-					? Math.floor(random() * 2) * Math.PI
-					: Math.PI * 0.5 + Math.floor(random() * 2) * Math.PI;
-			const angle =
-				arm +
-				4.3 * Math.log(r / 1.6) +
-				gaussian() * (0.085 + 0.025 * r) +
-				0.06 * Math.sin(r * 1.7 + arm) +
-				0.04 * Math.sin(r * 3.3);
-			x = Math.cos(angle) * r;
-			z = Math.sin(angle) * r;
+			arm = (random() < 0.78 ? 0 : 1) + random() * 0.999;
+			x = r;
 			y = gaussian() * (0.055 + 0.007 * r);
+			z =
+				gaussian() * (0.085 + 0.025 * r) +
+				0.06 * Math.sin(r * 1.7) +
+				0.04 * Math.sin(r * 3.3);
 			if (random() < 0.17) {
+				arm = -1;
 				const around = random() * Math.PI * 2;
 				x = Math.cos(around) * r;
 				z = Math.sin(around) * r;
@@ -131,12 +163,41 @@ function galaxyStars() {
 			i * 3,
 		);
 		sizes[i] = size;
+		arms[i] = arm;
 	}
 	const geometry = new BufferGeometry();
 	geometry.setAttribute("stellarPosition", new BufferAttribute(places, 3));
 	geometry.setAttribute("stellarColor", new BufferAttribute(colours, 3));
 	geometry.setAttribute("stellarSize", new BufferAttribute(sizes, 1));
+	geometry.setAttribute("stellarArm", new BufferAttribute(arms, 1));
 	geometry.setDrawRange(0, GALAXY_STARS);
+	return geometry;
+}
+
+/** The members of a globular cluster: few are bright. */
+function clusterStars() {
+	const random = lcg(77);
+	const members = new Float32Array(CLUSTER_STARS * 4);
+	const lights = new Float32Array(CLUSTER_STARS * 2);
+	for (let i = 0; i < CLUSTER_STARS; i++) {
+		const z = random() * 2 - 1;
+		const turn = random() * Math.PI * 2;
+		const flat = Math.sqrt(1 - z * z);
+		members.set(
+			[
+				Math.cos(turn) * flat,
+				Math.sin(turn) * flat,
+				z,
+				0.002 + random() * 0.99,
+			],
+			i * 4,
+		);
+		lights.set([random() ** 5, random()], i * 2);
+	}
+	const geometry = new BufferGeometry();
+	geometry.setAttribute("member", new BufferAttribute(members, 4));
+	geometry.setAttribute("light", new BufferAttribute(lights, 2));
+	geometry.setDrawRange(0, CLUSTER_STARS);
 	return geometry;
 }
 
@@ -185,7 +246,8 @@ function bentSky() {
 
 /**
  * Draws the showpiece of a showpiece system into a square picture of its own, and lays that on
- * the sky. Its galaxy stars and the bent starfield are made the first time they are needed.
+ * the sky. The stars of a galaxy and of a cluster and the bent starfield are made the first time
+ * they are needed.
  */
 export function createShowpiece(
 	renderer: WebGLRenderer,
@@ -199,6 +261,10 @@ export function createShowpiece(
 		azimuth: { value: 0 },
 		magnification: { value: 1 },
 		roll: { value: 0 },
+		shape: { value: new Vector4() },
+		tintA: { value: new Vector3() },
+		tintB: { value: new Vector3() },
+		own: { value: 0 },
 	};
 	const sky = { value: null as CanvasTexture | null };
 	const easel = new Scene();
@@ -214,20 +280,30 @@ export function createShowpiece(
 				blending: NoBlending,
 			}),
 		]),
-	) as Record<ShowpieceKind, RawShaderMaterial>;
+	) as Record<keyof typeof fragments, RawShaderMaterial>;
 	const board = new Mesh(geometry, materials.galaxy);
-	const starMaterial = new RawShaderMaterial({
-		vertexShader: galaxyStarVertex,
-		fragmentShader: galaxyStarFragment,
-		uniforms: view,
-		depthTest: false,
-		depthWrite: false,
-		blending: CustomBlending,
-		blendEquation: AddEquation,
-		blendSrc: OneFactor,
-		blendDst: OneFactor,
-	});
-	let stars: Points<BufferGeometry, RawShaderMaterial> | undefined;
+	const pointed = (vertexShader: string, fragmentShader: string) =>
+		new RawShaderMaterial({
+			vertexShader,
+			fragmentShader,
+			uniforms: view,
+			depthTest: false,
+			depthWrite: false,
+			blending: CustomBlending,
+			blendEquation: AddEquation,
+			blendSrc: OneFactor,
+			blendDst: OneFactor,
+		});
+	const starMaterials = {
+		galaxy: pointed(galaxyStarVertex, galaxyStarFragment),
+		globular: pointed(globularVertex, globularFragment),
+	};
+	const stars: Partial<
+		Record<
+			keyof typeof starMaterials,
+			Points<BufferGeometry, RawShaderMaterial>
+		>
+	> = {};
 	board.frustumCulled = false;
 	easel.add(board);
 	const night = new Scene();
@@ -236,6 +312,8 @@ export function createShowpiece(
 		points: { value: null },
 		pointed: { value: 0 },
 		spot: { value: new Vector4() },
+		haze: { value: new Vector4() },
+		flat_: { value: new Vector2(1, 0) },
 	});
 
 	const picture = () =>
@@ -248,7 +326,7 @@ export function createShowpiece(
 			generateMipmaps: false,
 			depthBuffer: false,
 		});
-	/** What is shown, what is being worked out behind it, and the galaxy's stars of this moment. */
+	/** What is shown, what is being worked out behind it, and the stars of a galaxy (of this moment) or cluster. */
 	let showing = picture();
 	let next = picture();
 	const points = picture();
@@ -298,17 +376,32 @@ export function createShowpiece(
 			sky.value.generateMipmaps = false;
 			sky.value.minFilter = LinearFilter;
 		}
-		if (showpiece?.kind === "galaxy" && !stars) {
-			stars = new Points(galaxyStars(), starMaterial);
-			stars.frustumCulled = false;
-			stars.renderOrder = 1;
-			night.add(stars);
+		const kind = showpiece?.kind;
+		if ((kind === "galaxy" || kind === "globular") && !stars[kind]) {
+			const made = new Points(
+				kind === "galaxy" ? galaxyStars() : clusterStars(),
+				starMaterials[kind],
+			);
+			made.frustumCulled = false;
+			made.visible = false;
+			stars[kind] = made;
+			night.add(made);
 		}
+	}
+	/** Draws the stars of a galaxy or a cluster into their picture. */
+	function point(kind: keyof typeof stars) {
+		for (const [name, cloud] of Object.entries(stars))
+			cloud.visible = name === kind;
+		renderer.setRenderTarget(points);
+		renderer.setClearColor(0, 0);
+		renderer.clear();
+		renderer.render(night, camera);
+		renderer.setRenderTarget(null);
 	}
 
 	return {
 		mesh: plane.mesh,
-		materials: [...Object.values(materials), starMaterial],
+		materials: [...Object.values(materials), ...Object.values(starMaterials)],
 		/** Gets the next system's showpiece ready while the tunnel hides the sky. */
 		prepare,
 		/** Works out the picture of this moment and puts it in its place; before the sky is drawn. */
@@ -333,7 +426,7 @@ export function createShowpiece(
 			if (!plane.mesh.visible) return;
 			prepare(system);
 			// As sharp as the square is at its own size, not while it swells.
-			const { kind } = showpiece;
+			const { kind, form } = showpiece;
 			const name = `${system.index} ${kind} ${showpiece.turn}`;
 			const fresh = stretch(place.half * height) || name !== of;
 			if (fresh) {
@@ -343,29 +436,40 @@ export function createShowpiece(
 			view.resolution.value.set(showing.width, showing.height);
 			view.inclination.value = showpiece.incline;
 			view.azimuth.value = showpiece.turn;
-			view.magnification.value = views[kind].magnification;
+			view.magnification.value =
+				views[kind].magnification *
+				(kind === "black-hole" ? usualDisc / form.shape[0] : 1);
 			view.roll.value = views[kind].roll;
-			board.material = materials[kind];
-			work(fresh || kind === "black-hole" ? 1 : 1 / bands, clock);
-			const pointed = kind === "galaxy" && !!stars;
-			if (pointed) {
-				view.time.value = clock;
-				renderer.setRenderTarget(points);
-				renderer.setClearColor(0, 0);
-				renderer.clear();
-				renderer.render(night, camera);
-				renderer.setRenderTarget(null);
+			view.shape.value.set(...form.shape);
+			view.tintA.value.copy(lightOf(form.tints[0], deepness[kind]));
+			view.tintB.value.copy(lightOf(form.tints[1], deepness[kind]));
+			view.own.value = form.seed;
+			if (kind !== "globular") {
+				board.material = materials[kind];
+				if (fresh || !still.has(kind))
+					work(fresh || kind === "black-hole" ? 1 : 1 / bands, clock);
 			}
-			plane.uniforms.source!.value = showing.texture;
-			plane.uniforms.points!.value = points.texture;
-			plane.uniforms.pointed!.value = pointed ? 1 : 0;
+			if (kind === "galaxy") {
+				view.time.value = clock;
+				point(kind);
+			} else if (kind === "globular" && fresh) point(kind);
+			const { uniforms } = plane;
+			uniforms.source!.value = showing.texture;
+			uniforms.points!.value = points.texture;
+			uniforms.pointed!.value =
+				kind === "galaxy" ? 1 : kind === "globular" ? 2 : 0;
+			uniforms.haze!.value.set(
+				...form.tints[1].map((red, i) => 0.6 * red + 0.4 * form.tints[0][i]!),
+				form.shape[0] * 1.1,
+			);
+			uniforms.flat_!.value.set(form.shape[1], view.roll.value);
 			plane.uniforms.spot!.value.set(spot.x, spot.y, half, present);
 		},
 		dispose() {
 			for (const target of [showing, next, points]) target.dispose();
 			sky.value?.dispose();
-			stars?.geometry.dispose();
-			starMaterial.dispose();
+			for (const cloud of Object.values(stars)) cloud.geometry.dispose();
+			for (const material of Object.values(starMaterials)) material.dispose();
 			for (const material of Object.values(materials)) material.dispose();
 			plane.dispose();
 		},

@@ -21,6 +21,7 @@ const folders = [
 	"parts/steamtown/assets",
 	"parts/ringtown/assets",
 	"parts/hangar/assets",
+	"parts/craft/assets",
 ].map((path) => join(src, path));
 const types: Record<string, string> = {
 	glb: "model/gltf-binary",
