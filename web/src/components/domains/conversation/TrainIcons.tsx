@@ -171,7 +171,7 @@ const chance = (
 	</>
 );
 
-/** Where one walks: a footpath to the hills; then the towns: towers, a chimney and a cogwheel, a ring with its spokes, a machine that stands between two gantries. */
+/** Where one walks: a footpath to the hills; then the towns: towers, a chimney and a cogwheel, a ring with its spokes, a machine that stands between two gantries; a temple's roof over raked sand; a button, and the steps of one no bigger. */
 const lands: Record<string, ReactNode> = {
 	nature: (
 		<path d="M2.5 11.5 8 5l3.5 4L14 6.5l7.5 5M2.5 11.5h19M12.5 11.5c-3 1.5-1 3 .5 4s0 3-5 5.5M14 11.5c-1 1.5 1.5 2.5 2.5 4s0 3.5-2 5" />
@@ -202,6 +202,19 @@ const lands: Record<string, ReactNode> = {
 		<>
 			<path d="M2.5 21V3.5h19V21M2.5 11h3M18.5 11h3" />
 			<path d="M10.8 5.5h2.4v2.3h-2.4zM8.5 8.8h7l-1.3 5h-4.4zM10.2 14.6 9.2 21M13.8 14.6l1 6.4M7.8 9.5 7 14.5M16.2 9.5l.8 5" />
+		</>
+	),
+	garden: (
+		<>
+			<path d="M2.5 9.5c3.8-.6 7-2.6 9.5-6 2.5 3.4 5.7 5.4 9.5 6zM6 9.5v3.5M18 9.5v3.5" />
+			<path d="M9.8 18c.2-3 4.2-3 4.4 0zM6.8 18c0-6.6 10.4-6.6 10.4 0M2.5 18h4.3M17.2 18h4.3M2.5 21h19" />
+		</>
+	),
+	tiny: (
+		<>
+			<circle cx="9" cy="9" r="6.5" />
+			<path d="M7 7h.1M11 7h.1M7 11h.1M11 11h.1" />
+			<path d="M13.6 20.6c-.9-.2-1.2-1.1-1-2s.8-1.5 1.5-1.3 1 1 .8 1.9-.6 1.6-1.3 1.4ZM19 17.4c-.9-.2-1.2-1.1-1-2s.8-1.5 1.5-1.3 1 1 .8 1.9-.6 1.6-1.3 1.4Z" />
 		</>
 	),
 };

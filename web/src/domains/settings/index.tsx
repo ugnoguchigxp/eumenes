@@ -435,6 +435,8 @@ type WalkChoice = {
 	steampunk: Settings["general"]["walkSteampunkArea"];
 	spacestation: Settings["general"]["walkSpacestationArea"];
 	hangar: Settings["general"]["walkHangarArea"];
+	garden: Settings["general"]["walkGardenArea"];
+	tiny: Settings["general"]["walkTinyArea"];
 };
 /** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, through all of nature. */
 const defaultWalkChoice: WalkChoice = {
@@ -448,6 +450,8 @@ const defaultWalkChoice: WalkChoice = {
 	steampunk: "auto",
 	spacestation: "auto",
 	hangar: "auto",
+	garden: "auto",
+	tiny: "auto",
 };
 
 /** The flight's time and country, as the settings keep them. */
@@ -596,6 +600,8 @@ export function useAvatarTheme(client: EumenesClient) {
 			spacestation:
 				general?.walkSpacestationArea ?? defaultWalkChoice.spacestation,
 			hangar: general?.walkHangarArea ?? defaultWalkChoice.hangar,
+			garden: general?.walkGardenArea ?? defaultWalkChoice.garden,
+			tiny: general?.walkTinyArea ?? defaultWalkChoice.tiny,
 		},
 		(general, choice) => {
 			general.walkTime = choice.time;
@@ -608,6 +614,8 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.walkSteampunkArea = choice.steampunk;
 			general.walkSpacestationArea = choice.spacestation;
 			general.walkHangarArea = choice.hangar;
+			general.walkGardenArea = choice.garden;
+			general.walkTinyArea = choice.tiny;
 		},
 	);
 	const flight = useHeldChoice(

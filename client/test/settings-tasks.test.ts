@@ -81,6 +81,8 @@ const settings: Settings = {
 		walkSteampunkArea: "auto",
 		walkSpacestationArea: "auto",
 		walkHangarArea: "auto",
+		walkGardenArea: "auto",
+		walkTinyArea: "auto",
 		flightTime: "auto",
 		flightLand: "auto",
 		subtitles: { enabled: false, style: "netflix", size: "large" },

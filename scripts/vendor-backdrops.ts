@@ -18,10 +18,13 @@ import { basename, join, relative, resolve } from "node:path";
  *   bun run vendor:backdrops
  * What is not committed there comes along, so that it can be looked at. The manifest then says
  * `dirty`, and api/application/vendor.test.ts refuses it. If the install fails, all is put back.
+ *   bun run vendor:backdrops -- --committed
+ * Only what is committed there, while other work lies about unfinished: this can be committed here.
  */
 const name = "@eumenes/backdrops";
 const folder = "vendor/backdrops";
 
+type Package = { name: string; version: string; files: string[] };
 type Manifest = {
 	package: string;
 	version: string;
@@ -55,6 +58,30 @@ function pack(source: string) {
 	}
 }
 
+/** Lays out what the package is made of as it is in that commit, for as long as `use` takes. */
+function atCommit<T>(source: string, sha: string, use: (at: string) => T): T {
+	const out = mkdtempSync(join(tmpdir(), "vendor-backdrops-"));
+	try {
+		const { files } = JSON.parse(
+			run(source, ["git", "show", `${sha}:package.json`]),
+		) as Package;
+		const paths = ["package.json", "README.md", ...files];
+		const there = run(
+			source,
+			["git", "ls-tree", "--name-only", sha, "--"].concat(paths),
+		).split("\n");
+		const tar = join(out, "commit.tar");
+		const at = join(out, "commit");
+		mkdirSync(at);
+		const archive = ["git", "-c", "tar.umask=022", "archive", "-o", tar, sha];
+		run(source, archive.concat("--", there));
+		run(at, ["tar", "-xf", tar]);
+		return use(at);
+	} finally {
+		rmSync(out, { recursive: true, force: true });
+	}
+}
+
 /** Where the installed package really lies, if it is installed. */
 function installedAt(root: string) {
 	const link = join(root, "node_modules", name);
@@ -77,17 +104,26 @@ function dropOldCopies(root: string) {
 export function vendorBackdrops({
 	root,
 	source,
+	committed = false,
 	install = () => run(root, [process.execPath, "install"]),
 }: {
 	root: string;
 	source: string;
+	/** Leaves out what is not committed there. */
+	committed?: boolean;
 	install?: () => unknown;
 }) {
-	const their = JSON.parse(
-		readFileSync(join(source, "package.json"), "utf8"),
-	) as { name: string; version: string; files: string[] };
-	if (their.name !== name) throw new Error(`${source} is not ${name}`);
-	const bytes = pack(source);
+	const gitSha = run(source, ["git", "rev-parse", "HEAD"]);
+	const packed = (at: string) => {
+		const their = JSON.parse(
+			readFileSync(join(at, "package.json"), "utf8"),
+		) as Package;
+		if (their.name !== name) throw new Error(`${source} is not ${name}`);
+		return { their, bytes: pack(at) };
+	};
+	const { their, bytes } = committed
+		? atCommit(source, gitSha, packed)
+		: packed(source);
 	const sha256 = createHash("sha256").update(bytes).digest("hex");
 	const artifact = `eumenes-backdrops-${their.version}-${sha256.slice(0, 12)}.tgz`;
 	const manifest: Manifest = {
@@ -96,16 +132,18 @@ export function vendorBackdrops({
 		artifact,
 		sha256,
 		sizeBytes: bytes.length,
-		gitSha: run(source, ["git", "rev-parse", "HEAD"]),
-		dirty: !!run(source, [
-			"git",
-			"status",
-			"--porcelain",
-			"--",
-			...["package.json", "README.md", ...their.files].filter((path) =>
-				existsSync(join(source, path)),
-			),
-		]),
+		gitSha,
+		dirty:
+			!committed &&
+			!!run(source, [
+				"git",
+				"status",
+				"--porcelain",
+				"--",
+				...["package.json", "README.md", ...their.files].filter((path) =>
+					existsSync(join(source, path)),
+				),
+			]),
 		source: "https://github.com/ugnoguchigxp/eumenes_background_theme",
 	};
 	const at = (path: string) => join(root, path);
@@ -177,11 +215,18 @@ if (import.meta.main) {
 	const root = resolve(import.meta.dir, "..");
 	const source = resolve(root, "../eumenes_background_theme");
 	try {
+		const args = process.argv.slice(2).filter((arg) => arg !== "--");
+		if (args.length && (args.length !== 1 || args[0] !== "--committed"))
+			throw new Error("Usage: bun run vendor:backdrops [-- --committed]");
 		if (!existsSync(source))
 			throw new Error(
 				`${source} is not there: git clone https://github.com/ugnoguchigxp/${basename(source)} beside this repository`,
 			);
-		const { manifest, previous, changed } = vendorBackdrops({ root, source });
+		const { manifest, previous, changed } = vendorBackdrops({
+			root,
+			source,
+			committed: !!args.length,
+		});
 		const short = (sha?: string) => sha?.slice(0, 12) ?? "（なし）";
 		console.log(
 			changed === "nothing"
@@ -189,7 +234,7 @@ if (import.meta.main) {
 				: `${name} ${manifest.version}  ${short(previous?.sha256)} → ${short(manifest.sha256)}`,
 		);
 		console.log(
-			`source  ${relative(root, source)} @ ${manifest.gitSha.slice(0, 8)}${manifest.dirty ? "（コミットしていない変更あり。このままでは Eumenes にコミットできません）" : ""}`,
+			`source  ${relative(root, source)} @ ${manifest.gitSha.slice(0, 8)}${manifest.dirty ? "（コミットしていない変更あり。このままでは Eumenes にコミットできません。コミット済みの分だけなら -- --committed）" : ""}`,
 		);
 		if (changed === "package")
 			console.log(

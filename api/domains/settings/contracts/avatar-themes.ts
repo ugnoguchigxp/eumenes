@@ -120,9 +120,17 @@ export const walkSettingsShape = {
 	walkWeather: weather,
 	/** How the walk goes: on foot, jogging, or on a road bike. */
 	walkPace: z.enum(["walk", "jog", "bike"]).default("walk"),
-	/** Where the walk goes: through nature, or a town. */
+	/** Where the walk goes: through nature, a town, a temple's gardens, or a house as one as small as a thumb. */
 	walkLand: z
-		.enum(["nature", "cyberpunk", "steampunk", "spacestation", "hangar"])
+		.enum([
+			"nature",
+			"cyberpunk",
+			"steampunk",
+			"spacestation",
+			"hangar",
+			"garden",
+			"tiny",
+		])
 		.default("nature"),
 	/** The area kept to in each of these places, or all of them by turns; kept while the walk goes elsewhere. */
 	walkNatureArea: z
@@ -162,6 +170,21 @@ export const walkSettingsShape = {
 		.default("auto"),
 	walkHangarArea: z
 		.enum(["auto", "gantry", "floor", "guns", "command", "scrap"])
+		.default("auto"),
+	walkGardenArea: z
+		.enum(["auto", "gate", "court", "pond", "pagoda", "bamboo", "cedars"])
+		.default("auto"),
+	walkTinyArea: z
+		.enum([
+			"auto",
+			"bedroom",
+			"kids",
+			"study",
+			"living",
+			"kitchen",
+			"entry",
+			"garden",
+		])
 		.default("auto"),
 };
 

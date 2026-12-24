@@ -209,6 +209,8 @@ $ bun run dev:apply -- --web
 3. 成功したら前の tgz と、`node_modules/.bun/` に残る前の展開物を消す（bun は消さず、1回に約10 MB 溜まる）。
 4. 失敗したら `package.json`、`bun.lock`、`manifest.json` を元に戻し、新しい tgz を消し、もう一度 `bun install` を走らせる。
 
+2026-12-25 に、利用者の承認を得て `bun run vendor:backdrops -- --committed` を足した。隣のリポジトリで複数の作業が同時に進み、未コミットの変更が無い時が来ないため。今のコミットのうち tgz に入る物だけを一時フォルダーに書き出し（`git archive`）、そこで梱包して、すぐ消す。中身はコミットと同じなので `dirty` は `false` になる。隣のリポジトリのファイルと git の状態は変えない。
+
 `api/application/vendor.test.ts` に、ほかの取り込みと同じ確認（tgz・manifest・`package.json`・`bun.lock`・展開した物が一致する）と、`dirty` が `false` であること、tgz が求める three.js の版が Eumenes の版と同じことを足す。`dirty` のまま、または版がずれたままのコミットはここで落ちる。
 
 ```json

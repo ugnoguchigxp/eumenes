@@ -111,6 +111,45 @@ test("the tarball, its manifest and the install follow the source, and only the 
 	).toEqual(third.manifest);
 });
 
+test("only what is committed there is taken when asked, the same as from a clean source", () => {
+	const clean = vendorBackdrops({ root, source, install });
+	const never = () => {
+		throw new Error("nothing is to be installed");
+	};
+	// Unfinished work: a changed file, a new one, and a package that would name more.
+	writeFileSync(join(source, "src/index.ts"), "export const sea = 2;\n");
+	writeFileSync(join(source, "src/island.ts"), "export const island = 1;\n");
+	writeFileSync(
+		join(source, "package.json"),
+		JSON.stringify({
+			name: "@eumenes/backdrops",
+			version: "0.2.0",
+			files: ["src", "more"],
+		}),
+	);
+	const only = { root, source, committed: true };
+	const same = vendorBackdrops({ ...only, install: never });
+	expect(same.changed).toBe("nothing");
+	expect(same.manifest).toEqual(clean.manifest);
+
+	expect(vendorBackdrops({ root, source, install }).manifest).toMatchObject({
+		dirty: true,
+		version: "0.2.0",
+	});
+	const back = vendorBackdrops({ ...only, install });
+	expect(back.changed).toBe("package");
+	expect(back.manifest).toEqual(clean.manifest);
+	expect(installed()).toBe("export const sea = 1;\n");
+	expect(
+		readdirSync(join(root, "node_modules/@eumenes/backdrops/src")),
+	).toEqual(["index.ts"]);
+	// Their files stay as they were.
+	expect(readdirSync(join(source, "src")).sort()).toEqual([
+		"index.ts",
+		"island.ts",
+	]);
+});
+
 test("a failed install leaves everything as it was", () => {
 	const paths = ["package.json", "bun.lock", "vendor/backdrops/manifest.json"];
 	const state = () => [

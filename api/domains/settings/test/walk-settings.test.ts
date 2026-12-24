@@ -51,6 +51,8 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		"steampunk",
 		"spacestation",
 		"hangar",
+		"garden",
+		"tiny",
 	] as const)
 		expect(
 			settingsSchema.parse({
@@ -117,6 +119,25 @@ const areas = {
 		"clinic",
 	],
 	walkHangarArea: ["auto", "gantry", "floor", "guns", "command", "scrap"],
+	walkGardenArea: [
+		"auto",
+		"gate",
+		"court",
+		"pond",
+		"pagoda",
+		"bamboo",
+		"cedars",
+	],
+	walkTinyArea: [
+		"auto",
+		"bedroom",
+		"kids",
+		"study",
+		"living",
+		"kitchen",
+		"entry",
+		"garden",
+	],
 } as const;
 const keys = Object.keys(areas) as (keyof typeof areas)[];
 
@@ -182,6 +203,8 @@ test("each country the walk once had is read as nature; the towns and everything
 		"steampunk",
 		"spacestation",
 		"hangar",
+		"garden",
+		"tiny",
 	] as const)
 		expect(read(town).walkLand).toBe(town);
 });

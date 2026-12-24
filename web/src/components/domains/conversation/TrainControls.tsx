@@ -84,6 +84,8 @@ const landLabels: Record<WalkLand, string> = {
 	steampunk: "スチームパンク",
 	spacestation: "宇宙ステーション",
 	hangar: "整備ドック",
+	garden: "日本庭園",
+	tiny: "小人の散歩",
 };
 const landRow: SceneryRow = {
 	key: "land",
@@ -140,6 +142,25 @@ const areaLabels: { [L in WalkLand]: Record<WalkArea<L>, string> } = {
 		guns: "砲塔の廊下",
 		command: "指揮所",
 		scrap: "廃棄所",
+	},
+	garden: {
+		auto: "おまかせ",
+		gate: "門と延段",
+		court: "縁側と石庭",
+		pond: "池と石橋",
+		pagoda: "五重塔",
+		bamboo: "竹林",
+		cedars: "巨木としめ縄",
+	},
+	tiny: {
+		auto: "おまかせ",
+		bedroom: "寝室",
+		kids: "子供部屋",
+		study: "書斎",
+		living: "リビングルーム",
+		kitchen: "台所",
+		entry: "玄関",
+		garden: "朝露の庭",
 	},
 };
 /** The areas of the chosen place; each place keeps its own choice, under its name. */

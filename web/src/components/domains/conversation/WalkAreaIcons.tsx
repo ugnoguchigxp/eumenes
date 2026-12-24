@@ -117,4 +117,47 @@ export const areaShapes: Record<Exclude<WalkArea, "auto">, ReactNode> = {
 	scrap: (
 		<path d="M12 2.5v3.5M8.5 6h7M8.5 6 6.5 10l2 3M15.5 6l2 4-2 3M2.5 20.5h19l-3-3.5-3 1-3.5-2.5L8.5 18l-3-1z" />
 	),
+
+	// The temple's gardens: a roofed gate over a path of stones; a stone in raked sand, seen between a veranda's posts;
+	// slabs of stone over water; roofs over roofs; canes and their leaves; a trunk with a rope of straw round it.
+	gate: (
+		<path d="M2.5 8.5 5.5 4h13l3 4.5zM6 8.5v12M18 8.5v12M6 11.5h12M10.5 14.5h3M9.8 17.5h4.4M9 20.5h6" />
+	),
+	court: (
+		<path d="M2.5 3.5h19M5 3.5v17M19 3.5v17M2.5 7h19M9 14.5c.3-4.6 5.7-4.6 6 0zM8 17.5h8M8 20.5h8" />
+	),
+	pond: (
+		<>
+			<path d="M2.5 7.5h9v3h-9zM11.5 6h10v3h-10zM7 10.5V15M12.5 10.5V15M17.5 9v6" />
+			{waves}
+		</>
+	),
+	pagoda: (
+		<path d="M12 1.8v3M8 7.6l4-2.8 4 2.8zM9.7 7.6v1.9M14.3 7.6v1.9M6.4 12.6l2.4-3.1h6.4l2.4 3.1zM9.2 12.6v1.9M14.8 12.6v1.9M4.8 17.6l2.8-3.1h8.8l2.8 3.1zM8.5 17.6v2.9M15.5 17.6v2.9M5 20.5h14" />
+	),
+	bamboo: (
+		<path d="M6 3v18M9.2 3v18M6 9h3.2M6 15.5h3.2M9.2 9c1.4-3.2 4-4.8 7.8-4.8-.7 3.3-3.3 4.9-7.8 4.8ZM9.2 15.5c1.8-2.8 4.6-4 8.3-3.4-1.1 3-4 4.1-8.3 3.4ZM18 21v-5.5" />
+	),
+	cedars: (
+		<path d="M8.6 3c.3 6.5-.3 12.5-4.1 18M15.4 3c-.3 6.5.3 12.5 4.1 18M8.2 9.5c2.5 1.4 5.1 1.4 7.6 0M7.7 12.5c2.800 1.5 5.800 1.5 8.6 0M12 13.6v2.2l1.7 1.2-1.7 1.5M2.5 21h19" />
+	),
+
+	// The house: a bed; building blocks; an open book; a sofa; a pot; a door; a clover and a drop.
+	bedroom: (
+		<path d="M3 19V6M3 16h18v3M21 16v-2.5a3 3 0 0 0-3-3h-7.5V16M5 12.8a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0" />
+	),
+	kids: <path d="M3.5 12.5H12v8H3.5zM12 12.5h8.5v8H12zM7.8 4.5h8.4v8H7.8z" />,
+	study: (
+		<path d="M12 6.5C9.5 4.7 6.5 4.3 3 4.7v13.5c3.5-.4 6.5 0 9 1.8 2.5-1.8 5.5-2.2 9-1.8V4.7c-3.5-.4-6.5 0-9 1.8zM12 6.5V20" />
+	),
+	living: (
+		<path d="M5.5 10.5V8A2.5 2.5 0 0 1 8 5.5h8A2.5 2.5 0 0 1 18.5 8v2.5M3 12.5a2 2 0 0 1 4 0V14h10v-1.5a2 2 0 0 1 4 0V18H3zM5.5 18v2M18.5 18v2" />
+	),
+	kitchen: (
+		<path d="M5 10.5h14v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2.5 12.5H5M19 12.5h2.5M4.5 8h15M12 8V5.5M10.3 5.5h3.4" />
+	),
+	entry: <path d="M6.5 20.5v-17h11v17M3 20.5h18M14.5 11.5V14" />,
+	garden: (
+		<path d="M11 21c.4-3 .4-5 0-7.5M11 13.5c-4.7.6-7-1-7-3s3.5-3.4 7 3c-3-6-1.7-9.5 0-9.5s3 3.5 0 9.5c3.5-6.4 7-5 7-3s-2.3 3.6-7 3ZM18.5 15.5c1.3 1.7 1.8 2.5 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-.9.5-1.7 1.8-3.4Z" />
+	),
 };

@@ -196,7 +196,13 @@ test("the walk's section has rows for the place and how one goes, and resets the
 		"スチームパンク",
 		"宇宙ステーション",
 		"整備ドック",
+		"日本庭園",
+		"小人の散歩",
 	]);
+	fireEvent.click(screen.getByRole("radio", { name: "小人の散歩" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "tiny" });
+	fireEvent.click(screen.getByRole("radio", { name: "日本庭園" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "garden" });
 	fireEvent.click(screen.getByRole("radio", { name: "整備ドック" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "hangar" });
 	fireEvent.click(screen.getByRole("radio", { name: "宇宙ステーション" }));
