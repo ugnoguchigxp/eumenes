@@ -1,11 +1,6 @@
 import type { Vision } from "@eumenes/backdrops/parts/vision/kinds";
 import {
 	MeshBasicMaterial,
-	PerspectiveCamera,
-	Vector2,
-	Vector3,
-	type Material,
-	type Object3D,
 	type WebGLProgramParametersWithUniforms,
 } from "three";
 import {
@@ -16,54 +11,44 @@ import {
 	replacePbrFragment,
 	rgbaHex,
 	type AvatarShaderPlugin,
-	type AvatarShaderRenderArgs,
 } from "../avatar-shader-core";
-import { createDotsPost, createGlowPost } from "./post";
+import { createGlowPost, createPaintedPost } from "./post";
+import { createRustSession } from "./rust";
 import { visionShaders } from "./shader";
 import { createStatue } from "./statue";
 import { isMouth } from "./surfaces";
 import { createWires } from "./wires";
 
-/** The fire burns around the figure and leaves it as it is. */
-export type FigureVision = Exclude<Vision, "none" | "flame">;
+/** For a film's cel and a projection the figure has shadings of its own, which know its materials. */
+export type FigureVision = Exclude<Vision, "none" | "anime" | "hologram">;
 /** Those made here: the manga's is a shading of its own (../avatar-shader-manga). */
 type OwnVision = Exclude<FigureVision, "manga">;
+/** Those that replace the materials' light; rust lies on them, in the light they always have (./rust.ts). */
+type PaintedVision = Exclude<OwnVision, "rust">;
 const labels: Record<OwnVision, string> = {
 	wireframe: "ワイヤーフレーム",
 	code: "Code",
+	flame: "Flame",
 	pixel: "ドット絵",
 	voxel: "ボクセル",
+	rust: "錆",
 };
 /** What the mouth is drawn with, dark on a face as it is: light where the face itself is dark. */
 const strokes = /^Lip\b|Mouth seam/;
 /** What of the figure falls on the ground under it: its light, or else its shadow; of mere lines, nothing. */
 const light: Record<
-	OwnVision,
+	PaintedVision,
 	readonly [inner: string, outer: string] | null | undefined
 > = {
 	wireframe: null,
 	code: ["4fd37e", "1b7a3c"],
+	flame: ["ff9a3c", "b3300a"],
 	pixel: undefined,
 	voxel: undefined,
 };
 
-const place = new Vector3();
-const eye = new Vector3();
-/** How many of the page's pixels a metre is where the figure stands. */
-function metreAt(
-	figure: Object3D,
-	{ renderer, camera }: AvatarShaderRenderArgs,
-) {
-	const { height } = renderer.getSize(new Vector2());
-	const away =
-		camera instanceof PerspectiveCamera
-			? figure.getWorldPosition(place).distanceTo(camera.getWorldPosition(eye))
-			: 1;
-	return (height * camera.projectionMatrix.elements[5]!) / (2 * away);
-}
-
 /** The figure in one of the visions, with all that belongs to it: its props are dressed alike. */
-function visionShader(vision: OwnVision): AvatarShaderPlugin {
+function visionShader(vision: PaintedVision): AvatarShaderPlugin {
 	const footShadow: AvatarShaderPlugin["footShadow"] = ({
 		rx,
 		ry,
@@ -86,10 +71,10 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 		createSession({ roots, everything, materials, pose, moodUniforms }) {
 			const { surface, body } = visionShaders[vision];
 			const uniforms = {
-				uCodeTime: { value: 0 },
+				uTime: { value: 0 },
 				uCodePixel: { value: 1 },
 			};
-			const own = vision === "code" ? uniforms : {};
+			const own = vision === "code" || vision === "flame" ? uniforms : {};
 			const compile = (shader: WebGLProgramParametersWithUniforms) => {
 				Object.assign(shader.uniforms, own);
 				injectBindPosition(shader, surface);
@@ -107,8 +92,7 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 			const wires =
 				vision === "wireframe" ? createWires(roots, pose) : undefined;
 			const statue = vision === "voxel" ? createStatue(roots, pose) : undefined;
-			const offsets = new Map<Material, boolean>();
-			let post: ReturnType<typeof createDotsPost> | undefined;
+			let post: ReturnType<typeof createPaintedPost> | undefined;
 			let active = false;
 			let dressed = false;
 			function undress(kept?: ReadonlyMap<unknown, unknown>) {
@@ -136,12 +120,6 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 					};
 					material.onBeforeCompile = compile;
 					material.needsUpdate = true;
-					if (!wires) continue;
-					// The faces stand back a little for the lines on them.
-					offsets.set(material, material.polygonOffset);
-					material.polygonOffset = true;
-					material.polygonOffsetFactor = 1;
-					material.polygonOffsetUnits = 4;
 				}
 			}
 			return {
@@ -155,19 +133,13 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 					active = dressed = false;
 					statue?.show(false);
 					post?.rest();
-					for (const [material, offset] of offsets) {
-						material.polygonOffset = offset;
-						material.polygonOffsetFactor = 0;
-						material.polygonOffsetUnits = 0;
-					}
-					offsets.clear();
 					// The other shadings dress the figure's lit materials only: the rest is given back.
 					undress(materials);
 				},
 				prepare:
 					wires?.prepare ?? (statue && (() => statue.prepare().then(dress))),
 				render(args) {
-					uniforms.uCodeTime.value = args.time;
+					uniforms.uTime.value = args.time;
 					uniforms.uCodePixel.value = Math.max(
 						1,
 						args.renderer.getPixelRatio(),
@@ -176,20 +148,23 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 						statue.render(args);
 						return;
 					}
-					if (!wires) {
-						post ??=
-							vision === "pixel"
-								? createDotsPost(args.renderer)
-								: createGlowPost(args.renderer);
-						post.render(args, roots[0]!);
+					if (wires) {
+						wires.show(true);
+						try {
+							args.renderer.render(args.scene, args.camera);
+						} finally {
+							wires.show(false);
+						}
 						return;
 					}
-					wires.show(metreAt(roots[0]!, args));
-					try {
-						args.renderer.render(args.scene, args.camera);
-					} finally {
-						wires.hide();
-					}
+					post ??=
+						vision === "code"
+							? createGlowPost(args.renderer)
+							: createPaintedPost(
+									args.renderer,
+									vision === "flame" ? "flame" : "pixel",
+								);
+					post.render(args, roots[0]!);
 				},
 				dispose() {
 					wires?.dispose();
@@ -202,12 +177,26 @@ function visionShader(vision: OwnVision): AvatarShaderPlugin {
 	};
 }
 
-/** The shader's id of a vision: never one of the shadings to choose from. */
+/** The shader's id of a vision: the manga's is not that of the shading of the same name. */
 export function visionShaderId(vision: FigureVision) {
 	return `vision-${vision}`;
 }
 
+/** Those made here, to choose from beside the shadings. */
+export const figureVisions = (Object.keys(labels) as OwnVision[]).map(
+	(vision) => ({ id: vision, label: labels[vision], vision }),
+);
+
 /** The figure's side of the visions; the backdrops' is @eumenes/backdrops/parts/vision. */
 export const visionAvatarShaders: readonly AvatarShaderPlugin[] = (
 	Object.keys(labels) as OwnVision[]
-).map(visionShader);
+).map((vision) =>
+	vision === "rust"
+		? {
+				id: visionShaderId(vision),
+				label: labels[vision],
+				whole: true,
+				createSession: createRustSession,
+			}
+		: visionShader(vision),
+);

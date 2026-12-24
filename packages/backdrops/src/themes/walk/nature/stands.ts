@@ -1,10 +1,4 @@
-import {
-	BufferGeometry,
-	Float32BufferAttribute,
-	Mesh,
-	type Object3D,
-	type Scene,
-} from "three";
+import { Mesh, type Object3D, type Scene } from "three";
 import type { Crag } from "../../../parts/crags/shape";
 import { layPath, type PathPoint } from "../../../parts/paths/lay";
 import { footpathSection } from "../../../parts/paths/section";
@@ -12,6 +6,7 @@ import type { Rock } from "../../../parts/rocks/surface";
 import { plantNames, type PlantName } from "../../../parts/undergrowth/kinds";
 import { PLANT, type PlantGroup } from "../../../parts/undergrowth/three";
 import { smooth } from "../../../parts/vector";
+import type { Clouded } from "./cloud-sea";
 import type { Land } from "./land";
 import { APART, islandAt, ISLANDS } from "./islands";
 import type { Plan } from "./lies";
@@ -53,8 +48,8 @@ function from(list: number[], stride: number, x: number, z: number) {
 }
 
 /** The still water of a pond, over the ground round its middle. */
-function pondOver(land: Land, { pond, mid }: Plan, x0: number, z0: number) {
-	const { level, reach, inside } = pond!;
+function pondOver(land: Land, { pond }: Plan, x0: number, z0: number) {
+	const { level, reach, inside, ...mid } = pond!;
 	const cells = Math.ceil(reach * 2);
 	const position: number[] = [];
 	const depth: number[] = [];
@@ -88,39 +83,6 @@ function pondOver(land: Land, { pond, mid }: Plan, x0: number, z0: number) {
 		depth: new Float32Array(depth),
 		index: new Uint32Array(index),
 	};
-}
-
-/** Clouds in the valleys round the scene, `level` metres high: finer towards its middle. */
-function* cloudsRound(land: Land, level: number, x: number, z: number) {
-	const [around, out] = [72, 34];
-	const position: number[] = [];
-	const over: number[] = [];
-	const index: number[] = [];
-	for (let k = 0; k <= out; k++) {
-		const r = 30 + 5200 * (k / out) ** 2.6;
-		for (let a = 0; a <= around; a++) {
-			const t = (a / around) * Math.PI * 2;
-			const [px, pz] = [Math.cos(t) * r, Math.sin(t) * r];
-			position.push(px, level, pz);
-			over.push(level - land.height(Math.max(0, x + px), z + pz));
-			if (!k || !a) continue;
-			const v = over.length - 1;
-			index.push(
-				v - around - 2,
-				v - around - 1,
-				v - 1,
-				v - around - 1,
-				v,
-				v - 1,
-			);
-		}
-		if (k % 8 === 7) yield;
-	}
-	const geometry = new BufferGeometry();
-	geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
-	geometry.setAttribute("aOver", new Float32BufferAttribute(over, 1));
-	geometry.setIndex(index);
-	return geometry;
 }
 
 /** The hill over a tunnel, where the ground itself (./tiles.ts) has the way in it. */
@@ -185,7 +147,7 @@ function pathOf(
 	/** What lies on it there, from the ground on both sides of it. */
 	const strewn = (s: number): readonly [number, number, number, number] => {
 		const p = land.route.at(s);
-		const sum = [0, 0, 0];
+		const sum = [0, 0, 0, 0];
 		for (const u of [-1.5, 1.5]) {
 			land.soil(
 				p.x - Math.sin(p.heading) * u,
@@ -193,10 +155,11 @@ function pathOf(
 				soil,
 			);
 			sum[0]! += smooth(0.3, 0.6, soil.woods) / 2;
-			sum[1]! += soil.sand / 2;
+			sum[1]! += (soil.sand - soil.silver) / 2;
 			sum[2]! += (1 - smooth(1, 6, soil.bank)) / 2;
+			sum[3]! += Math.max(0, 3 - soil.bank) * Math.sign(u);
 		}
-		return [sum[0]!, sum[1]!, sum[2]!, 0];
+		return [sum[0]!, sum[1]!, sum[2]!, sum[3]!];
 	};
 	return pieces
 		.filter(([a, b]) => b - a > 0.3)
@@ -315,13 +278,6 @@ export function createStands(scene: Scene, land: Land, looks: Looks) {
 					})),
 				),
 			);
-		if (stage.clouds !== undefined) {
-			const mesh = keep(
-				new Mesh(yield* cloudsRound(land, stage.clouds, x, z), looks.clouds),
-			);
-			mesh.frustumCulled = false;
-			mesh.renderOrder = 22;
-		}
 		for (const name of plantNames) {
 			const list = stage.plants[name];
 			if (!list.length) continue;
@@ -345,7 +301,7 @@ export function createStands(scene: Scene, land: Land, looks: Looks) {
 			shade,
 		} of stage.trees)
 			stand.trees.push(model, tx - x, y, tz - z, tall, turn, seed, shade);
-		if (stand.trees.length) keep(looks.cardsOf(stand.trees, looks.cards.free));
+		if (stand.trees.length) keep(looks.cardsOf(stand.trees));
 		// (What was only needed to build it goes.)
 		stand.stage = {
 			...stage,
@@ -464,15 +420,19 @@ export function createStands(scene: Scene, land: Land, looks: Looks) {
 			[...stands.values()]
 				.filter((s) => s.trees.length >= TREE_STRIDE)
 				.map(({ x, z, trees }) => ({ x, z, trees })),
-		/** How far the clouds below have come up at `walked` metres along, 0 to 1. */
-		clouded(walked: number) {
-			let most = 0;
-			for (const { stage, visit } of stands.values())
-				if (stage?.clouds !== undefined)
-					most = Math.max(
-						most,
-						smooth(-34, 6, Math.min(walked - visit.from, visit.to - walked)),
-					);
+		/** The sea of clouds seen at `walked` metres along, if there is one. */
+		clouded(walked: number): Clouded {
+			let most: Clouded = { much: 0, top: 0, x: 0, z: 0 };
+			for (const { stage, visit } of stands.values()) {
+				if (stage?.clouds === undefined) continue;
+				const much = smooth(
+					-34,
+					6,
+					Math.min(walked - visit.from, visit.to - walked),
+				);
+				const { x, z } = stage.plan.mid;
+				if (much > most.much) most = { much, top: stage.clouds, x, z };
+			}
 			return most;
 		},
 		get changes() {

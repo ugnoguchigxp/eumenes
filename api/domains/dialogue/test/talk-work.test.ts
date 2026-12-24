@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { afterEach, expect, test } from "bun:test";
 import { configureLogging } from "../../../infrastructure/logger";
 import type { ToolchainCard } from "../../capabilities";
@@ -657,6 +658,7 @@ test("talk-work inherits completed instant inputs from previous turn via workHis
 		},
 	});
 	h.state.steps.push(
+		handoff,
 		choice({ choice: "reply" }),
 		find("時刻を知る"),
 		delegate(INSTANT.id, "東京の今の時刻"),
@@ -665,6 +667,7 @@ test("talk-work inherits completed instant inputs from previous turn via workHis
 	);
 	await h.say("東京の時刻を教えて");
 	h.state.steps.push(
+		handoff,
 		choice({ choice: "reply" }),
 		delegate(INSTANT.id, "同じ条件でもう一度"),
 		choice({ choice: INSTANT.id, inputs: { city: "東京" } }),

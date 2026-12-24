@@ -479,14 +479,17 @@ float cloudShadow(vec3 p, float far) {
  * uGroundAmbient, sunLight(), skyColour(d), and hazeColour(d) for the far cloud's haze.
  *
  * Over a scene (`open` false) it stops at the scene's distance, uScene's alpha. With `open` the
- * clouds are behind everything, and far ones thin away into whatever sky is drawn behind them.
+ * clouds are drawn for themselves, and far ones thin away into whatever is drawn behind them: they
+ * end only on what uScene has there (in red, 1 over its distance; 0: nothing), and none come within
+ * uClear (its middle from the eye, x and z, and from how far out they thin in to where they are whole).
  */
 export const cloudMarchFragment = (
 	air: string,
 	open = false,
 ) => /* glsl */ `${header}
 in vec2 vUv;
-${open ? "" : "uniform sampler2D uScene;"}
+uniform sampler2D uScene;
+${open ? "uniform vec4 uClear;" : ""}
 uniform mat4 uSkyRay;
 uniform vec3 uCam;
 uniform float uVisibility;
@@ -536,7 +539,8 @@ void main() {
 ${
 	open
 		? `	vec2 uv = vUv;
-	float scene = 1e9;`
+	float nearness = texelFetch(uScene, ivec2(uv * vec2(textureSize(uScene, 0))), 0).r;
+	float scene = nearness > 0.0 ? 1.0 / nearness : 1e9;`
 		: `	// The ray through the middle picture element of the three by three this texel stands for, and
 	// how far off the scene is there, read from that one element (not blended with its neighbours
 	// across a peak's edge): the picture's clouds are matched to the scene by the same element.
@@ -623,6 +627,7 @@ ${open ? "	float hidden = 0.0;" : "	vec3 haze = hazeColour(d);"}
 		// Nor finer than half a step, or which billow a step lands on would be chance.
 		float far = max(t * 0.004 * (1.0 + longer + 2.0 * smoothstep(8000.0, 20000.0, t)), near * 0.5);
 		vec4 cov = coverAt(p.xz, far);
+${open ? "		cov.x *= smoothstep(uClear.z, uClear.w, length(p.xz - uCam.xz - uClear.xy));" : ""}
 		if (!close) {
 			if (p.y <= cloudCeiling(cov) && cloudAt(p, cov, false, far) > 0.0) {
 				close = true;

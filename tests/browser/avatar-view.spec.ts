@@ -857,6 +857,13 @@ test("3D chat backgrounds load only the chosen GLB, share framing controls and r
 			).toBe(true);
 			expect(assets).toEqual(expected);
 			if (name === "maid") maidAnime = painted;
+			else {
+				// Both models are drawn in the one that is chosen: the next starts from the usual again.
+				await page.getByText("チャットを隠す").click();
+				await page.getByText("モデルの表示調整").click();
+				await standard.click();
+				await page.getByText("チャットを表示").click();
+			}
 		}
 		await page.getByText("背景を切り替える").click();
 		await expect(page.locator("canvas")).toHaveCount(0);

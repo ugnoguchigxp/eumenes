@@ -30,13 +30,13 @@ export type ThreadLease = {
 	turnStarted(turnId: string): void;
 	inputStarted(): void;
 	/**
-	 * The turn ended well. If the host can describe the answer it will use, a later call can prove it continues this turn.
+	 * If a combined choice cannot be continued, the host may prepare a reset only after accepting actual reply text.
 	 */
 	done(
 		totals: CodexTotals | null,
 		reply: ThreadReply | undefined,
 		messages: readonly string[],
-	): void;
+	): (() => void) | undefined;
 	/** No turn was started: the thread is as it was leased. */
 	untouched(): void;
 	/** The turn was interrupted and ended: the thread stays, to be reverted before it is used again. */
@@ -123,6 +123,7 @@ function availablePeer(
 	stage: DialogueUse["stage"],
 	owner: DialogueUse,
 	rpc: CodexRpc,
+	direct?: Entry,
 ) {
 	const matches = [...entries].filter(
 		(e) =>
@@ -138,11 +139,14 @@ function availablePeer(
 		peer.busy ||
 		peer.doomed ||
 		peer.preparing ||
-		!peer.firstTurnId ||
-		!peer.continuation ||
-		peer.continuation.awaitsMore
+		!peer.firstTurnId
 	)
 		return;
+	if (direct) {
+		// A combined choice has no continuation. Only the exact finished lease may prepare its reset.
+		if (peer !== direct || peer.lastDialogue !== owner || peer.continuation)
+			return;
+	} else if (!peer.continuation || peer.continuation.awaitsMore) return;
 	return peer;
 }
 
@@ -196,6 +200,25 @@ function selectThread(
 			: undefined);
 	const mode: ThreadMode = following ? "append" : reusable ? "reset" : "new";
 	return { following, reusable, mode };
+}
+
+function enforceLimits(
+	entries: ReadonlySet<Entry>,
+	entry: Entry,
+	retire: (entry: Entry) => Promise<void>,
+) {
+	const idle = (e: Entry) => !e.busy && !e.gone;
+	const oldest = (list: Entry[]) =>
+		list.reduce((a, b) => (b.idleSince < a.idleSince ? b : a));
+	const same = [...entries].filter(
+		(e) => idle(e) && e.rpc === entry.rpc && e.identity === entry.identity,
+	);
+	if (same.length > MAX_IDLE_PER_IDENTITY) void retire(oldest(same));
+	while (entries.size > MAX_THREADS) {
+		const idles = [...entries].filter(idle);
+		if (!idles.length) break;
+		void retire(oldest(idles));
+	}
 }
 
 /**
@@ -261,8 +284,9 @@ export function createCodexThreads(options: {
 		owner: DialogueUse,
 		rpc: CodexRpc,
 		attemptId?: string,
+		direct?: Entry,
 	) {
-		const peer = availablePeer(entries, stage, owner, rpc);
+		const peer = availablePeer(entries, stage, owner, rpc, direct);
 		if (
 			!peer ||
 			now() - peer.idleSince >= idleMs ||
@@ -282,20 +306,6 @@ export function createCodexThreads(options: {
 		);
 		return true;
 	}
-	function enforce(entry: Entry) {
-		const idle = (e: Entry) => !e.busy && !e.gone;
-		const oldest = (list: Entry[]) =>
-			list.reduce((a, b) => (b.idleSince < a.idleSince ? b : a));
-		const same = [...entries].filter(
-			(e) => idle(e) && e.rpc === entry.rpc && e.identity === entry.identity,
-		);
-		if (same.length > MAX_IDLE_PER_IDENTITY) void retire(oldest(same));
-		while (entries.size > MAX_THREADS) {
-			const idles = [...entries].filter(idle);
-			if (!idles.length) break;
-			void retire(oldest(idles));
-		}
-	}
 	function release(entry: Entry) {
 		entry.busy = false;
 		entry.handler = null;
@@ -308,7 +318,7 @@ export function createCodexThreads(options: {
 			if (!entry.busy) void retire(entry);
 		}, idleMs);
 		entry.timer.unref?.();
-		enforce(entry);
+		enforceLimits(entries, entry, retire);
 	}
 
 	return {
@@ -444,6 +454,17 @@ export function createCodexThreads(options: {
 							: undefined;
 					entry.totals = totals ?? entry.totals;
 					release(entry);
+					const completed = input.dialogue;
+					if (!reply && !entry.gone && completed?.stage === "reply")
+						return () => {
+							preparePeer(
+								"reply",
+								completed,
+								entry.rpc,
+								input.attemptId,
+								entry,
+							);
+						};
 					if (
 						paired &&
 						!entry.gone &&

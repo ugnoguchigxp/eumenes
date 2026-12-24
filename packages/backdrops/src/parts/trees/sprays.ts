@@ -47,7 +47,6 @@ const seedOf = (tile: number) => 1201 + tile * 211;
 export const SIDE = 256;
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 4;
-export const ATLAS_TILES = ATLAS_COLS * ATLAS_ROWS;
 export const ATLAS_W = SIDE * ATLAS_COLS;
 export const ATLAS_H = SIDE * ATLAS_ROWS;
 

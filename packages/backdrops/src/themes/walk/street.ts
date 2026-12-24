@@ -75,23 +75,44 @@ const EASE = 0.006;
 /** Metres kept behind what is let go: the far towers and a district's beginning still look back. */
 const MEMORY = 500;
 
-/** The way through the megacity; with `only`, through one of its districts from end to end. */
-export const createStreet = (seed: number, only?: District) =>
-	createTownStreet(cityPlan, seed, only);
-/** The way through any town, as its `plan` has it. */
+/** The way through the megacity; with `only`, through one of its districts from end to end, or some of them. */
+export const createStreet = (
+	seed: number,
+	only?: District | readonly District[],
+	past?: number,
+) => createTownStreet(cityPlan, seed, only, past);
+/**
+ * The way through any town, as its `plan` has it; with `only`, through these districts over and over. With `past`
+ * it goes as ever until it comes to the first of them more than so many metres along, and keeps to them from there.
+ */
 export function createTownStreet<D extends string>(
 	plan: Plan<D>,
 	seed: number,
-	only?: D,
+	only?: D | readonly D[],
+	past?: number,
 ): Street<D> {
 	const random = randomOf(seed, 77);
+	const kept = typeof only === "string" ? [only] : only;
+	let keeps = !!kept && past === undefined;
 	/** The districts still to come of this round. */
 	let round: D[] = [];
-	const following = () => {
-		if (!round.length) round = plan.round(random);
-		return round.shift()!;
+	/** The district that begins at `s`. */
+	const following = (s: number) => {
+		const due = !keeps && !!kept && s > past!;
+		if (!round.length) {
+			const another = () => (keeps ? [...kept!] : plan.round(random));
+			round = another();
+			// (Not every round has a hall: where one is due, such a round is left out.)
+			while (due && !round.includes(kept[0]!)) round = another();
+		}
+		const next = round.shift()!;
+		if (due && next === kept[0]) {
+			keeps = true;
+			round = kept.slice(1);
+		}
+		return next;
 	};
-	let district = only ?? following();
+	let district = following(0);
 	let open: Side = random() < 0.5 ? 1 : -1;
 	/** Metres left of the district. */
 	let left = 20 + random() * 50;
@@ -183,8 +204,11 @@ export function createTownStreet<D extends string>(
 	/** Another straight length and the bend after it. */
 	const grow = () => {
 		if (left <= 0) {
-			district = only ?? following();
-			open = random() < 0.5 ? 1 : -1;
+			const before = district;
+			district = following(last().s);
+			const side = random() < 0.5 ? 1 : -1;
+			const again = district === before && plan.sections[district].far > 0;
+			open = plan.closes && again ? (-open as Side) : side;
 			left = LONG[0] + random() * (LONG[1] - LONG[0]);
 			climb = random() < 0.5 ? 1 : -1;
 			begins = true;

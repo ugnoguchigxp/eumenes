@@ -156,6 +156,18 @@ function connectCuriosity(
 	};
 }
 
+function hasPendingAssignment(c: AgendaScope) {
+	return (
+		c.assignments.size > 0 &&
+		c.agent
+			.view()
+			.items.some(
+				(item) =>
+					c.assignments.has(item.id) &&
+					(item.status === "open" || item.status === "doing"),
+			)
+	);
+}
 export function createAlwaysOnHost(deps: AgencyHostDeps) {
 	configureNoteSearch(deps);
 	const { now, setTimer, clearTimer } = hostTimers(deps);
@@ -435,6 +447,7 @@ export function createAlwaysOnHost(deps: AgencyHostDeps) {
 			db: Database,
 			input: { messageIds: readonly string[]; itemIds: readonly string[] },
 		) => deps.state?.planForgetInTransaction(db, input) ?? {},
+		hasPendingAssignment: () => [...convs.values()].some(hasPendingAssignment),
 		invalidateTopics: schedule,
 		attend: (id: string, report?: AgencyActivity) =>
 			attendAgendaScope(

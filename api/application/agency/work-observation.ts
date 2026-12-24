@@ -23,23 +23,47 @@ export function assignmentViews(
 	});
 }
 
+type TerminalVersions = ReturnType<
+	NonNullable<
+		AgencyHostDeps["developmentTerminals"]
+	>["conversationVersionsInTransaction"]
+>;
+
+/** Never retain the heads across separate reads, even when the scopes are the same. */
+export function workVersionReader(
+	deps: AgencyHostDeps,
+	db: Database,
+	scopes: ReadonlyMap<string, AgendaScope>,
+) {
+	const heads = deps.developmentTerminals?.conversationVersionsInTransaction(
+		db,
+		[...scopes.keys()],
+	);
+	return (c: AgendaScope) => workVersionInTransaction(deps, db, c, heads);
+}
+
 export function workVersionInTransaction(
 	deps: AgencyHostDeps,
 	db: Database,
 	c: AgendaScope,
+	heads?: TerminalVersions,
 ) {
 	const items = assignmentViews(deps, db, c).map(({ ticket, view }) => [
 		ticket.id,
 		assignmentVersion(view),
 	]);
-	const terminal = deps.terminalObservationInTransaction?.(db, c.id) ?? null;
+	const terminal = heads
+		? heads.get(c.id)
+		: deps.terminalObservationInTransaction?.(db, c.id);
 	if (!terminal) return JSON.stringify(items);
 	return JSON.stringify({
 		items,
 		terminal: [
 			terminal.alive,
 			terminal.activity,
-			terminal.recentEvents.at(-1)?.seq ?? 0,
+			"seq" in terminal
+				? terminal.seq
+				: (terminal.recentEvents.at(-1)?.seq ?? 0),
 		],
 	});
 }

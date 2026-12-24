@@ -1,7 +1,4 @@
-import type {
-	AvatarShaderOption,
-	AvatarShaderPlugin,
-} from "../../../domains/avatar-shader-core";
+import type { AvatarShaderPlugin } from "../../../domains/avatar-shader-core";
 import { animeAvatarShader } from "../../../domains/avatar-shader-anime";
 import { clayAvatarShader } from "../../../domains/avatar-shader-clay";
 import { hologramAvatarShader } from "../../../domains/avatar-shader-hologram";
@@ -11,11 +8,17 @@ import {
 } from "../../../domains/avatar-shader-manga";
 import { plushAvatarShader } from "../../../domains/avatar-shader-plush";
 import { standardAvatarShader } from "../../../domains/avatar-shader-standard";
-import { visionAvatarShaders } from "../../../domains/avatar-shader-vision";
+import {
+	figureVisions,
+	visionAvatarShaders,
+} from "../../../domains/avatar-shader-vision";
+import { sceneShaders } from "./sceneShaders";
+import type { FigureShaderOption } from "./themeShading";
 
 /**
- * The shadings to choose from.
- * Removing a shader domain only requires deleting its entry here and in scripts/domains.ts.
+ * The shadings of the figure's own materials.
+ * Removing a shader domain requires deleting its entry here, in scripts/domains.ts and in the settings'
+ * `avatarShaders`.
  */
 const shadings: readonly AvatarShaderPlugin[] = [
 	standardAvatarShader,
@@ -26,13 +29,20 @@ const shadings: readonly AvatarShaderPlugin[] = [
 	clayAvatarShader,
 ];
 
-/** Single registry for GLB avatar shaders: the visions are chosen with the backdrop's theme. */
+/** Single registry for GLB avatar shaders. */
 export const avatarShaders: readonly AvatarShaderPlugin[] = [
 	...shadings,
 	...visionAvatarShaders,
 	mangaVisionShader,
 ];
 
-export const avatarShaderOptions: readonly AvatarShaderOption[] = shadings.map(
-	({ id, label }) => ({ id, label }),
-);
+const optionOf = ({ id, label }: FigureShaderOption) => ({ id, label });
+/** All the figure can be drawn in: the ids are those of the settings, and those only a model can have come last. */
+export const avatarShaderOptions: readonly FigureShaderOption[] = [
+	optionOf(standardAvatarShader),
+	...sceneShaders.map(
+		(one) => figureVisions.find(({ id }) => id === one.id) ?? optionOf(one),
+	),
+	optionOf(plushAvatarShader),
+	optionOf(clayAvatarShader),
+];

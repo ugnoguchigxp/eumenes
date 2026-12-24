@@ -15,6 +15,7 @@ import {
 } from "three";
 import {
 	classifyAvatarMaterial,
+	disposeLayerGeometry,
 	isBlushStroke,
 	smoothVertexNormals,
 } from "../avatar-shader-core";
@@ -234,7 +235,7 @@ export function addAnimeOutlines(
 		source.addEventListener("dispose", function release() {
 			source.removeEventListener("dispose", release);
 			layer.removeFromParent();
-			geometry.dispose();
+			disposeLayerGeometry(geometry, "aOutlineNormal");
 			material.dispose();
 		});
 		layers.push(layer);

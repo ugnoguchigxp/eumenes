@@ -126,12 +126,14 @@ export function settleTarget(
 	return db.query(sql).run(input.now, input.id).changes === 1;
 }
 
-/** The unresolved requests of the conversation not yet told to the user; each is returned once (its words are cleared). */
+/** Preview does not consume a notice. Admission clears only the notices used by the pending reply. */
 export function takeUnresolved(
 	db: Database,
 	conversationId: string,
 	now: string,
+	selection?: "preview" | ReadonlySet<string>,
 ): Array<{ id: string; kind: InboxRow["kind"]; what: string }> {
+	if (selection && selection !== "preview" && !selection.size) return [];
 	const rows = db
 		.query(
 			`SELECT id, kind, what FROM steward_inbox WHERE conversation_id = ? AND state = 'none'
@@ -142,9 +144,13 @@ export function takeUnresolved(
 		kind: InboxRow["kind"];
 		what: string;
 	}>;
+	if (selection === "preview") return rows;
+	const selected = selection
+		? rows.filter(({ id }) => selection.has(id))
+		: rows;
 	const told = db.query(
 		"UPDATE steward_inbox SET told_at = ?, what = '' WHERE id = ?",
 	);
-	for (const row of rows) told.run(now, row.id);
-	return rows;
+	for (const row of selected) told.run(now, row.id);
+	return selected;
 }

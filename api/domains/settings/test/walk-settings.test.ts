@@ -88,6 +88,77 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 	});
 });
 
+const areas = {
+	walkNatureArea: ["auto", "seaside", "valley", "highland", "mountain"],
+	walkCyberpunkArea: [
+		"auto",
+		"neon",
+		"avenue",
+		"backstreet",
+		"market",
+		"quay",
+		"arcade",
+		"station",
+	],
+	walkSteampunkArea: ["auto", "galerie", "portes", "ruelle", "place", "quai"],
+	walkSpacestationArea: [
+		"auto",
+		"lift",
+		"view",
+		"homes",
+		"shops",
+		"works",
+		"engine",
+		"farm",
+		"water",
+		"aquaria",
+		"woods",
+		"waterwall",
+		"clinic",
+	],
+	walkHangarArea: ["auto", "gantry", "floor", "guns", "command", "scrap"],
+} as const;
+const keys = Object.keys(areas) as (keyof typeof areas)[];
+
+test("each of the walk's places keeps an area of its own, all of them by default, and takes none of another's", async () => {
+	const h = await setup();
+	const original = h.settings.get();
+	const read = (general: Record<string, unknown>) =>
+		settingsSchema.safeParse({
+			...original,
+			general: { ...original.general, ...general },
+		});
+	const all = Object.fromEntries(keys.map((key) => [key, "auto"]));
+	expect(original.general).toMatchObject(all);
+	const older: { general: Record<string, unknown> } = structuredClone(original);
+	for (const key of keys) delete older.general[key];
+	expect(settingsSchema.parse(older).general).toMatchObject(all);
+	for (const key of keys) {
+		for (const area of areas[key])
+			expect(read({ [key]: area }).data?.general[key]).toBe(area);
+		for (const other of keys)
+			if (other !== key)
+				expect(read({ [key]: areas[other][1] }).success).toBe(false);
+	}
+	const settings = h.settings.get();
+	settings.general.walkLand = "hangar";
+	settings.general.walkHangarArea = "guns";
+	settings.general.walkNatureArea = "seaside";
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: settings.revision,
+		settings,
+		keys: [],
+	});
+	const reopened = await createSettings(h.store, { dbPath: h.dbPath, env: {} });
+	expect(reopened.get().general).toMatchObject({
+		...all,
+		walkLand: "hangar",
+		walkHangarArea: "guns",
+		walkNatureArea: "seaside",
+	});
+});
+
 test("each country the walk once had is read as nature; the towns and everything else stay as saved", async () => {
 	const h = await setup();
 	const original = h.settings.get();

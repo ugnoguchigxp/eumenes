@@ -13,20 +13,17 @@ export type AvatarView = Readonly<{
 	yaw?: number;
 	/** Keep the face and gaze toward the camera unless explicitly disabled. */
 	focusCamera?: boolean;
-	/** Older views use the studio lights. */
-	shading?: AvatarShaderId;
 	/** On the walk, on foot, the figure walks ahead and turns back now and then. Off by default. */
 	walk?: boolean;
 }>;
+/** The framing with the shading the figure is drawn in: that one is kept in the settings. */
+export type FigureView = AvatarView & Readonly<{ shading?: AvatarShaderId }>;
 export const defaultAvatarView: AvatarView = { zoom: 1, x: 0, y: 0 };
 
 const storageKey = (kind: string) => `eumenes.avatar.${kind}.view.v1`;
 
 /** Invalid optional settings must not invalidate saved framing or each other. */
-export function readAvatarView(
-	kind: "glb-maid" | "glb-batler",
-	allowedShadingIds?: readonly AvatarShaderId[],
-): AvatarView {
+export function readAvatarView(kind: "glb-maid" | "glb-batler"): AvatarView {
 	try {
 		const saved = JSON.parse(
 			window.localStorage.getItem(storageKey(kind)) ??
@@ -49,7 +46,7 @@ export function readAvatarView(
 			Math.abs(saved.y) > 0.5
 		)
 			return defaultAvatarView;
-		const { zoom, x, y, yaw, focusCamera, shading, walk } = saved;
+		const { zoom, x, y, yaw, focusCamera, walk } = saved;
 		return {
 			zoom,
 			x,
@@ -59,8 +56,6 @@ export function readAvatarView(
 				Math.abs(yaw) <= GLB_YAW_MAX && { yaw }),
 			...(typeof focusCamera === "boolean" && { focusCamera }),
 			...(typeof walk === "boolean" && { walk }),
-			...(typeof shading === "string" &&
-				allowedShadingIds?.includes(shading) && { shading }),
 		};
 	} catch {
 		return defaultAvatarView;

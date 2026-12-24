@@ -1,5 +1,6 @@
 import { createRandom } from "../../parts/backdrop-gl";
-import { noise2, WATER, type Land } from "./land";
+import { BLOCKS, cedarAt, larchAt } from "./farmland";
+import { CUT, noise2, WATER, type Land } from "./land";
 import { Tree } from "../../parts/buildings/writer";
 import { mix } from "./route";
 
@@ -20,6 +21,8 @@ const bands: [number, number, number][] = [
 	[500, 850, 16],
 	[850, 1300, 26],
 ];
+/** Further than this only one tree in four stands. */
+export const SPARSE = 500;
 /** Nearer than this a tree is built whole; further, it is a card. */
 export const CARDS = 75;
 /** And this near its shadow is cast by the whole tree, a card though it may be. */
@@ -59,11 +62,15 @@ export function trees(
 				const x = (ix + random()) * step;
 				const d = (iz + random()) * step;
 				if (d < Math.max(a, near) || d >= Math.min(b, far)) continue;
+				// Far off the ground shows the crowns itself: one tree in four stands, for the slopes' outline.
+				if (d >= SPARSE && random() > 0.25) continue;
 				const z = -d;
 				// Wide cells: the tree may stand well past the column's own x, by a river.
 				const at = step > 10 ? land.column(x) : column;
 				const y = land.height(x, z, at);
 				if (y < WATER + 0.4) continue;
+				// Nor on the brink of the rock before a tunnel.
+				if (at.tunnels.length && d < CUT.far + 3) continue;
 				const cover = land.cover(x, z, y, at);
 				if (d < HOUSES && cover.village > 0.2) continue;
 				// Not in the town, nor among the houses scattered on the plain by it.
@@ -120,6 +127,8 @@ function plant(
 ): number | null {
 	const seed = land.seed;
 	const roll = random();
+	// None on rice terraces, nor before them, where they would hide them.
+	if (cover.steps > 0.3 || land.inValley(x, z)) return null;
 	// A shrine's grove of tall cedars stands alone among the fields.
 	const shrine = noise2(seed + 55, x / 70, z / 70);
 	if (cover.farm > 0.3 && shrine > 0.88) return Tree.cedar;
@@ -134,10 +143,10 @@ function plant(
 	if (cover.farm > 0.25 && cover.village < 0.1) return null;
 	// Woods are close-set: crowns touch, denser on mountain slopes.
 	if (roll > cover.forest * (y > 10 ? 2.1 : 1.75)) return null;
-	// Cedar is planted in blocks on the slopes.
-	if (noise2(seed + 56, x / 260, z / 260) > 0.55) return Tree.cedar;
-	// Larch in blocks of its own on the high ground: gold in autumn, bare in winter.
-	if (y > 70 && noise2(seed + 59, x / 240, z / 240) > 0.56) return Tree.larch;
+	// Cedar is planted in blocks on the slopes, larch in blocks of its own on the high ground: gold in
+	// autumn, bare in winter. The ground between the trees is painted by the same blocks.
+	if (cedarAt(seed, x, z)) return Tree.cedar;
+	if (y > BLOCKS.high && larchAt(seed, x, z)) return Tree.larch;
 	if (y > 260 && roll < 0.12) return Tree.pine;
 	// Mix birch and maple into higher mountain woods, and maple/ginkgo into lower hills.
 	if (y > 160) {

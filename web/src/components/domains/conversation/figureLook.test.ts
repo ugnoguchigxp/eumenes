@@ -106,7 +106,7 @@ test("a figure given up while a vision was made for its ship draws nothing more"
 	expect(paint).not.toHaveBeenCalled();
 });
 
-test("a vision comes before the theme's hologram, which is back after it", async () => {
+test("a vision comes before the theme's hologram, which is back after it once its projector is there", async () => {
 	const { look, shown, made } = fixture();
 	look.setThemed("hologram");
 	// The hologram waits for its projector, and stays once it has been shown.
@@ -123,8 +123,13 @@ test("a vision comes before the theme's hologram, which is back after it", async
 		visionShaderId("code"),
 		visionShaderId("code"),
 	]);
+	// Its projector may have to come first: until then the vision stays.
 	look.setVision("none", vi.fn());
-	expect([shown(), shown(true)]).toEqual(["hologram", "hologram"]);
+	expect([shown(), shown(true), shown()]).toEqual([
+		visionShaderId("code"),
+		"hologram",
+		"hologram",
+	]);
 	look.setThemed(null);
 	expect([shown(), shown(true)]).toEqual(["anime", "anime"]);
 });
@@ -204,24 +209,28 @@ test("a ship that comes while a vision is being made is made ready in it too, an
 	expect(shown(true)).toBe(visionShaderId("code"));
 });
 
-test("fire burns around the figure and its ship, which stay in their own look", async () => {
-	const { look, setShading, ship, paint, shown, made } = fixture();
-	const redraw = vi.fn();
-	expect(shown()).toBe("anime");
+test("chosen in place of a shading, a vision leaves the figure and its ship in that shading until it is ready", async () => {
+	const { look, made } = fixture();
+	const own = { ...defaultAvatarView };
+	const both = (next: typeof view | typeof own) => [
+		look.figure(next, true).id,
+		look.shadingOfProps(),
+	];
+	expect(both(view)).toEqual(["anime", "anime"]);
+	look.setVision("voxel", vi.fn());
+	expect(both(own)).toEqual(["anime", "anime"]);
+	await made();
+	const voxel = visionShaderId("voxel");
+	expect(both(own)).toEqual([voxel, voxel]);
+	// Another shading shows at once.
+	look.setVision("none", vi.fn());
+	expect(both({ ...view, shading: "clay" })).toEqual(["clay", "clay"]);
+	// Out of the theme's hologram, whose pilot is none.
 	look.setThemed("hologram");
-	look.setVision("flame", redraw);
+	expect(both(view)).toEqual(["hologram", "anime"]);
+	look.setVision("code", vi.fn());
+	look.setThemed(null);
+	expect(both(own)).toEqual(["hologram", "anime"]);
 	await made();
-	expect([shown(), shown(true), look.shadingOfProps()]).toEqual([
-		"anime",
-		"hologram",
-		"anime",
-	]);
-	for (const none of [setShading.prepare, ship.prepare, paint, redraw])
-		expect(none).not.toHaveBeenCalled();
-	// Out of another vision they are back at once.
-	look.setVision("code", redraw);
-	await made();
-	expect(shown()).toBe(visionShaderId("code"));
-	look.setVision("flame", redraw);
-	expect(shown()).toBe("hologram");
+	expect(both(own)).toEqual([visionShaderId("code"), visionShaderId("code")]);
 });

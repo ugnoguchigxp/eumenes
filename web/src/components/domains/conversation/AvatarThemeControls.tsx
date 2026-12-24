@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { AvatarBackground, AvatarVision } from "../../../domains/avatar";
 import type { AvatarBackdrop, AvatarTheme } from "./AvatarStage";
+import { sceneShaders } from "./sceneShaders";
 import { SceneryChoice } from "./SceneryChoice";
 import { StageMenu } from "./StageMenu";
 
@@ -61,31 +62,17 @@ function ThemeChoice({ theme }: { theme: AvatarTheme }) {
 }
 
 const visionChoices: readonly { id: AvatarVision; label: string }[] = [
-	{ id: "none", label: "通常" },
-	{ id: "wireframe", label: "ワイヤーフレーム" },
-	{ id: "code", label: "Code" },
-	{ id: "flame", label: "Flame" },
-	{ id: "pixel", label: "ドット絵" },
-	{ id: "voxel", label: "ボクセル" },
-	{ id: "manga", label: "漫画" },
+	{ id: "none", label: "標準" },
+	...sceneShaders,
 ];
 
-/** What of the picture stays as it is, where one might not expect it. */
-function visionNote({ kind, vision }: AvatarTheme) {
-	if (vision !== "flame") return "";
-	return kind === "none"
-		? "Flameは背景だけに効くので、このテーマでは変わりません"
-		: "Flameは背景だけが変わります";
-}
-
-/** How the model and the theme are both drawn; kept whichever theme is chosen. */
+/** How the theme is drawn; kept whichever is chosen, and nothing to choose while there is none. */
 function VisionChoice({ theme }: { theme: AvatarTheme }) {
-	const { vision = "none", onVision } = theme;
-	if (!onVision) return null;
-	const note = visionNote(theme);
+	const { kind, vision = "none", onVision } = theme;
+	if (!onVision || kind === "none") return null;
 	return (
 		<fieldset className="avatar-view-section">
-			<legend>ビジョン</legend>
+			<legend>シェーダー</legend>
 			<div className="avatar-view-actions avatar-shaders">
 				{visionChoices.map(({ id, label }) => (
 					<button
@@ -98,7 +85,6 @@ function VisionChoice({ theme }: { theme: AvatarTheme }) {
 					</button>
 				))}
 			</div>
-			{note && <p className="avatar-view-note">{note}</p>}
 		</fieldset>
 	);
 }

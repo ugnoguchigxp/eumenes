@@ -1,6 +1,19 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "bun:test";
-import { defaultTrainChoice, type TrainChoice } from "../../../domains/avatar";
+import {
+	defaultTrainChoice,
+	defaultWalkChoice,
+	walkAreas,
+	walkLands,
+	type TrainChoice,
+	type WalkChoice,
+} from "../../../domains/avatar";
 import { TrainControls } from "./TrainControls";
 
 afterEach(cleanup);
@@ -60,6 +73,7 @@ test("the section is named after the scene and has four radio groups with their 
 		"山",
 		"田園",
 		"海",
+		"工業地帯",
 	]);
 	// The saved choice is the checked one in each row.
 	const checked = (label: string) =>
@@ -155,7 +169,7 @@ test("a failed save is told inside the section", () => {
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("the walk's section has rows for the country and how one goes, and resets them with the rest", () => {
+test("the walk's section has rows for the place and how one goes, and resets them with the rest", () => {
 	const onChange = vi.fn();
 	const onReset = vi.fn();
 	render(
@@ -163,7 +177,7 @@ test("the walk's section has rows for the country and how one goes, and resets t
 			name="散歩"
 			walk
 			choice={{
-				...defaultTrainChoice,
+				...defaultWalkChoice,
 				weather: "auto",
 				pace: "bike",
 				land: "steampunk",
@@ -173,7 +187,7 @@ test("the walk's section has rows for the country and how one goes, and resets t
 		/>,
 	);
 	expect(screen.getByRole("group", { name: "散歩の設定" })).toBeTruthy();
-	const land = screen.getByRole("radiogroup", { name: "地形" });
+	const land = screen.getByRole("radiogroup", { name: "ロケーション" });
 	expect(
 		radios(land).map((radio) => radio.closest("label")?.textContent),
 	).toEqual([
@@ -209,4 +223,107 @@ test("the walk's section has rows for the country and how one goes, and resets t
 	expect(reset.disabled).toBe(false);
 	fireEvent.click(reset);
 	expect(onReset).toHaveBeenCalledTimes(1);
+});
+
+test("the area already chosen can be chosen once more, for another walk through it; nothing else can", () => {
+	const onChange = vi.fn();
+	const onAgain = vi.fn();
+	const section = (choice: WalkChoice) => (
+		<TrainControls
+			name="散歩"
+			walk
+			choice={choice}
+			onChange={onChange}
+			onReset={vi.fn()}
+			onAgain={onAgain}
+		/>
+	);
+	const press = (row: string, name: string) =>
+		fireEvent.click(
+			within(screen.getByRole("radiogroup", { name: row })).getByRole("radio", {
+				name,
+			}),
+		);
+	const view = render(section(defaultWalkChoice));
+	press("地形", "おまかせ");
+	expect(onAgain).toHaveBeenCalledTimes(1);
+	expect(onChange).not.toHaveBeenCalled();
+	press("ロケーション", "自然");
+	press("時刻", "自動");
+	press("移動", "徒歩");
+	expect(onAgain).toHaveBeenCalledTimes(1);
+	press("地形", "谷");
+	expect(onChange).toHaveBeenCalledExactlyOnceWith({ nature: "valley" });
+	expect(onAgain).toHaveBeenCalledTimes(1);
+	view.rerender(section({ ...defaultWalkChoice, nature: "valley" }));
+	press("地形", "谷");
+	expect(onAgain).toHaveBeenCalledTimes(2);
+	press("地形", "おまかせ");
+	expect(onChange).toHaveBeenLastCalledWith({ nature: "auto" });
+	expect(onAgain).toHaveBeenCalledTimes(2);
+});
+
+test("the ground's row has the areas of the chosen place, and each place keeps its own", () => {
+	const onChange = vi.fn();
+	const section = (choice: WalkChoice) => (
+		<TrainControls
+			name="散歩"
+			walk
+			choice={choice}
+			onChange={onChange}
+			onReset={vi.fn()}
+		/>
+	);
+	const areas = () => {
+		const row = radios(screen.getByRole("radiogroup", { name: "地形" }));
+		const name = (radio?: HTMLInputElement) =>
+			radio?.closest("label")?.textContent;
+		return {
+			all: row.map(name),
+			chosen: name(row.find((radio) => radio.checked)),
+		};
+	};
+	const reset = () =>
+		screen.getByRole("button", { name: "自動に戻す" }) as HTMLButtonElement;
+	const view = render(section(defaultWalkChoice));
+	expect(areas()).toEqual({
+		all: ["おまかせ", "海沿い", "谷", "高原", "山あい"],
+		chosen: "おまかせ",
+	});
+	expect(reset().disabled).toBe(true);
+	fireEvent.click(screen.getByRole("radio", { name: "高原" }));
+	expect(onChange).toHaveBeenLastCalledWith({ nature: "highland" });
+	const both = { nature: "highland", cyberpunk: "market" } as const;
+	view.rerender(section({ ...defaultWalkChoice, ...both, land: "cyberpunk" }));
+	expect(areas()).toEqual({
+		all: [
+			"おまかせ",
+			"ネオン街",
+			"商業大通り",
+			"住宅の裏通り",
+			"夜市",
+			"岸壁と橋",
+			"屋内の繁華街",
+			"駅",
+		],
+		chosen: "夜市",
+	});
+	fireEvent.click(screen.getByRole("radio", { name: "駅" }));
+	expect(onChange).toHaveBeenLastCalledWith({ cyberpunk: "station" });
+	// (An area kept where one does not walk now is not the default either.)
+	view.rerender(section({ ...defaultWalkChoice, cyberpunk: "market" }));
+	expect(areas().chosen).toBe("おまかせ");
+	expect(reset().disabled).toBe(false);
+	for (const land of walkLands) {
+		view.rerender(section({ ...defaultWalkChoice, land }));
+		const { all } = areas();
+		expect(all).toHaveLength(walkAreas[land].length);
+		expect(new Set(all).size).toBe(all.length);
+		// Every one has a drawing of its own beside its name.
+		const drawn = radios(screen.getByRole("radiogroup", { name: "地形" })).map(
+			(radio) => radio.closest("label")!.querySelector("svg")!.innerHTML,
+		);
+		expect(drawn.every(Boolean)).toBe(true);
+		expect(new Set(drawn).size).toBe(drawn.length);
+	}
 });

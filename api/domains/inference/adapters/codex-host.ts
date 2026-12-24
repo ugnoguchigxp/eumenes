@@ -94,6 +94,7 @@ export function createCodexHost(
 	});
 	return {
 		async run(login, turn) {
+			const startedAt = performance.now();
 			await enter();
 			try {
 				const rpc = await measureStage(
@@ -109,7 +110,11 @@ export function createCodexHost(
 						...(turn.connectionId ? { connectionId: turn.connectionId } : {}),
 					},
 				);
-				return await runCodexTurn({ rpc, threads, cwd: home.cwd }, turn, fail);
+				return await runCodexTurn(
+					{ rpc, threads, cwd: home.cwd, startedAt },
+					turn,
+					fail,
+				);
 			} finally {
 				leave();
 			}

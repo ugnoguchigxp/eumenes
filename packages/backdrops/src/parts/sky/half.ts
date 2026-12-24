@@ -10,7 +10,7 @@ import {
 	WebGLRenderTarget,
 	type WebGLRenderer,
 } from "three";
-import { createSkyClouds, type SkyView } from "../clouds/sky";
+import { createSkyClouds, type CloudSea, type SkyView } from "../clouds/sky";
 import { createSceneStars, type SceneSky } from "./three";
 
 const displayVertex = /* glsl */ `
@@ -89,6 +89,12 @@ export function createHalfSky(
 		meshes: [mesh, stars.mesh],
 		/** The sky as last drawn for the whole picture, for what mirrors it. */
 		picture: target.texture,
+		/** The sea of clouds last drawn, for `cloudsDrawn` (../clouds/sky.ts). */
+		cloudSea: clouds.sea,
+		renderSea(view: SkyView, sea: CloudSea) {
+			renderer.getDrawingBufferSize(drawing);
+			clouds.renderSea(view, drawing.x, drawing.y, sea);
+		},
 		render(view: SkyView) {
 			heaven.update(view.light.sky);
 			stars.update(view.light.sky, view.clock, view.still);

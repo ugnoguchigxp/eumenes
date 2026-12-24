@@ -17,8 +17,8 @@ export type Island = Pick<
 > & { x: number; z: number };
 
 /**
- * The island off the `n`th stretch of the coast, if there is one: sheer all round, wooded on top, too far off for single trees. Its places are
- * counted from its middle.
+ * The island off the `n`th stretch of the coast, if there is one: sheer all round, wooded on top, too far off
+ * for single trees. Its places are counted from its middle.
  */
 export function islandAt(land: Land, n: number): Island | undefined {
 	const r = randomOf(land.seed, n, 77);

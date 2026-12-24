@@ -182,6 +182,23 @@ function recordSessionIntake(
 	patchSession(db, session.id, { expiresAt: expiryAfter(now) }, now);
 }
 
+function openingFor(deps: DialogueDeps, input: Accept) {
+	const pending =
+		deps.openings &&
+		Array.from(deps.openings.values()).find(
+			(o) => o.run.requestId === input.requestId,
+		);
+	if (
+		pending &&
+		(!pending.admitting ||
+			pending.sent.text !== input.text ||
+			pending.sent.conversationId !== input.conversationId ||
+			pending.run.utteranceId !== (input.utteranceId ?? null))
+	)
+		throw Error("request_conflict");
+	return pending;
+}
+
 /** Input acceptance: idempotent run creation, manual/voice submit, notices and the schedule target. */
 export function createIntake(deps: DialogueDeps) {
 	const { store, conversation, larm, queue, memory, clock, id } = deps;
@@ -216,8 +233,10 @@ export function createIntake(deps: DialogueDeps) {
 			return { run: existing, fresh: false };
 		}
 		const now = clock();
-		const runId = id();
-		const messageId = input.existingMessageId ?? id();
+		const pending = openingFor(deps, input);
+		const runId = pending?.run.id ?? id();
+		const messageId =
+			pending?.run.inputMessageId ?? input.existingMessageId ?? id();
 		// An active specialist session takes the utterance directly: no main-agent generation at all.
 		// A screen's pinned form submit is the main conversation's: it never goes to a session.
 		const {
@@ -226,6 +245,7 @@ export function createIntake(deps: DialogueDeps) {
 			cancelled,
 		} = listenerOf(deps, db, input, now);
 		// What the screen showed when the user sent must still be who listens, or nothing is stored.
+		if (pending && addressee) throw Error("addressee_changed");
 		if (input.addressee && !addresseeMatches(input.addressee, addressee))
 			throw new Error("addressee_changed");
 		if (input.existingMessageId) {
@@ -258,24 +278,27 @@ export function createIntake(deps: DialogueDeps) {
 			});
 		// A session toolchain with its own run time gives the utterance addressed to it that time.
 		const runMs = addressee ? sessionRunMs(deps, db, addressee) : 0;
-		const deadlineAtMs =
-			Date.parse(now) +
-			Math.max(input.deadlineMs ?? DEFAULT_DEADLINE_MS, runMs);
-		const generated = queue.enqueueInTransaction(db, {
-			// Scheduled runs get their own scope so background work cannot exhaust interactive acceptance.
-			scope: isSystemPrompt(input.sourceKind)
-				? "dialogue.schedule"
-				: "dialogue",
-			kind: addressee ? SPECIALIST_KIND : GENERATE_KIND,
-			dedupeKey: addressee ? `specialist-turn:${runId}` : runId,
-			payload: generationPayload(runId, input, addressee?.epoch),
-			subjectRef: runId,
-			lane: isSystemPrompt(input.sourceKind) ? "background" : "interactive",
-			resourceKey: "inference.llm",
-			maxAttempts: 1,
-			concurrencyKey: `conversation:${input.conversationId}`,
-			deadlineAtMs,
-		});
+		const deadlineAtMs = pending
+			? Date.parse(pending.run.deadlineAt!)
+			: Date.parse(now) +
+				Math.max(input.deadlineMs ?? DEFAULT_DEADLINE_MS, runMs);
+		const generated = pending
+			? { job: { id: pending.run.jobId! } }
+			: queue.enqueueInTransaction(db, {
+					// Scheduled runs get their own scope so background work cannot exhaust interactive acceptance.
+					scope: isSystemPrompt(input.sourceKind)
+						? "dialogue.schedule"
+						: "dialogue",
+					kind: addressee ? SPECIALIST_KIND : GENERATE_KIND,
+					dedupeKey: addressee ? `specialist-turn:${runId}` : runId,
+					payload: generationPayload(runId, input, addressee?.epoch),
+					subjectRef: runId,
+					lane: isSystemPrompt(input.sourceKind) ? "background" : "interactive",
+					resourceKey: "inference.llm",
+					maxAttempts: 1,
+					concurrencyKey: `conversation:${input.conversationId}`,
+					deadlineAtMs,
+				});
 		const run: Run = {
 			id: runId,
 			requestId: input.requestId,
@@ -305,13 +328,13 @@ export function createIntake(deps: DialogueDeps) {
 				deadlineAtMs,
 				input.transcriptionRequestIds,
 			);
-		else
+		else if (!pending)
 			textRequest = larm.captureInTransaction?.(db, runId, "llm", deadlineAtMs);
 		// A voice turn's requests were captured with the voice deadline: the toolchain's run time reaches them too.
 		if (runMs) larm.extendDeadlineInTransaction?.(db, runId, deadlineAtMs);
 		insert(db, run);
 		deps.steward?.preemptLocalCurationInTransaction?.(db);
-		bindTextAnswerAuthority(deps, db, run, textRequest);
+		if (!pending) bindTextAnswerAuthority(deps, db, run, textRequest);
 		deps.externalOutput?.reattach(db, runId, input.conversationId, {
 			text: input.text,
 			existing: !!input.existingMessageId,

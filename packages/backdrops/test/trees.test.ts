@@ -312,6 +312,14 @@ test("a tree's bark is solid but where a finer one takes its place, and always t
 	expect(drawn(50)).toEqual(["light"]);
 	// What may come before the next listing is there already.
 	expect(drawn(8, 11)).toEqual(["close", "full~"]);
+	// Where pictures take over, whole trees dissolve over the last metre.
+	expect(drawnAt(20, 24, 33).bark).toEqual([
+		{ fineness: "full", dissolving: false },
+	]);
+	expect(drawnAt(31, 34, 33).bark).toEqual([
+		{ fineness: "light", dissolving: true },
+	]);
+	expect(drawnAt(33, 40, 33).bark).toEqual([]);
 	expect(drawnAt(29.9, 40).crossed).toBe(true);
 	expect(drawnAt(30, 40).crossed).toBe(false);
 	// The bark that goes is whole until the one that comes is.

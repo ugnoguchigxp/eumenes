@@ -198,7 +198,7 @@ vec4 dotAt(ivec2 id) {
 vec3 vision(vec2 uv) {
 	ivec2 id = blockAt(uv);
 	vec4 me = dotAt(id);
-	bare = me.a == 0.0;
+	covers = me.a == 0.0 ? 0.0 : 1.0;
 	vec4 l = dotAt(id - ivec2(1, 0)), r = dotAt(id + ivec2(1, 0));
 	vec4 d = dotAt(id - ivec2(0, 1)), u = dotAt(id + ivec2(0, 1));
 	// The nearer of two things has the line, one dot wide.
@@ -689,7 +689,7 @@ vec3 vision(vec2 uv) {
 		cube = shownBy(texelFetch(uCubes, id, 0));
 		vec4 own = texelFetch(uGathered, id, 0);
 		if (own.a == 0.0) {
-			bare = true;
+			covers = 0.0;
 			return skyAt(ray, uv);
 		}
 		if (cube.y == 0u) return own.rgb * 0.93;

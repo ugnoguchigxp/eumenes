@@ -49,12 +49,17 @@ export type Fineness = keyof typeof barks;
 /**
  * How to draw a tree that is between `least` and `most` metres off until the trees are next listed:
  * which barks, those that may dissolve meanwhile apart (the others are drawn solid), and whether its cards
- * need their second planes.
+ * need their second planes. `until`: how far off whole trees are seen, where pictures take over from them.
  */
-export function drawnAt(least: number, most: number) {
+export function drawnAt(
+	least: number,
+	most: number,
+	until: number = barks.light.to,
+) {
 	const bark: { fineness: Fineness; dissolving: boolean }[] = [];
 	for (const fineness of ["close", "full", "light"] as const) {
-		const { from, to } = barks[fineness];
+		const { from } = barks[fineness];
+		const to = Math.min(barks[fineness].to, until);
 		if (most <= from || least >= to) continue;
 		bark.push({ fineness, dissolving: least < from + 1 || most > to - 1 });
 	}

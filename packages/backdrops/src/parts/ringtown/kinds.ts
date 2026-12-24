@@ -294,18 +294,30 @@ function roundOf(random: () => number, index: number): District[] {
 
 /**
  * The way round the ring: straight and level, and after `RING` metres it comes by the same places
- * again. With `only`, all of it is one district.
+ * again. With `only`, all of it is one district; with `past`, all but the area from which one first comes to
+ * that district more than so many metres along.
  */
-export function createRingRoad(seed: number, only?: District): RingRoad {
+export function createRingRoad(
+	seed: number,
+	only?: District,
+	past?: number,
+): RingRoad {
 	const random = randomOf(seed, 131);
-	const areas = Array.from({ length: LIFTS }, (_, i) => roundOf(random, i))
-		.flat()
-		.map((district) => {
-			const side: Side = random() < 0.5 ? 1 : -1;
-			const here = only ?? district;
-			// (The planet, the port and the sun are all seen from the ring's one side.)
-			return { district: here, open: here === "view" ? (1 as const) : side };
-		});
+	const usual = Array.from({ length: LIFTS }, (_, i) =>
+		roundOf(random, i),
+	).flat();
+	let before = -1;
+	if (only && past !== undefined) {
+		before = Math.floor(past / AREA);
+		while (usual[(before + 1) % AREAS] !== only) before++;
+		before %= AREAS;
+	}
+	const areas = usual.map((district, i) => {
+		const side: Side = random() < 0.5 ? 1 : -1;
+		const here = i === before ? district : (only ?? district);
+		// (The planet, the port and the sun are all seen from the ring's one side.)
+		return { district: here, open: here === "view" ? (1 as const) : side };
+	});
 	const areaAt = (s: number) =>
 		areas[((Math.floor(s / AREA) % AREAS) + AREAS) % AREAS]!;
 	return {

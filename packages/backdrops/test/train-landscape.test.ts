@@ -290,7 +290,7 @@ test("farmhouses stand among the fields, each with its windbreak", () => {
 	let fields = 0;
 	let farms = 0;
 	let windbreaks = 0;
-	for (let index = 0; index < 600; index++) {
+	for (let index = 0; index < 1000; index++) {
 		const x = index * 80 + 40;
 		if (land.cover(x, -200, land.height(x, -200)).farm < 0.4) continue;
 		fields++;

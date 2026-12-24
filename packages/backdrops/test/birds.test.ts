@@ -582,7 +582,9 @@ test("the train's birds keep over the roofs of the town that stands there", () =
 	const chunk = chunks.get(2)!;
 	let houses = 0;
 	for (let i = 0; i < chunk.box.length; i += 18) {
-		const [x, base, z, , , tall] = chunk.box.subarray(i, i + 6);
+		const [x, base, z, lean, , tall] = chunk.box.subarray(i, i + 6);
+		// (A strut that leans is lower than it is long.)
+		if (Math.abs(lean!) > 0.02) continue;
 		if (z! > -12 || z! < -320 || x! < 0 || x! >= CHUNK) continue;
 		houses++;
 		expect(roofAt(chunk, x!, z!)).toBeGreaterThan(base! + tall! - 0.01);

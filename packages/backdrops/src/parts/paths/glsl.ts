@@ -169,11 +169,25 @@ vec2 snowOn(vec2 p) {
 /** Where feet have trodden the snow of a path of their own: down its middle, by no straight line. */
 const footpathGlsl = (half: number) => /* glsl */ `
 vec2 snowOn(vec2 p) {
-	float stray = p.y / ${n(half)} + 0.5 * (noise2(vec2(p.x * 0.35, 3.0)) - 0.5);
-	// Print by print: ragged, with snow left between.
-	float prints = 0.6 * fbm2(p * vec2(2.2, 3.4)) + 0.4 * noise2(p * vec2(6.0, 9.0) + 2.0);
-	float cleared = smoothstep(0.35, 0.85, exp(-2.6 * stray * stray) + 1.3 * (prints - 0.58));
-	return vec2(cleared, 1.0 - 0.75 * cleared);
+	float strays = 0.5 * ${n(half)} * (noise2(vec2(p.x * 0.35, 3.0)) - 0.5);
+	float stray = (p.y + strays) / ${n(half)};
+	float soft = 0.25 + 9.0 * fwidth(p.y);
+	// Print by print, left and right in turn, of a few who have gone there; some are half filled again.
+	float prints = 0.0;
+	for (int walker = 0; walker < 4; walker++) {
+		float own = float(walker);
+		float steps = p.x / 0.72 + 0.31 * own;
+		float each = floor(steps);
+		vec3 key = vec3(each, own, 17.0);
+		vec2 at = vec2((steps - each - 0.5) * 0.72, p.y + strays - 0.3 * (own - 1.5) * ${n(half)} - (mod(each, 2.0) - 0.5) * 0.2);
+		at += 0.12 * (vec2(hash(key), hash(key + 3.0)) - 0.5);
+		at.y += 0.16 * at.x * (hash(key + 5.0) - 0.5);
+		prints = max(prints, (1.0 - smoothstep(1.0 - soft, 1.0 + soft, length(at / vec2(0.165, 0.062 + 0.012 * sin(9.0 * at.x))))) * (0.55 + 0.45 * hash(key + 7.0)));
+	}
+	// Down the middle it is trodden through to the ground here and there.
+	float worn = smoothstep(0.6, 0.72, exp(-3.4 * stray * stray) * (0.32 + 0.5 * fbm2(p * vec2(0.9, 4.2)) + 0.4 * fbm2(p * vec2(9.0, 13.0))));
+	float cleared = clamp(0.8 * prints * exp(-0.8 * stray * stray) + 0.55 * worn, 0.0, 1.0);
+	return vec2(cleared, 1.0 - 0.72 * cleared);
 }
 `;
 
@@ -193,7 +207,8 @@ Surface kerb(vec2 p, vec3 n) {
  * pavings of `pavings` are in it.
  *
  * `beside` is the theme's own GLSL, with all it needs, that has `vec3 pathside(vec2 p, float pixel)`: the
- * colour of the ground beside the path, that creeps in over its edges (p: metres along and across).
+ * colour of the ground beside the path, that creeps in over its edges (p: metres along and across; vWorld: where
+ * that is in the scene).
  * With `strewn` it also has `vec3 strewn(vec3 colour, vec2 p, float pixel)`: what lies on the path itself,
  * leaves and the like; and both may read `vOwn`, four numbers of the theme's own for each place along it.
  */
@@ -233,10 +248,11 @@ export function pathFragment({
 	}`;
 	/** How far past its hard edge a place is, a lip's width on being 1. */
 	const past = `(abs(u) - (u > 0.0 ? ${n(edgeOf(shape, 1))} : ${n(edgeOf(shape, -1))})) / ${n(LIP)}`;
+	const trod = strewn ? "strewn(here.colour, p, pixel)" : "here.colour";
 	// What grows beside creeps in over its edge, by no straight line; there the path is one with the
 	// ground, not a bank of its own.
 	const creeping = `float grown = smoothstep(0.25, 0.6, ${past}${open ? " + 0.45" : ""} + 0.9 * (fbm2(p * 5.0) - 0.5));
-		here.colour = mix(here.colour, pathside(p, pixel), grown);
+		here.colour = mix(${open ? trod : "here.colour"}, pathside(p, pixel), grown);
 		here.tilt *= 1.0 - grown;
 		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), grown));`;
 	const bands = open
@@ -266,12 +282,12 @@ ${groundNoise}
 ${shadowGlsl(shadow)}
 ${landLight}
 ${strewn ? "varying vec4 vOwn;" : ""}
-${beside}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vRoad;
 varying vec4 vEdge;
 flat varying float vPaving;
+${beside}
 ${surfaceGlsl}
 ${names.map((name) => pavingGlsl[name]).join("")}
 ${kerbGlsl}
@@ -289,11 +305,11 @@ void main() {
 	lookFrom(p);
 	Surface here;
 	${bands}
-	vec3 colour = ${strewn ? "strewn(here.colour, p, pixel)" : "here.colour"};
+	vec3 colour = ${open ? "here.colour" : trod};
 	// Snow, but where wheels or feet have gone; slush along the edges of that.
 	bool trodden = ${road ? "part < 0.5" : "abs(part - 3.0) < 0.5"};
 	vec2 snow = snowOn(p);
-	float slush = smoothstep(0.16, 0.52, snow.x) * (1.0 - smoothstep(0.52, 0.9, snow.x)) * uCover * (trodden ? 1.0 : 0.0);
+	float slush = ${road ? "1.0" : "0.4"} * smoothstep(0.16, 0.52, snow.x) * (1.0 - smoothstep(0.52, 0.9, snow.x)) * uCover * (trodden ? 1.0 : 0.0);
 	float snowy = uCover * (trodden ? snow.y : 1.0) * smoothstep(0.3, 0.8, n.y);
 	colour = mix(colour, vec3(0.86, 0.87, 0.9), clamp(snowy, 0.0, 1.0));
 	colour *= 1.0 - 0.28 * slush;
@@ -312,6 +328,7 @@ void main() {
 	// Wet ground is a dark mirror for the sky, strongest looking along it, and in slush edges.
 	float wetBase = max(uWet, slush * 0.55);
 	float wetMirror = wetBase * (0.25 + 0.75 * pow(1.0 - max(dot(view, shadeN), 0.0), 4.0)) * (1.0 - snowy * 0.85) * step(0.5, n.y);
+	${road ? "" : "// Under lying snow the ground is damp, and does not shine.\n	wetMirror *= 1.0 - uCover;"}
 	wetMirror *= (0.65 + 0.35 * smoothstep(0.4, 0.7, noise2(p / 2.0))) * here.mirror * mix(0.55, 1.0, sunVis);
 	colour = mix(colour, skyAt(reflect(-view, shadeN)) * 0.7, clamp(wetMirror * 0.55, 0.0, 0.8));
 	gl_FragColor = vec4(fogged(colour, distance, view), 1.0);

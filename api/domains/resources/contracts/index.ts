@@ -154,6 +154,11 @@ export interface ResourceRegistry {
 	kinds(): ResourceKind[];
 	kind(kind: string): ResourceKind | null;
 	adapter(kind: string): ResourceAdapter | null;
+	/** Use one registration snapshot for this list. Each URI still needs its owner's current view. */
+	resolveManyInTransaction(
+		db: Database,
+		uris: readonly string[],
+	): ReadonlyMap<string, ResolvedResource>;
 	resolveInTransaction(
 		db: Database,
 		uri: string,

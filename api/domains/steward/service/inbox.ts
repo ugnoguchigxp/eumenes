@@ -252,7 +252,8 @@ export function createInbox(
 		takeUnresolvedTargetsInTransaction: (
 			db: Database,
 			conversationId: string,
-		) => takeUnresolved(db, conversationId, deps.clock()),
+			selection?: "preview" | ReadonlySet<string>,
+		) => takeUnresolved(db, conversationId, deps.clock(), selection),
 		excludedInTransaction,
 		runEndedInTransaction,
 		purge,

@@ -1,3 +1,4 @@
+import { LANDMARK } from "../../../../parts/trees/far-glsl";
 import { stack } from "../../../../parts/crags/shape";
 import { mix, type V } from "../../../../parts/vector";
 import {
@@ -52,7 +53,11 @@ export const flowers: Setting = function* (stage) {
 	if (visit.unique === "loneTree") {
 		// Alone on its rise, as wide as it is tall.
 		const { x, z } = plan.place(8, -17);
-		tree(stage, x, z, 19, { name: "zelkovas", seed: 124, shade: 1 });
+		tree(stage, x, z, 19, {
+			name: "zelkovas",
+			seed: LANDMARK + 124,
+			shade: 1,
+		});
 		stage.sight = {
 			at: [x, footing(stage, x, z) + 7, z],
 			from: mid.s - 40,
@@ -250,7 +255,7 @@ export const ridge: Setting = function* (stage) {
 	const { visit, plan, random: r, crags, land } = stage;
 	const { mid } = plan;
 	if (visit.unique === "seaOfClouds") {
-		stage.clouds = mid.y - 11;
+		stage.clouds = mid.y + 20;
 		const p = plan.place(40, 120);
 		stage.sight = {
 			at: [p.x, mid.y - 9, p.z],

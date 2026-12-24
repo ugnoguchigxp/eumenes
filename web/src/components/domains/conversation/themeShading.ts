@@ -1,64 +1,108 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
 	readAvatarView,
 	type AvatarThemeKind,
-	type AvatarView,
 	type AvatarVision,
+	type FigureView,
 	type FlightFrame,
 } from "../../../domains/avatar";
-import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
+import {
+	DEFAULT_AVATAR_SHADER_ID,
+	type AvatarShaderId,
+	type AvatarShaderOption,
+} from "../../../domains/avatar-shader-core/contracts";
+import type { FigureVision } from "../../../domains/avatar-shader-vision";
 
 /** How a theme shows the figure. */
 export type Projection = {
-	/** In place of the viewer's saved shading; null: the saved one. */
+	/** In place of the viewer's own shading; null: that one. */
 	shading: string | null;
 	/** Whether the hologram's projector stands under it. */
 	projector: boolean;
 };
 
+/** One of the looks to choose for the figure. */
+export type FigureShaderOption = AvatarShaderOption & {
+	/** It is this vision, made ready before it is shown; absent: a shading that shows at once. */
+	vision?: FigureVision;
+};
+
+/** The look chosen for the figure, whichever theme is behind it, and the operation that changes it. */
+export type FigureShader = {
+	chosen: AvatarShaderId;
+	onChoose(id: AvatarShaderId): void;
+	/** Why the last choice was not saved. */
+	error?: string | null;
+};
+
 /**
- * The viewer's own view of the figure, and how it is shaded in the theme behind it: under the sea,
- * and aboard the ship of the voyage, it is a hologram until another shading is chosen there. That
- * choice ends with the theme: it is not saved, and the saved one of the other themes stays.
+ * The viewer's own view of the figure, and how it is drawn before the theme behind it. Under the
+ * sea, and aboard the ship of the voyage, a figure left as it is becomes a hologram; "standard"
+ * chosen there keeps it as it is until the theme changes.
  */
 export function useFigureView(
 	kind: "glb-batler" | "glb-maid",
-	shaders: readonly AvatarShaderOption[] | undefined,
-	theme: AvatarThemeKind | undefined,
+	options: readonly FigureShaderOption[] | undefined,
+	shader: FigureShader | undefined,
+	theme: { kind: AvatarThemeKind; vision?: AvatarVision } | undefined,
 ) {
-	const [view, setView] = useState(() =>
-		readAvatarView(
-			kind,
-			shaders?.map((shader) => shader.id),
-		),
+	const [framing, change] = useState(() => readAvatarView(kind));
+	/** The theme in which "standard" was chosen. */
+	const [plain, setPlain] = useState<AvatarThemeKind | null>(null);
+	const scene = theme?.kind ?? "none";
+	if (plain && plain !== scene) setPlain(null);
+	const option = options?.find(({ id }) => id === shader?.chosen);
+	const chosen = option?.id ?? DEFAULT_AVATAR_SHADER_ID;
+	const projected =
+		(scene === "submarine" || (scene === "space" && kind === "glb-maid")) &&
+		(chosen === "hologram" ||
+			(chosen === DEFAULT_AVATAR_SHADER_ID && plain !== scene));
+	// Of a vision, the look before it is kept until it is ready: it has no shading to show meanwhile.
+	const shading =
+		!option || option.vision
+			? undefined
+			: projected
+				? DEFAULT_AVATAR_SHADER_ID
+				: chosen;
+	const view = useMemo<FigureView>(
+		() => (shading ? { ...framing, shading } : framing),
+		[framing, shading],
 	);
-	const [own, setOwn] = useState<{
-		theme: AvatarThemeKind | undefined;
-		shading: string;
-	} | null>(null);
-	if (own && own.theme !== theme) setOwn(null);
-	if (theme !== "submarine" && !(theme === "space" && kind === "glb-maid"))
-		return { view, themed: null, shown: view, change: setView };
-	const themed = own?.theme === theme ? own.shading : "hologram";
+	/** Before a manga's page, the manga figure is set apart by a white rim: a vision of its own. */
+	const rimmed =
+		chosen === "manga" && scene !== "none" && theme?.vision === "manga";
+	const vision: FigureVision | "none" =
+		option?.vision ?? (rimmed ? "manga" : "none");
 	return {
+		framing,
 		view,
-		themed,
-		/** The view with the shading the figure has now, for the controls. */
-		shown: { ...view, shading: themed },
-		change({ shading, ...next }: AvatarView) {
-			if (shading && shading !== themed) setOwn({ theme, shading });
-			setView(view.shading ? { ...next, shading: view.shading } : next);
-		},
+		change,
+		/** In place of the shading of the view; null: none. */
+		themed: projected ? "hologram" : null,
+		vision,
+		/** For the controls; absent: nothing to choose. */
+		choice:
+			shader && options
+				? {
+						options,
+						shown: projected ? "hologram" : chosen,
+						error: shader.error,
+						onChoose(id: AvatarShaderId) {
+							setPlain(id === DEFAULT_AVATAR_SHADER_ID ? scene : null);
+							shader.onChoose(id);
+						},
+					}
+				: undefined,
 	};
 }
 
 /** What of a figure's look the stage asks for; `redraw` is called once it can be shown. */
 export type AskedFigure = {
 	setFlight?(frame: FlightFrame | undefined, redraw: () => void): void;
-	/** Shows the figure as the theme asks, its projector once that is there; after `setFlight`. */
+	/** Shows the figure as the theme asks, its projector once that is there; after the other two. */
 	setProjection?(projection: Projection, redraw: () => void): void;
 	/** Draws the figure in a vision, whatever shading is chosen. */
-	setVision?(vision: AvatarVision, redraw: () => void): void;
+	setVision?(vision: FigureVision | "none", redraw: () => void): void;
 };
 
 /** How the figure was last asked to look: aboard its ship, as the theme shows it, in a vision. */
@@ -66,12 +110,12 @@ export function keepLook(
 	latest: () => {
 		scenery: string | null;
 		themed: string | null;
-		vision: AvatarVision;
-		view: AvatarView;
+		figureVision: FigureVision | "none";
+		view: FigureView;
 	},
 ) {
 	let projected: Projection = { shading: null, projector: false };
-	let envisioned: AvatarVision = "none";
+	let envisioned: FigureVision | "none" = "none";
 	/** The themes where a hologram stands over its projector are these two. */
 	const projection = (): Projection => {
 		const { scenery, themed, view } = latest();
@@ -90,17 +134,18 @@ export function keepLook(
 			redraw: () => void,
 		) {
 			model.setFlight?.(flight, redraw);
+			// Before the projection: a projector waits for the vision that takes it away.
+			envisioned = latest().figureVision;
+			model.setVision?.(envisioned, redraw);
 			projected = projection();
 			model.setProjection?.(projected, redraw);
-			envisioned = latest().vision;
-			model.setVision?.(envisioned, redraw);
 		},
 		/** Whether a still figure has to be drawn anew for what is chosen now. */
 		changed(model: AskedFigure, flying: boolean) {
-			const { scenery, vision } = latest();
+			const { scenery, figureVision } = latest();
 			const { shading, projector } = projection();
 			return (
-				(!!model.setVision && envisioned !== vision) ||
+				(!!model.setVision && envisioned !== figureVision) ||
 				(!!model.setFlight && (scenery === "space" || flying)) ||
 				(!!model.setProjection &&
 					(projected.shading !== shading || projected.projector !== projector))

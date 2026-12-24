@@ -63,3 +63,29 @@ export function plantShape(name: PlantName, far = false): PlantShape {
 	}
 	return shape;
 }
+
+/**
+ * Where on the far shape each corner of the near one lies, and which way it looks there: every blade on one of the
+ * few it comes from, so that a plant one comes up to opens into all of its blades, and is never seen to change.
+ */
+export function plantFrom(
+	name: PlantName,
+): Pick<PlantShape, "position" | "normal"> {
+	const { many, parts } = plantKinds[name];
+	const far = plantShape(name, true);
+	const from = { position: [] as number[], normal: [] as number[] };
+	for (let k = 0; k < many[0]; k++) {
+		const first = Math.floor((k * many[1]) / many[0]) * (parts[1] + 1);
+		for (let i = 0; i <= parts[0]; i++) {
+			const along = (i / parts[0]) * parts[1];
+			const row = Math.min(parts[1] - 1, Math.floor(along));
+			for (let w = 0; w < 3; w++)
+				for (let c = 0; c < 3; c++) {
+					const at = ((first + row) * 3 + w) * 3 + c;
+					for (const key of ["position", "normal"] as const)
+						from[key].push(mix(far[key][at]!, far[key][at + 9]!, along - row));
+				}
+		}
+	}
+	return from;
+}

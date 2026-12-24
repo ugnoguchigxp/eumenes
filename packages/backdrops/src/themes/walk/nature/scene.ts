@@ -12,11 +12,13 @@ import type { TreeKit } from "../../../parts/trees/kit";
 import type { TreeStock } from "../../../parts/trees/stock";
 import { mix, smooth } from "../../../parts/vector";
 import type { Look } from "../../../parts/vision/kinds";
+import { AHEAD } from "../shadows";
 import { createWalker, type Pose } from "../walker";
 import { walkHaunt, walkPassage } from "./birds";
 import { createGround } from "./ground";
+import { groveOf, groves } from "./groves";
 import type { Land } from "./land";
-import { createLooks, WHOLE } from "./looks";
+import { createLooks, UNTIL } from "./looks";
 import { walkRanges } from "./ranges";
 import { bare } from "./soil";
 import { createStands } from "./stands";
@@ -27,8 +29,7 @@ const FOV = 55;
 /** The whole trees are listed again after the walker has gone this far, or turned so far (radians). */
 const REFILL = 2;
 const RETURN = 0.15;
-/** Trees out of view are only listed for their shadows, and only those this near. */
-const BEHIND = 46;
+/** Metres to the side of the view, and behind it, within which a tree is still drawn; beyond, only its shadow is. */
 const ASIDE = 14;
 /** The scene's origin is moved to the walker after this many metres, so that the numbers stay small. */
 const REBASE = 1500;
@@ -36,30 +37,43 @@ const REBASE = 1500;
 const BUDGET = 6;
 /** The same before the first picture, while nothing shows. */
 const TURN = 12;
-/** Metres round the middle of the shadows within which things throw them. */
+/** Metres round the middle of the shadows (AHEAD of the walker) within which things throw them. */
 const CASTING = 40;
 
-/** A light seen by eyes that have got used to the night, or to the shade: `under` leaves or rock, 0 to 1, and `inside` a tunnel. */
+/** What closes over the walker, 0 to 1 each: leaves, how far `golden` ones that the day shines through, rock, a tunnel. */
+type Shade = Record<"leaves" | "golden" | "rock" | "inside", number>;
+/**
+ * A light seen by eyes that have got used to the night, or to the shade. Under leaves it is green besides; what rock
+ * shuts out of the sky takes no colour, and less of it is made up for, or the rock itself would look flat. Snow lying
+ * all about throws the sky's light back up.
+ */
 function used(
 	light: Atmosphere,
-	under: number,
-	inside: number,
-	night = 1.2,
+	{ leaves, golden, rock, inside }: Shade,
 ): Atmosphere {
+	const day = 1 - light.night;
 	const much =
-		(1 + 0.72 * under * (1 - light.night) + night * light.night) *
+		(1 +
+			(0.72 * leaves + 0.3 * rock * (1 - leaves) + 0.5 * golden) * day +
+			0.35 * light.cover * day +
+			1.2 * light.night) *
 		(1 - 0.62 * inside);
+	const glow = 0.8 * golden * day;
 	const tinted = (
 		colour: Atmosphere["skyAmbient"],
 		tint: readonly [number, number, number],
 	) =>
 		colour.map(
-			(v, i) => v * much * (1 + under * tint[i]!),
+			(v, i) => v * much * (1 + leaves * tint[i]!),
 		) as unknown as Atmosphere["skyAmbient"];
 	return {
 		...light,
-		skyAmbient: tinted(light.skyAmbient, [0, 0.05, -0.12]),
-		groundAmbient: tinted(light.groundAmbient, [0.08, 0.14, -0.2]),
+		skyAmbient: tinted(light.skyAmbient, [glow, 0.03 + 0.6 * glow, -0.07]),
+		groundAmbient: tinted(light.groundAmbient, [
+			0.05 + glow,
+			0.08 + 0.6 * glow,
+			-0.12,
+		]),
 	};
 }
 
@@ -96,12 +110,14 @@ function createNearTrees(kit: TreeKit) {
 					const z = z0 + trees[t + 3]!;
 					const [dx, dz] = [x - eye[0], z - eye[2]];
 					const far = Math.hypot(dx, dz);
-					if (far > WHOLE + REFILL + 4) continue;
 					const ahead = dx * c + dz * s;
 					const aside = Math.abs(dz * c - dx * s);
+					const whole = far < UNTIL + 1.5 * REFILL;
+					if (!whole && Math.hypot(ahead - AHEAD, aside) > CASTING) continue;
 					const shown =
-						ahead > -ASIDE && aside < ASIDE + Math.max(0, ahead) * spread;
-					if (!shown && far > BEHIND) continue;
+						whole &&
+						ahead > -ASIDE &&
+						aside < ASIDE + Math.max(0, ahead) * spread;
 					const model = trees[t]!;
 					if (!kit.has(model)) continue;
 					(shown ? seen : unseen).push(
@@ -141,23 +157,34 @@ function createCountry(
 		ranges,
 		ground,
 		stands,
-		/** How far leaves or rock close over the way at `s`, and how far one is in a tunnel there, 0 to 1. */
+		/**
+		 * How far trees close over the way at `s`, how far such as turn and are bare in winter, how far rock does, and
+		 * how far one is in a tunnel there, 0 to 1.
+		 */
 		shade(s: number) {
-			let under = 0;
+			let trees = 0;
+			let rock = 0;
+			let broadleaf = 0;
 			for (const d of [-4, 2, 8, 14, 20]) {
 				const p = land.route.at(Math.max(0, s + d));
-				const { scene: name, from, to } = land.route.visitAt(p.s);
-				const cut =
-					name === "cutting"
-						? 0.7 * smooth(0, 9, Math.min(p.s - from, to - p.s))
-						: 0;
-				under += Math.max(land.soil(p.x, p.z, soil).woods, cut) / 5;
+				const visit = land.route.visitAt(p.s);
+				const { scene: name, from, to } = visit;
+				if (name === "cutting")
+					rock += 0.14 * smooth(0, 9, Math.min(p.s - from, to - p.s));
+				const { woods } = land.soil(p.x, p.z, soil);
+				trees += woods / 5;
+				if (!groves[groveOf(visit).name].evergreen) broadleaf += woods / 5;
 			}
 			const { lid } = land.plan(land.route.visitAt(s));
 			const inside = lid
 				? smooth(-1, 5, Math.min(s - lid.from, lid.to - s))
 				: 0;
-			return { under: smooth(0.25, 0.85, under), inside };
+			return {
+				trees: smooth(0.1, 0.6, trees),
+				broadleaf: smooth(0.1, 0.6, broadleaf),
+				rock: smooth(0.1, 0.6, rock),
+				inside,
+			};
 		},
 		dispose() {
 			ground.dispose();
@@ -263,11 +290,14 @@ export function createNatureScene(
 			() => [...ground.woods(), ...stands.woods()],
 		);
 
-		const { under, inside } = country.shade(walked);
-		const light = used(outside, under, inside);
+		const { trees, broadleaf, rock, inside } = country.shade(walked);
+		// (Bare branches shut out little of the sky.)
+		const leaves = Math.max(0, trees - 0.85 * broadleaf * outside.bare);
+		const golden = broadleaf * outside.autumn * (1 - 0.8 * outside.bare);
+		const light = used(outside, { leaves, golden, rock, inside });
+		const under = Math.max(leaves, rock);
 		const views = land.viewsAt(eye[0]);
 		looks.light(light, clock, under, views);
-		shared.uClouds!.value = stands.clouded(walked);
 		mountains.skyline.come(clock, still);
 		grass.update({
 			eye: [eye[0], eye[2]],
@@ -285,8 +315,8 @@ export function createNatureScene(
 			base,
 			light,
 			stands.casters(
-				camera.position.x + forward.x * 22,
-				camera.position.z + forward.z * 22,
+				camera.position.x + forward.x * AHEAD,
+				camera.position.z + forward.z * AHEAD,
 				CASTING,
 			),
 		);
@@ -300,15 +330,17 @@ export function createNatureScene(
 				// (Bare branches part the light into no shafts.)
 				(1 - 0.8 * light.bare),
 		);
-		sky.render({
-			// (The night's sky is as it is.)
-			light: used(outside, under, inside, 0),
+		const seen = {
+			// (The sky is as it is, whatever one's eyes have got used to.)
+			light: outside,
 			ray: unproject,
 			eye,
 			seed: land.seed,
 			clock,
 			still,
-		});
+		};
+		sky.render(seen);
+		looks.cloudSea.render(scene, camera, seen, stands.clouded(walked));
 		const shore = views.shore - eye[2] * views.side;
 		water.update(
 			base,

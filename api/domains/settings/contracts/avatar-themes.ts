@@ -16,17 +16,30 @@ export const avatarThemes = [
 ] as const;
 
 /**
- * How the avatar and what moves behind it are both drawn: as they are, as lines, out of falling
- * signs, as fire, in dots, in cubes, or in ink and tone as a manga is.
+ * The looks that both the avatar and what moves behind it can be drawn in, in the order they are
+ * offered: a film's cel, ink and tone, projected light, lines, falling signs, fire, dots, cubes, rust.
  */
-export const avatarVisions = [
-	"none",
+const sharedShaders = [
+	"anime",
+	"manga",
+	"hologram",
 	"wireframe",
 	"code",
 	"flame",
 	"pixel",
 	"voxel",
-	"manga",
+	"rust",
+] as const;
+
+/** How what moves behind the avatar is drawn: `none` is as it is. The avatar has a choice of its own. */
+export const avatarVisions = ["none", ...sharedShaders] as const;
+
+/** How the avatar is drawn, whatever is behind it: `standard` is as it is; the last two only a model can have. */
+export const avatarShaders = [
+	"standard",
+	...sharedShaders,
+	"plush",
+	"clay",
 ] as const;
 
 /** What the maid wears: her dress, or one of the outfits that come in their own file. */
@@ -96,6 +109,7 @@ export const trainLandscapes = [
 	"mountains",
 	"fields",
 	"sea",
+	"industry",
 ] as const;
 
 /** The walk's own choice in the general settings (the train window's choices, kept apart from them). */
@@ -110,6 +124,45 @@ export const walkSettingsShape = {
 	walkLand: z
 		.enum(["nature", "cyberpunk", "steampunk", "spacestation", "hangar"])
 		.default("nature"),
+	/** The area kept to in each of these places, or all of them by turns; kept while the walk goes elsewhere. */
+	walkNatureArea: z
+		.enum(["auto", "seaside", "valley", "highland", "mountain"])
+		.default("auto"),
+	walkCyberpunkArea: z
+		.enum([
+			"auto",
+			"neon",
+			"avenue",
+			"backstreet",
+			"market",
+			"quay",
+			"arcade",
+			"station",
+		])
+		.default("auto"),
+	walkSteampunkArea: z
+		.enum(["auto", "galerie", "portes", "ruelle", "place", "quai"])
+		.default("auto"),
+	walkSpacestationArea: z
+		.enum([
+			"auto",
+			"lift",
+			"view",
+			"homes",
+			"shops",
+			"works",
+			"engine",
+			"farm",
+			"water",
+			"aquaria",
+			"woods",
+			"waterwall",
+			"clinic",
+		])
+		.default("auto"),
+	walkHangarArea: z
+		.enum(["auto", "gantry", "floor", "guns", "command", "scrap"])
+		.default("auto"),
 };
 
 /** The flight's own choice: the time of day and the country flown over (no weather or season). */
@@ -131,9 +184,10 @@ export const trainSettingsShape = {
 	trainLandscape: z.enum(trainLandscapes).default("auto"),
 };
 
-/** The outfit and the vision, whichever theme is chosen, and every theme's own choices in the general settings. */
+/** The outfit and the two shaders, whichever theme is chosen, and every theme's own choices in the general settings. */
 export const themeSettingsShape = {
 	avatarOutfit: z.enum(avatarOutfits).default("maid"),
+	avatarShader: z.enum(avatarShaders).default("standard"),
 	avatarVision: z.enum(avatarVisions).default("none"),
 	...trainSettingsShape,
 	...submarineSettingsShape,

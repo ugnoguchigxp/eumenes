@@ -63,7 +63,14 @@ const vertexBody = /* glsl */ `
 `;
 const placeGlsl = /* glsl */ `
 Corrodible corrodiblePlace(float hollow) {
-	return Corrodible(vCorrodeAt, normalize(vCorrodeNormal), normalize(vCorrodeUp), vCorrodeHeight, hollow, 1.0,
+	vec3 looks = vCorrodeNormal;
+	// Of a thing without normals, which is drawn in flat faces, the face itself says it.
+	if (dot(looks, looks) < 1e-8) {
+		looks = cross(dFdx(vCorrodeAt), dFdy(vCorrodeAt));
+		looks *= dot(looks, vCorrodeEye) < 0.0 ? -1.0 : 1.0;
+		if (dot(looks, looks) == 0.0) looks = vCorrodeUp;
+	}
+	return Corrodible(vCorrodeAt, normalize(looks), normalize(vCorrodeUp), vCorrodeHeight, hollow, 1.0,
 		corrosionPixel(dFdx(vCorrodeAt), dFdy(vCorrodeAt)), vCorrodeEye);
 }
 `;

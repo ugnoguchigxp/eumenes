@@ -145,6 +145,8 @@ export type CallSession = {
 		/** Commit the projected reply boundary before publishing text or executing a tool. */
 		confirm?(): Promise<void>;
 		decision?: {
+			/** A leading emotion marker is consumed by the reply host, so a marker alone cannot answer. */
+			emotionMarks?: readonly string[];
 			variants: Record<string, Record<string, unknown>>;
 			receive(value: Record<string, unknown>): void;
 		};

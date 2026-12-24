@@ -1,9 +1,7 @@
 import {
 	Color,
 	DoubleSide,
-	Group,
 	Matrix4,
-	Mesh,
 	PerspectiveCamera,
 	Scene,
 	ShaderMaterial,
@@ -11,39 +9,28 @@ import {
 	WebGLRenderer,
 } from "three";
 import { createSceneBirds } from "../../parts/birds/three";
-import {
-	createSceneBuildings,
-	sorted,
-	type SceneBuildings,
-	type Town,
-} from "../../parts/buildings/three";
-import { Kind } from "../../parts/buildings/writer";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
+import { drawAhead } from "../../parts/compile-ahead";
 import { skyFragment, skyVertex } from "../../parts/climate/glsl";
 import { createClimateUniforms } from "../../parts/climate/three";
 import { createSceneMountains } from "../../parts/mountains/three";
-import { createSceneRocks, type SceneRocks } from "../../parts/rocks/three";
 import { createHalfSky } from "../../parts/sky/half";
 import { createSceneSky } from "../../parts/sky/three";
 import type { TreeStock } from "../../parts/trees/stock";
 import type { Look } from "../../parts/vision/kinds";
 import { createWeather } from "../../parts/weather/three";
 import { trainHaunt, trainPassage } from "./birds";
-import { createBreakwaters } from "./breakwater";
-import { buildChunk, landOf } from "./city";
+import { landOf } from "./city";
+import { fieldsOf, harvestAt } from "./farmland";
 import { createForest } from "./forest";
 import { createGround } from "./ground";
-import { EYE, STATION, type Chunk } from "./parts";
+import { EYE, FOV } from "./parts";
 import { setTrainMassif, trainStock } from "./ranges";
 import { CHUNK, CRUISE, type Route } from "./route";
-import { createTrainShadows, trainShadowMap } from "./shadows";
-import { shoreLight } from "./shore-light";
-import { alongTheLine } from "./station-light";
-import {
-	createStationSignAtlas,
-	stationSignFragment,
-	stationSignVertex,
-} from "./station-signs";
+import { createTrainShadows } from "./shadows";
+import { createChunkStore, createMakers } from "./chunks";
+import { createOutcrops } from "./outcrops";
+import { sampleChunk } from "./sample";
 import { createOpenWater } from "../../parts/waters/open";
 
 /**
@@ -52,7 +39,6 @@ import { createOpenWater } from "../../parts/waters/open";
  * buildings running off the picture, the town going on past its edges.
  */
 const PITCH = 0;
-const FOV = 56;
 const CROP = 0.78;
 /** Chunks this far either side of the window are kept. */
 const REACH = 260;
@@ -86,6 +72,9 @@ function createOwnUniforms() {
 		uField: { value: new Color() },
 		uFieldWater: { value: 0 },
 		uRows: { value: 0 },
+		uHarvest: { value: new Vector2() },
+		uLandSeed: { value: 0 },
+		uAskew: { value: new Vector2(1, 0) },
 		uSnowLine: { value: 9000 },
 		uWaves: { value: 0 },
 		uRain: { value: 0 },
@@ -98,73 +87,21 @@ function createOwnUniforms() {
 	};
 }
 
-/** Further along the line than this from the middle of the shadows' map, a chunk casts none on it. */
-const SHADE = 160;
-const isStationSign = (kind: number, flags: number) =>
-	kind === Kind.sign && (flags & STATION) !== 0;
-
-/** The chunks near the window, each made whole and moved past it. */
-function createChunkStore(
-	scene: Scene,
-	casters: Scene,
-	initialRoute: Route,
-	buildings: SceneBuildings,
-	stationSigns: ShaderMaterial,
-	breakwaters: ReturnType<typeof createBreakwaters>,
-	rocks: SceneRocks,
-) {
-	let route = initialRoute;
-	const chunks = new Map<
-		number,
-		{ town: Town; own: Mesh[]; shore: Group; data: Chunk }
-	>();
-	function make(index: number) {
-		const data = buildChunk(route, index);
-		const [box, signs] = sorted(data.box, isStationSign);
-		const town = buildings.build({ ...data, box });
-		const own: Mesh[] = [];
-		if (signs.length) {
-			const mesh = buildings.instanced("box", signs, stationSigns);
-			mesh.renderOrder = 1;
-			own.push(mesh);
-		}
-		const blocks = breakwaters.place(data.blocks);
-		if (blocks) own.push(blocks);
-		const shore = rocks.place(data.rocks);
-		scene.add(town.group, ...own, shore);
-		casters.add(town.casters);
-		chunks.set(index, { town, own, shore, data });
-	}
-	function drop(index: number) {
-		const chunk = chunks.get(index);
-		if (!chunk) return;
-		buildings.clear(chunk.town);
-		rocks.clear(chunk.shore);
-		for (const mesh of chunk.own) {
-			scene.remove(mesh);
-			mesh.geometry.dispose();
-		}
-		chunks.delete(index);
-	}
-	return {
-		chunks,
-		make,
-		drop,
-		/** Moves every chunk to where it stands with the window at `distance`. */
-		move(distance: number) {
-			for (const [index, { town, own, shore }] of chunks) {
-				const x = index * CHUNK - distance;
-				for (const each of [town.group, town.casters, ...own, shore])
-					each.position.x = x;
-				town.casters.visible = Math.abs(x + CHUNK / 2) <= SHADE;
-			}
-		},
-		restart(nextRoute: Route) {
-			for (const index of chunks.keys()) drop(index);
-			route = nextRoute;
-		},
-	};
-}
+/** The light in short: another one asks for the far trees' pictures anew. */
+const signatureOf = (light: Atmosphere) =>
+	[
+		...light.sun,
+		...light.skyTop,
+		...light.horizon,
+		...light.sunColour,
+		light.sunStrength,
+		...light.skyAmbient,
+		...light.groundAmbient,
+		light.cover,
+		light.wet,
+	]
+		.map((x) => Math.round(x * 20))
+		.join();
 
 /**
  * The town seen from the train window, in its own WebGL canvas. Each 80 metre chunk is a few
@@ -197,17 +134,6 @@ export function createTrainScene(
 		...createOwnUniforms(),
 		...heaven.map,
 	};
-	const buildings = createSceneBuildings({
-		uniforms: shared,
-		shadow: trainShadowMap,
-		surroundings: alongTheLine,
-	});
-	const stationSignAtlas = createStationSignAtlas(renderer);
-	const stationSignMaterial = new ShaderMaterial({
-		uniforms: { ...shared, uAtlas: { value: stationSignAtlas } },
-		vertexShader: stationSignVertex,
-		fragmentShader: stationSignFragment,
-	});
 	/** The mountains past the plain and the islands (./ranges.ts), and those many kilometres off. */
 	const mountains = createSceneMountains(renderer, trainStock, setTrainMassif);
 	const { range, skyline } = mountains;
@@ -248,17 +174,9 @@ export function createTrainScene(
 	const shadows = createTrainShadows(renderer, shared, forest.draws);
 	const weather = createWeather(renderer, true, look);
 
-	const breakwaters = createBreakwaters(shared);
-	const rocks = createSceneRocks({ uniforms: shared, light: shoreLight });
-	const store = createChunkStore(
-		scene,
-		shadows.casters,
-		route,
-		buildings,
-		stationSignMaterial,
-		breakwaters,
-		rocks,
-	);
+	const makers = createMakers(renderer, shared);
+	const outcrops = createOutcrops(scene, shared);
+	const store = createChunkStore(scene, shadows.casters, route, makers);
 	const { chunks } = store;
 	const birds = createSceneBirds({
 		uniforms: shared,
@@ -267,8 +185,39 @@ export function createTrainScene(
 	});
 	scene.add(birds.group);
 
+	/** How the fields of the route's land lie, for the ground's shader. */
+	function layFields() {
+		shared.uLandSeed.value = route.seed >>> 0;
+		shared.uAskew.value.set(...fieldsOf(route.seed).turn);
+	}
+	layFields();
 	let width = 1;
 	let height = 1;
+	let prepared = false;
+	/**
+	 * Has the card make ready, while the train rides on, what may come and does not show yet: a program made at
+	 * its first use holds the picture up, for a rock face a quarter of a second.
+	 */
+	async function prepare(light: Atmosphere, distance: number) {
+		prepared = true;
+		const sample = store.build(sampleChunk());
+		const rock = outcrops.samples();
+		const aside = new Scene().add(...rock);
+		store.show(sample, aside);
+		await drawAhead(renderer, () => {
+			weather.render(aside, camera, light, 0, {
+				origin: [distance, EYE, 0],
+				velocity: [0, 0, 0],
+				speed: 0,
+				dt: 0,
+				still: true,
+				...shelterAt(route, distance),
+			});
+			shadows.update(distance, light);
+		});
+		store.clear(sample);
+		for (const mesh of rock) mesh.geometry.dispose();
+	}
 	return {
 		resize(w: number, h: number, pixels: number) {
 			width = Math.max(1, w);
@@ -320,9 +269,12 @@ export function createTrainScene(
 			store.move(distance);
 
 			climate.set(light, clock);
+			makers.update(light, clock, distance, still);
+			outcrops.update(route, landOf(route), distance, still);
 			shared.uField.value.setRGB(...light.field);
 			shared.uFieldWater.value = light.water;
 			shared.uRows.value = light.rows;
+			shared.uHarvest.value.set(...harvestAt(light.season));
 			shared.uSnowLine.value = light.snowLine;
 			shared.uWaves.value = light.waves;
 			shared.uRain.value = light.rain;
@@ -352,27 +304,13 @@ export function createTrainScene(
 				ground.waterNear,
 			);
 			// The far trees' pictures are drawn again when the light has moved on (or the season: see the kit).
-			const r = (x: number) => Math.round(x * 20);
-			const signature = [
-				...light.sun,
-				...light.skyTop,
-				...light.horizon,
-				...light.sunColour,
-				light.sunStrength,
-				...light.skyAmbient,
-				...light.groundAmbient,
-				light.cover,
-				light.wet,
-			]
-				.map(r)
-				.join();
 			forest.update(
 				[...chunks.values()].map((chunk) => chunk.data),
 				{
 					distance,
 					spread,
 					season: light.season,
-					signature,
+					signature: signatureOf(light),
 					clock,
 					still,
 				},
@@ -415,21 +353,21 @@ export function createTrainScene(
 				still,
 				...shelterAt(route, distance),
 			});
+			if (!prepared && !still) void prepare(light, distance);
 		},
 		restart(nextRoute: Route) {
 			route = nextRoute;
+			layFields();
 			store.restart(nextRoute);
+			outcrops.clear();
 			ground.restart(landOf(nextRoute));
 			birds.clear(nextRoute.seed);
 		},
 		dispose() {
-			for (const index of chunks.keys()) store.drop(index);
-			buildings.dispose();
-			breakwaters.dispose();
+			store.dispose();
+			makers.dispose();
+			outcrops.dispose();
 			birds.dispose();
-			rocks.dispose();
-			stationSignMaterial.dispose();
-			stationSignAtlas.dispose();
 			shadows.dispose();
 			mountains.dispose();
 			ground.dispose();

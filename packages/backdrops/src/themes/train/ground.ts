@@ -8,12 +8,13 @@ import {
 	type Scene,
 	ShaderMaterial,
 } from "three";
-import { cardFragment, cardVertex } from "../../parts/trees/shaders";
+import { cardFragment, cardVertex } from "../../parts/trees/far-glsl";
 import { modelOf } from "../../parts/trees/species";
+import { smooth } from "../../parts/vector";
 import type { Land } from "./land";
 import { groundFragment, groundVertex } from "./land-shaders";
 import { buildTile, far, near, type Ring } from "./terrain";
-import { CARDS, trees } from "./trees";
+import { CARDS, SPARSE, trees } from "./trees";
 import type { OpenWater, WaterNear, WaterPart } from "../../parts/waters/open";
 
 /** The furthest a card stands; past it the woods are the ground's canopy. */
@@ -45,7 +46,7 @@ export function createGround(
 	const cardMaterial = new ShaderMaterial({
 		uniforms,
 		vertexShader: cardVertex,
-		fragmentShader: cardFragment,
+		fragmentShader: cardFragment(),
 		// Soft outlines and the gaps in the crowns cover part of a pixel, without sorting the cards.
 		alphaToCoverage: true,
 		depthWrite: true,
@@ -78,7 +79,7 @@ export function createGround(
 		geometry.setAttribute("position", new BufferAttribute(tile.position, 3));
 		geometry.setAttribute("normal", new BufferAttribute(tile.normal, 3));
 		geometry.setAttribute("aLand", new BufferAttribute(tile.land, 4));
-		geometry.setAttribute("aExtra", new BufferAttribute(tile.extra, 2));
+		geometry.setAttribute("aExtra", new BufferAttribute(tile.extra, 4));
 		geometry.setAttribute("aRange", new BufferAttribute(tile.range, 3));
 		geometry.setIndex(new BufferAttribute(tile.indices, 1));
 		meshes.push(new Mesh(geometry, groundMaterial));
@@ -109,8 +110,16 @@ export function createGround(
 					const model = modelOf(tree.species, tree.seed);
 					// The ground between grid corners may lie a little lower than the true height: sink the
 					// card's foot further the further off it stands.
+					// On far hills it stands in the painted wood to its waist: a ridge shows crowns, not stems.
+					const inWood =
+						d < SPARSE ? 0 : 0.42 * tree.tall * smooth(4, 24, tree.y);
 					at.set(
-						[tree.x - start, tree.y - 0.3 - d * 0.004, tree.z, tree.tall],
+						[
+							tree.x - start,
+							tree.y - 0.3 - d * 0.004 - inWood,
+							tree.z,
+							tree.tall,
+						],
 						i * 4,
 					);
 					kind.set([model, tree.seed, tree.shade, tree.turn], i * 4);

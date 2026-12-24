@@ -15,18 +15,24 @@ const bright = [0.42, 0.315, 0.25] as const;
 
 /** Needs `hash`, `uRoom` and `uFew`, `vWorld` and `uFloor`. */
 export const yardLightGlsl = /* glsl */ `
-/** The scrapyard at hand: where in the scene one comes into it, and which way it goes from there. */
-uniform vec4 uYard;
-/** The metres before it, of those from the eye to what is being drawn, and those in it. */
+/** The scrapyard at hand and the next, if that is near too: where in the scene one comes into it, and which way it goes from there. */
+uniform vec4 uYard[2];
+/** What is molten in them, two and two: how far along the yard, off the way and up, and how bright. */
+uniform vec4 uMelt[4];
+/** Where in the scene the first of them is. */
+uniform vec3 uGlow;
+const vec3 MOLTEN = vec3(1.0, 0.55, 0.29);
+/** Of the metres from the eye to what is being drawn, those up to the yard at hand and those in it. */
 vec2 yardAlong(float dist) {
-	float from = dot(cameraPosition.xz - uYard.xy, uYard.zw);
-	float to = dot(vWorld.xz - uYard.xy, uYard.zw);
+	float from = dot(cameraPosition.xz - uYard[0].xy, uYard[0].zw);
+	float to = dot(vWorld.xz - uYard[0].xy, uYard[0].zw);
 	float in_ = clamp(to, 0.0, ${f(long.scrap)}) - clamp(from, 0.0, ${f(long.scrap)});
 	float share = abs(to - from) > 0.01 ? clamp(in_ / (to - from), 0.0, 1.0) : step(0.0, from) * step(from, ${f(long.scrap)});
-	return dist * vec2(1.0 - share, share);
+	float before = abs(from - clamp(from, 0.0, ${f(long.scrap)})) / max(abs(to - from), 0.01);
+	return dist * vec2(min(before, 1.0), share);
 }
 bool yardHasEye() {
-	float from = dot(cameraPosition.xz - uYard.xy, uYard.zw);
+	float from = dot(cameraPosition.xz - uYard[0].xy, uYard[0].zw);
 	return from > 0.0 && from < ${f(long.scrap)};
 }
 /** How bright one of its lamps is: one in ${lamps.dead} has gone out for good, another is dim. (They are the same after a lap.) */
@@ -46,23 +52,43 @@ vec3 yardLight(float s, float u, float h, vec3 n, float seen) {
 		above += yardLamp(lamp) * max(dot(n, to) * slope * 0.9 + 0.1, 0.0) * max(to.z * slope + 0.15, 0.0) / (0.3 + far / 95.0);
 	}
 	// A lamp on a mast, turned to what lies on its own side; from the block before and after it a little comes over.
-	float block = floor(s / ${BLOCK}.0);
+	float in_ = dot(vWorld.xz - uYard[0].xy, uYard[0].zw);
+	// (Between the one yard and the next there is a passage.)
+	int melts = 0;
+	if (in_ > ${f(long.scrap + 8)}) {
+		melts = 2;
+		in_ = dot(vWorld.xz - uYard[1].xy, uYard[1].zw);
+	}
+	float block = floor(in_ / ${BLOCK}.0);
 	vec3 warm = vec3(0.0);
 	for (int k = -1; k < 2; k++) {
-		float side = mod(block + float(k), 2.0) < 0.5 ? -1.0 : 1.0;
-		vec3 to = vec3((block + float(k) + 0.5) * ${BLOCK}.0 - s, side * ${f(mast.aside)} - u, ${f(mast.high + 0.25)} - h);
+		float side = sign(uMelt[melts].y) * (mod(block + float(k), 2.0) < 0.5 ? -1.0 : 1.0);
+		vec3 to = vec3((block + float(k) + 0.5) * ${BLOCK}.0 - in_, side * ${f(mast.aside)} - u, ${f(mast.high + 0.25)} - h);
 		float far = length(to);
 		float ahead = smoothstep(-0.15, 0.6, -to.y * side / far);
 		warm += vec3(1.0, 0.78, 0.53) * ahead * 3.0 * max(dot(n, to) / far * 0.85 + 0.15, 0.0) / (0.5 + 0.034 * far * far);
 	}
+	float molten = 0.0;
+	for (int k = 0; k < 2; k++) {
+		vec4 melt = uMelt[melts + k];
+		vec3 to = melt.xyz - vec3(in_, u, h);
+		float far = dot(to, to);
+		molten += melt.w * max(dot(n, to) * inversesqrt(far + 1e-3) * 0.85 + 0.15, 0.0) / (0.8 + 0.075 * far);
+	}
 	vec3 dusty = vec3(1.0, 0.9, 0.78);
-	return uRoom * dusty * ((0.64 - 0.09 * n.z) * mix(0.65, 1.0, seen) + 1.5 * above * mix(0.12, 1.0, seen)) + warm * mix(0.45, 1.0, seen);
+	return uRoom * dusty * ((0.64 - 0.09 * n.z) * mix(0.65, 1.0, seen) + 1.5 * above * mix(0.12, 1.0, seen)) + (warm + MOLTEN * molten) * mix(0.45, 1.0, seen);
 }
-/** The air there: brown, and thicker than anywhere else on board. */
-vec3 yardAir(vec3 colour, float dist) {
+/** The air there, over dist metres that begin so many before the eye: brown, and thicker than anywhere else on board. */
+vec3 yardAir(vec3 colour, float before, float dist) {
 	float thick = min(1.0 - exp(-pow(dist / 78.0, 1.35)), 0.9);
 	vec3 air = mix(vec3(0.2, 0.163, 0.127), vec3(0.105, 0.089, 0.073), smoothstep(30.0, 110.0, dist)) * (0.3 + 0.7 * uRoom) * (1.0 - 0.2 * uFew);
-	return mix(colour, air * (1.0 + 0.4 * smoothstep(0.0, 11.0, vWorld.y - uFloor)), thick);
+	// Round what is molten the dust itself is lit: as much of it as one looks through there.
+	vec3 ray = (vWorld - cameraPosition) / max(length(vWorld - cameraPosition), 1e-3);
+	vec3 to = uGlow - cameraPosition;
+	float nearest = dot(to, ray) - before;
+	float aside = sqrt(max(dot(to, to) - (nearest + before) * (nearest + before), 0.0) + 1.0);
+	float lit = (atan((dist - nearest) / aside) + atan(nearest / aside)) / aside;
+	return mix(colour, air * (1.0 + 0.4 * smoothstep(0.0, 11.0, vWorld.y - uFloor)), thick) + MOLTEN * 0.05 * max(lit, 0.0) * uMelt[0].w;
 }
 `;
 

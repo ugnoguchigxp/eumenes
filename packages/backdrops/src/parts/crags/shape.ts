@@ -2,6 +2,7 @@ import { hash2, noise2 } from "../value-noise";
 import {
 	add,
 	across,
+	clamp,
 	cross,
 	mix,
 	scale,
@@ -39,7 +40,16 @@ export type Breaks = {
 	step: number;
 	seed: number;
 };
-export type Foot = { x: number; z: number; low: number; high: number };
+export type Foot = {
+	x: number;
+	z: number;
+	low: number;
+	high: number;
+	/** How far it lies from `x` and `z` at even steps from `low` to `high`; without it the wall leans on the whole. */
+	back?: readonly (readonly [x: number, z: number])[];
+	/** How much of the wall's `push` its blocks stand out there: all of it with 1, and without. */
+	rough?: number;
+};
 
 /** The nearest block: points of a grid, each moved by chance; how far it is to the joint with the next one. */
 function cell(u: number, v: number, seed: number) {
@@ -150,7 +160,8 @@ export function whole(steps: Generator<void>) {
 
 /**
  * A wall along `feet`, from `low` to `high` at each, that faces the left of one who goes along it (with
- * `flip` the right). It leans back by `lean` for each metre up, and at the top runs in under the ground.
+ * `flip` the right). It leans back by `lean` for each metre up, or as its feet have it, and at the top runs in
+ * under the ground.
  * Made bit by bit: a long one takes longer than one picture has time for.
  */
 export function* wall(
@@ -172,7 +183,13 @@ export function* wall(
 	const columns = Math.max(2, Math.round(total / step));
 	const tallest = Math.max(...feet.map((f) => f.high - f.low));
 	const rows = Math.max(2, Math.round((tallest * 1.12) / step));
-	const point = (l: number): Foot => {
+	const lies = ({ back }: Foot, t: number, axis: 0 | 1) => {
+		if (!back) return 0;
+		const k = clamp(t, 0, 1) * (back.length - 1);
+		const i = Math.min(back.length - 2, Math.floor(k));
+		return mix(back[i]![axis], back[i + 1]![axis], k - i);
+	};
+	const point = (l: number) => {
 		let i = 0;
 		while (i + 2 < feet.length && lengths[i + 1]! < l) i++;
 		const t = (l - lengths[i]!) / (lengths[i + 1]! - lengths[i]! || 1);
@@ -182,6 +199,10 @@ export function* wall(
 			z: mix(a.z, b.z, t),
 			low: mix(a.low, b.low, t),
 			high: mix(a.high, b.high, t),
+			rough: mix(a.rough ?? 1, b.rough ?? 1, t),
+			/** Where it lies from there, at a share of its height. */
+			back: (share: number, axis: 0 | 1) =>
+				mix(lies(a, share, axis), lies(b, share, axis), t),
 		};
 	};
 	const grid: V[] = [];
@@ -200,11 +221,13 @@ export function* wall(
 			const h = mix(p.low, p.high, Math.min(1, t * 1.1));
 			const face = broken(l, h, breaks);
 			const over = smooth(0.86, 1, t);
-			const d = face.out - lean * (h - p.low) - over * (1.5 + push * 0.6);
+			const d =
+				face.out * p.rough - lean * (h - p.low) - over * (1.5 + push * 0.6);
+			const share = (h - p.low) / (p.high - p.low || 1);
 			grid.push([
-				p.x + nx * d,
+				p.x + p.back(share, 0) + nx * d,
 				h - over * 0.55 + 0.12 * (face.tiny - 0.5) * (1 - over),
-				p.z + nz * d,
+				p.z + p.back(share, 1) + nz * d,
 			]);
 			open.push(face.open);
 		}

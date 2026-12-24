@@ -7,6 +7,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { EumenesClient } from "../../../../client";
 import {
+	avatarShaders,
 	type BackgroundKind,
 	billingPath,
 	defaultReasoningEffort,
@@ -422,21 +423,31 @@ const defaultSubmarineChoice: SubmarineChoice = {
 	water: "normal",
 };
 
-/** The walk's time, season, weather, pace and country, as the settings keep them. */
+/** The walk's time, season, weather, pace, place and the area chosen in each place, as the settings keep them. */
 type WalkChoice = {
 	time: Settings["general"]["walkTime"];
 	season: Settings["general"]["walkSeason"];
 	weather: Settings["general"]["walkWeather"];
 	pace: Settings["general"]["walkPace"];
 	land: Settings["general"]["walkLand"];
+	nature: Settings["general"]["walkNatureArea"];
+	cyberpunk: Settings["general"]["walkCyberpunkArea"];
+	steampunk: Settings["general"]["walkSteampunkArea"];
+	spacestation: Settings["general"]["walkSpacestationArea"];
+	hangar: Settings["general"]["walkHangarArea"];
 };
-/** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, through nature. */
+/** The settings' own defaults for the walk: the clock's time and season, fine weather, on foot, through all of nature. */
 const defaultWalkChoice: WalkChoice = {
 	time: "auto",
 	season: "auto",
 	weather: "fine",
 	pace: "walk",
 	land: "nature",
+	nature: "auto",
+	cyberpunk: "auto",
+	steampunk: "auto",
+	spacestation: "auto",
+	hangar: "auto",
 };
 
 /** The flight's time and country, as the settings keep them. */
@@ -503,6 +514,26 @@ export function useAvatarOutfit(client: EumenesClient) {
 	};
 }
 
+/** How the avatar is drawn, whichever model it is; kept for every device, and shown before it is saved. */
+export function useAvatarShader(client: EumenesClient) {
+	const change = useGeneralChange(client, "シェーダーを保存できませんでした");
+	const { choice, select } = useHeldChoice(
+		change,
+		{ shader: change.general?.avatarShader ?? "standard" },
+		(general, { shader }) => {
+			general.avatarShader = shader;
+		},
+	);
+	return {
+		chosen: choice.shader,
+		error: change.error,
+		onChoose(id: string) {
+			const shader = avatarShaders.find((known) => known === id);
+			if (shader) select({ shader });
+		},
+	};
+}
+
 /**
  * What moves behind the avatar (nothing, the ribbons of light or a full scene) and how strongly
  * the ribbons follow the agent. Each theme keeps its choices while another is shown.
@@ -559,6 +590,12 @@ export function useAvatarTheme(client: EumenesClient) {
 			weather: general?.walkWeather ?? defaultTrainChoice.weather,
 			pace: general?.walkPace ?? defaultWalkChoice.pace,
 			land: general?.walkLand ?? defaultWalkChoice.land,
+			nature: general?.walkNatureArea ?? defaultWalkChoice.nature,
+			cyberpunk: general?.walkCyberpunkArea ?? defaultWalkChoice.cyberpunk,
+			steampunk: general?.walkSteampunkArea ?? defaultWalkChoice.steampunk,
+			spacestation:
+				general?.walkSpacestationArea ?? defaultWalkChoice.spacestation,
+			hangar: general?.walkHangarArea ?? defaultWalkChoice.hangar,
 		},
 		(general, choice) => {
 			general.walkTime = choice.time;
@@ -566,6 +603,11 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.walkWeather = choice.weather;
 			general.walkPace = choice.pace;
 			general.walkLand = choice.land;
+			general.walkNatureArea = choice.nature;
+			general.walkCyberpunkArea = choice.cyberpunk;
+			general.walkSteampunkArea = choice.steampunk;
+			general.walkSpacestationArea = choice.spacestation;
+			general.walkHangarArea = choice.hangar;
 		},
 	);
 	const flight = useHeldChoice(
@@ -618,7 +660,7 @@ export function useAvatarTheme(client: EumenesClient) {
 		async selectWalk(next: Partial<WalkChoice>) {
 			walk.select(next);
 		},
-		/** Time and season follow the clock and the date again; the weather is fine; on foot. */
+		/** Time and season follow the clock and the date again; the weather is fine; on foot, through all of nature. */
 		async resetWalk() {
 			walk.select(defaultWalkChoice);
 		},

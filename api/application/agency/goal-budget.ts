@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { getLogger } from "../../infrastructure/logger";
 import type {
 	GoalAttempt,
 	GoalProgress,
@@ -80,39 +81,64 @@ const key = (a: GoalAttempt) => ({
 	operationId: a.dispatchId,
 });
 
+const log = getLogger("agency");
+
 function quote(
 	db: Database,
 	ports: GoalProgressPorts,
 	row: GoalProgress,
 	a: GoalAttempt,
-	p: GoalPermit,
+	p: GoalPermit | null,
+	phase: "reserve" | "dispatch",
 ): ActionRequest | null {
+	// Keep the ledger's configuration hold, but distinguish its causes without logging any input.
+	const refuse = (reason: "permit" | "stopped" | "source" | "estimate") => {
+		if (phase === "reserve")
+			log.warn("agency.goal_quote_refused", {
+				reason,
+				subjectId: row.goalId,
+				workRevision: row.progressVersion,
+			});
+		return null;
+	};
+	const now = (ports.nowMs ?? Date.now)();
+	if (
+		!p ||
+		p.revoked ||
+		p.id !== a.permitId ||
+		p.revision !== a.permitRevision ||
+		(p.scope.expiresAtMs ?? Infinity) <= now
+	)
+		return refuse("permit");
+	const status = ports.initiative?.(db, row);
+	const control = ports.goals.goalScopeControlInTransaction(
+		db,
+		goalAccess(row),
+		row.ledgerScope,
+	);
+	if (status?.all || (control?.allUntilMs ?? 0) > now) return refuse("stopped");
 	const owner = ports.owners[a.owner];
 	const limits = p.scope.limits;
 	const estimate = owner?.quoteInTransaction
-		? owner.quoteInTransaction(db, row, a, p)
+		? owner.quoteInTransaction(db, row, a, p, phase)
 		: limits?.maxCost !== undefined && limits.durationMs !== undefined
 			? { cost: limits.maxCost, durationMs: limits.durationMs }
 			: null;
-	if (!estimate) return null;
-	const status = ports.initiative?.(db, row);
-	if (status?.all) return null;
 	const selected = row.state.evidence.filter(
 		(e) =>
 			a.step.evidenceRefs.includes(e.ref) ||
 			e.dependency?.criterionIds.some((id) => a.step.criterionIds.includes(id)),
 	);
 	if (
-		!selected.every(
-			authorizedGoalEvidence(db, ports, row, (ports.nowMs ?? Date.now)()),
-		) ||
+		!selected.every(authorizedGoalEvidence(db, ports, row, now)) ||
 		!ports.sourcesCurrent(
 			db,
 			row,
 			selected.flatMap((e) => e.sources ?? []),
 		)
 	)
-		return null;
+		return refuse("source");
+	if (!estimate) return refuse("estimate");
 	return {
 		...key(a),
 		runKey: actionRunKey(row, a),
@@ -134,11 +160,7 @@ function quote(
 			p.revision,
 			p.scope,
 			status?.version,
-			ports.goals.goalScopeControlInTransaction(
-				db,
-				goalAccess(row),
-				row.ledgerScope,
-			)?.generation,
+			control?.generation,
 		]),
 		evidence: goalDigest([
 			row.state.sourceRef,
@@ -164,7 +186,7 @@ export function reserveGoalAction(
 		row,
 		a.permitId,
 	);
-	const r = p && quote(db, ports, row, a, p);
+	const r = quote(db, ports, row, a, p, "reserve");
 	if (!r) return { reason: "configuration" } as const;
 	const held = reserveActionInTransaction(db, r, limits, now);
 	if (held.status !== "reserved")
@@ -183,7 +205,8 @@ export function currentGoalAction(
 	now: number,
 ) {
 	if (!a.actionBasis) return true;
-	const r = ports.actionLimits?.(db, row) && quote(db, ports, row, a, p);
+	const r =
+		ports.actionLimits?.(db, row) && quote(db, ports, row, a, p, "dispatch");
 	const record = actionReservation(db, key(a));
 	return (
 		!!r &&

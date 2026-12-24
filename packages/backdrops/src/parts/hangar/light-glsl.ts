@@ -247,7 +247,7 @@ vec3 hazed(vec3 colour, float dist) {
 	if (outside) return colour;
 	vec2 parts = yardAlong(dist);
 	if (parts.y <= 0.0) return shipAir(colour, dist);
-	return yardHasEye() ? yardAir(shipAir(colour, parts.x), parts.y) : shipAir(yardAir(colour, parts.y), parts.x);
+	return yardHasEye() ? yardAir(shipAir(colour, dist - parts.y), 0.0, parts.y) : shipAir(yardAir(colour, parts.x, parts.y), dist - parts.y);
 }
 ${spaceGlsl}
 `;
@@ -329,7 +329,8 @@ export const machineLit = (props: string) =>
 	vec3 downWorld = dFdy(vWorld);
 	float openly = 1.0;
 	int where = districtAt(vMiddle.x);
-	if (${isAt("scrap")}) {
+	// (Brick, slag and what has just been cast do not rust.)
+	if (${isAt("scrap")} && vStuff != ${Stuff.stone} && vStuff != ${Stuff.plastic}) {
 		vec2 number = floor(vMiddle + 0.5);
 		vec3 whose = vec3(hash(vec3(number, 81.0)), hash(vec3(number, 82.0)), hash(vec3(number, 83.0)));
 		Corroded gone = rusted(vOwn + whose * 40.0, plain, h, 1.0 - vLook.y, 0.42 + 0.5 * whose.x, acrossOwn, downOwn, own, metal, rough);

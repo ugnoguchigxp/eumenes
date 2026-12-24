@@ -4,6 +4,8 @@ import { beforeAll, expect, test } from "bun:test";
 import { faultsOf } from "../scripts/hangar/specs";
 import { hallOf, shares, stateOf, OPEN } from "../src/parts/hangar/bays";
 import { buildHangar } from "../src/parts/hangar/block";
+import { DARK } from "../src/parts/hangar/contact";
+import { createFloors } from "../src/parts/hangar/floors";
 import { goodNames } from "../src/parts/hangar/goods";
 import { lampsAt } from "../src/parts/hangar/hours";
 import {
@@ -38,6 +40,7 @@ import {
 	slots,
 	type Piece,
 } from "../src/parts/hangar/machines";
+import { smelterNames } from "../src/parts/hangar/smelter";
 import { wreckNames } from "../src/parts/hangar/wrecks";
 import { BLOCK, LAP, STRIDE } from "../src/parts/megacity/kinds";
 import { readProp } from "../src/parts/megacity/load";
@@ -74,7 +77,7 @@ const comes = (seed: number, metres = 3 * round) => {
 	}
 	return all;
 };
-const files = [...partNames, ...goodNames, ...wreckNames];
+const files = [...partNames, ...goodNames, ...wreckNames, ...smelterNames];
 const bytesOf = (name: string) =>
 	new Uint8Array(
 		readFileSync(
@@ -224,7 +227,7 @@ test("a machine is put up of one piece to each place, whatever is off", () => {
 });
 
 test("the armour that hangs there is as large as the code takes it for, and an open hatch's edge where the steps end", () => {
-	for (const [name, { x, z, low, high }] of Object.entries(plates)) {
+	for (const [name, { x, z, low, high, eyes }] of Object.entries(plates)) {
 		const all = [...cornersOf(name)];
 		const [y0, y1] = [
 			Math.min(...all.map((c) => c[1])),
@@ -241,6 +244,18 @@ test("the armour that hangs there is as large as the code takes it for, and an o
 				Math.abs((Math.min(...at) + Math.max(...at)) / 2 - middle),
 			).toBeLessThan(0.05);
 		}
+		// What it hangs by is on its edge, all round its middle.
+		for (const [aside, up, front] of eyes)
+			expect(
+				Math.min(
+					...all.map((c) =>
+						Math.hypot(c[0] - x - aside, c[1] - low - up, c[2] - z - front),
+					),
+				),
+			).toBeLessThan(0.02);
+		expect(
+			new Set(eyes.map(([aside, , front]) => `${aside > 0} ${front > 0}`)).size,
+		).toBe(4);
 	}
 	const lip = [...cornersOf("hatchopen")].reduce((a, b) =>
 		b[2] > a[2] ? b : a,
@@ -311,7 +326,7 @@ test.each(seeds)(
 		expect([...bad]).toEqual([]);
 		expect(kinds).toEqual(new Set(Object.values(Kind)));
 		for (const name of names) expect(Object.keys(shapes)).toContain(name);
-		for (const name of [...goodNames, ...wreckNames])
+		for (const name of [...goodNames, ...wreckNames, ...smelterNames])
 			expect([...names]).toContain(name);
 	},
 );
@@ -597,6 +612,155 @@ test("what stands on a hall's floor stands in nothing else, and what hangs there
 	}
 	expect(faults).toEqual([]);
 	expect(Math.min(stood, hung, cranes)).toBeGreaterThan(20);
+});
+
+test("four chains go from each hook's bar down to the edge of the armour below it", () => {
+	let hooks = 0;
+	for (const seed of seeds) {
+		const road = roads.get(seed)!;
+		for (const { district, from, to } of comes(seed, round)) {
+			if (!isHall(district)) continue;
+			const { heading } = road.at(from + 1);
+			for (let s0 = from; s0 < to; s0 += BLOCK) {
+				const { boxes, props } = buildHangar(road, s0 / BLOCK, false);
+				// (Drawn slanting, a chain is a little higher than it is wide; the rails by the steps are not.)
+				const chains = rowsOf(boxes).filter(
+					(row) => row[7] === Kind.tube && row[6] === 0.045 && row[5]! > 0.0451,
+				);
+				/** A corner of a thing: along, across and up. */
+				const put = (
+					{ s, u, at, turn }: (typeof props)[number],
+					[x, y, z]: readonly [number, number, number],
+				) => {
+					const [c, d] = [Math.cos(turn + heading), Math.sin(turn + heading)];
+					return [s + x * c + z * d, u + z * c - x * d, at[1] + y] as const;
+				};
+				const armour = props
+					.filter(({ name }) => name.startsWith("plate"))
+					.flatMap((one) =>
+						[...cornersOf(one.name)].map((corner) => put(one, corner)),
+					);
+				const off = (
+					a: readonly [number, number, number],
+					b: readonly [number, number, number],
+				) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+				const mine = props.filter(({ name }) => name === "hook");
+				hooks += mine.length;
+				expect(chains).toHaveLength(4 * mine.length);
+				const bars = mine.flatMap((hook) =>
+					[-0.5, 0.5].map((x) => put(hook, [x, -3.02, 0])),
+				);
+				for (const row of chains) {
+					const [low, run, thick, s, u, yaw, shear] = [
+						1, 4, 5, 12, 13, 18, 14,
+					].map((k) => row[k]!) as [
+						number,
+						number,
+						number,
+						number,
+						number,
+						number,
+						number,
+					];
+					const [top, end] = [-0.5, 0.5].map(
+						(k) =>
+							[
+								s + k * run * Math.cos(yaw),
+								u + k * run * Math.sin(yaw),
+								low + thick / 2 + k * run * shear,
+							] as const,
+					) as [
+						readonly [number, number, number],
+						readonly [number, number, number],
+					];
+					expect(Math.min(...bars.map((bar) => off(bar, top)))).toBeLessThan(
+						0.05,
+					);
+					expect(
+						Math.min(...armour.map((corner) => off(corner, end))),
+					).toBeLessThan(0.05);
+				}
+			}
+		}
+	}
+	expect(hooks).toBeGreaterThan(5);
+});
+
+test("the floors are dark below what was put there and not on the way, wherever one is and whatever way one was on before", () => {
+	const floors = createFloors(shapes);
+	const wide = DARK.every * DARK.fine;
+	const darkAt = (s: number, u: number) =>
+		(floors.dark.image.data as Uint8Array)[
+			Math.floor((u + DARK.across / 2) * DARK.fine) * wide +
+				(Math.floor(s * DARK.fine) % wide)
+		]! / 255;
+	const low = new Set<string>([
+		"trolley",
+		"toolbox",
+		"workbench",
+		"trestle",
+		"wrecktorso",
+		"wreckleg",
+		"drum",
+	]);
+	/** The corner of each that comes nearest to the floor. */
+	const feet = new Map(
+		[...low].flatMap((name) =>
+			name in shapes
+				? [
+						[
+							name,
+							[...cornersOf(name)].reduce((a, b) => (b[1] < a[1] ? b : a)),
+						] as const,
+					]
+				: [],
+		),
+	);
+	const met = new Set<District>();
+	// (The second way is taken up where the first one was left, as when one chooses anew.)
+	for (const [seed, first] of [
+		[7, 0],
+		[1, 0],
+		[42, LAP / BLOCK - 8],
+	] as const) {
+		const road = roads.get(seed)!;
+		road.stretches(0, (first + 60) * BLOCK);
+		// Twice as far as the picture goes, the block after the next always before the next.
+		for (let k = first; k < first + 48; k += 2)
+			for (const index of [k + 1, k]) floors.build(road, index, false);
+		for (let index = first + 34; index < first + 46; index++) {
+			const { district, from, to } = road.stretches(
+				index * BLOCK,
+				(index + 1) * BLOCK,
+			)[0]!;
+			if (!isHall(district) && district !== "scrap") continue;
+			met.add(district);
+			const { heading } = road.at(from + 1);
+			// (Below the gantry stand its posts; and at either end a wall.)
+			if (district !== "gantry")
+				for (
+					let s = Math.max(index * BLOCK, from + 2);
+					s < Math.min((index + 1) * BLOCK, to - 2);
+					s++
+				)
+					for (const u of [-1.5, 0, 1.5])
+						expect(darkAt(s, u)).toBeLessThan(0.05);
+			for (const { name, s: place, u, turn } of buildHangar(road, index, false)
+				.props) {
+				const foot = feet.get(name);
+				if (!foot) continue;
+				const [x, , z] = foot;
+				const [c, d] = [Math.cos(turn + heading), Math.sin(turn + heading)];
+				// (It is written less whole laps.)
+				const s = place + LAP * Math.round((from - place) / LAP);
+				expect(darkAt(s + x * c + z * d, u + z * c - x * d)).toBeGreaterThan(
+					0.25,
+				);
+			}
+		}
+	}
+	expect([...met].toSorted()).toEqual(["floor", "gantry", "scrap"]);
+	floors.dispose();
 });
 
 test("nothing of a hall reaches out through its ends, to be seen from the bridge's window", () => {

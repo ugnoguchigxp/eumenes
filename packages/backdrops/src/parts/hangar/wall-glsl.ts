@@ -22,6 +22,7 @@ import {
 	type KindName,
 } from "./kinds";
 import { hangarLit, isAt } from "./light-glsl";
+import { DARK } from "./contact";
 import { yardRustGlsl } from "./yard-glsl";
 
 const is = (kind: KindName) => `kind == ${Kind[kind]}`;
@@ -35,6 +36,8 @@ export const hangarFragment = hangarLit(/* glsl */ `
 ${streetLight}
 ${boxVaryings}
 ${yardRustGlsl}
+/** How dark the floors of the scrapyard and the halls are beneath what is there (./contact.ts). */
+uniform sampler2D uFloorDark;
 /** Straight cuts between sheets of a size: 1 on them, less the smaller they are to the eye. */
 float seams(vec2 m, vec2 cell, vec2 fw, float wide) {
 	vec2 at = fract(m / cell) * cell;
@@ -247,10 +250,11 @@ void main() {
 		float scratch = smoothstep(0.66, 0.84, texture2D(uGrime, vec2(vPath.x / 6.0 + vPath.y * 0.04, vPath.y / 0.35)).b) * smoothstep(0.5, 0.7, broad.b);
 		colour = mix(colour, vec3(0.3, 0.28, 0.255), 0.35 * scratch * fine);
 		float pool = smoothstep(0.6, 0.66, texture2D(uGrime, vPath / 8.3 + 0.43).r + 0.05 * (dirt.g - 0.5)) * (1.0 - 0.7 * walked);
-		colour *= (1.0 - 0.55 * pool) * (1.0 - 0.55 * seams(q, cell, fw, 0.012));
-		rough = mix(rough, 0.05, pool);
+		// (Oil that has long soaked in. Any darker it would look like the shadow of something that hangs in the air.)
+		colour *= (1.0 - 0.3 * pool) * (1.0 - 0.55 * seams(q, cell, fw, 0.012));
+		rough = mix(rough, 0.12, pool);
 		face = normalize(mix(face, vec3(0.0, 1.0, 0.0), pool));
-		metal = pool;
+		metal = 0.35 * pool;
 		// Little light gets down between what is piled up to either side.
 		colour *= 1.0 - 0.5 * smoothstep(5.0, 9.5, abs(u) + 1.5 * (broad.g - 0.5));
 	} else if (${is("track")}) {
@@ -291,6 +295,23 @@ void main() {
 		vec3 seen = glass * (0.6 + up_) + mark * sees.x * 0.85;
 		seen += hallIn(reflect(view, face), wayAt(s), s, u, h, 0.24) * (0.025 + 0.35 * pow(1.0 - max(-dot(view, face), 0.0), 5.0));
 		gl_FragColor = vec4(hazed(seen, dist), 1.0);
+		return;
+	} else if (${is("hot")}) {
+		// A skin of dross on what is molten drifts and tears; what sets goes dark from its edges, and at last is only steel.
+		float heat = vBend.y * 0.1;
+		float runs = smoothstep(0.75, 0.95, heat);
+		vec2 q = flatly ? vAt.xz + uClock * runs * vec2(0.021, 0.013) : vec2(vAt.x + vAt.z, vAt.y * 0.35 + uClock * runs * 0.5);
+		float skin = 0.6 * texture2D(uGrime, q / 1.9 + seed * 0.137).r + 0.4 * texture2D(uGrime, q / 0.62 - uClock * runs * 0.017 + 0.3).g;
+		float rim = 1.0 - smoothstep(0.0, 0.16, min(to.x, to.y));
+		// (What one sees in a door is the bright bath low down, and the dimmer brick above it.)
+		float above = !flatly && size.y > 1.0 ? 0.3 * smoothstep(0.05, 0.85, vAt.y / size.y + 0.4 * (skin - 0.5)) : 0.0;
+		// (What falls has no time to grow one.)
+		float warm_ = heat * (1.0 - (flatly ? 0.45 : 0.14) * smoothstep(0.44, 0.62, skin) - 0.16 * rim * (1.0 - runs) - above);
+		vec3 glow = mix(vec3(0.34, 0.125, 0.09), vec3(0.8, 0.38, 0.2), smoothstep(0.2, 0.62, warm_));
+		glow = mix(glow, vec3(1.0, 0.78, 0.5), smoothstep(0.6, 0.95, warm_));
+		float share_ = smoothstep(0.06, 0.4, warm_);
+		vec3 cold = vec3(0.2, 0.19, 0.185) * (0.6 + 0.8 * skin) * lightAt(s, u, h, face);
+		gl_FragColor = vec4(hazed(cold * (1.0 - 0.8 * share_) + glow * share_ * (1.0 + 0.35 * runs), dist * 0.8), 1.0);
 		return;
 	} else if (${is("plate")}) {
 		colour *= 1.0 - 0.45 * seams(m, vec2(2.0, 1.3), fw, 0.006);
@@ -362,6 +383,10 @@ void main() {
 	float run = smoothstep(0.58, 0.86, dirt.b) * (flatly ? 0.4 : 1.0) * old;
 	if (!(${is("slab")}) && !(${is("plate")}) && !(${is("track")})) colour = mix(colour, vec3(0.27, 0.185, 0.13) * (0.7 + 0.6 * small.r), run * 0.55);
 	float openly = 1.0;
+	// What lies there takes the light from the floor below it, and what the floor would mirror.
+	float below = 0.0;
+	if (${is("yard")} || ${is("slab")}) below = texture2D(uFloorDark, vec2(s / ${f(DARK.every)}, u / ${f(DARK.across)} + 0.5)).r;
+	if (${is("slab")}) below *= 1.0 - smoothstep(${f(DARK.across / 2 - 1.5)}, ${f(DARK.across / 2 - 0.5)}, abs(u));
 	if (yard && h - vAt.y > ${f(SCRAP.lamps.high - 0.1)}) {
 		// Up at the ceiling, where it is dark and nobody comes near, a stain does for rust.
 		Corroded with = stained(there, n.y, 0.0, 0.59, corrosionPixel(acrossOwn, downOwn), colour);
@@ -392,14 +417,14 @@ void main() {
 		light += mix(uRoom, uLow, 0.4) * 0.16 * smoothstep(0.0, 0.8, under) * (1.0 - 0.3 * uFew);
 		light += mix(uRoom, uLow, 0.45) * 0.75 * smoothstep(0.35, 0.62, noise2(vec2(s * 0.19, floor((h + ${f(DEEP)}) / ${f(STOREY)}) * 7.0 + sign(u)))) * smoothstep(0.1, 0.9, under) * (1.0 - 0.3 * uFew);
 	}
-	light *= openly;
+	light *= openly * (1.0 - below);
 	vec3 lit = colour * light * (1.0 - 0.5 * metal);
 	// A share of the lamps lies in what is smooth.
 	float facing = max(-dot(view, face), 0.0);
 	float share = mix(0.035, 0.16, metal) + 0.5 * pow(1.0 - facing, 5.0) * (1.0 - rough);
 	if (${is("yard")}) share = mix(0.05, 0.12 + 0.75 * pow(1.0 - facing, 4.0), metal);
 	if (${is("slab")}) share = (0.11 + 0.6 * pow(1.0 - facing, 4.0)) * (1.0 - 0.6 * dirt.r);
-	if (!lofty || abs(u) < ${f(WALL + 0.6)}) lit += hallIn(reflect(view, face), wayAt(s), s, u, h, rough) * mix(vec3(1.0), colour * 2.2, ${is("yard")} ? 0.0 : metal) * share;
+	if (!lofty || abs(u) < ${f(WALL + 0.6)}) lit += hallIn(reflect(view, face), wayAt(s), s, u, h, rough) * mix(vec3(1.0), colour * 2.2, ${is("yard")} ? 0.0 : metal) * share * (1.0 - below);
 	gl_FragColor = vec4(hazed(lit, dist), 1.0);
 }
 `);

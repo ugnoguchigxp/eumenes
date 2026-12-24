@@ -283,7 +283,16 @@ function time(asked: Asked[], rounds: number) {
 	return took.map((all) => all.sort((a, b) => a - b)[all.length >> 2]!);
 }
 
-const api = { show, time };
+/** All of it in flat faces from now on; `bare`: of shapes that come without normals. */
+function flatten(bare: boolean) {
+	for (const { geometry, material } of Object.values(things)) {
+		material.flatShading = true;
+		material.needsUpdate = true;
+		if (bare) geometry.deleteAttribute("normal");
+	}
+}
+
+const api = { show, time, flatten };
 declare global {
 	interface Window {
 		corrosion: typeof api;

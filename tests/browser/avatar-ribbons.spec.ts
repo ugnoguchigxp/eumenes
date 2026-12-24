@@ -538,7 +538,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 
 		// At night the same town is dark, with lit windows in it.
 		await page.evaluate(() =>
-			history.replaceState(null, "", "?hour=21&start=19200"),
+			history.replaceState(null, "", "?hour=21&start=15600"),
 		);
 		const scene = (next: Parameters<Window["ribbonScene"]>[0]) =>
 			page.evaluate((value) => window.ribbonScene(value), next);

@@ -1,8 +1,11 @@
+import { animeCel } from "./anime";
 import { blockPictures, cubesPicture, type Blocky } from "./blocks";
-import type { Vision } from "./kinds";
 import { fireColour, fireParts, fireShown } from "./fire";
+import { hologramPicture } from "./hologram";
+import type { Vision } from "./kinds";
 import { mangaPage, mangaSketch } from "./manga";
 import { visionPatterns } from "./patterns";
+import { rustPicture } from "./rust";
 
 /**
  * A whole picture painted anew from what it shows and how far off that is. The host puts these
@@ -10,7 +13,8 @@ import { visionPatterns } from "./patterns";
  *
  * - `vec3 reachAt(vec2 uv)`: from the eye to what is seen there, along the world's axes, in metres;
  * - `bool openAt(vec2 uv)`: nothing but sky there (`reachAt` is then any way out along the ray);
- * - `vec3 shownAt(vec2 uv)`: the picture's own colour there, 0 to 1.
+ * - `vec3 shownAt(vec2 uv)`: the picture's own colour there, 0 to 1;
+ * - `COVERS_AT(uv)`, a macro, if the picture is laid over another: how much of that it hides there.
  */
 const seen = /* glsl */ `
 ${visionPatterns}
@@ -28,8 +32,11 @@ uniform float uMoment;
 uniform vec2 uPainted;
 /** How far off lines have faded to a third, in metres. */
 uniform float uWide;
-/** Nothing at all is there: dots and cubes say so, for a picture that is laid over another. */
-bool bare = false;
+/** How much of what is behind it a picture hides that is laid over another: all, unless a vision says less. */
+float covers = 1.0;
+#ifndef COVERS_AT
+#define COVERS_AT(uv) 1.0
+#endif
 
 float lightAt(vec2 uv) {
 	return dot(shownAt(uv), vec3(0.2126, 0.7152, 0.0722));
@@ -120,8 +127,7 @@ vec3 vision(vec2 uv) {
 }
 `;
 
-const wireframe = /* glsl */ `
-${seen}
+const net = /* glsl */ `
 /** Of a net on the world's axes, the lines that lie across what is seen: about forty pixels apart. */
 float netOn(Seen s) {
 	vec3 foot = max(sqrt(s.dx * s.dx + s.dy * s.dy), vec3(s.far * uAngle * 0.02));
@@ -143,6 +149,11 @@ float netOn(Seen s) {
 	net *= across;
 	return max(net.x, max(net.y, net.z));
 }
+`;
+
+const wireframe = /* glsl */ `
+${seen}
+${net}
 vec3 vision(vec2 uv) {
 	Seen s = seenAt(uv);
 	float line = outlineAt(uv, s);
@@ -201,6 +212,55 @@ vec3 vision(vec2 uv) {
 }
 `;
 
+/**
+ * A figure that is made of embers already (its materials say so), with its flames round it. They rise
+ * from its outline, and it is laid over what is behind it: its light hides as much of that as it is bright.
+ */
+export const burningFigure = /* glsl */ `
+${seen}
+${fireParts}
+${fireColour}
+${fireShown}
+vec3 vision(vec2 uv) {
+	float there = COVERS_AT(uv), around = texture2D(uAir, uv).w;
+	// Brought to the screen again below, together with the fire.
+	vec3 body = there > 0.0 ? -log(1.0 - pow(min(shownAt(uv), 0.97), vec3(1.35))) : vec3(0.0);
+	vec3 fire = vec3(0.0);
+	if (around > 0.0004) {
+		// Before the figure itself it is thin, or nobody would know the face.
+		float thin = openAt(uv) ? 1.0 : 0.22;
+		fire = vFlameLight(vFlameAt(uv).x) * thin + vec3(1.0, 0.30, 0.05) * around * 0.22 * thin;
+		if (around > 0.04) fire += vSparks(uv) * thin;
+	}
+	vec3 lit = vExposed(fire);
+	covers = 1.0 - (1.0 - there) * (1.0 - clamp(max(lit.r, max(lit.g, lit.b)), 0.0, 1.0));
+	// At its rim there is only some of it: that much of the pixel is the figure, the rest fire alone.
+	return min(mix(lit, vExposed(body + fire), there) / max(covers, 0.01), 0.97);
+}
+`;
+
+/** What of a figure burns: its outline, in patches that wander up it, and faintly the rims within it. */
+export const figureFuel = /* glsl */ `
+${seen}
+uniform float uMetre;
+vec4 vision(vec2 uv) {
+	Seen s = seenAt(uv);
+	if (s.open) return vec4(0.0, 0.0, 0.0, 1.0);
+	// As wide as goes with the flames, of which uMetre says how large a metre is.
+	vec2 wide = 0.012 * uMetre * vec2(uTexel.x / uTexel.y, 1.0);
+	float outer = 0.0;
+	for (int i = 0; i < 8; i++) {
+		float a = float(i) * 0.7853982;
+		outer += openAt(uv + vec2(cos(a), sin(a)) * wide) ? 0.25 : 0.0;
+	}
+	vec3 at = s.reach + uLow;
+	float patch_ = smoothstep(0.24, 0.50, vFbm(at * 7.0 - vec3(0.0, uMoment * 0.5, uMoment * 0.35)));
+	float spot = smoothstep(0.30, 0.75, vNoise(at * 34.0 - vec3(0.0, uMoment * 1.6, uMoment * 1.1)));
+	float fuel = max(min(outer, 1.0), s.edge * 0.3) * patch_ * (0.45 + 0.75 * spot);
+	return vec4(fuel, nearAt(s.reach), 0.0, 1.0);
+}
+`;
+
 /** What burns, and one over its depth: the rims of things and here and there their faces, in patches that wander. */
 export const fuelPicture = /* glsl */ `
 ${seen}
@@ -228,20 +288,23 @@ export const blockSteps: Record<Blocky, readonly string[]> = {
 	voxel: blockPictures.voxel.first.map((one) => seen + one),
 };
 
-/** What a manga page is drawn from: made first, and kept for the next frame. */
+/** What a manga's page and a cel are drawn from: made first, and kept for the next frame. */
 export const sketchPicture = seen + mangaSketch;
 
 /** The whole shader that tells the cubes, once those are made; what keeps them is keepCubes (./blocks.ts). */
 export const cubesStep = seen + cubesPicture;
 
-/** The last picture of each vision; all but the first two need others made first. */
+/** The last picture of each vision; all but lines, code, light and rust need others made first. */
 export const visionPictures: Record<Exclude<Vision, "none">, string> = {
+	anime: seen + animeCel,
+	manga: seen + mangaPage,
+	hologram: seen + net + hologramPicture,
 	wireframe,
 	code,
 	flame,
 	pixel: seen + blockPictures.pixel.shown,
 	voxel: seen + blockPictures.voxel.shown,
-	manga: seen + mangaPage,
+	rust: seen + rustPicture,
 };
 
 /** How each is brought to the screen: what glows of it, and from how bright on. */
@@ -249,12 +312,15 @@ export const visionBloom: Record<
 	Exclude<Vision, "none">,
 	{ bloomStrength: number; bloomThreshold: number }
 > = {
+	anime: { bloomStrength: 0, bloomThreshold: 1 },
+	manga: { bloomStrength: 0, bloomThreshold: 1 },
+	hologram: { bloomStrength: 0.45, bloomThreshold: 0.5 },
 	wireframe: { bloomStrength: 0, bloomThreshold: 1 },
 	code: { bloomStrength: 0.5, bloomThreshold: 0.5 },
 	flame: { bloomStrength: 0.5, bloomThreshold: 0.45 },
 	pixel: { bloomStrength: 0, bloomThreshold: 1 },
 	voxel: { bloomStrength: 0, bloomThreshold: 1 },
-	manga: { bloomStrength: 0, bloomThreshold: 1 },
+	rust: { bloomStrength: 0.18, bloomThreshold: 0.8 },
 };
 
 /** As vOnNet has it (./patterns). */

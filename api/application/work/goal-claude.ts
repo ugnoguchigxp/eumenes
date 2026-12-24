@@ -16,7 +16,10 @@ import {
 } from "../../domains/claude-code";
 import { codingCanonicalJSON } from "../../domains/coding";
 import type { GoalExecutionSource } from "../../domains/tool-runtime";
-import { goalExecutionSource } from "../agency/goal-execution-source";
+import {
+	goalExecutionSource,
+	newGoalAttempt,
+} from "../agency/goal-execution-source";
 import { goalDigest, type GoalSurface } from "../agency/goal-progress-context";
 import type { GoalOwnerPort, GoalProgressPorts } from "../agency/goal-progress";
 import { ordinaryClaudeWorkspaceRef } from "./claude-code-task-adapter";
@@ -216,7 +219,11 @@ export function createGoalClaude(ports: {
 		);
 	}
 
-	function modeInTransaction(db: Database, source: GoalExecutionSource) {
+	function modeInTransaction(
+		db: Database,
+		source: GoalExecutionSource,
+		proposed?: GoalAttempt,
+	) {
 		const access = {
 			principal: source.principal,
 			scopeKeys: [source.scopeKey],
@@ -230,12 +237,9 @@ export function createGoalClaude(ports: {
 				?.allUntilMs ?? 0) > Date.now()
 		)
 			return null;
-		const attempt = goals.goalAttemptInTransaction(
-			db,
-			access,
-			row,
-			source.attemptId,
-		);
+		const attempt =
+			proposed ??
+			goals.goalAttemptInTransaction(db, access, row, source.attemptId);
 		const permit = goals.goalPermitInTransaction(
 			db,
 			access,
@@ -248,13 +252,16 @@ export function createGoalClaude(ports: {
 			!permit ||
 			!usesWorkspace(db, row, permit) ||
 			!["reserved", "running"].includes(attempt.outcome) ||
+			attempt.permitId !== permit.id ||
 			attempt.permitRevision !== permit.revision ||
 			permit.scope.version !== 2 ||
 			attempt.bindingRevisionId !== permit.scope.basis.revision ||
-			(attempt.id !== row.currentWorkId &&
-				!goals
-					.parkedGoalAttemptsInTransaction(db, access, row)
-					.some(({ id }) => id === attempt.id)) ||
+			(proposed
+				? !newGoalAttempt(row, attempt)
+				: attempt.id !== row.currentWorkId &&
+					!goals
+						.parkedGoalAttemptsInTransaction(db, access, row)
+						.some(({ id }) => id === attempt.id)) ||
 			codingCanonicalJSON(source) !==
 				codingCanonicalJSON(goalExecutionSource(row, attempt, permit))
 		)
@@ -290,10 +297,11 @@ export function createGoalClaude(ports: {
 	});
 
 	const worker: GoalOwnerPort = {
-		quoteInTransaction(db, row, attempt, permit) {
+		quoteInTransaction(db, row, attempt, permit, phase) {
 			const mode = modeInTransaction(
 				db,
 				goalExecutionSource(row, attempt, permit),
+				phase === "reserve" ? attempt : undefined,
 			);
 			if (!mode) return null;
 			return mode === "analysis"

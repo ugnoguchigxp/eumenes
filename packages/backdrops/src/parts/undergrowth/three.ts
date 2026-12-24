@@ -7,21 +7,26 @@ import {
 	Mesh,
 	ShaderMaterial,
 	Sphere,
+	Vector2,
 	Vector3,
 	type IUniform,
 } from "three";
 import { plantPicture } from "./atlas";
 import { plantFragment, plantVertex } from "./glsl";
-import { plantAt, plantNames, type PlantName } from "./kinds";
-import { plantShape } from "./shape";
+import { plantAt, plantKinds, plantNames, type PlantName } from "./kinds";
+import { plantFrom, plantShape } from "./shape";
 
 /** Numbers for each plant: x, y, z, its size; its turn, a chance of its own (0 to 1), its shade, and how tall for its size. */
 export const PLANT = 8;
 /** Metres to a patch's side: a patch is drawn or left out as one. */
 const PATCH = 14;
-/** Nearer than this every blade of a plant is drawn; further than `REACH` none, the ground shows them. */
-const NEAR = 21;
-const REACH = 60;
+/**
+ * Within this a plant opens into all its blades, up to where it has them all; further than its kind's `reach` there
+ * is none, the ground shows them.
+ */
+const NEAR = [6, 10] as const;
+/** What a plant's shape is made of. */
+const SHAPE = ["position", "normal", "uv", "aFrom", "aFromNormal"] as const;
 
 type Patch = { mesh: Mesh; x: number; z: number };
 export type PlantGroup = { patches: Patch[] };
@@ -50,6 +55,9 @@ export function createSceneUndergrowth(options: {
 				set("position", shape.position, 3);
 				set("normal", shape.normal, 3);
 				set("uv", shape.uv, 2);
+				const from = far ? shape : plantFrom(name);
+				set("aFrom", from.position, 3);
+				set("aFromNormal", from.normal, 3);
 				geometry.setIndex(shape.index);
 				return geometry;
 			});
@@ -58,6 +66,8 @@ export function createSceneUndergrowth(options: {
 					...options.uniforms,
 					uPlants: { value: picture },
 					uGrown: grown,
+					uReach: { value: plantKinds[name].reach },
+					uNear: { value: new Vector2(...NEAR) },
 				},
 				vertexShader: plantVertex,
 				fragmentShader,
@@ -70,11 +80,15 @@ export function createSceneUndergrowth(options: {
 			return [name, { grown, shapes, material }] as const;
 		}),
 	);
+	/**
+	 * A patch's shape that has been drawn: three.js lets go of what is on the graphics card only with such a one, and
+	 * the plants' own shapes, which all patches share, never are.
+	 */
+	let drawn: BufferGeometry | undefined;
 	/** One plant's shape, at the places of a patch. */
 	function dressed(from: BufferGeometry, places: readonly number[]) {
 		const geometry = new InstancedBufferGeometry();
-		for (const key of ["position", "normal", "uv"])
-			geometry.setAttribute(key, from.getAttribute(key));
+		for (const key of SHAPE) geometry.setAttribute(key, from.getAttribute(key));
 		geometry.setIndex(from.getIndex());
 		const count = places.length / PLANT;
 		const at = new Float32Array(count * 4);
@@ -114,7 +128,9 @@ export function createSceneUndergrowth(options: {
 					new Vector3(x, (low + high) / 2, z),
 					PATCH * 0.72 + (high - low) / 2 + 1,
 				);
-				patches.push({ mesh: new Mesh(geometry, material), x, z });
+				const mesh = new Mesh(geometry, material);
+				mesh.onAfterRender = () => void (drawn ??= geometry);
+				patches.push({ mesh, x, z });
 			}
 			return { patches };
 		},
@@ -126,15 +142,17 @@ export function createSceneUndergrowth(options: {
 					px + mesh.position.x - x,
 					pz + mesh.position.z - z,
 				);
-				mesh.visible = far < REACH + PATCH / 2 && grown.value.z > 0;
+				// (To the patch's furthest corner.)
+				mesh.visible =
+					far < plantKinds[name].reach + PATCH * 0.71 && grown.value.z > 0;
 				if (!mesh.visible) continue;
-				const shape = shapes[far < NEAR + PATCH / 2 ? 0 : 1]!;
+				const shape = shapes[far < NEAR[1] + PATCH * 0.71 ? 0 : 1]!;
 				if (
 					mesh.geometry.getAttribute("position") ===
 					shape.getAttribute("position")
 				)
 					continue;
-				for (const key of ["position", "normal", "uv"])
+				for (const key of SHAPE)
 					mesh.geometry.setAttribute(key, shape.getAttribute(key));
 				mesh.geometry.setIndex(shape.getIndex());
 			}
@@ -143,10 +161,9 @@ export function createSceneUndergrowth(options: {
 			for (const { mesh } of group.patches) {
 				mesh.removeFromParent();
 				// (The shape itself stays: three.js lets go of the attributes of a geometry it is told to dispose.)
-				for (const key of ["position", "normal", "uv"])
-					mesh.geometry.deleteAttribute(key);
+				for (const key of SHAPE) mesh.geometry.deleteAttribute(key);
 				mesh.geometry.setIndex(null);
-				mesh.geometry.dispose();
+				if (mesh.geometry !== drawn) mesh.geometry.dispose();
 			}
 			group.patches.length = 0;
 		},
@@ -157,10 +174,15 @@ export function createSceneUndergrowth(options: {
 			}
 		},
 		dispose() {
-			for (const { shapes, material } of kinds.values()) {
-				for (const shape of shapes) shape.dispose();
+			for (const [name, { shapes, material }] of kinds) {
+				for (const [i, shape] of shapes.entries()) {
+					for (const key of SHAPE)
+						drawn?.setAttribute(`${name}${i}${key}`, shape.getAttribute(key));
+					drawn?.setAttribute(`${name}${i}`, shape.getIndex()!);
+				}
 				material.dispose();
 			}
+			drawn?.dispose();
 			picture.dispose();
 		},
 	};

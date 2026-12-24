@@ -68,6 +68,7 @@ export type CodexTurn = CodexInput & {
 	onUsage?: (usage: CodexUsage) => void;
 };
 export type CodexTurnResult = CodexUsage & {
+	prepareDirectReply?: () => void;
 	text: string;
 	inputTokens: number | null;
 	outputTokens: number | null;
@@ -91,12 +92,56 @@ function threadIdentity(turn: CodexTurn, config: Record<string, unknown>) {
 		.digest("hex");
 }
 
+function firstOutputTimer(
+	turn: CodexTurn,
+	mode: string,
+	startup: { sdkProcessMs: number; sdkThreadMs: number },
+	acquired: number,
+	imageSetupMs: number,
+) {
+	let sentAt: number | undefined;
+	let acknowledgedAt: number | undefined;
+	return {
+		sent() {
+			sentAt = performance.now();
+		},
+		acknowledged() {
+			acknowledgedAt = performance.now();
+		},
+		// Ack is part of the wait for the first output, not an additional wait.
+		observe() {
+			if (sentAt === undefined) return;
+			const timing = {
+				attemptId: turn.attemptId,
+				connectionId: turn.connectionId,
+				mode,
+				...startup,
+				sdkInputMs: Math.round(imageSetupMs + sentAt - acquired),
+				...(acknowledgedAt !== undefined && {
+					sdkAckMs: Math.round(acknowledgedAt - sentAt),
+				}),
+				durationMs: Math.round(performance.now() - sentAt),
+			};
+			sentAt = undefined;
+			if (turn.dialogue?.stage === "reply")
+				log.info("inference.codex_first_output", timing);
+			else log.debug("inference.codex_first_output", timing);
+		},
+	};
+}
+
 export async function runCodexTurn(
-	deps: { rpc: CodexRpc; threads: CodexThreads; cwd: string },
+	deps: {
+		rpc: CodexRpc;
+		threads: CodexThreads;
+		cwd: string;
+		startedAt?: number;
+	},
 	turn: CodexTurn,
 	fail: (reason: string) => Error,
 ): Promise<CodexTurnResult> {
 	const { rpc } = deps;
+	const connected = performance.now();
 	turn.signal.throwIfAborted();
 	if (turn.input(0).images.length) {
 		const model = (await readCodexModels((m, p) => rpc.request(m, p))).find(
@@ -113,6 +158,7 @@ export async function runCodexTurn(
 			? {}
 			: { tools: { experimental_request_user_input: { enabled: false } } }),
 	};
+	const acquiring = performance.now();
 	const lease = await deps.threads.acquire({
 		rpc,
 		identity: threadIdentity(turn, config),
@@ -152,6 +198,7 @@ export async function runCodexTurn(
 		connectionId: turn.connectionId,
 	});
 	const { threadId } = lease;
+	const acquired = performance.now();
 	const fields = {
 		...(turn.attemptId ? { attemptId: turn.attemptId } : {}),
 		...(turn.connectionId ? { connectionId: turn.connectionId } : {}),
@@ -182,7 +229,16 @@ export async function runCodexTurn(
 	let turnId: string | undefined;
 	let messageId: string | undefined;
 	let message = "";
-	let sentAt: number | undefined;
+	const output = firstOutputTimer(
+		turn,
+		lease.mode,
+		{
+			sdkProcessMs: Math.round(connected - (deps.startedAt ?? connected)),
+			sdkThreadMs: Math.round(acquired - acquiring),
+		},
+		acquired,
+		acquiring - connected,
+	);
 	let final = "";
 	let searched = false;
 	let usage: CodexUsage | null = null;
@@ -221,19 +277,14 @@ export async function runCodexTurn(
 					message = "";
 				}
 				message += String(params.delta ?? "");
-				if (sentAt !== undefined && message.length) {
-					log.debug("inference.codex_first_output", {
-						...fields,
-						mode: lease.mode,
-						durationMs: Math.round(performance.now() - sentAt),
-					});
-					sentAt = undefined;
-				}
+				if (message.length) output.observe();
 				turn.onMessage?.(message);
 			} else if (method === "item/completed") {
 				const item = params.item as { type?: string; text?: unknown };
-				if (item?.type === "agentMessage" && typeof item.text === "string")
+				if (item?.type === "agentMessage" && typeof item.text === "string") {
 					final = item.text;
+					if (final.length) output.observe();
+				}
 				if (item?.type === "webSearch" && turnId && params.turnId === turnId)
 					searched = true;
 			} else if (method === "thread/tokenUsage/updated") {
@@ -327,8 +378,9 @@ export async function runCodexTurn(
 		lease.channel.beginTurn(Buffer.byteLength(JSON.stringify(params)));
 		if (!turn.signal.aborted)
 			outgoing.onSend?.(lease.mode, lease.sendFrom, input);
-		sentAt = performance.now();
+		output.sent();
 		const startResponse = rpc.request("turn/start", params, (result) => {
+			output.acknowledged();
 			turnId = (result as { turn?: { id?: string } })?.turn?.id;
 			if (turnId) lease.turnStarted(turnId);
 		});
@@ -347,8 +399,12 @@ export async function runCodexTurn(
 			() => Promise.race([done.promise, aborted.promise]),
 			fields,
 		);
-		lease.done(totals, turn.completedReply?.(result.text), outgoing.messages);
-		return result;
+		const prepareDirectReply = lease.done(
+			totals,
+			turn.completedReply?.(result.text),
+			outgoing.messages,
+		);
+		return prepareDirectReply ? { ...result, prepareDirectReply } : result;
 	} catch (error) {
 		if (turn.signal.aborted && (await interrupt())) lease.interrupted();
 		else void lease.discard();

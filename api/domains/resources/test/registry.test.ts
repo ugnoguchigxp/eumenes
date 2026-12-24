@@ -73,6 +73,23 @@ const kinds = [
 	kind("report", ["open", "read"], "read"),
 ];
 
+test("a list reads registrations once, checks each item's owner and refreshes the next list", () => {
+	let reads = 0;
+	const image = owner("image", { a: "2026-10-01", b: "2026-10-02" });
+	const registry = createResourceRegistry({
+		kinds: () => (++reads === 1 ? kinds : []),
+		adapters: [image.adapter],
+	});
+	const uris = ["a", "missing", "b"].map((id) =>
+		formatResourceUri("image", id),
+	);
+	const listed = registry.resolveManyInTransaction(db, uris);
+	expect([...listed.keys()]).toEqual([uris[0]!, uris[2]!]);
+	expect(reads).toBe(1);
+	expect(registry.resolveManyInTransaction(db, uris).size).toBe(0);
+	expect(reads).toBe(2);
+});
+
 function fixture() {
 	const image = owner("image", {
 		a: "2026-10-01T00:00:00.000Z",

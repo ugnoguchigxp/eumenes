@@ -268,11 +268,12 @@ export interface StewardPort {
 	hasPendingForgetInTransaction(db: Database, conversationId: string): boolean;
 	/**
 	 * The requests of the conversation the agency could not settle, each once: the next generation tells the user
-	 * nothing was changed. What it returns it does not return again.
+	 * nothing was changed. A pending opening previews them without consuming them, then takes only the IDs it read.
 	 */
 	takeUnresolvedTargetsInTransaction(
 		db: Database,
 		conversationId: string,
+		selection?: "preview" | ReadonlySet<string>,
 	): ReadonlyArray<{ id: string; what: string }>;
 }
 /** The shape of the steward's `ForgetExclusion`. */
@@ -515,7 +516,11 @@ export interface ConversationAgentPort {
 		operation?: ConversationOperation;
 		operationCurrentInTransaction?: (db: Database) => boolean;
 		/** True once the initial response has selected a host action rather than conversation. */
-		intake?: { completed(): boolean; offeredNotes(notes: unknown): void };
+		intake?: {
+			firstReply?: boolean;
+			completed(): boolean;
+			offeredNotes(notes: unknown): void;
+		};
 		traceInput?: true;
 		/** Only read tools may be offered or run, including tools supplied by the agent itself. */
 		readOnly?: boolean;

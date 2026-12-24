@@ -6,6 +6,7 @@ import { Subtitle } from "../components/domains/subtitle/Subtitle";
 import {
 	useAvatarBackdrop,
 	useAvatarOutfit,
+	useAvatarShader,
 	useAvatarTheme,
 } from "../domains/settings";
 import { imageContentUrl } from "../media/use-image-library";
@@ -71,6 +72,7 @@ export function ConversationPanel({
 	const avatarBackdrop = useAvatarBackdrop(client);
 	const avatarTheme = useAvatarTheme(client);
 	const wardrobe = useAvatarOutfit(client);
+	const shader = useAvatarShader(client);
 	const [backdropPicking, setBackdropPicking] = useState(false);
 	const backdrop = {
 		url: avatarBackdrop.imageId
@@ -102,6 +104,7 @@ export function ConversationPanel({
 				interactive={chatHidden}
 				backdrop={backdrop}
 				wardrobe={wardrobe}
+				shader={shader}
 				theme={{
 					kind: avatarTheme.kind,
 					ribbons: avatarTheme.ribbons,

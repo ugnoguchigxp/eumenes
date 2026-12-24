@@ -12,6 +12,7 @@ import {
 	Stuff,
 	type Distance,
 } from "../../src/parts/megacity/load";
+import { smelterNames } from "../../src/parts/hangar/smelter";
 import { wreckNames } from "../../src/parts/hangar/wrecks";
 
 /** No file may be larger, in bytes. */
@@ -33,7 +34,12 @@ const stands: Readonly<Record<string, Machine>> = {
 export async function faultsOf(files: Readonly<Record<string, Uint8Array>>) {
 	const faults: string[] = [];
 	const counts: Record<string, Record<Distance, number>> = {};
-	for (const name of [...partNames, ...goodNames, ...wreckNames]) {
+	for (const name of [
+		...partNames,
+		...goodNames,
+		...wreckNames,
+		...smelterNames,
+	]) {
 		const bytes = files[name];
 		if (!bytes) {
 			faults.push(`${name}: no file`);

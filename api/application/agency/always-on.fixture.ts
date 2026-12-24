@@ -200,6 +200,18 @@ export async function agendaFixture(
 			? { model: options.media.model, imageGateway: options.media.gateway }
 			: {}),
 		...options.harness,
+		// Tests requesting a detailed intake script must explicitly choose the handoff on the first call.
+		...(options.routeWork &&
+			options.harness?.structuredResponse && {
+				firstRound: (tools, question, messages) =>
+					tools.some((t) => t.function.name === "request_intake")
+						? { calls: [{ name: "request_intake", args: {} }] }
+						: (options.harness?.firstRound ?? options.dialogue?.firstRound)?.(
+								tools,
+								question,
+								messages,
+							),
+			}),
 		beforeMemoryRecovery(input) {
 			options.harness?.beforeMemoryRecovery?.(input);
 			if (!options.noteSearch || !input.markdown) return;

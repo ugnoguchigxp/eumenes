@@ -18,14 +18,22 @@ function available(db: Database) {
 	}
 	return value;
 }
+export function attributionColumn(db: Database) {
+	return available(db)
+		? "(SELECT data_json FROM message_attributions WHERE message_id=m.id)"
+		: "NULL";
+}
+export function parseAttribution(data: string | null) {
+	return data === null
+		? {}
+		: { attribution: attributionSchema.parse(JSON.parse(data)) };
+}
 export function readAttribution(db: Database, id: string) {
 	if (!available(db)) return {};
 	const row = db
 		.query("SELECT data_json FROM message_attributions WHERE message_id=?")
 		.get(id) as { data_json: string } | null;
-	return row
-		? { attribution: attributionSchema.parse(JSON.parse(row.data_json)) }
-		: {};
+	return parseAttribution(row?.data_json ?? null);
 }
 export function writeAttribution(db: Database, message: Message) {
 	if (!message.attribution) return;

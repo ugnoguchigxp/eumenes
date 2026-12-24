@@ -52,6 +52,12 @@ export function syncAgendaBusy(ctx: {
 	let heard = false;
 	for (const c of ctx.convs.values()) heard = ctx.hearing.check(c) || heard;
 	for (const c of ctx.convs.values()) {
+		// A foreground inference also takes priority on providers without local slot preemption.
+		// Leave the pass that only follows an outstanding request while busy alone.
+		if (ctx.foreground()) {
+			if (!c.triedWhileBusy) c.controller?.abort();
+			c.recordsRun?.controller.abort();
+		}
 		const wasBusy = c.busy;
 		c.busy =
 			ctx.busy(c) ||

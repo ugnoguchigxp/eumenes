@@ -123,6 +123,7 @@ export type AppServices = {
 	dotsModule?: AppModule;
 	projectModule?: AppModule;
 	projectDialogue?: Parameters<typeof registerDialogue>[2];
+	onUserInput?: Parameters<typeof registerDialogue>[3];
 	projectDisplay?: Parameters<typeof registerConversation>[2];
 	knowledge?: Knowledge;
 	capabilities?: Capabilities;
@@ -369,7 +370,10 @@ export function appModules(services: AppServices): AppModule[] {
 						: undefined,
 				),
 		},
-		{ mount: (app) => registerDialogue(app, s.dialogue, s.projectDialogue) },
+		{
+			mount: (app) =>
+				registerDialogue(app, s.dialogue, s.projectDialogue, s.onUserInput),
+		},
 		{ mount: (app) => registerVoiceDialogue(app, s.voice) },
 		{ mount: (app) => registerQueue(app, s.queue) },
 		{ mount: (app) => registerScheduler(app, s.scheduler) },

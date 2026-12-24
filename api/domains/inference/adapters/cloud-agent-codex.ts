@@ -266,7 +266,12 @@ export async function runCodex(
 						)
 					: "");
 	const outputSchema = joint
-		? decisionSchema(joint.variants, tools ?? [], replyRequired)
+		? decisionSchema(
+				joint.variants,
+				tools ?? [],
+				replyRequired,
+				joint.emotionMarks,
+			)
 		: usesChoice
 			? codexChoiceSchema(tools ?? [], replyRequired)
 			: call.outputSchema;
@@ -475,6 +480,9 @@ export async function runCodex(
 		choice.text.length > streamed.length
 	)
 		call.onDelta(choice.text.slice(streamed.length));
+	// Direct answers have no intake peer. Reset only the accepted, complete reply, never a tool or a handoff.
+	if (joint && !choice.decision && !choice.toolCalls && !call.signal.aborted)
+		result.prepareDirectReply?.();
 	return {
 		...choice,
 		inputTokens: result.inputTokens,

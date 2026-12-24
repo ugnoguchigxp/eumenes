@@ -1,6 +1,12 @@
 import { createRandom } from "../../parts/backdrop-gl";
 import { building, mast } from "../../parts/buildings/build";
-import { planOf, type Lot } from "../../parts/buildings/town";
+import {
+	LENGTH,
+	raise,
+	type Unit,
+	type Yard,
+} from "../../parts/buildings/plant";
+import type { Lot } from "../../parts/buildings/town";
 import {
 	Kind,
 	Tree,
@@ -8,14 +14,18 @@ import {
 	tree,
 	type Writer,
 } from "../../parts/buildings/writer";
-import { coast, shoreRocks } from "./coast";
-import { createLayout, within, type Layout } from "./layout";
+import { works } from "../../parts/works/shape";
+import { gate, shoreRocks } from "./coast";
+import { countryside } from "./countryside";
+import { createLayout, within, type Layout, type Site } from "./layout";
 import { createLand, WATER, type Land } from "./land";
 import { bridge, tunnel } from "./line";
+import { seamarks } from "./seamarks";
 import { station } from "./station";
 import { DECK, type Chunk } from "./parts";
 import { CHUNK, landscapeAt, mix, type LineEvent, type Route } from "./route";
 import { CARDS, SHADES, trees } from "./trees";
+import { verge } from "./verge";
 
 const layouts = new WeakMap<Route, Layout>();
 function layoutOf(route: Route) {
@@ -50,6 +60,7 @@ function buildable(land: Land, lot: Lot) {
 	);
 	if (corners.some((h) => h < WATER + 0.3 || Math.abs(h) > 0.8)) return false;
 	if (lot.district !== "country") return true;
+	if (land.inValley(x, z)) return false;
 	const cover = land.cover(x, z, corners[2]!, column);
 	return cover.farm < 0.25 || cover.village > 0.4;
 }
@@ -61,7 +72,7 @@ function settledAt(land: Land, lot: Lot) {
 }
 
 /** Where the town makes way: rivers and their banks, and the hill round a tunnel near the line. */
-function cleared(events: LineEvent[], lot: Lot) {
+function cleared(events: LineEvent[], lot: Pick<Lot, "x0" | "x1" | "front">) {
 	return (
 		within(events, "river", lot.x0, 14, lot.x1) ||
 		(lot.front > -110 && within(events, "tunnel", lot.x0, 50, lot.x1))
@@ -70,7 +81,7 @@ function cleared(events: LineEvent[], lot: Lot) {
 
 function plot(
 	out: Writer,
-	lot: Lot,
+	lot: Site,
 	from: number,
 	events: LineEvent[],
 	land: Land,
@@ -92,12 +103,46 @@ function plot(
 			);
 		return;
 	}
-	let front = lot.front;
-	// Room for the platform beside a station.
-	if (lot.band === 0 && within(events, "station", lot.x0, 30, lot.x1))
-		front = Math.min(front, -13);
-	const plan = planOf(lot, { random, near: lot.front > -60, front, from });
-	if (plan) building(out, plan, random);
+	if (lot.plan)
+		building(out.turned({ at: [-from, 0, 0], yaw: 0 }), lot.plan, random);
+}
+
+/** Whether a piece of plant stands there: where the ground is level and dry and no river or hill is in its way. */
+function stands({ x, z, w, d }: Unit, events: LineEvent[], land: Land) {
+	const [x0, x1, front] = [x - w / 2, x + w / 2, z + d / 2];
+	if (cleared(events, { x0, x1, front })) return false;
+	return [x0, x, x1].every((at) => {
+		const column = land.column(at);
+		return [front, z - d / 2].every((deep) => {
+			const h = land.height(at, deep, column);
+			return h >= WATER + 0.3 && Math.abs(h) <= 0.8;
+		});
+	});
+}
+
+/** The factories' plant of [from, to). */
+function plant(
+	yard: Yard,
+	layout: Layout,
+	from: number,
+	to: number,
+	events: LineEvent[],
+	land: Land,
+) {
+	const units = layout
+		.units(from - LENGTH, to + LENGTH)
+		.filter((unit) => stands(unit, events, land));
+	const joined = (x: number) =>
+		units.some((unit) => unit.kind === "pipes" && Math.abs(unit.x - x) < 1);
+	for (const unit of units) {
+		const { kind, x, seed } = unit;
+		if (x < from || x >= to) continue;
+		const ends =
+			kind === "pipes"
+				? { left: !joined(x - LENGTH), right: !joined(x + LENGTH) }
+				: undefined;
+		raise(yard, { ...unit, x: x - from, ends }, createRandom(seed));
+	}
 }
 
 /** Trees along the strip between the viaduct and the first street of town, their crowns at the window. */
@@ -122,7 +167,6 @@ function lineTrees(
 			suburb: 0.5,
 			dense: 0.2,
 			shopping: 0.1,
-			works: 0.3,
 			country: 0.2,
 		}[lot.district];
 		if (random() < share) {
@@ -251,6 +295,9 @@ export function buildChunk(route: Route, index: number): Chunk {
 	const lots = layout.lots(from, to);
 	const land = landOf(route);
 	for (const lot of lots) plot(out, lot, from, events, land);
+	const yard: Yard = { out, works: works(), vents: [] };
+	plant(yard, layout, from, to, events, land);
+	countryside(out, land, from, to);
 	lineTrees(out, layout.lots(from - 60, to + 60), from, random, events, land);
 	// Woods near the line, built whole; further back they are cards on the ground (see ground.ts).
 	for (const t of trees(land, from, to, 0, SHADES))
@@ -264,11 +311,13 @@ export function buildChunk(route: Route, index: number): Chunk {
 			t.species,
 			t.shade,
 		);
-	const blocks = coast(out, land, from, to, random);
+	gate(out, land, from, to, random);
+	const sea = seamarks(land, from, to, yard.works);
 	// Now and then a radio tower stands over the far town.
 	const middle = from + CHUNK / 2;
 	if (
 		route.urbanity(middle) > 0.45 &&
+		route.works(middle) < 0.5 &&
 		random() < 0.05 &&
 		!within(events, "river", middle, 14) &&
 		Math.abs(land.height(middle, -310)) < 0.8
@@ -298,6 +347,10 @@ export function buildChunk(route: Route, index: number): Chunk {
 		trees: Float32Array.from(out.trees),
 		shades: Float32Array.from(shades),
 		rocks: shoreRocks(land, from, to),
-		blocks: Float32Array.from(blocks),
+		blocks: Float32Array.from(sea.blocks),
+		lamps: Float32Array.from(sea.lamps),
+		works: yard.works,
+		vents: Float32Array.from(yard.vents),
+		verge: verge(land, from, to),
 	};
 }

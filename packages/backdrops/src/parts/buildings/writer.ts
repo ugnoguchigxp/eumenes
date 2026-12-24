@@ -5,7 +5,7 @@ export { Tree };
 
 /**
  * One box, roof or cylinder is 18 numbers, read by the shader (./glsl.ts) as four vec4s and a vec2:
- * - x, base y, z, and a turn (radians about z for boxes; for prisms, 1 lays the ridge across);
+ * - x, base y, z, and a turn (radians about z for boxes and cylinders; for prisms, see `Ridge`);
  * - width, height, depth, and what it is (`Kind`);
  * - r, g, b and a seed for its windows;
  * - storey height, window column width, share of rooms lit at night, and `Wall` flags;
@@ -14,8 +14,10 @@ export { Tree };
 export const STRIDE = 18;
 /**
  * What a surface is: a wall with punched windows, plain, a house wall, a lamp, a wall of ribbon
- * windows, a glass curtain wall, a sign that glows at night, a see-through fence, or the railing
- * of a row of balconies.
+ * windows, a glass curtain wall, a sign (./signs.ts), a see-through fence, the railing of a row of
+ * balconies, the light a sign throws on the wall behind it, an open steel frame (its grid: metres
+ * from floor to floor, metres from post to post, share of its lamps lit), or a lamp that is lit at
+ * night alone.
  */
 export const Kind = {
 	building: 0,
@@ -27,6 +29,9 @@ export const Kind = {
 	sign: 6,
 	fence: 7,
 	balcony: 8,
+	glow: 9,
+	frame: 10,
+	light: 11,
 } as const;
 /** Kinds with windows: the walls the town is made of. */
 export const walledKinds: readonly number[] = [
@@ -41,7 +46,7 @@ export const Wall = {
 	shop: 1,
 	/** Balconies on every floor: the wall under each slab is in shade. */
 	balconies: 2,
-	/** Windows from the ground floor up (upper tiers, houses). */
+	/** Windows from the ground floor up (upper tiers, houses); the upright side of a saw's tooth is glass. */
 	fromGround: 4,
 	/** Old: rain streaks under the windows and down from the roof. */
 	weathered: 8,
@@ -51,7 +56,31 @@ export const Wall = {
 	clear: 32,
 	/** For the theme's own use: its GLSL is told of it (see `Surroundings` in ./glsl.ts). */
 	theme: 64,
+	/** The front is an open corridor's: a door, a small window and the meters of each home. */
+	doors: 128,
+	/** No windows in the front and the back: a gable end. */
+	gable: 256,
+	/** Clad in small tiles, whatever its seed would say. */
+	tiled: 512,
+	/** No windows at all: a tower of stairs or of a lift. */
+	blind: 1024,
+	/**
+	 * Ribbed metal sheet: walls, and on what is `Kind.plain` slats across, as wide as its grid's second number. On a roof, its grid's first
+	 * three numbers are the colour of the wall in its gables.
+	 */
+	sheet: 2048,
+	/**
+	 * Steel plates, joined in rings and streaked with rust, on what is `Kind.plain`. Its grid: metres
+	 * from one platform to the next, a number of its own, and how bright their lamps light it at night.
+	 */
+	plated: 4096,
+	/** Stands free, its sides in the light of all round; a fence: rails and posts alone. */
+	free: 8192,
+	/** With a prism: a heap of what has been poured out, ore or coal, not a roof. */
+	loose: 16384,
 } as const;
+/** How the ridge of a prism lies: along x, across, or across and at one side, as a saw's teeth stand. */
+export const Ridge = { along: 0, across: 1, right: 2, left: 3 } as const;
 export const shapes = ["box", "prism", "cylinder"] as const;
 export type Shape = (typeof shapes)[number];
 export type Grid = [number, number, number, number];

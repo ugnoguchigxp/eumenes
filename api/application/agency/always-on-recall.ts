@@ -385,7 +385,7 @@ export function marksFor(
 			.items.flatMap((item) => item.refs)
 			.filter((ref) => ref.startsWith("memory:")),
 	);
-	const marks = deps.store.read((db): AgendaMarks => {
+	const marks = deps.store.readSnapshot((db): AgendaMarks => {
 		const suppression = deps.memory.suppressionsInTransaction(db);
 		const facts = new Set(
 			suppression.facts.map((f) => `${f.kind}\u0000${f.semanticKey}`),

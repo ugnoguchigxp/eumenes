@@ -155,8 +155,9 @@ def middled(objects):
     moved(objects, Matrix.Translation((-(low.x + high.x) / 2, -(low.y + high.y) / 2, -low.z)))
 
 
-def rested(objects, down):
-    """Lays it down: on a side of it that is broad enough to hold it, about the one that looks to `down` now; its length along x."""
+def rested(objects, down, broad=0.12):
+    """Lays it down: on a side of it that is broad enough to hold it, about the one that looks to `down` now; its length along x.
+    The more `broad` counts, the further it may turn to lie on more of itself."""
     pts = corners(objects)
     weight, area = V((0, 0, 0)), 0.0
     for o in objects:
@@ -184,7 +185,7 @@ def rested(objects, down):
         if inside < 0.12:
             continue
         size = sum(a.cross(b) for a, b in zip(ring, ring[1:] + ring[:1])) / 2
-        score = n.dot(down.normalized()) + 0.12 * min(size, 8) + 0.6 * min(inside, 1)
+        score = n.dot(down.normalized()) + broad * min(size, 8) + 0.6 * min(inside, 1)
         if best is None or score > best[0]:
             best = (score, n.copy(), inside, size)
     print(f"[rest] looks {best[1].dot(down.normalized()):.2f} the way asked, {best[2]:.2f} m within its foot of {best[3]:.1f} m2", flush=True)
@@ -256,7 +257,8 @@ def hulk():
 def wrecktorso():
     posed({"belly": rot("Y", 6)})
     objects = taken("wrecktorso", ("chest", "belly", "cabin", "pack"), 4, 0.22, 0.09)
-    rested(objects, V((0.35, 1, 0)))
+    # (So large a thing on a small foot would look as if it hung there.)
+    rested(objects, V((0.35, 1, 0)), 0.6)
     return objects
 
 

@@ -98,6 +98,8 @@ export const plan: Plan<District> = {
 	steep: (district, random) =>
 		district === "ruelle" ? 0.03 + random() * 0.03 : 0,
 	sets: setsOf,
+	// (The rail over the canal ends in those houses.)
+	closes: true,
 	/** The great wheel has no room before a bend. */
 	least: { quai: 80 },
 	/** The great wheel (./wheel.ts): on the first canal, and then after every quarter of an hour or so of going. */

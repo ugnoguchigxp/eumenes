@@ -400,20 +400,26 @@ const painters: readonly Painter[] = [
 	...flowerPainters,
 ];
 
-/** Builds the grass pictures, once per walk scene. */
-export function createGrassAtlas(): DataArrayTexture {
+/**
+ * Builds the grass pictures, once per scene: `fine` picture elements to each of a tile's own, and of `layers`
+ * only those, in that order.
+ */
+export function createGrassAtlas({
+	fine = GRASS_FINE,
+	layers = painters.map((_, layer) => layer),
+}: { fine?: number; layers?: readonly number[] } = {}): DataArrayTexture {
 	const canvas = document.createElement("canvas");
-	const side = TILE * GRASS_FINE;
+	const side = TILE * fine;
 	canvas.width = side;
 	canvas.height = side;
 	const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 	const row = side * 4;
-	const data = new Uint8Array(row * side * painters.length);
-	painters.forEach((paint, layer) => {
+	const data = new Uint8Array(row * side * layers.length);
+	layers.forEach((layer, place) => {
 		ctx.clearRect(0, 0, side, side);
 		ctx.save();
-		ctx.scale(GRASS_FINE, GRASS_FINE);
-		paint(
+		ctx.scale(fine, fine);
+		painters[layer]!(
 			ctx,
 			createRandom(4100 + layer * 97),
 			createRandom(7300 + layer * 97),
@@ -422,7 +428,7 @@ export function createGrassAtlas(): DataArrayTexture {
 		const picture = ctx.getImageData(0, 0, side, side).data;
 		for (let y = 0; y < side; y++) {
 			// The texture's first row is the foot of the grass.
-			const to = (layer * side + (side - 1 - y)) * row;
+			const to = (place * side + (side - 1 - y)) * row;
 			for (let k = y * row, o = to; o < to + row; k += 4, o += 4) {
 				const cover = picture[k + 3]!;
 				// Most of a picture is empty.
@@ -434,7 +440,7 @@ export function createGrassAtlas(): DataArrayTexture {
 			}
 		}
 	});
-	const texture = new DataArrayTexture(data, side, side, painters.length);
+	const texture = new DataArrayTexture(data, side, side, layers.length);
 	texture.format = RGBAFormat;
 	texture.colorSpace = NoColorSpace;
 	// Cards far off show their picture more than once, side by side.

@@ -15,7 +15,7 @@ import {
 	type GoalWebNoteReceipt,
 	type WebNoteService,
 } from "../../domains/web-note";
-import { goalExecutionSource } from "./goal-execution-source";
+import { goalExecutionSource, newGoalAttempt } from "./goal-execution-source";
 import {
 	goalAccess,
 	goalDigest,
@@ -81,14 +81,20 @@ export function createGoalWebNote(ports: {
 		};
 		return { ...target, scope, workspace: owner, impact: "read" };
 	}
-	function subject(db: Database, source: GoalExecutionSource) {
+	function subject(
+		db: Database,
+		source: GoalExecutionSource,
+		proposed?: GoalAttempt,
+	) {
 		const access = {
 			principal: source.principal,
 			scopeKeys: [source.scopeKey],
 		};
 		const row = goals.activeProgressInTransaction(db, access, source);
 		const attempt =
-			row && goals.goalAttemptInTransaction(db, access, row, source.attemptId);
+			proposed ??
+			(row &&
+				goals.goalAttemptInTransaction(db, access, row, source.attemptId));
 		const permit =
 			row &&
 			attempt &&
@@ -101,8 +107,13 @@ export function createGoalWebNote(ports: {
 			!target ||
 			!ports.enabled(db) ||
 			attempt.owner !== owner ||
+			attempt.bindingRevisionId !== target.bindingRevisionId ||
+			attempt.permitId !== permit.id ||
 			(attempt.operationRef ?? attempt.step.capabilityRef) !== read ||
-			row.currentWorkId !== attempt.id ||
+			(proposed
+				? !newGoalAttempt(row, attempt)
+				: row.currentWorkId !== attempt.id) ||
+			(permit.scope.expiresAtMs ?? Infinity) <= Date.now() ||
 			permit.scope.workspaceRef !== owner ||
 			permit.revoked ||
 			permit.revision !== attempt.permitRevision ||
@@ -186,9 +197,10 @@ export function createGoalWebNote(ports: {
 		},
 	};
 	const worker: GoalOwnerPort = {
-		quoteInTransaction(db, row, attempt, permit) {
+		quoteInTransaction(db, row, attempt, permit, phase) {
 			const source = goalExecutionSource(row, attempt, permit);
-			if (!subject(db, source)) return null;
+			if (!subject(db, source, phase === "reserve" ? attempt : undefined))
+				return null;
 			return { cost: 0, durationMs: 900_000, readOnly: true };
 		},
 		startInTransaction(db, row, attempt, permit) {

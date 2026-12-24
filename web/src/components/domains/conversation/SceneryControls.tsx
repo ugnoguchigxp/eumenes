@@ -7,6 +7,8 @@ export type SceneryRow = {
 	values: readonly string[];
 	labels: Record<string, string>;
 	icon(value: string, size: number): ReactNode;
+	/** What a press on the value already chosen does; absent: nothing. */
+	onAgain?(): void;
 };
 
 /** One row of choices: native radio buttons, so the arrow keys move along it and choose. */
@@ -37,6 +39,8 @@ function Row({
 							type="radio"
 							name={name}
 							checked={value === id}
+							// (A radio button already chosen tells of no change.)
+							onClick={() => value === id && row.onAgain?.()}
 							onChange={() => onSelect(id)}
 						/>
 						<span>

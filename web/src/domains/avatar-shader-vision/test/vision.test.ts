@@ -7,11 +7,7 @@ import {
 	OrthographicCamera,
 	Scene,
 	ShaderLib,
-	SphereGeometry,
-	Vector2,
-	type BufferGeometry,
 	type Material,
-	type Object3D,
 	type WebGLRenderer,
 } from "three";
 import { expect, test, vi } from "bun:test";
@@ -21,7 +17,6 @@ import {
 	type AvatarShaderPlugin,
 } from "../../avatar-shader-core";
 import { visionAvatarShaders, visionShaderId } from "../index";
-import { createWires } from "../wires";
 
 const standard: AvatarShaderPlugin = {
 	id: DEFAULT_AVATAR_SHADER_ID,
@@ -67,12 +62,14 @@ function stage() {
 	return { cloth, eye, mouth, console_, lamp, model, prop };
 }
 
-test("there is a shader for the visions the figure takes part in: it does not burn, and a manga draws it by its own", () => {
+test("there is a shader for each vision that the figure has no shading of its own for", () => {
 	expect(visionAvatarShaders.map(({ id }) => id)).toEqual([
 		visionShaderId("wireframe"),
 		visionShaderId("code"),
+		visionShaderId("flame"),
 		visionShaderId("pixel"),
 		visionShaderId("voxel"),
+		visionShaderId("rust"),
 	]);
 	expect(visionAvatarShaders.every(({ whole }) => whole)).toBe(true);
 	expect(visionShaderId("manga")).toBe("vision-manga");
@@ -88,6 +85,8 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 	]);
 	const shade = createAvatarShading(model, plugins, undefined, [prop]);
 	for (const { id } of visionAvatarShaders) {
+		// Rust lies on the materials as they are (below).
+		if (id === visionShaderId("rust")) continue;
 		shade(id);
 		// The voxel figure is a statue of its own: till it is built nothing is dressed, and then only what is still seen.
 		const statue = id === visionShaderId("voxel");
@@ -123,90 +122,88 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 	).toEqual(before);
 });
 
+test("rust lies on what is lit, in the light it always has, spares the eyes and is gone without a trace", () => {
+	const { cloth, eye, mouth, console_, lamp, model, prop } = stage();
+	const glass = new MeshPhysicalMaterial({ name: "Iris • glass" });
+	model.add(new Mesh(new BoxGeometry(0.1, 0.1, 0.1), glass));
+	const all = [cloth, eye, mouth, console_, lamp, glass];
+	// The studio's own grade, as the figure's materials have it.
+	const grade: Material["onBeforeCompile"] = (shader) => {
+		shader.fragmentShader += "// graded";
+	};
+	cloth.onBeforeCompile = grade;
+	const state = () =>
+		all.map((m) => [
+			m.defines,
+			m.onBeforeCompile,
+			m.customProgramCacheKey(),
+			m.alphaTest,
+			m.blending,
+		]);
+	const before = state();
+	const shade = createAvatarShading(model, plugins, undefined, [prop]);
+	const id = visionShaderId("rust");
+	// Straight from another vision too: nothing of that one stays under the rust.
+	shade(visionShaderId("code"));
+	shade(id);
+	for (const material of [cloth, console_]) {
+		const { fragmentShader } = compile(material);
+		expect(fragmentShader, material.name).toContain("Corroded corroded");
+		expect(fragmentShader).toContain("totalEmissiveRadiance *= whole");
+		expect(fragmentShader).toContain("#include <tonemapping_fragment>");
+		expect(fragmentShader).not.toContain("vCodeColour");
+	}
+	expect(compile(cloth).fragmentShader).toContain("// graded");
+	expect(compile(console_).fragmentShader).not.toContain("// graded");
+	// Or three.js would give one the other's program.
+	expect(cloth.customProgramCacheKey()).not.toBe(
+		console_.customProgramCacheKey(),
+	);
+	for (const material of [eye, mouth, lamp, glass])
+		expect(compile(material).fragmentShader, material.name).not.toContain(
+			"Corroded",
+		);
+	shade();
+	expect(state()).toEqual(before);
+	shade(id);
+	shade.dispose();
+	expect(state()).toEqual(before);
+});
+
 test("the light on the ground is the vision's own, mere lines throw none, and dots and cubes the usual shadow", () => {
 	const shade = createAvatarShading(new Group(), plugins);
 	const at = { rx: 10, ry: 2, x: 50, feet: 90, bgColor: null };
 	expect(shade.footShadow(at, visionShaderId("wireframe"))).toBe("none");
-	expect(shade.footShadow(at, visionShaderId("code"))).toContain(
-		"radial-gradient",
-	);
-	for (const vision of ["pixel", "voxel"] as const)
+	for (const vision of ["code", "flame"] as const)
+		expect(shade.footShadow(at, visionShaderId(vision))).toContain(
+			"radial-gradient",
+		);
+	for (const vision of ["pixel", "voxel", "rust"] as const)
 		expect(shade.footShadow(at, visionShaderId(vision))).toBe(
 			shade.footShadow(at),
 		);
 });
 
-const linesOf = (root: Object3D) => {
-	const lines: Mesh[] = [];
-	root.traverse((node) => {
-		if (node instanceof Mesh && (node.material as MeshBasicMaterial).wireframe)
-			lines.push(node);
-	});
-	return lines;
-};
-
-test("the lines are far fewer triangles over the figure's own corners, and move with its face", async () => {
-	const dense: BufferGeometry = new SphereGeometry(0.12, 200, 200);
-	dense.morphAttributes.position = [dense.getAttribute("position").clone()];
-	const head = new Mesh(dense, new MeshPhysicalMaterial({ name: "head" }));
-	const eye = new Mesh(
-		new SphereGeometry(0.01),
-		new MeshBasicMaterial({ name: "Iris • blue" }),
-	);
-	const lip = new Mesh(
-		new SphereGeometry(0.01),
-		new MeshBasicMaterial({ name: "Lip • red" }),
-	);
-	const plate = new Mesh(new BoxGeometry(1, 1, 1), new MeshPhysicalMaterial());
-	const root = new Group().add(head, eye, lip, plate);
-	root.updateMatrixWorld();
-	const pose = new Map();
-	root.traverse((node) => pose.set(node, { matrix: node.matrixWorld }));
-	// What came later, as other visions' own do, has none.
-	root.add(new Mesh(new BoxGeometry(), new MeshPhysicalMaterial()));
-	const wires = createWires([root], pose);
-	await wires.prepare();
-	const [face, iris, box, ...more] = linesOf(root);
-	// None over the mouth: it is read by its light and shade.
-	expect(more).toEqual([]);
-	expect(iris!.parent).toBe(eye);
-	expect(face!.parent).toBe(head);
-	expect(face!.geometry.getAttribute("position")).toBe(
-		dense.getAttribute("position"),
-	);
-	expect(face!.morphTargetInfluences).toBe(head.morphTargetInfluences);
-	const triangles = (mesh: Mesh) =>
-		(mesh.geometry as BufferGeometry).index!.count / 3;
-	expect(triangles(face!)).toBeGreaterThan(100);
-	expect(triangles(face!)).toBeLessThan(triangles(head) / 50);
-	// What is made of a few large faces keeps them all.
-	expect(triangles(box!)).toBe(12);
-	wires.show(400);
-	const clear = (mesh: Mesh) => (mesh.material as MeshBasicMaterial).opacity;
-	const near = clear(face!);
-	expect(face!.visible).toBe(true);
-	// The eyes' finer ones grow faint sooner.
-	expect(clear(iris!)).toBeLessThan(near);
-	wires.show(60);
-	expect(clear(face!)).toBeLessThan(near / 2);
-	wires.hide();
-	expect(face!.visible).toBe(false);
-	wires.dispose();
-	expect(linesOf(root)).toEqual([]);
-});
-
 test("the wireframe shows its lines only while the figure is drawn", async () => {
-	const { model } = stage();
+	const { model, prop } = stage();
 	model.updateMatrixWorld();
-	const shade = createAvatarShading(model, plugins);
+	const shade = createAvatarShading(model, plugins, undefined, [prop]);
 	const id = visionShaderId("wireframe");
+	const lines = () => {
+		const all: Mesh[] = [];
+		for (const root of [model, prop])
+			root.traverse((node) => {
+				if (node instanceof Mesh && node.geometry.hasAttribute("aOn"))
+					all.push(node);
+			});
+		return all;
+	};
 	await shade.prepare(id);
 	shade(id);
 	const seen: boolean[] = [];
 	const renderer = {
 		getPixelRatio: () => 1,
-		getSize: (size: Vector2) => size.set(800, 600),
-		render: vi.fn(() => seen.push(...linesOf(model).map((l) => l.visible))),
+		render: vi.fn(() => seen.push(...lines().map((line) => line.visible))),
 	} as unknown as WebGLRenderer;
 	shade.render({
 		renderer,
@@ -217,7 +214,9 @@ test("the wireframe shows its lines only while the figure is drawn", async () =>
 		warmth: 0,
 		zoom: 1,
 	});
-	expect(seen).toEqual([true, true]);
-	expect(linesOf(model).some((l) => l.visible)).toBe(false);
+	// The cloth, the console and its lamp: neither the eye nor the mouth.
+	expect(seen).toEqual([true, true, true]);
+	expect(lines().some((line) => line.visible)).toBe(false);
 	shade.dispose();
+	expect(lines()).toEqual([]);
 });

@@ -1,7 +1,8 @@
 import { limb, stack, wall, type Foot } from "../../../../parts/crags/shape";
 import { noise2 } from "../../../../parts/value-noise";
 import { mix, smooth, type V } from "../../../../parts/vector";
-import { beam, tube, turned } from "../../../../parts/works/shape";
+import { lighthouse } from "../../../../parts/works/lighthouse";
+import { tube } from "../../../../parts/works/shape";
 import {
 	beside,
 	footing,
@@ -13,7 +14,8 @@ import {
 	type Setting,
 	type Stage,
 } from "../stage";
-import { amid, ropeRail } from "./paths";
+import { boat } from "./boat";
+import { ropeRail } from "./paths";
 
 /** The shore's line from `from` to `to` along the way, as feet of a wall `out` metres before the land's edge. */
 function shoreline(
@@ -92,7 +94,7 @@ export const cliff: Setting = function* (stage) {
 		yield;
 	}
 	if (visit.unique === "seaCave") yield* seaCave(stage);
-	if (visit.unique === "lighthouse") yield* lighthouse(stage);
+	if (visit.unique === "lighthouse") yield* skerry(stage);
 	ropeRail(stage, visit.from + 8, visit.to - 8, visit.side * 1.7);
 	yield;
 	yield* rocksBeside(stage, {
@@ -195,7 +197,7 @@ function* seaCave(stage: Stage): Generator<void> {
 }
 
 /** A white tower on a skerry, its lamp turning by itself. */
-function* lighthouse(stage: Stage): Generator<void> {
+function* skerry(stage: Stage): Generator<void> {
 	const { crags, works, plan } = stage;
 	const { x, z } = atSea(stage, 62, 74);
 	yield* stack(
@@ -205,89 +207,7 @@ function* lighthouse(stage: Stage): Generator<void> {
 	);
 	yield;
 	const y = 5.4;
-	const foot: V = [x, y, z];
-	turned(
-		works,
-		foot,
-		[
-			[3.1, -2],
-			[3.1, 0.5],
-			[2.75, 0.7],
-			[2.3, 6],
-			[1.95, 12.4],
-			[2, 12.6],
-			[2.75, 12.9],
-			[2.75, 13.2],
-			[1.5, 13.22],
-		],
-		{ stuff: "whitewash", sides: 32 },
-	);
-	turned(
-		works,
-		foot,
-		[
-			[1.42, 13.2],
-			[1.42, 15.5],
-		],
-		{ stuff: "lamp", sides: 12 },
-	);
-	turned(
-		works,
-		foot,
-		[
-			[1.75, 15.45],
-			[1.6, 15.7],
-			[0.9, 16.5],
-			[0.16, 16.95],
-			[0.12, 18.2],
-			[0.01, 18.25],
-		],
-		{ stuff: "roof", sides: 24 },
-	);
-	for (let k = 0; k < 14; k++) {
-		const at = (n: number, h: number): V => {
-			const a = (n / 14) * Math.PI * 2;
-			return [x + Math.cos(a) * 2.62, y + h, z + Math.sin(a) * 2.62];
-		};
-		tube(
-			works,
-			[
-				[at(k, 13.1), 0.035],
-				[at(k, 14.2), 0.035],
-			],
-			{ stuff: "iron", sides: 5 },
-		);
-		for (const h of [13.7, 14.2])
-			tube(
-				works,
-				[
-					[at(k, h), 0.028],
-					[at(k + 1, h), 0.028],
-				],
-				{ stuff: "iron", sides: 5 },
-			);
-	}
-	// Its door and its windows, one above the other.
-	const face = Math.atan2(plan.mid.z - z, plan.mid.x - x);
-	for (const [h, r, tall, wide] of [
-		[1.4, 2.68, 2, 0.95],
-		[5.2, 2.37, 0.9, 0.55],
-		[9, 2.16, 0.9, 0.55],
-	] as const) {
-		const c: V = [x + Math.cos(face) * r, y + h, z + Math.sin(face) * r];
-		const side: V = [
-			-Math.sin(face) * wide * 0.5,
-			0,
-			Math.cos(face) * wide * 0.5,
-		];
-		beam(
-			works,
-			[c[0] - side[0], c[1], c[2] - side[2]],
-			[c[0] + side[0], c[1], c[2] + side[2]],
-			[tall, 0.12],
-			{ stuff: "plank", shade: 0.7 },
-		);
-	}
+	lighthouse(works, [x, y, z], Math.atan2(plan.mid.z - z, plan.mid.x - x));
 	stage.sight = {
 		at: [x, y + 10, z],
 		from: plan.mid.s - 56,
@@ -399,73 +319,19 @@ export const shore: Setting = function* (stage) {
 	yield* undergrowth(stage, 50);
 };
 
-/** What is left of a wooden boat, leaning in the shingle: its ribs, and the planks that still hold. */
+/** What is left of a wooden boat, leaning in the shingle. */
 function oldBoat(stage: Stage) {
-	const { plan, works, random: r } = stage;
+	const { plan, visit } = stage;
 	const p = plan.place(6, 6.4);
 	const y = footing(stage, p.x, p.z) - 0.22;
-	const heading = plan.mid.heading + 0.32;
-	const lean = 0.3 * stage.visit.side;
-	const long = 7.6;
-	/** `t` from stem to stern (-1 to 1), `a` round a rib from the keel up, on side `w`. */
-	const at = (t: number, a: number, w: number): V => {
-		const beamy = 1.32 * (1 - Math.abs(t) ** 2.6) ** 0.7 + 0.04;
-		const sheer = 0.42 * t * t;
-		const aside = w * beamy * Math.sin(a * 1.45) ** 0.85;
-		const up = 0.1 + 1.12 * (1 - Math.cos(a * 1.5)) * 0.95 + sheer * a;
-		const [ca, sa] = [Math.cos(lean), Math.sin(lean)];
-		const [o, u] = [aside * ca - up * sa, up * ca + aside * sa];
-		const l = (t * long) / 2;
-		return [
-			p.x + Math.cos(heading) * l - Math.sin(heading) * o,
-			y + u,
-			p.z + Math.sin(heading) * l + Math.cos(heading) * o,
-		];
-	};
-	const of = (k: number) => ({
-		stuff: "bleached" as const,
-		seed: k,
-		shade: 0.7 + 0.25 * r(),
+	boat(stage, {
+		foot: [p.x, y, p.z],
+		heading: plan.mid.heading + 0.32,
+		lean: 0.3 * visit.side,
+		long: 7.6,
+		beam: 1.32,
+		worn: visit.side,
 	});
-	const curve = (from: (q: number) => V, w: number, k: number, parts = 14) =>
-		tube(
-			works,
-			Array.from({ length: parts + 1 }, (_, i): readonly [V, number] => [
-				from(i / parts),
-				w,
-			]),
-			{ ...of(k), sides: 5 },
-		);
-	curve((q) => at(mix(-1, 1, q), 0, 1), 0.1, 1);
-	for (let k = -8; k <= 8; k++) {
-		const t = k / 8.6;
-		for (const w of [-1, 1]) {
-			// (The side towards the sea has lost the most.)
-			const whole = w === stage.visit.side ? 0.55 + 0.4 * r() : 0.9 + 0.1 * r();
-			curve((q) => at(t, q * whole, w), 0.042, k + 20, 7);
-		}
-	}
-	for (const w of [-1, 1])
-		for (let row = 0; row < 8; row++) {
-			const a = 0.12 + row * 0.115;
-			const gone = w === stage.visit.side ? row > 2 : row > 6;
-			for (let k = 0; k < 6; k++) {
-				if (gone ? r() < 0.75 : r() < 0.12) continue;
-				const [from, to] = [-0.97 + k * 0.325, -0.97 + (k + 1) * 0.325];
-				for (let i = 0; i < 3; i++) {
-					const [q0, q1] = [mix(from, to, i / 3), mix(from, to, (i + 1) / 3)];
-					const [m, n] = [at(q0, a, w), at(q1, a, w)];
-					const above = at((q0 + q1) / 2, a + 0.1, w);
-					const c = amid(m, n, 0.5);
-					beam(works, m, n, [0.15, 0.03], {
-						...of(k + row * 7),
-						up: [above[0] - c[0], above[1] - c[1], above[2] - c[2]],
-					});
-				}
-			}
-		}
-	for (const t of [-0.35, 0.3])
-		beam(works, at(t, 0.72, -1), at(t, 0.72, 1), [0.04, 0.24], of(3));
 	stage.solid.push({ x: p.x, z: p.z, r: 2.4, what: "boat" });
 	stage.sight = {
 		at: [p.x, y + 0.9, p.z],

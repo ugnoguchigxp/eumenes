@@ -260,6 +260,7 @@ test("the train window's time, season, weather and landscape default to auto, au
 		"mountains",
 		"fields",
 		"sea",
+		"industry",
 	] as const;
 	for (const trainTime of times)
 		expect(

@@ -1,4 +1,4 @@
-import { openingIntent } from "./opening-intent";
+import { openingIntent } from "./opening-generation";
 import { previewWork } from "./conversation-offers";
 import { createInitiativeService } from "./initiative";
 import { createScreenPresence, screenPorts } from "./screen-presence";

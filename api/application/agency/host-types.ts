@@ -141,6 +141,7 @@ export type AgencyHostDeps = {
 	} | null;
 	developmentTerminals?: Pick<
 		import("../../domains/terminals").TerminalsService,
+		| "conversationVersionsInTransaction"
 		| "requestInTransaction"
 		| "enqueueInTransaction"
 		| "reserveCorrectionInTransaction"

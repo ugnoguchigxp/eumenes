@@ -224,6 +224,8 @@ export type TerminalStatePortSnapshot = {
 
 /** Everything the dialogue service parts share: the injected ports. */
 export type DialogueDeps = {
+	/** Only in-memory. The queue carries an opaque run ID, never an unclassified utterance. */
+	openings?: Map<string, import("./opening-generation").OpeningGeneration>;
 	/** Verified first choices, bound to accepted ordinary runs only. */
 	openingIntents?: Map<
 		string,

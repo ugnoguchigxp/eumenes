@@ -7,36 +7,19 @@ import type { Looks } from "./looks";
 import {
 	buildTile,
 	cornerOf,
-	FAR_WOODS,
 	rings,
 	tileOver,
 	WOODS_RING,
 	type Tile,
 } from "./tiles";
-import { SEEN, woodsOf } from "./trees";
 
 type Piece = {
 	x: number;
 	z: number;
 	meshes: Mesh[];
-	/** Of the ground; not of the trees on it, where they are planted apart from it. */
-	tile?: Tile;
+	tile: Tile;
 	ring: number;
 };
-/** The ring beyond the woods' own, on which only the trees that are seen from so far stand. */
-const FAR = WOODS_RING + 1;
-/** The squares of trees round the one that the walker is in, any place of which may see trees there. */
-const squares = (ci: number, cj: number) => {
-	const most = Math.ceil(SEEN.to / FAR_WOODS);
-	const list: [number, number][] = [];
-	for (let i = -1; i <= most; i++)
-		for (let j = -most; j <= most; j++) {
-			const off = [i, j].map((n) => Math.max(0, Math.abs(n) - 1) * FAR_WOODS);
-			if (Math.hypot(...off) < SEEN.to) list.push([ci + i, cj + j]);
-		}
-	return list;
-};
-
 /** Reads the finest tile there is at a place, as the meadow wants to know it (../../../parts/grass). */
 const meadowOn =
 	(
@@ -77,7 +60,7 @@ export function createGround(
 	scene: Scene,
 	land: Land,
 	ranges: Layout,
-	{ meshesOf, cardsOf, cards, holes }: Looks,
+	{ meshesOf, holes }: Looks,
 ) {
 	const tiles = new Map<string, Piece>();
 	const base: [number, number] = [0, 0];
@@ -96,13 +79,6 @@ export function createGround(
 		}
 		tiles.delete(key);
 		changes++;
-	}
-	/** The key of a square of trees, and of the tile of the ground that it is on. */
-	const squareKey = (i: number, j: number) => `trees:${i}:${j}`;
-	function groundUnder(i: number, j: number) {
-		const middle = FAR_WOODS / 2;
-		const [x, z] = cornerOf({ size: FAR_WOODS }, i, j);
-		return keyOf(FAR, ...tileOver(rings[FAR]!, x + middle, z + middle));
 	}
 	/** The rows and columns that a ring keeps round the walker at (x, z). */
 	function around(r: number, x: number, z: number) {
@@ -141,18 +117,11 @@ export function createGround(
 		 * finest first, until `enough` says so. Returns whether none is missing.
 		 */
 		keep(x: number, z: number, enough: () => boolean) {
-			const square = tileOver({ size: FAR_WOODS }, x, z);
-			const at = `${rings.map((ring) => tileOver(ring, x, z)).join()};${square.join()};${base.join()}`;
+			const at = `${rings.map((ring) => tileOver(ring, x, z)).join()};${base.join()}`;
 			if (whole && at === keptAt) return true;
 			keptAt = at;
 			const wanted = new Set<string>();
 			const missing: { far: number; make: () => void }[] = [];
-			const put = (key: string, piece: Piece) => {
-				place(piece);
-				for (const mesh of piece.meshes) scene.add(mesh);
-				tiles.set(key, piece);
-				changes++;
-			};
 			rings.forEach((ring, r) => {
 				for (const [i, j] of around(r, x, z).list) {
 					const key = keyOf(r, i, j);
@@ -166,27 +135,15 @@ export function createGround(
 						make() {
 							const tile = buildTile(land, ranges, ring, i, j);
 							const meshes = meshesOf(tile, r);
-							put(key, { x: x0, z: z0, meshes, tile, ring: r });
+							const piece = { x: x0, z: z0, meshes, tile, ring: r };
+							place(piece);
+							for (const mesh of meshes) scene.add(mesh);
+							tiles.set(key, piece);
+							changes++;
 						},
 					});
 				}
 			});
-			for (const [i, j] of squares(...square)) {
-				const key = squareKey(i, j);
-				wanted.add(key);
-				if (tiles.has(key)) continue;
-				const [x0, z0] = cornerOf({ size: FAR_WOODS }, i, j);
-				missing.push({
-					// (After the ground they stand on, before the next ring's.)
-					far: (FAR + 0.5) * 1e7 + Math.hypot(x0 - x, z0 - z),
-					make() {
-						const { under } = tiles.get(groundUnder(i, j))!.tile!;
-						const trees = woodsOf(land, x0, z0, FAR_WOODS, true, under);
-						const meshes = trees.length ? [cardsOf(trees, cards.holed)] : [];
-						put(key, { x: x0, z: z0, meshes, ring: FAR });
-					},
-				});
-			}
 			for (const key of tiles.keys()) if (!wanted.has(key)) drop(key);
 			missing.sort((a, b) => a.far - b.far);
 			whole = true;
@@ -210,7 +167,7 @@ export function createGround(
 		/** The tiles whose trees may be near enough to be drawn whole. */
 		woods: () =>
 			[...tiles.values()].flatMap(({ x, z, ring, tile }) =>
-				ring === WOODS_RING && tile ? [{ x, z, trees: tile.trees }] : [],
+				ring === WOODS_RING ? [{ x, z, trees: tile.trees }] : [],
 			),
 		get changes() {
 			return changes;

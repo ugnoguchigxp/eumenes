@@ -5,6 +5,7 @@ export {
 	readAvatarView,
 	saveAvatarView,
 	type AvatarView,
+	type FigureView,
 } from "./view";
 export {
 	GLB_CHEST_UP_ZOOM,
@@ -24,9 +25,12 @@ export {
 export {
 	createWalk,
 	defaultWalkChoice,
+	walkAreas,
 	walkLands,
 	walkPaces,
 	type Walk,
+	type WalkArea,
+	type WalkAreas,
 	type WalkChoice,
 	type WalkLand,
 	type WalkPace,
@@ -41,7 +45,6 @@ export {
 	type FlightLand,
 } from "@eumenes/backdrops/themes/flight";
 export {
-	defaultSceneryChoice,
 	scenerySeasons,
 	sceneryTimes,
 	sceneryWeathers,

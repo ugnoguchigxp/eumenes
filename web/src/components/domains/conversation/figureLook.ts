@@ -1,9 +1,5 @@
 import type { WebGLRenderer } from "three";
-import {
-	defaultAvatarView,
-	type AvatarView,
-	type AvatarVision,
-} from "../../../domains/avatar";
+import { defaultAvatarView, type FigureView } from "../../../domains/avatar";
 import type { AvatarShadingController } from "../../../domains/avatar-shader-core";
 import {
 	visionShaderId,
@@ -38,14 +34,15 @@ export function createFigureLook({
 	/** Draws the figure once with the shading now set. */
 	paint(): void;
 }) {
-	let seen = defaultAvatarView;
+	let seen: FigureView = defaultAvatarView;
 	/** The figure's own vision: asked for, and shown. */
 	let asked: FigureVision | "none" = "none";
 	let shown: FigureVision | "none" = "none";
 	/** The theme's shading in place of the viewer's own; null: it has none. */
 	let themed: string | null = null;
-	/** The shading last shown without a vision. */
+	/** The looks of the figure and of its ship that stay until the one asked for can be shown. */
 	let held: string | undefined;
+	let heldProps: string | undefined;
 	const chosen = () => themed ?? seen.shading;
 	const rehearseFigure = (shading: string | undefined) => {
 		const current = shown === "none" ? held : visionShaderId(shown);
@@ -53,19 +50,27 @@ export function createFigureLook({
 		paint();
 		setShading(current ?? seen.shading);
 	};
-	/** The shading of the ship: its pilot is no hologram, whatever the figure is. */
+	/** The ship's own: its pilot is no hologram, whatever the figure is. */
+	const chosenOfProps = () => (themed === "hologram" ? seen.shading : chosen());
 	const shadingOfProps = () =>
 		shown !== "none"
 			? visionShaderId(shown)
-			: themed === "hologram"
-				? seen.shading
-				: chosen();
+			: asked !== "none"
+				? heldProps
+				: chosenOfProps();
 	return {
 		shadingOfProps,
+		/** A vision is asked for in place of a shading that is still shown. */
+		get waiting() {
+			return asked !== "none" && shown === "none";
+		},
 		/** The theme's hologram appears together with its projector: once that is there, or cannot be. */
-		figure(view: AvatarView, projectorSettled: boolean) {
+		figure(view: FigureView, projectorSettled: boolean) {
 			seen = view;
-			if (themed !== "hologram" || projectorSettled) held = chosen();
+			if (asked === "none") {
+				if (themed !== "hologram" || projectorSettled) held = chosen();
+				heldProps = chosenOfProps();
+			}
 			return setShading.resolve(
 				shown === "none" ? (held ?? view.shading) : visionShaderId(shown),
 			);
@@ -106,13 +111,12 @@ export function createFigureLook({
 				rehearseFigure(shown === "none" ? chosen() : visionShaderId(shown)),
 			);
 		},
-		/** Before any shading and before the hologram; both are as they were once it is "none". */
-		async setVision(vision: AvatarVision, redraw: () => void) {
-			// All around it burns; the figure and its ship do not.
-			const next = vision === "flame" ? "none" : vision;
+		/** Before any shading and before the hologram; once it is "none" a hologram may still have to come. */
+		async setVision(next: FigureVision | "none", redraw: () => void) {
 			if (next === asked) return;
 			asked = next;
 			if (next === "none") {
+				if (shown !== "none") held = visionShaderId(shown);
 				shown = next;
 				return;
 			}

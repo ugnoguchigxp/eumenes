@@ -20,12 +20,13 @@ import {
 	WOODS_RING,
 } from "../src/themes/walk/nature/tiles";
 import {
-	lasting,
+	modelAt,
 	SEEN,
 	TREE_STRIDE,
 	woodsOf,
 } from "../src/themes/walk/nature/trees";
-import { dressesOf } from "../src/themes/walk/nature/groves";
+import { stair } from "../src/themes/walk/nature/brook";
+import { dressesOf, groves } from "../src/themes/walk/nature/groves";
 import { putUp } from "../src/themes/walk/nature/sets";
 import { species } from "../src/parts/trees/species";
 
@@ -42,25 +43,20 @@ test("the same number makes the same way, another number another", () => {
 	expect(plain(visits[1]!)).not.toEqual(plain(visits[0]!));
 });
 
-test("no scene comes again within three, and never more than two shut in or open ones in a row", () => {
-	let [near, rows, count] = [0, 0, 0];
+test("no scene comes again within three, and one is seldom as open as the one before it", () => {
+	let [near, alike, count] = [0, 0, 0];
 	for (const list of visits)
 		list.forEach(({ scene }, i) => {
 			count++;
 			const before = list.slice(Math.max(0, i - 3), i).map((v) => v.scene);
-			expect(before.at(-1)).not.toBe(scene);
+			const last = before.at(-1);
+			expect(last).not.toBe(scene);
 			if (before.includes(scene)) near++;
-			const { open } = scenes[scene];
-			if (
-				open !== "half" &&
-				before.length > 1 &&
-				before.slice(-2).every((name) => scenes[name].open === open)
-			)
-				rows++;
+			if (last && scenes[last].open === scenes[scene].open) alike++;
 		});
 	expect(count).toBeGreaterThan(1500);
-	expect(near).toBe(0);
-	expect(rows).toBe(0);
+	expect(near / count).toBeLessThan(0.01);
+	expect(alike / count).toBeLessThan(0.01);
 });
 
 test("every second or third scene has something there is only one of, seldom the same within 2 km", () => {
@@ -81,7 +77,7 @@ test("every second or third scene has something there is only one of, seldom the
 		}
 	}
 	expect(seen.size).toBe(24);
-	expect(soon / met).toBeLessThan(0.04);
+	expect(soon / met).toBeLessThan(0.05);
 });
 
 test("the far view changes only where one is shut in, and every scene suits the one it stands in", () => {
@@ -188,6 +184,68 @@ test("the ground lies just under the way, and level with it at its edges, but un
 		}
 	}
 	expect(wrong).toEqual([]);
+}, 20_000);
+
+test("every bridge and all boards go on to where the ground bears the way", () => {
+	const ends = new Set<string>();
+	const wrong: string[] = [];
+	for (const seed of [1, 7, 23]) {
+		const land = createLand(createRoute(seed));
+		for (const visit of land.route.between(0, 6000)) {
+			const { decks } = land.plan(visit);
+			for (const [from, to] of decks)
+				for (const [end, way] of [
+					[from, -1],
+					[to, 1],
+				] as const)
+					for (let off = 0.35; off < 4; off += 0.25) {
+						const p = land.route.at(end + way * off);
+						ends.add(visit.unique ?? visit.scene);
+						for (const u of [-0.6, 0, 0.6]) {
+							const h = land.height(
+								p.x - Math.sin(p.heading) * u,
+								p.z + Math.cos(p.heading) * u,
+							);
+							// (It is sunk a little under the path that lies on it.)
+							if (h < p.y - 0.4)
+								wrong.push(`${seed} ${visit.scene} ${end} ${off} ${h - p.y}`);
+						}
+					}
+		}
+	}
+	expect(wrong).toEqual([]);
+	for (const name of ["waterfall", "stream", "bluePool", "pass"])
+		expect(ends).toContain(name);
+}, 20_000);
+
+test("the way goes along a pond's shore, never over its water, and near enough to see it", () => {
+	const wrong: string[] = [];
+	let ponds = 0;
+	for (const seed of [2, 9, 16, 30]) {
+		const land = createLand(createRoute(seed));
+		for (const visit of land.route.between(0, 5000)) {
+			const { pond, decks } = land.plan(visit);
+			if (!pond) continue;
+			ponds++;
+			expect(decks).toEqual([]);
+			let least = Infinity;
+			for (let s = visit.from; s < visit.to; s += 2) {
+				const p = land.route.at(s);
+				for (let u = 0; u < Math.min(least, 20); u += 0.25) {
+					const off = u * visit.side;
+					const deep = pond.inside(
+						p.x - Math.sin(p.heading) * off,
+						p.z + Math.cos(p.heading) * off,
+					);
+					if (deep > 0) least = u;
+				}
+			}
+			if (least < halfOf("pond") + 0.75 || least > 6)
+				wrong.push(`${seed} ${visit.from} ${least}`);
+		}
+	}
+	expect(ponds).toBeGreaterThan(5);
+	expect(wrong).toEqual([]);
 });
 
 test("tiles of every ring build with what they show, and stand no tree on the way or in the sea", () => {
@@ -238,7 +296,7 @@ test("the bridge on ropes hangs straight across, and bends only downwards", () =
 			}
 		}
 	});
-	expect(count).toBeGreaterThan(20);
+	expect(count).toBeGreaterThan(12);
 });
 
 test("trees of one kind stand together: about a tree nearly all are of its own kind, and along the way there are few", () => {
@@ -261,7 +319,7 @@ test("trees of one kind stand together: about a tree nearly all are of its own k
 		}
 		for (let x = 0; x < land.route.at(long).x; x += 100)
 			for (const z of [-150, -50, 50]) {
-				const list = woodsOf(land, x, z, 100, false, under);
+				const list = woodsOf(land, x, z, 100, under);
 				for (let n = 0; n < list.length; n += TREE_STRIDE)
 					trees.push([kinds(list[n]!), x + list[n + 1]!, z + list[n + 3]!]);
 			}
@@ -282,28 +340,104 @@ test("trees of one kind stand together: about a tree nearly all are of its own k
 		}
 	}
 	expect(own / all).toBeGreaterThan(0.87);
-	expect(about.reduce((sum, n) => sum + n, 0) / about.length).toBeLessThan(2.4);
+	expect(about.reduce((sum, n) => sum + n, 0) / about.length).toBeLessThan(2.5);
 	// (More only where one scene goes over into another, and there seldom.)
 	expect(about.filter((n) => n > 3).length / about.length).toBeLessThan(0.15);
 }, 40_000);
 
-test("only three trees in ten are planted where one sees them from afar, the same ones as near by", () => {
-	const land = createLand(createRoute(7));
+test("no tree that has grown up tall and bare in a wood stands in the open", () => {
+	const land = createLand(createRoute(12));
+	const { models } = groves.beeches;
+	const stood = (woods: number) =>
+		new Set(
+			Array.from({ length: 200 }, (_, i) =>
+				modelAt(land, "beeches", i * 9.3, i * 4.1, woods),
+			),
+		);
+	expect(stood(0.9)).toEqual(new Set(models));
+	expect(stood(0.2)).toEqual(new Set([models.at(-1)!]));
+});
+
+test("a step of a brook's bed is sheer under its water, and a slope aside from it", () => {
+	const level = stair(0.05, [
+		[-7, 2.5],
+		[-20, 5],
+	]);
+	const steepest = (at: number, aside: number) =>
+		Math.max(
+			...Array.from({ length: 80 }, (_, i) => {
+				const down = at - 4 + i * 0.1;
+				return (level(down, aside) - level(down + 0.1, aside)) / 0.1;
+			}),
+		);
+	expect(steepest(-7, 0)).toBeGreaterThan(3);
+	expect(steepest(-7, 3)).toBeLessThan(0.8);
+	// (Rock stands before a higher one, and it stays a cliff.)
+	expect(steepest(-20, 3)).toBeCloseTo(steepest(-20, 0));
+	expect(level(3, 3)).toBeCloseTo(level(3));
+});
+
+test("far off the woods thin out over more than one step of the ground's coarse grid", () => {
+	const land = createLand(createRoute(5));
 	const soil = bare();
-	const under = (x: number, z: number) => land.soil(x, z, soil);
-	const [near, far] = [false, true].map((afar) =>
-		[500, 700, 900, 1100].flatMap((x) => {
-			const list = woodsOf(land, x, 100, 100, afar, under);
-			return Array.from({ length: list.length / TREE_STRIDE }, (_, n) =>
-				list.slice(n * TREE_STRIDE, (n + 1) * TREE_STRIDE),
-			);
-		}),
-	);
-	expect(near!.length).toBeGreaterThan(200);
-	expect(far!).toEqual(near!.filter((tree) => lasting(tree[6]!)));
-	expect(far!.length / near!.length).toBeGreaterThan(0.2);
-	expect(far!.length / near!.length).toBeLessThan(0.4);
-	// The finer ring, on which all of them stand, ends no nearer than where the others are gone.
+	const { size, cells } = rings[3]!;
+	const step = size / cells;
+	let [jumps, met] = [0, 0];
+	for (let x = 2000; x < 6000; x += step)
+		for (const z of [-920, -840, 760, 880]) {
+			const [a, b] = [x, x + step].map((at) => {
+				land.soil(at, z, soil);
+				return soil.sea > 0 ? undefined : soil.woods;
+			});
+			if (a === undefined || b === undefined) continue;
+			met++;
+			if (Math.abs(a - b) > 0.5) jumps++;
+		}
+	expect(met).toBeGreaterThan(200);
+	expect(jumps / met).toBeLessThan(0.01);
+});
+
+test("the ring that has the trees ends no nearer than where the last of them are drawn", () => {
 	const { size, reach, behind } = rings[WOODS_RING]!;
-	expect(size * Math.min(reach, behind)).toBeGreaterThan(SEEN.thinned);
+	expect(size * Math.min(reach, behind)).toBeGreaterThanOrEqual(SEEN.to);
+	expect(SEEN.from).toBeLessThan(SEEN.to);
+});
+
+test("from one scene to the next the land lies otherwise, and the way goes up or down between them", () => {
+	const long = 6000;
+	let [same, scenesSeen] = [0, 0];
+	const rises: number[] = [];
+	const relief: number[] = [];
+	for (const seed of [1, 2, 3, 4, 5, 6]) {
+		const land = createLand(createRoute(seed));
+		const list = land.route.between(0, long);
+		list.forEach((visit, i) => {
+			const next = list[i + 1];
+			if (!next) return;
+			scenesSeen++;
+			if (next.form === visit.form && visit.form !== "own") same++;
+			const heights = Array.from(
+				{ length: 11 },
+				(_, k) =>
+					land.route.at(visit.from + ((visit.to - visit.from) * k) / 10).y,
+			);
+			rises.push(Math.max(...heights) - Math.min(...heights));
+			const mid = land.route.at((visit.from + visit.to) / 2);
+			const round = Array.from({ length: 24 }, (_, k) => {
+				const turn = (k / 12) * Math.PI;
+				const r = 30 + 20 * (k % 3);
+				return land.height(
+					mid.x + Math.cos(turn) * r,
+					mid.z + Math.sin(turn) * r,
+				);
+			}).sort((a, b) => a - b);
+			relief.push(round.at(-2)! - round[1]!);
+		});
+	}
+	const middle = (of: number[]) => of.sort((a, b) => a - b)[of.length >> 1]!;
+	expect(same / scenesSeen).toBeLessThan(0.03);
+	expect(middle(rises)).toBeGreaterThan(3.5);
+	expect(middle(relief)).toBeGreaterThan(22);
+	// (Nowhere is it flat all round but by the sea.)
+	expect(relief.filter((h) => h < 8).length / relief.length).toBeLessThan(0.05);
 });

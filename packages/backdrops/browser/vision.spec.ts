@@ -5,6 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {} from "./vision.fixture";
 
+// Without the graphics card the rust alone takes minutes to be made.
+test.use({
+	launchOptions: {
+		args: [
+			"--mute-audio",
+			"--use-gl=angle",
+			process.platform === "darwin"
+				? "--use-angle=metal"
+				: "--use-angle=swiftshader",
+			"--enable-unsafe-swiftshader",
+		],
+	},
+});
+
 test.beforeEach(async ({ page }) => {
 	const directory = mkdtempSync(join(tmpdir(), "eumenes-vision-"));
 	try {
@@ -33,7 +47,13 @@ test.beforeEach(async ({ page }) => {
 test("the patterns far off go on without a jump where the eye's place starts over", async ({
 	page,
 }) => {
-	for (const vision of ["wireframe", "code", "voxel"] as const) {
+	for (const vision of [
+		"hologram",
+		"wireframe",
+		"code",
+		"voxel",
+		"rust",
+	] as const) {
 		const { differences, light, error } = await page.evaluate(
 			(vision) => window.crossings(vision, [100, 512, 1024, 1536, 98_304]),
 			vision,

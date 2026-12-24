@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
+import { waitFor } from "../../../infrastructure/wait-for";
 import {
 	codexChoiceSchema,
 	decisionSchema,
@@ -10,6 +11,56 @@ import {
 import { fakeCodex, codexCall, user } from "./codex.fixture";
 
 const variants = { execute: { type: "object" } };
+
+test("a confirmed direct reply prepares its own reset once, without an intake or another turn", async () => {
+	const sdk = await fakeCodex();
+	try {
+		const agents = sdk.agents(sdk.host());
+		async function run(
+			id: string,
+			decision: Record<string, unknown>,
+			stale = false,
+		) {
+			await sdk.behave({ text: JSON.stringify({ decision }) });
+			return agents.run(
+				codexCall([user(id)], {
+					connectionId: "test",
+					requestId: id,
+					codexDialogue: { stage: "reply", conversationId: "one" },
+					codexLog: {
+						render: () => JSON.stringify({ log: [user(id)] }),
+						decision: { variants, receive() {} },
+						async confirm() {
+							if (stale) throw Error("stale");
+						},
+					},
+				}),
+			);
+		}
+		expect((await run("first", { reply: "first answer" })).text).toBe(
+			"first answer",
+		);
+		await waitFor(async () => (await sdk.of("thread/revert")).length === 1, {
+			timeout: 1500,
+		});
+		expect(await sdk.of("turn/start")).toHaveLength(1);
+		await run("second", { execute: { request: "work" } });
+		const calls = await sdk.of("turn/start");
+		expect(calls).toHaveLength(2);
+		expect(calls[1]!.params.threadId).toBe(calls[0]!.params.threadId);
+		expect(JSON.stringify(calls[1]!.params.input)).not.toContain(
+			"first answer",
+		);
+		expect(await sdk.of("thread/revert")).toHaveLength(1);
+		await expect(run("stale", { reply: "revoked" }, true)).rejects.toThrow(
+			"stale",
+		);
+		expect(await sdk.of("thread/revert")).toHaveLength(2);
+		expect(await sdk.of("turn/start")).toHaveLength(3);
+	} finally {
+		await sdk.cleanup();
+	}
+});
 
 const history = {
 	type: "function" as const,
@@ -50,6 +101,24 @@ test("a user reply schema requires nonblank text or an offered action", () => {
 	expect(joint.safeParse({ decision: { reply: "確認します。" } }).success).toBe(
 		true,
 	);
+});
+
+test("the first reply requires a body beyond any stripped emotion marker, unless it calls a tool", () => {
+	const schema = decisionSchema({}, [history], true, ["🙂", "😄"]);
+	const format = z.fromJSONSchema(schema as z.core.JSONSchema.JSONSchema);
+	for (const reply of ["", "　", "🙂", "　😄️　"])
+		expect(format.safeParse({ decision: { reply } }).success).toBeFalse();
+	for (const reply of ["🙂赤", "😄️ 1", "赤", "0", "OK"])
+		expect(format.safeParse({ decision: { reply } }).success).toBeTrue();
+	expect(
+		format.safeParse({
+			decision: { tool: { name: history.function.name, arguments: "{}" } },
+		}).success,
+	).toBeTrue();
+	const plain = z.fromJSONSchema(
+		decisionSchema({}, [], true) as z.core.JSONSchema.JSONSchema,
+	);
+	expect(plain.safeParse({ decision: { reply: "🙂" } }).success).toBeTrue();
 });
 
 test("rejects duplicate keys, unoffered branches, forged control and overlapping decisions", () => {
@@ -132,6 +201,9 @@ test("only an offered conversation tool can confirm and enter the reply loop", a
 			});
 			return agents.run(
 				codexCall([user("request")], {
+					connectionId: "test",
+					requestId: name,
+					codexDialogue: { stage: "reply", conversationId: "tools" },
 					tools: [
 						{
 							type: "function",
@@ -159,6 +231,7 @@ test("only an offered conversation tool can confirm and enter the reply loop", a
 		expect(result.toolCalls).toMatchObject([
 			{ name: "read_history", arguments: "{}" },
 		]);
+		expect(await sdk.of("thread/revert")).toHaveLength(1);
 		expect(deltas).toEqual([]);
 		expect(confirmed).toBe(1);
 	} finally {

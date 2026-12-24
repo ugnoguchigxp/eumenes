@@ -1,3 +1,4 @@
+import { fireColour } from "@eumenes/backdrops/parts/vision/fire";
 import { visionPatterns } from "@eumenes/backdrops/parts/vision/patterns";
 import { FACE_BLUSH_GLSL, SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
 
@@ -47,7 +48,7 @@ const code = /* glsl */ `
 	vec3 dx = dFdx(place), dy = dFdy(place);
 	vec3 flat_ = cross(dx, dy);
 	vec3 face = dot(vBindNormal, vBindNormal) > 0.01 ? normalize(vBindNormal) : flat_ / max(length(flat_), 1e-12);
-	float signs = vCodeOn(place, vec3(0.0), face, dx, dy, 7.0 * uCodePixel, 0.15 + 0.85 * tone, uCodeTime, 0.0);
+	float signs = vCodeOn(place, vec3(0.0), face, dx, dy, 7.0 * uCodePixel, 0.15 + 0.85 * tone, uTime, 0.0);
 	float v = signs * 1.05 + tone * tone * 0.42 + rim * 0.65;
 	v = mix(v, tone + 0.05, plain * 0.8);
 	#ifdef VISION_STROKE
@@ -56,16 +57,46 @@ const code = /* glsl */ `
 	gl_FragColor = vec4(vCodeColour(v), diffuseColor.a);
 `;
 
-/** What lies between the lines (./wires.ts): dark, the features a little less so. */
+/** What lies between the lines (./wires.ts): dark, the face less so, and all of it with its rim. */
 const wireframe = /* glsl */ `
 	${evened}
-	float v = paleness * (0.4 + 0.6 * lit);
-	vec3 fill = vLineColour(0.0, 1.0) + vec3(0.12, 0.18, 0.20) * v * mix(0.45, 3.2, plain) + vec3(0.10, 0.17, 0.20) * rim;
+	#if defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN) || defined(AVATAR_PART_EYE) || defined(AVATAR_PART_SKIN_ACCENT)
+		float body = 2.0;
+	#else
+		float body = 1.0;
+	#endif
+	float tone = pow(paleness, 0.6) * (0.35 + 0.65 * lit);
+	float line = mix(rim * 0.55, tone, plain * 0.8);
 	#ifdef VISION_STROKE
-		fill = vLineColour(0.85, 1.0);
+		line = 0.85;
 	#endif
 	// Straight to the screen, which takes light and not levels.
-	gl_FragColor = vec4(pow(fill, vec3(2.2)), diffuseColor.a);
+	gl_FragColor = vec4(pow(vLineColour(line, 1.0) + vec3(0.10, 0.17, 0.20) * tone * body, vec3(2.2)), diffuseColor.a);
+`;
+
+/**
+ * Embers: what is pale glows the most, and glowing patches wander over cloth and hair. The flames round
+ * them are ./post.ts's.
+ */
+const embers = /* glsl */ `
+	${shaped}
+	${FACE_BLUSH_GLSL}
+	paleness = clamp(dot(base, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+	float heat = 0.30 + 0.50 * pow(paleness, 0.45) * (0.52 + 0.48 * lit) + 0.13 * rim;
+	// The face is read by its own light and dark: the skin glows evenly, and the eyes stand out from it.
+	#if defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN)
+		heat = 0.57 + 0.25 * paleness * (0.60 + 0.40 * lit) + 0.05 * rim;
+	#elif defined(AVATAR_PART_EYE) || defined(AVATAR_PART_SKIN_ACCENT)
+		heat = 0.26 + 0.62 * pow(paleness, 0.7);
+	#else
+		float drift = vFbm(place * vec3(9.0, 6.0, 9.0) - vec3(0.0, uTime * 0.35, uTime * 0.10));
+		float crack = pow(1.0 - abs(vFbm(place * 26.0 - vec3(0.0, uTime * 0.12, 0.0)) * 2.0 - 1.0), 7.0);
+		heat += (drift - 0.48) * 0.34 + crack * 0.10;
+	#endif
+	#ifdef VISION_STROKE
+		heat = 0.34;
+	#endif
+	gl_FragColor = vec4(min(vExposed(vSoot(clamp(heat, 0.0, 0.92))) + vec3(0.050, 0.008, 0.004), 0.97), diffuseColor.a);
 `;
 
 /**
@@ -105,8 +136,12 @@ const plain = /* glsl */ `
 export const visionShaders = {
 	wireframe: { surface: visionSurface, body: wireframe },
 	code: {
-		surface: `uniform float uCodeTime;\nuniform float uCodePixel;\n${visionSurface}`,
+		surface: `uniform float uTime;\nuniform float uCodePixel;\n${visionSurface}`,
 		body: code,
+	},
+	flame: {
+		surface: `uniform float uTime;\n${visionSurface}${fireColour}`,
+		body: embers,
 	},
 	pixel: { surface: visionSurface, body: coloured },
 	voxel: { surface: visionSurface, body: plain },

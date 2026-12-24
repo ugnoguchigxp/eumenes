@@ -13,8 +13,9 @@ declare global {
 	}
 }
 
-/** Stands in for the settings document, which keeps the colour across reloads and restarts. */
+/** These stand in for the settings document, which keeps both across reloads and restarts. */
 const colorKey = "avatar-view-fixture.color";
+const shaderKey = "avatar-view-fixture.shader";
 
 function Shell() {
 	const [hidden, setHidden] = useState(false);
@@ -23,6 +24,9 @@ function Shell() {
 	const [kind, setKind] = useState<"glb-batler" | "glb-maid">("glb-maid");
 	const [backdrop, setBackdrop] = useState<string | null>(null);
 	const [color, setColor] = useState(() => localStorage.getItem(colorKey));
+	const [shader, setShader] = useState(
+		() => localStorage.getItem(shaderKey) ?? "standard",
+	);
 	const saveColor = (next: string | null) => {
 		if (next === null) localStorage.removeItem(colorKey);
 		else localStorage.setItem(colorKey, next);
@@ -59,6 +63,13 @@ function Shell() {
 						kind={kind}
 						active
 						interactive={hidden}
+						shader={{
+							chosen: shader,
+							onChoose(next) {
+								localStorage.setItem(shaderKey, next);
+								setShader(next);
+							},
+						}}
 						backdrop={{
 							url: backdrop,
 							onPick: () =>

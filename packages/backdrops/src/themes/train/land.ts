@@ -1,5 +1,13 @@
-import { trainRangeAt, trainRanges } from "./ranges";
-import { landscapeAt, mix, noise, reliefAt, type Route } from "./route";
+import { trainRangeAt, trainRanges, trainRangesRaised } from "./ranges";
+import {
+	landscapeAt,
+	mix,
+	noise,
+	reliefAt,
+	shoresAt,
+	type Route,
+} from "./route";
+import { terracesOf } from "./terraces";
 import { smooth } from "../../parts/vector";
 
 /**
@@ -14,9 +22,15 @@ import { smooth } from "../../parts/vector";
 export const WATER = -0.5;
 /**
  * Between these heights the plain gives way to a hill's foot: the plain is uneven by a metre or
- * so, and nearly all ground above it is steep. Town, fields and villages lie on the plain alone.
+ * so, and nearly all ground above it is steep. Town, fields and villages lie on the plain alone, but for
+ * the few hills whose foot is cut into rice terraces (./terraces.ts).
  */
 export const FOOT = [1, 3] as const;
+/**
+ * Metres back from the line between which the foot of a tunnel's hill is cut away, so that it stands clear of
+ * the line: a face of rock hides the drop (./cuttings.ts).
+ */
+export const CUT = { near: 14, far: 17 } as const;
 /** Metres either side of a river within which the mountains draw back from it. */
 const RIVER_VALLEY = 600;
 
@@ -60,6 +74,8 @@ export type Landscape = {
 	sea: number;
 	forest: number;
 	farm: number;
+	/** How much of it is factories. */
+	works: number;
 };
 
 /** What the mountains have in a point's height: their own, and how much of it stands there (0 to 1). */
@@ -81,6 +97,7 @@ export function createLand(route: Route) {
 			sea: sea(x),
 			forest: clamp(0.2 + 0.9 * relief - 1.3 * urban + 0.5 * (wild - 0.5)),
 			farm: clamp((1 - 1.2 * relief) * (1 - 1.6 * urban) * 1.9),
+			works: route.works(x),
 		};
 	}
 	/** Metres from the line to the sea's edge; Infinity where no sea is near. */
@@ -162,7 +179,11 @@ export function createLand(route: Route) {
 		for (const event of at.tunnels) {
 			const inside = Math.min(x - event.start, event.end - x);
 			const shoulder = smooth(-110, 30, inside);
-			const top = (28 + 60 * look.relief) * smooth(6, 45, d) * shoulder;
+			const top =
+				(28 + 60 * look.relief) *
+				smooth(6, 45, d) *
+				shoulder *
+				(0.06 + 0.94 * smooth(CUT.near, CUT.far, d));
 			const hill = top + 6 * (fbm(seed + 80, x / 420, z / 420, 4) - 0.5);
 			if (hill <= h) continue;
 			h = hill;
@@ -189,6 +210,18 @@ export function createLand(route: Route) {
 		}
 		return h;
 	}
+	/** The rice terraces on the mountains' feet: among the mountains, clear of rivers and tunnels. */
+	const terraces = terracesOf({
+		raised: trainRangesRaised,
+		profile(x) {
+			const at = column(x);
+			const { kind, town } = landscapeAt(seed, x, route.landscape);
+			if (kind !== "mountains" || town > 0.1 || at.look.relief < 0.6)
+				return null;
+			if (at.rivers.length || at.tunnels.length) return null;
+			return (back) => height(x, -back, at);
+		},
+	});
 	/** Where a village stands among the fields: its houses, yards and the trees round them. */
 	function settled(x: number, z: number) {
 		const hamlet = smooth(0.6, 0.7, fbm(seed + 50, x / 240, z / 240, 3));
@@ -197,23 +230,31 @@ export function createLand(route: Route) {
 		return Math.max(hamlet, homestead);
 	}
 	/**
-	 * What covers the ground at (x, z) of height h: town, woods, fields, village. The ground's
+	 * What covers the ground at (x, z) of height h: town, woods, fields, village, rice terraces. The ground's
 	 * colours and the trees on it both ask this, so trees stand in the woods and not in a paddy.
 	 */
 	function cover(x: number, z: number, h: number, at: Column = column(x)) {
 		const { look } = at;
 		const d = -z;
 		const level = 1 - smooth(...FOOT, h);
-		const forest = Math.min(
+		let forest = Math.min(
 			1,
 			look.forest + Math.max(0, h - 8) / 80 + (d > at.flat ? 0.25 : 0),
 		);
 		// Houses scattered at the edge of a town stand in yards and gardens, not in the fields.
 		const edge = d < at.flat ? level * smooth(0.1, 0.25, look.urban) : 0;
-		const farm = look.farm * level * (h > WATER + 0.3 ? 1 : 0) * (1 - edge);
-		const village = Math.max(farm > 0.2 && d > 30 ? settled(x, z) : 0, edge);
+		let farm = look.farm * level * (h > WATER + 0.3 ? 1 : 0) * (1 - edge);
+		let village = Math.max(farm > 0.2 && d > 30 ? settled(x, z) : 0, edge);
 		const town = level * look.urban * (d < at.flat + 600 ? 1 : 0.4);
-		return { town, forest, farm, village };
+		let steps = 0;
+		const own = terraces.at(x, d);
+		if (own) {
+			steps = own.steps;
+			forest *= 1 - Math.max(own.steps, own.valley);
+			farm = Math.max(farm, own.valley * level);
+			village += (own.yards * level - village) * own.valley;
+		}
+		return { town, forest, farm, village, steps };
 	}
 	return {
 		seed,
@@ -225,8 +266,15 @@ export function createLand(route: Route) {
 		height,
 		ranges,
 		settled,
+		terraces: terraces.of,
+		/** Whether a place lies in the fields before rice terraces: there only the farms of ./countryside.ts stand. */
+		inValley: (x: number, z: number) => (terraces.at(x, -z)?.valley ?? 0) > 0.5,
 		cover,
 		sea,
+		/** The stretches by the sea in [from, to), and what lies on the line there. */
+		shores: (from: number, to: number) =>
+			shoresAt(seed, from, to, route.landscape),
+		events: route.between,
 	};
 }
 export type Land = ReturnType<typeof createLand>;

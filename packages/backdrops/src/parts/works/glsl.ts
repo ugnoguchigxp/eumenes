@@ -89,10 +89,11 @@ void main() {
 		colour = mix(vec3(0.2, 0.19, 0.185), vec3(0.38, 0.26, 0.19), smoothstep(0.4, 0.7, noise2(at.xz * 23.0 + at.y * 19.0)));
 		gloss = 0.35;
 	} else if (${is("whitewash")}) {
-		// Lime wash over stone, grey below and streaked with rust from its rails.
-		colour = vec3(0.82, 0.81, 0.77) * (0.9 + 0.14 * noise2(vec2(g.y * 2.1, at.y * 2.6)));
-		colour = mix(colour, vec3(0.6, 0.57, 0.52), smoothstep(0.55, 0.78, fbm2(vec2(g.y * 0.9, at.y * 0.3))));
-		colour = mix(colour, vec3(0.58, 0.45, 0.35), 0.5 * smoothstep(0.66, 0.85, noise2(vec2(g.y * 2.6, at.y * 0.12))));
+		// Lime wash over stone, grey below and streaked with rust from its rails; with seed 1 it is kept white.
+		float kept = step(0.5, vLook.z);
+		colour = mix(vec3(0.82, 0.81, 0.77), vec3(0.85, 0.86, 0.86), kept) * (0.9 + 0.14 * noise2(vec2(g.y * 2.1, at.y * 2.6)));
+		colour = mix(colour, vec3(0.6, 0.57, 0.52), (1.0 - 0.75 * kept) * smoothstep(0.55, 0.78, fbm2(vec2(g.y * 0.9, at.y * 0.3))));
+		colour = mix(colour, vec3(0.58, 0.45, 0.35), (0.5 - 0.3 * kept) * smoothstep(0.66, 0.85, noise2(vec2(g.y * 2.6, at.y * 0.12))));
 	} else if (${is("roof")}) {
 		colour = mix(vec3(0.41, 0.31, 0.28), vec3(0.5, 0.39, 0.34), noise2(g * 5.0));
 		gloss = 0.15;
@@ -100,6 +101,36 @@ void main() {
 		colour = vec3(0.6, 0.61, 0.6) * (0.92 + 0.14 * noise2(vec2(g.x * 3.0, g.y * 9.0)));
 		colour = mix(colour, vec3(0.45, 0.37, 0.3), 0.6 * smoothstep(0.7, 0.85, noise2(at.xz * 5.0 + at.y * 7.0)));
 		gloss = 0.3;
+	} else if (${is("painted")}) {
+		// Plates of steel under white paint: seams from pole to pole and round, and rust run down from them.
+		float round_ = atan(n.x, n.z);
+		float seam = max(1.0 - smoothstep(0.01, 0.03 + px * 0.2, abs(fract(round_ * 2.228) - 0.5)), 1.0 - smoothstep(0.02, 0.06 + px, abs(fract(g.x / 3.4) - 0.5) * 3.4));
+		colour = vec3(0.8, 0.8, 0.77) * (0.95 + 0.08 * noise2(vec2(round_ * 9.0 + seed, at.y * 0.7)));
+		colour *= 1.0 - 0.13 * seam * (1.0 - smoothstep(0.1, 0.4, px));
+		float run = noise2(vec2(round_ * 21.0 + seed, at.y * 0.11)) * 0.7 + noise2(vec2(round_ * 60.0, at.y * 0.4 + seed)) * 0.3;
+		colour = mix(colour, vec3(0.52, 0.42, 0.34), 0.55 * smoothstep(0.62, 0.84, run));
+		gloss = 0.22;
+	} else if (${is("vermilion")}) {
+		// Red paint gone dull in the salt wind.
+		colour = vec3(0.56, 0.3, 0.26) * (0.9 + 0.16 * noise2(vec2(g.y * 2.1, at.y * 2.6)));
+		colour = mix(colour, vec3(0.6, 0.47, 0.42), 0.6 * smoothstep(0.55, 0.8, fbm2(vec2(g.y * 0.9, at.y * 0.5))));
+	} else if (${is("mole")}) {
+		float over = at.y - vLook.z + 0.35 * (noise2(at.xz * 0.9 + at.y) - 0.5);
+		float side = 1.0 - abs(n.y);
+		colour = vec3(0.6, 0.61, 0.6) * (0.9 + 0.13 * noise2(vec2((at.x + at.z) * 0.7, at.y * 0.35)) + 0.06 * noise2(at.xz * 5.0 + at.y * 4.0) * close);
+		// Lifts of a man's height, and what the rain has run down its side.
+		colour *= 1.0 - 0.1 * step(0.95, fract(at.y / 1.3 + 0.2)) * (1.0 - smoothstep(0.1, 0.35, px)) * side;
+		float run = noise2(vec2((at.x + at.z) * 1.9, at.y * 0.2)) * 0.6 + noise2(vec2((at.x - at.z) * 4.7, at.y * 0.35 + 7.0)) * 0.4;
+		colour *= 1.0 - 0.13 * smoothstep(0.35, 0.8, run) * side;
+		colour *= 1.0 - 0.42 * (1.0 - smoothstep(0.45, 1.0, over));
+		colour = mix(colour, vec3(0.23, 0.26, 0.17), 0.8 * (1.0 - smoothstep(0.1, 0.55, over)));
+	} else if (${is("concrete")}) {
+		// Cast in lifts one over the other; the rain has washed it dark from the rim down.
+		float round_ = atan(n.x, n.z);
+		colour = vec3(0.61, 0.6, 0.57) * (0.95 + 0.07 * hash(vec3(floor(at.y / 2.6), 4.0, 1.0)));
+		float washed = noise2(vec2(round_ * 26.0 + seed, at.y * 0.05)) * 0.6 + noise2(vec2(round_ * 71.0, at.y * 0.12 + seed)) * 0.4;
+		colour *= 1.0 - 0.3 * smoothstep(0.5, 0.8, washed);
+		colour *= 1.0 - 0.07 * step(0.94, fract(at.y / 2.6)) * (1.0 - smoothstep(0.2, 0.6, px));
 	}
 	colour *= vLook.y;
 	if (moss > 0.0) {

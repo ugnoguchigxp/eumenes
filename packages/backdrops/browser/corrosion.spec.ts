@@ -181,6 +181,23 @@ test("barnacles heed the values after the holes were off for a while", async ({
 	expect(await unlike(await at(0.4, true), after)).toBe(0);
 });
 
+test("a shape that comes without normals rusts as one that has them", async ({
+	page,
+}) => {
+	const at = async (bare: boolean) => {
+		await page.evaluate((bare) => window.corrosion.flatten(bare), bare);
+		return (
+			await draw(page, {
+				features: corrosionWith("paintPeeling", "streaks"),
+				values: {},
+				view: "box",
+				size: [640, 360],
+			})
+		).picture;
+	};
+	expect(await unlike(await at(false), await at(true))).toBeLessThan(0.02);
+});
+
 test("the page does not shine through round the holes", async ({ page }) => {
 	const { features, values } = corrosionPresets["Peeling Industrial"];
 	const { picture } = await draw(page, { features, values, view: "plate" });

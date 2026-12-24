@@ -9,12 +9,10 @@ export const TREE_STRIDE = 8;
 const SPACING = 5;
 
 /**
- * Up to how many metres off trees are drawn. Past `thinned` only three in ten still stand, and those end between
- * `from` and `to`: so far off the ground's own colour shows the woods (./shaders.ts), and a tree adds nothing.
+ * Metres off that the last trees are drawn: each ends at its own distance between the two. Beyond, the ground's own
+ * colour shows the woods (./shaders.ts), and a tree adds little.
  */
-export const SEEN = { thinned: 118, from: 220, to: 320 } as const;
-/** Whether a tree is one of those that still stand further off, by its seed: as the shader has it (`cardVertex`). */
-export const lasting = (seed: number) => seed % 10 >= 7;
+export const SEEN = { from: 76, to: 100 } as const;
 
 /** Which grove a place is in. Two that meet do so along a winding line. */
 export function groveAt(land: Land, x: number, z: number): GroveName {
@@ -26,17 +24,28 @@ export function groveAt(land: Land, x: number, z: number): GroveName {
 	if (Math.abs(z - p.z) + 26 * winding < own.reach) return own.name;
 	const { main, other } = visit.country;
 	if (visit.view === "seaside") {
-		const { sea, side, shore } = land.viewsAt(x);
+		const { sea, side, shore } = land.coastAt(x);
 		return sea > 0.4 && z * side > shore - 70 + 40 * winding ? other : main;
 	}
 	return noise2(x / 150, z / 150, seed + 37) > 0.57 ? other : main;
 }
 
-/** The model that a tree of a grove has at a place: here and there a few of the second one stand together. */
-export function modelAt(land: Land, name: GroveName, x: number, z: number) {
+/** Where the woods are thinner than this a tree has grown up in the open: broad, and with branches low down. */
+const OPEN = 0.5;
+/**
+ * The model that a tree of a grove has at a place where the woods are so thick: here and there a few of the second
+ * one stand together, and in the open and along the woods' edge there are no others.
+ */
+export function modelAt(
+	land: Land,
+	name: GroveName,
+	x: number,
+	z: number,
+	woods: number,
+) {
 	const { models } = groves[name];
 	const few = noise2(x / 17, z / 17, land.seed + 43) > 0.64;
-	return models[few ? models.length - 1 : 0]!;
+	return models[few || woods < OPEN ? models.length - 1 : 0]!;
 }
 
 /** How high a tree so tall stands, by the ground's `height`: as low as the lowest side of its foot, lest that hang in the air. */
@@ -68,15 +77,14 @@ export type Footing = {
 };
 
 /**
- * The woods of a square of ground, from (x0, z0) `size` metres on: always the same trees; `far` off only those that
- * are still seen from there. `under` tells of the ground. The trees' places are counted from its corner.
+ * The woods of a square of ground, from (x0, z0) `size` metres on: always the same trees. `under` tells of the
+ * ground. The trees' places are counted from its corner.
  */
 export function woodsOf(
 	land: Land,
 	x0: number,
 	z0: number,
 	size: number,
-	far: boolean,
 	under: (x: number, z: number) => Footing,
 ) {
 	const out: number[] = [];
@@ -88,7 +96,6 @@ export function woodsOf(
 	for (let cz = Math.ceil(z0 / SPACING); cz <= lastZ!; cz++)
 		for (let cx = Math.ceil(x0 / SPACING); cx <= last!; cx++) {
 			const seed = Math.floor(hash(cx, cz, 8) * 997);
-			if (far && !lasting(seed)) continue;
 			const x = (cx + 0.12 + 0.76 * hash(cx, cz, 2)) * SPACING;
 			const z = (cz + 0.12 + 0.76 * hash(cx, cz, 3)) * SPACING;
 			const { h, path, woods, clear } = under(x, z);
@@ -101,7 +108,7 @@ export function woodsOf(
 				mix(0.72, 1.24, hash(cx, cz, 5)) *
 				(1 - 0.4 * smooth(260, 700, h));
 			out.push(
-				modelAt(land, name, x, z),
+				modelAt(land, name, x, z, woods),
 				x - x0,
 				footOf((px, pz) => under(px, pz).h, x, z, tall),
 				z - z0,

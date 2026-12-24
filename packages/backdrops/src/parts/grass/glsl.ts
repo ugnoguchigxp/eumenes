@@ -4,19 +4,16 @@
  * that hides it, and what the meadow looks like from too far to draw its clumps.
  */
 
-/** A far card is this much taller than a near one of the same clump. */
-export const FAR_TALL = 1.15;
 /**
  * Metres off that a card is still drawn, for each metre it stands tall; and the least and the most.
- * Past there the ground alone shows the meadow, plainly: cards further off are too low in the
- * picture to look like grass, and read as dark strokes lying on it.
+ * Past there the ground alone shows the meadow, plainly: only round one's feet does one tell its blades apart.
  */
-const REACH_PER_METRE = 45;
+const REACH_PER_METRE = 52;
 const REACH_MIN = 10;
+export const REACH_MAX = 22;
 /** Beds of flowers lie in squares of this side, one in each, as far beyond the verge's edge as this. */
 const BED_CELL = 18;
 const BED_OUT = 21.8;
-export const REACH_MAX = 45;
 
 /** The season's colours and flowers, as ./uniforms.ts hands them over. */
 export const grassColours = /* glsl */ `
@@ -136,7 +133,7 @@ float levelled(float road) {
 }
 /** How far off a clump whose card is this tall is still drawn, in metres. */
 float reachOf(float card) {
-	return clamp(card * ${(FAR_TALL * REACH_PER_METRE).toFixed(1)}, ${REACH_MIN}.0, ${REACH_MAX}.0);
+	return clamp(card * ${m(REACH_PER_METRE)}, ${m(REACH_MIN)}, ${m(REACH_MAX)});
 }
 /**
  * The beds of flowers beside the road (./flowers.ts), a value for each kind of bed. Plant: the picture, the
@@ -228,9 +225,11 @@ Turf meadowGround(vec2 p, float patchy, float fine, float pixel, float wooded, f
 	float beyond = smoothstep(0.35, 0.8, distance / meadowLook.reach);
 	if (beyond > 0.0 && pixel < 2.2)
 		// Stubble is mottled the more, in soft patches: no blade shows from so far.
-		meadowLook.colour *= 1.0 + (mix(0.3, 1.1, uStubble) * (texture2D(uGrassFloor, p / 7.0, 3.5 * uStubble).r - 0.52) + 0.17 * (noise2(p / 4.5 + 17.0) - 0.5)) * (1.0 - smoothstep(0.6, 2.2, pixel));
+		// Seen from more above, as on a hill's side, the clumps stand each in its own shade.
+		meadowLook.colour *= 1.0 + (mix(0.3, 1.1, uStubble) * (texture2D(uGrassFloor, p / 7.0, 3.5 * uStubble).r - 0.52) + 0.17 * (noise2(p / 4.5 + 17.0) - 0.5)) * (1.0 - smoothstep(0.6, 2.2, pixel))
+			+ smoothstep(0.1, 0.4, mu) * smoothstep(0.14, 0.4, meadowLook.reach / ${m(REACH_MAX)} * 0.4) * (0.5 * (noise2(p / 0.55 + 3.0) - 0.5) * (1.0 - smoothstep(0.15, 0.5, pixel)) + 0.36 * (noise2(p / 1.5 + 7.0) - 0.5) * (1.0 - smoothstep(0.5, 1.5, pixel)));
 	// So do the beds of flowers beside the road, as patches of their colour. (Nearer than this no bed's clumps end.)
-	if (distance > 12.0 && distance < 240.0 && road < ${m(verge + BED_OUT)} && wooded < 0.6) {
+	if (distance > ${m(REACH_MAX * 0.35)} && distance < 240.0 && road < ${m(verge + BED_OUT)} && wooded < 0.6) {
 		vec2 bed = bedAt(p, road);
 		int kind = int(bed.x);
 		float there = bed.y * uBedFar[kind].a;

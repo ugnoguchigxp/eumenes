@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PrivateOpening } from "./opening-generation";
 import { getLogger, withLogContext } from "../../../infrastructure/logger";
 import {
 	measureStage,
@@ -84,6 +85,15 @@ export function createGenerationHandler(
 		recovery: "interrupt",
 		resourceKey: "inference.llm",
 		prepareInTransaction(tx, claim) {
+			const pending = deps.openings?.get(claim.payload.runId);
+			if (pending) {
+				try {
+					return pending.prepare(tx, claim);
+				} catch (error) {
+					pending.fail(error);
+					return { status: "stale", reason: "opening_unavailable" };
+				}
+			}
 			// Queue processing resumes outside the submitting request's async context.
 			const debugComponents =
 				byId(tx, claim.payload.runId)?.sourceKind === "voice"
@@ -109,7 +119,8 @@ export function createGenerationHandler(
 				: prepared;
 		},
 		async execute(input, { signal: caller }) {
-			const run = store.read((db) => byId(db, input.runId));
+			const pending = deps.openings?.get(input.runId);
+			const run = pending?.run ?? store.read((db) => byId(db, input.runId));
 			return withLogContext(
 				{
 					runId: input.runId,
@@ -127,13 +138,29 @@ export function createGenerationHandler(
 						resolveAttachmentContext(deps, input, run!.conversationId);
 						return refreshAgentAnswer(deps, input);
 					});
-					const body = createAnswerStream(
-						deps,
-						input,
-						caller,
-						generationTiming(),
-						openAnswerStream,
-					);
+					const timing = generationTiming();
+					const stop = new AbortController();
+					const abort = () => stop.abort(pending?.signal.reason);
+					pending?.signal.addEventListener("abort", abort, { once: true });
+					if (pending?.signal.aborted) abort();
+					const signal = AbortSignal.any([caller, stop.signal]);
+					const start = () => {
+						const output = createAnswerStream(
+							deps,
+							input,
+							caller,
+							timing,
+							openAnswerStream,
+						);
+						output.signal.addEventListener(
+							"abort",
+							() => stop.abort(output.signal.reason),
+							{ once: true },
+						);
+						if (output.signal.aborted) stop.abort(output.signal.reason);
+						return output;
+					};
+					let body = pending ? undefined : start();
 					try {
 						const publishNow = () => publish(input.runId);
 						const executor = createGenerationExecutor(deps, {
@@ -142,9 +169,24 @@ export function createGenerationHandler(
 							publish: publishNow,
 						});
 						const turn = {
-							signal: body.signal,
-							delta: body.delta,
-							protectOperation: body.protectOperation,
+							signal,
+							delta: (text: string) => body!.delta(text),
+							protectOperation: (
+								check: Parameters<
+									NonNullable<typeof body>["protectOperation"]
+								>[0],
+							) => body!.protectOperation(check),
+							...(pending && {
+								acceptOpening: async (
+									work: boolean,
+									receipt?: import("../../inference").Receipt,
+								) => {
+									await pending.decide(input, work, receipt);
+									pending.signal.removeEventListener("abort", abort);
+									body ??= start();
+									signal.throwIfAborted();
+								},
+							}),
 							preparation: answerCollection(run, speaksChunks(deps, run)),
 							session: answerSession(input),
 							execute: executor.execute,
@@ -155,6 +197,7 @@ export function createGenerationHandler(
 							"generation_respond",
 							() => runConversationTurn(deps, input, turn),
 						);
+						if (!body) throw Error("opening_not_accepted");
 						const handover = executor.handover();
 						if (handover) {
 							log.info("dialogue.generation_handed_over", {
@@ -223,23 +266,36 @@ export function createGenerationHandler(
 								: {}),
 						};
 					} catch (error) {
+						if (error instanceof PrivateOpening) return { text: "" };
+						if (!body) {
+							pending?.fail(error);
+							throw error;
+						}
 						return body.rethrow(error);
 					} finally {
-						body.close();
+						pending?.signal.removeEventListener("abort", abort);
+						body?.close();
 					}
 				},
 			);
 		},
-		settleInTransaction: (tx, claim, input, outcome) =>
-			measureSyncStage(
+		settleInTransaction: (tx, claim, input, outcome) => {
+			const pending = deps.openings?.get(claim.payload.runId);
+			if (pending?.run.jobId === claim.jobId)
+				pending.fail(Error("opening_ended"));
+			return measureSyncStage(
 				"dialogue",
 				"generation_settle",
 				() => settle(tx, claim, input, outcome),
 				{ runId: claim.payload.runId, jobId: claim.jobId },
-			),
+			);
+		},
 		// A session switched or ended while this settled: abort what that withdrew.
 		afterCommit: () => flushDeferred(deps),
 		cancelInTransaction(tx, job) {
+			const pending = deps.openings?.get(job.payload.runId);
+			if (pending?.run.jobId === job.jobId)
+				pending.fail(Error("opening_cancelled"));
 			cancelWorkIntake(tx, job.payload.runId);
 			const run = byId(tx, job.payload.runId);
 			if (

@@ -9,6 +9,7 @@ const wake: (() => void)[] = [];
 let seconds = 0;
 let walk: NonNullable<ReturnType<typeof createWalk>>;
 let choice: WalkChoice;
+let again = 0;
 const host = document.createElement("div");
 
 const show = {
@@ -34,6 +35,10 @@ const show = {
 	choose(asked: Partial<WalkChoice>) {
 		choice = { ...choice, ...asked };
 	},
+	/** Asks for the same place and area once more. */
+	again() {
+		again++;
+	},
 	/** Goes on until the picture has come in whole, at most `most` seconds of the clock on the wall. */
 	async shown(most = 40) {
 		const canvas = host.querySelector("canvas")!;
@@ -53,7 +58,7 @@ const show = {
 		let longest = 0;
 		for (let i = 0; i < pictures; i++) {
 			const from = performance.now();
-			walk.environment(choice);
+			walk.environment(choice, again);
 			walk.render((seconds += STEP), false);
 			longest = Math.max(longest, performance.now() - from);
 		}
@@ -72,7 +77,7 @@ const show = {
 		// (All that is far ahead is built first.)
 		show.go(48);
 		const pictures = Array.from({ length: 5 }, () => {
-			walk.environment(choice);
+			walk.environment(choice, again);
 			walk.render((seconds += 0.003), false);
 			flat.drawImage(canvas, 0, 0);
 			const { data } = flat.getImageData(0, 0, width, height);

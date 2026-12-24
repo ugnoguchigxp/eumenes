@@ -38,7 +38,7 @@ import type { createGoalAgenda } from "./goal-agenda";
 import type { AgencyHostDeps } from "./host-types";
 import type { createAgendaPresence } from "./always-on-presence";
 import type { LookPass } from "./always-on-looks";
-import { workObservation, workVersionInTransaction } from "./work-observation";
+import { workObservation, workVersionReader } from "./work-observation";
 import { recoverNoteSearch } from "./note-provenance";
 
 const log = getLogger("agency");
@@ -450,17 +450,17 @@ export function createAgendaPumpScheduler(ctx: {
 		const running = ctx.deps.busyConversations(db);
 		const paused = ctx.deps.pausedConversations?.(db) ?? new Set<string>();
 		const goalViews = goalViewsByConversation(db);
+		const versionOf = workVersionReader(ctx.deps, db, ctx.convs);
 		return JSON.stringify([
 			initiativeGeneration(db),
 			ctx.deps.curiosity?.sharingRevision?.(db),
 			memory,
 			[...ctx.convs.values()].map((c) => {
-				const work = workVersionInTransaction(ctx.deps, db, c);
+				const work = versionOf(c);
 				versions?.set(c, work);
 				return [
 					c.id,
 					epochs.get(c.id) ?? 0,
-
 					running.has(c.id),
 					paused.has(c.id),
 					work,
@@ -526,7 +526,7 @@ export function createAgendaPumpScheduler(ctx: {
 		)
 			return true;
 		try {
-			return ctx.deps.store.read((db) => {
+			return ctx.deps.store.readSnapshot((db) => {
 				if (
 					ctx.deps.conversation.outboxHeadInTransaction(db) >
 						ctx.state.cursor ||
@@ -544,7 +544,7 @@ export function createAgendaPumpScheduler(ctx: {
 	const pump = () => {
 		try {
 			const versions = new Map<AgendaScope, string>();
-			const { signature, updatedMemory } = ctx.deps.store.read((db) => {
+			const { signature, updatedMemory } = ctx.deps.store.readSnapshot((db) => {
 				const memory = memoryGeneration(ctx.deps, db);
 				const active = ctx.state.activeId
 					? ctx.convs.get(ctx.state.activeId)

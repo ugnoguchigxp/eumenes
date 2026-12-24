@@ -13,10 +13,15 @@ import {
 } from "./summaries";
 import {
 	attributionMigration,
+	attributionColumn,
 	readAttribution,
 	writeAttribution,
 } from "./attribution";
-import { messageAttachments, attachmentsMigration } from "./attachments";
+import {
+	attachmentColumn,
+	messageAttachments,
+	attachmentsMigration,
+} from "./attachments";
 import {
 	imageAnswersMigration,
 	imageAnswerSequencesMigration,
@@ -26,7 +31,7 @@ import { topicMigration } from "./topics";
 import { neutralSourceMigration } from "./delivery-migrations";
 import type { Migration } from "../../../infrastructure/sqlite";
 import { createHash } from "node:crypto";
-import { getLogger } from "../../../infrastructure/logger";
+import { displayTableReady, type MessageRow, toMessage } from "./message-view";
 import {
 	speechDeliverySchema,
 	type SpeechDelivery,
@@ -509,85 +514,32 @@ export function appendMessage(
 		});
 	return bumpRevision(db, message.conversationId);
 }
-type MessageRow = {
-	id: string;
-	conversation_id: string;
-	role: "user" | "assistant";
-	text: string;
-	created_at: string;
-	run_id: string | null;
-	presentation: "conversation" | "artifact";
-	motion: AvatarMotion | null;
-	delivery: string | null;
-};
-const messageSelect = (db: Database, where: string, columns = ""): string => {
-	const own = messageDeliveryReady(db);
-	return `SELECT ${columns}m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id, ${presentationReady(db) ? "m.presentation" : "'conversation' AS presentation"}, a.motion, ${own ? "COALESCE(d.delivery, md.delivery) AS delivery" : "d.delivery"} FROM messages m LEFT JOIN answer_avatar_motions a ON a.run_id = m.run_id AND a.conversation_id = m.conversation_id AND m.role = 'assistant' LEFT JOIN answer_deliveries d ON d.run_id = m.run_id AND d.conversation_id = m.conversation_id AND m.role = 'assistant'${own ? " LEFT JOIN message_deliveries md ON md.message_id = m.id AND md.conversation_id = m.conversation_id AND m.role = 'assistant'" : ""} WHERE ${where}${liveOnly(db, "m")}`;
-};
-/** A stored delivery that no longer matches the schema is dropped, not fatal. */
-function safeDelivery(row: MessageRow): SpeechDelivery | undefined {
-	if (!row.delivery) return undefined;
-	try {
-		const parsed = speechDeliverySchema.safeParse(JSON.parse(row.delivery));
-		if (parsed.success) return parsed.data;
-	} catch {
-		// fall through to the warning below
-	}
-	getLogger("conversation").warn("conversation.delivery_invalid", {
-		reason: "delivery_invalid",
-		...(row.run_id ? { runId: row.run_id } : {}),
-	});
-	return undefined;
-}
-const displayReady = new WeakMap<Database, boolean>();
-function displayTableReady(db: Database) {
-	const cached = displayReady.get(db);
-	if (cached !== undefined) return cached;
-	const ready =
-		db
-			.query(
-				"SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_displays'",
-			)
-			.get() !== null;
-	displayReady.set(db, ready);
-	return ready;
-}
-
-function toMessage(
-	row: MessageRow,
+function messageSelect(
 	db: Database,
+	where: string,
+	columns = "",
 	includeDisplay = false,
-): Message {
-	const delivery = safeDelivery(row);
+) {
+	const own = messageDeliveryReady(db);
 	const display =
-		includeDisplay && row.role === "assistant" && displayTableReady(db)
-			? (db
-					.query("SELECT text FROM message_displays WHERE message_id = ?")
-					.get(row.id) as { text: string } | null)
-			: null;
-	const attachments = messageAttachments(db, row.id);
-	return {
-		...readAttribution(db, row.id),
-		id: row.id,
-		conversationId: row.conversation_id,
-		role: row.role,
-		text: row.text,
-		...(display ? { displayText: display.text } : {}),
-		...(row.presentation === "artifact"
-			? { presentation: "artifact" as const }
-			: {}),
-		createdAt: row.created_at,
-		runId: row.run_id,
-		...(attachments.length ? { attachments } : {}),
-		...(row.motion ? { avatarMotion: row.motion } : {}),
-		...(delivery ? { delivery } : {}),
-	};
+		includeDisplay && displayTableReady(db)
+			? "(SELECT text FROM message_displays WHERE message_id=m.id AND m.role='assistant')"
+			: "NULL";
+	return `SELECT ${columns}m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,
+		${presentationReady(db) ? "m.presentation" : "'conversation' AS presentation"}, a.motion,
+		${own ? "COALESCE(d.delivery, md.delivery)" : "d.delivery"} AS delivery,
+		${attachmentColumn(db)} AS attachment_data, ${attributionColumn(db)} AS attribution, ${display} AS display
+		FROM messages m
+		LEFT JOIN answer_avatar_motions a ON a.run_id = m.run_id AND a.conversation_id = m.conversation_id AND m.role = 'assistant'
+		LEFT JOIN answer_deliveries d ON d.run_id = m.run_id AND d.conversation_id = m.conversation_id AND m.role = 'assistant'
+		${own ? "LEFT JOIN message_deliveries md ON md.message_id = m.id AND md.conversation_id = m.conversation_id AND m.role = 'assistant'" : ""}
+		WHERE ${where}${liveOnly(db, "m")}`;
 }
 export function listMessages(db: Database, id: string): Message[] {
 	const rows = db
 		.query(`${messageSelect(db, "m.conversation_id = ?")} ORDER BY m.rowid`)
 		.all(id) as MessageRow[];
-	return rows.map((row) => toMessage(row, db));
+	return rows.map(toMessage);
 }
 /** Bounded identity lookup for a retained original request; no semantic matching. */
 export const userMessagesByText = (db: Database, id: string, text: string) =>
@@ -597,7 +549,7 @@ export const userMessagesByText = (db: Database, id: string, text: string) =>
 				`${messageSelect(db, "m.conversation_id = ? AND m.role = 'user' AND m.text = ?")} ORDER BY m.rowid DESC LIMIT 32`,
 			)
 			.all(id, text) as MessageRow[]
-	).map((row) => toMessage(row, db));
+	).map(toMessage);
 /** The last `limit` messages of a conversation in acceptance order. */
 export function tailMessages(
 	db: Database,
@@ -607,15 +559,12 @@ export function tailMessages(
 ): { messages: Message[]; hasMore: boolean } {
 	const rows = db
 		.query(
-			`${messageSelect(db, "m.conversation_id = ?")} ORDER BY m.rowid DESC LIMIT ?`,
+			`${messageSelect(db, "m.conversation_id = ?", "", includeDisplay)} ORDER BY m.rowid DESC LIMIT ?`,
 		)
 		.all(id, limit + 1) as MessageRow[];
 	const hasMore = rows.length > limit;
 	return {
-		messages: rows
-			.slice(0, limit)
-			.reverse()
-			.map((row) => toMessage(row, db, includeDisplay)),
+		messages: rows.slice(0, limit).reverse().map(toMessage),
 		hasMore,
 	};
 }
@@ -634,7 +583,7 @@ export function messagesAfter(
 		MessageRow & { ordinal: number }
 	>;
 	return rows.map((row) => ({
-		message: toMessage(row, db),
+		message: toMessage(row),
 		ordinal: row.ordinal,
 	}));
 }
@@ -650,7 +599,7 @@ export function messagesOfRun(
 		)
 		.all(conversationId, runId) as Array<MessageRow & { ordinal: number }>;
 	return rows.map((row) => ({
-		message: toMessage(row, db),
+		message: toMessage(row),
 		ordinal: row.ordinal,
 	}));
 }
@@ -688,7 +637,7 @@ export function messageWithDelivery(db: Database, id: string): Message | null {
 	const row = db
 		.query(messageSelect(db, "m.id = ?"))
 		.get(id) as MessageRow | null;
-	return row ? toMessage(row, db) : null;
+	return row ? toMessage(row) : null;
 }
 /** Up to `limit` messages of a conversation before `beforeOrdinal`, ascending. */
 export function messagesBefore(
@@ -702,7 +651,7 @@ export function messagesBefore(
 			`${messageSelect(db, "m.conversation_id = ? AND m.rowid < ?")} ORDER BY m.rowid DESC LIMIT ?`,
 		)
 		.all(conversationId, beforeOrdinal, limit) as MessageRow[];
-	return rows.reverse().map((row) => toMessage(row, db));
+	return rows.reverse().map(toMessage);
 }
 export function revision(db: Database, id: string): number {
 	return (

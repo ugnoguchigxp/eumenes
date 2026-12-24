@@ -11,6 +11,7 @@ export const trainLandscapes = [
 	"mountains",
 	"fields",
 	"sea",
+	"industry",
 ] as const;
 export type TrainLandscape = (typeof trainLandscapes)[number];
 /** What the passenger chose for the window: the time, season and weather, and the landscape. */

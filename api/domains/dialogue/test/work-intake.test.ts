@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { ToolchainCard } from "../../capabilities";
@@ -110,6 +111,7 @@ test("only a unique exact name or ID from the public launcher queues a display",
 		const open = async (query: string) => {
 			const text = `${query}を表示して`;
 			h.state.steps.push(
+				handoff,
 				choice({
 					choice: "open_artifact",
 					basis: "user",
@@ -171,6 +173,7 @@ test("a display decision cannot survive a change of publication before adoption"
 		};
 		const text = "日程ボードを開いて";
 		h.state.steps.push(
+			handoff,
 			choice({
 				choice: "open_artifact",
 				basis: "user",
@@ -195,11 +198,11 @@ test("an explicit request is dispatched before generating any prose reply", asyn
 		developmentAgent: WEB.id,
 	});
 	try {
-		h.state.steps.push(work({ assignee: "Claude Code" }), {
+		h.state.steps.push(handoff, work({ assignee: "Claude Code" }), {
 			text: "担当に依頼します。",
 		});
 		const run = await h.say(request);
-		expect(h.state.calls).toHaveLength(1);
+		expect(h.state.calls).toHaveLength(2);
 		expect(h.state.standing).toEqual([[CLAUDE.id]]);
 		expect(assigned).toMatchObject([
 			{ toolchainId: CLAUDE.id, source: { messageId: run.inputMessageId } },
@@ -238,6 +241,7 @@ for (const words of [
 			});
 			try {
 				h.state.steps.push(
+					handoff,
 					work({ assignee: supervisor.id, authority: words, request: words }),
 				);
 				await h.say(words);
@@ -262,7 +266,7 @@ test("catalog lookup returns a verified match and usage without assigning the wo
 	});
 	try {
 		const search = "登録済みのカレンダーを探して使い方を教えてください。";
-		h.state.steps.push(feature(search, true));
+		h.state.steps.push(handoff, feature(search, true));
 		const found = await h.say(search);
 		expect(h.dialogue.answerText(found.id)).toBe(
 			`「カレンダー」が登録されています。\n${CALENDAR.summary}`,
@@ -271,6 +275,7 @@ test("catalog lookup returns a verified match and usage without assigning the wo
 
 		const open = "カレンダーを開いてください。";
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "feature",
 				query: CALENDAR.id,
@@ -299,7 +304,7 @@ test("an unmatched feature does not dispatch to a general or absent assignee", a
 	});
 	try {
 		const text = "カレンダーを開いてください。";
-		h.state.steps.push(feature(text), choice({ choice: CLAUDE.id }));
+		h.state.steps.push(handoff, feature(text), choice({ choice: CLAUDE.id }));
 		const run = await h.say(text);
 		expect(h.dialogue.answerText(run.id)).toContain(
 			"依頼に合う機能を特定できませんでした",
@@ -326,6 +331,7 @@ test.each([
 			const text = "登録済みの時計で東京の時刻を調べてください。";
 			h.state.instantAnswer = result;
 			h.state.steps.push(
+				handoff,
 				work({
 					kind: "feature",
 					query: INSTANT.id,
@@ -353,13 +359,14 @@ test("the instant feature fills its inputs from the conversation history it rere
 	const h = await setup({ agency, cards: [INSTANT] });
 	try {
 		const earlier = "場所は京都市です。この発言は条件の共有です。";
-		h.state.steps.push(choice({ choice: "reply" }), {
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
 			text: "条件を受け取りました。",
 		});
 		await h.say(earlier);
 		const text = "先ほどの条件で、登録済みの時計を使って時刻を調べてください。";
 		h.state.instantAnswer = "京都は12時です。";
 		h.state.steps.push(
+			handoff,
 			choice({ choice: "lookup_history", query: "京都市" }),
 			work({
 				kind: "feature",
@@ -389,6 +396,7 @@ test("an instant feature that returns needsInput waits for the user and does not
 		h.state.instantAnswer = "都市名を教えてください。";
 		h.state.instantNeedsInput = true;
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "feature",
 				query: INSTANT.id,
@@ -423,11 +431,12 @@ test("discussion and an unrelated assent do not dispatch, but assent to a propos
 	});
 	try {
 		const first = "先に計画だけ相談します。";
-		h.state.steps.push(choice({ choice: "reply" }), {
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
 			text: "盤面の更新を読み取り、改修して試験する方針を提案します。",
 		});
 		const proposal = await h.say(first);
 		h.state.steps.push(
+			handoff,
 			work({
 				authority: "その方針で実装してください",
 				basis: "proposal",
@@ -441,7 +450,7 @@ test("discussion and an unrelated assent do not dispatch, but assent to a propos
 			proposal.answerMessageId!,
 		]);
 
-		h.state.steps.push(choice({ choice: "reply" }), {
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
 			text: "いつでもお知らせください。",
 		});
 		await h.say("はい、ありがとう。");
@@ -452,7 +461,7 @@ test("discussion and an unrelated assent do not dispatch, but assent to a propos
 			basis: "proposal",
 			basisRef: proposal.answerMessageId,
 		});
-		h.state.steps.push(staleApproval, staleApproval);
+		h.state.steps.push(handoff, staleApproval, staleApproval);
 		await h.say("前の方針で実行してください");
 		expect(assigned).toHaveLength(1);
 	} finally {
@@ -469,6 +478,7 @@ test("one missing target is asked once and the answer resumes the same work", as
 	});
 	try {
 		h.state.steps.push(
+			handoff,
 			work({
 				choice: "ask",
 				authority: "読み取り部分を直してください。",
@@ -485,6 +495,7 @@ test("one missing target is asked once and the answer resumes the same work", as
 			"waiting",
 		);
 		h.state.steps.push(
+			handoff,
 			work({
 				authority: "対戦アプリです",
 				basis: "answer",
@@ -516,7 +527,7 @@ test("an unavailable named assignee is never replaced by the default", async () 
 		developmentAgent: WEB.id,
 	});
 	try {
-		h.state.steps.push(work({ assignee: "Claude Code" }));
+		h.state.steps.push(handoff, work({ assignee: "Claude Code" }));
 		const run = await h.say(request);
 		expect(h.dialogue.answerText(run.id)).toContain("担当を検索しました");
 		expect(assigned).toHaveLength(0);
@@ -535,7 +546,7 @@ test("a changed candidate revision is searched again and assigned once", async (
 	});
 	h = await setup({ agency, cards, developmentAgent: CLAUDE.id });
 	try {
-		h.state.steps.push(work());
+		h.state.steps.push(handoff, work());
 		const run = await h.say(request);
 		expect(h.dialogue.answerText(run.id)).toBe(acceptedText);
 		expect(h.state.searchSlots).toHaveLength(2);
@@ -554,6 +565,7 @@ test("a request to proceed quietly records a screen-only receipt", async () => {
 	});
 	try {
 		h.state.steps.push(
+			handoff,
 			work({ authority: "すぐ改修してください", screenOnly: true }),
 		);
 		const run = await h.say("返事を読み上げず、すぐ改修してください");
@@ -577,8 +589,12 @@ test.each([false, true])(
 		});
 		const gate = Promise.withResolvers<void>();
 		try {
-			h.state.gate = gate.promise;
-			h.state.steps.push(work());
+			const stream = h.larm.executeStream!;
+			h.larm.executeStream = (...args) => {
+				if (args[6]?.outputSchema) h.state.gate = gate.promise;
+				return stream(...args);
+			};
+			h.state.steps.push(handoff, work());
 			const run = await h.dialogue.submit({
 				requestId: crypto.randomUUID(),
 				conversationId: "main",
@@ -586,7 +602,7 @@ test.each([false, true])(
 			});
 			const job = h.queue.get(run.jobId!)!;
 			await h.queue.tick();
-			await waitFor(() => h.state.calls.length === 1);
+			await waitFor(() => h.state.calls.length === 2);
 			await h.store.write((db) => {
 				const source = h.conversation.sourceInTransaction(
 					db,
@@ -616,7 +632,7 @@ test.each([false, true])(
 				conversationId: "main",
 				text: "おはようございます。",
 			});
-			h.state.steps.push(choice({ choice: "reply" }), {
+			h.state.steps.push(handoff, choice({ choice: "reply" }), {
 				text: "おはようございます。",
 			});
 			expect(await h.queue.recover()).toBe(1);
@@ -632,9 +648,9 @@ test.each([false, true])(
 				"completed",
 			);
 			expect(h.dialogue.answerText(later.id)).toBe("おはようございます。");
-			expect(h.state.calls).toHaveLength(3);
+			expect(h.state.calls).toHaveLength(5);
 			expect(
-				JSON.parse(h.state.calls[1]!.messages.at(-1)!.content),
+				JSON.parse(h.state.calls[3]!.messages.at(-1)!.content),
 			).toMatchObject({
 				user: "おはようございます。",
 				following: [],
@@ -657,6 +673,7 @@ test("a direct web research request uses the registered research assignee", asyn
 	try {
 		const research = "公開情報を調べて、公式の出典と日付を確認してください";
 		h.state.steps.push(
+			handoff,
 			work({ authority: research, kind: "research", request: research }),
 		);
 		await h.say(research);
@@ -676,9 +693,9 @@ test("a decision with no current user evidence does not acquire a work receipt",
 		developmentAgent: CLAUDE.id,
 	});
 	try {
-		h.state.steps.push(work(), work());
+		h.state.steps.push(handoff, work(), work());
 		const run = await h.say("このサンプルの文面を解説してください。");
-		expect(h.state.calls).toHaveLength(2);
+		expect(h.state.calls).toHaveLength(3);
 		expect(h.store.read((db: Database) => workIntake(db, run.id))).toBeNull();
 		expect(assigned).toHaveLength(0);
 	} finally {
@@ -700,6 +717,7 @@ test("an unnamed feature search suppresses default development standing and pass
 	try {
 		const text = "登録済みの予定を確認できる機能を使ってください。";
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "feature",
 				query: "予定確認",
@@ -739,6 +757,7 @@ test("an unnamed feature lookup does not report the default development agent wh
 	try {
 		const text = "登録済みの翻訳機能はありますか？";
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "feature",
 				query: "翻訳",
@@ -776,6 +795,7 @@ test("an unassigned development misclassification that fails argument fill evalu
 	try {
 		const text = "予定表を開いてください。";
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "development",
 				authority: text,
@@ -813,6 +833,7 @@ test("an unassigned development misclassification with no matching feature cance
 	try {
 		const text = "ちょっと気分転換に雑談しよう。";
 		h.state.steps.push(
+			handoff,
 			work({
 				kind: "development",
 				authority: text,

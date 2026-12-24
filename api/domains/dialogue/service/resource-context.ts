@@ -8,7 +8,7 @@ import type { DialogueDeps } from "./context";
 import { lineText } from "./input-text";
 import { replaceResourceUris } from "./resource-text";
 import { viewedSpecialistTarget } from "./specialist-context";
-import { currentRunScreen, sentScreen } from "./run-screen";
+import { currentRunScreen, submittedScreen } from "./run-screen";
 
 /** The displayed text and the ledger reference the host actually placed on this line. */
 export type ResourceContextLine = { text: string; resource?: string };
@@ -94,7 +94,7 @@ export function sentScreenFactsInTransaction(
 	db: Database,
 	run: Run,
 ): string[] {
-	const sent = sentScreen(db, run.id);
+	const sent = submittedScreen(deps, db, run.id);
 	if (!sent || sent.phase !== "ready") return [];
 	const registered = deps.toolchains?.screenInTransaction?.(
 		db,
@@ -113,7 +113,7 @@ export function screenLinesInTransaction(
 	db: Database,
 	run: Run,
 ): ResourceContextLine[] {
-	const sent = sentScreen(db, run.id);
+	const sent = submittedScreen(deps, db, run.id);
 	const live = currentRunScreen(deps, db, run);
 	const useLive = sent === undefined || run.sourceKind === "notice";
 	const observed = useLive ? live : sent;
@@ -184,7 +184,7 @@ export function screenLinesInTransaction(
  * number. Anything else the run carries, or a resource its owner no longer has, adds no line.
  */
 function viewingLineInTransaction(
-	deps: Pick<DialogueDeps, "resources" | "resourceLedger">,
+	deps: Pick<DialogueDeps, "resources" | "resourceLedger" | "openings">,
 	db: Database,
 	run: { id: string; conversationId: string },
 	adapterRefs?: readonly string[],
@@ -192,7 +192,13 @@ function viewingLineInTransaction(
 	const access = deps.resources;
 	const ledger = deps.resourceLedger;
 	if (!access || !ledger) return undefined;
-	const stored = runViewingResource(db, run.id);
+	const opening = deps.openings?.get(run.id);
+	const viewing =
+		opening && !opening.admitting ? opening.sent.viewing : undefined;
+	const stored =
+		viewing && "resource" in viewing
+			? viewing.resource
+			: runViewingResource(db, run.id);
 	const parsed = stored ? parseResourceUri(stored) : null;
 	if (!parsed) return undefined;
 	const resolved = access.registry.resolveInTransaction(db, parsed.uri);

@@ -59,6 +59,7 @@ export type Step = {
 };
 
 /** A routed turn's choice, as the model answers it (a call held to a schema answers JSON text). */
+export const handoff: Step = { calls: [{ name: "request_intake", args: {} }] };
 export const choice = (value: Record<string, unknown>): Step => ({
 	text: JSON.stringify(value),
 });
@@ -541,8 +542,16 @@ export async function setup(options: SetupOptions = {}) {
 						if (input.request.kind === "forget") state.pendingForget = true;
 					},
 					hasPendingForgetInTransaction: () => state.pendingForget,
-					takeUnresolvedTargetsInTransaction: () =>
-						state.unresolved.splice(0, state.unresolved.length),
+					takeUnresolvedTargetsInTransaction(_db, _id, selection) {
+						if (selection === "preview") return [...state.unresolved];
+						const selected = state.unresolved.filter(
+							({ id }) => !selection || selection.has(id),
+						);
+						state.unresolved = state.unresolved.filter(
+							({ id }) => selection && !selection.has(id),
+						);
+						return selected;
+					},
 				});
 	const memory: MemoryService | undefined = options.memory
 		? createMemoryService(store, conversation, continuity, {

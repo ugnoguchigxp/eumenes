@@ -3,6 +3,50 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "./index";
+import { configureLogging } from "../logger";
+
+test("a blocked writer distinguishes queue time from its own work and identifies the caller without data", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "eumenes-wait-"));
+	const store = openStore(join(dir, "db.sqlite3"), [
+		"CREATE TABLE items(s TEXT)",
+	]);
+	const lines: string[] = [];
+	configureLogging({
+		level: "warn",
+		destination: { write: (line) => void lines.push(line) },
+	});
+	try {
+		const first = store.write(() => Bun.sleepSync(215));
+		const second = store.write((db) =>
+			db.query("INSERT INTO items VALUES (?)").run("非公開資料"),
+		);
+		await Promise.all([first, second]);
+		const events = lines
+			.map((l) => JSON.parse(l))
+			.filter((r) => r.event === "sqlite.slow_operation");
+		expect(
+			events.some(
+				(r) =>
+					r.phase === "write" &&
+					r.durationMs >= 200 &&
+					r.errorFrames.some((s: string) => s.includes("commit.test.ts")),
+			),
+		).toBeTrue();
+		expect(
+			events.some(
+				(r) =>
+					r.phase === "writer_wait" &&
+					r.durationMs >= 200 &&
+					r.errorFrames.some((s: string) => s.includes("commit.test.ts")),
+			),
+		).toBeTrue();
+		expect(lines.join("")).not.toMatch(/INSERT INTO items|非公開資料/);
+	} finally {
+		configureLogging({ level: "silent" });
+		await store.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("queued writes yield to I/O without changing FIFO or commit visibility", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "eumenes-writer-fairness-"));

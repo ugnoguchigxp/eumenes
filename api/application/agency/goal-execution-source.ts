@@ -29,3 +29,16 @@ export function goalExecutionSource(
 		digest: hash([request, expectedObservation]),
 	};
 }
+
+/** During admission only, the store has constructed the attempt but has not linked currentWorkId yet. */
+export function newGoalAttempt(row: GoalProgress, attempt: GoalAttempt) {
+	return (
+		!row.currentWorkId &&
+		attempt.outcome === "reserved" &&
+		!attempt.actionBasis &&
+		attempt.principal === row.principal &&
+		attempt.goalId === row.goalId &&
+		attempt.goalRevision === row.goalRevision &&
+		attempt.step.progressVersion === row.progressVersion
+	);
+}

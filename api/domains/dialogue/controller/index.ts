@@ -42,7 +42,16 @@ export function registerDialogue(
 	app: Hono,
 	service: DialogueService,
 	routed?: RoutedIntake,
+	onUserInput?: () => void | (() => void),
 ) {
+	async function duringIntake<T>(submit: () => Promise<T>) {
+		const end = onUserInput?.();
+		try {
+			return await submit();
+		} finally {
+			end?.();
+		}
+	}
 	app.get("/api/runs/:id/stream", (c) => {
 		const id = c.req.param("id");
 		const projected = routed?.get(id);
@@ -176,11 +185,14 @@ export function registerDialogue(
 	app.post("/api/runs", async (c) => {
 		const parsed = await parseJsonBody(c, publicSubmitSchema);
 		if (!parsed.ok) return parsed.response;
+		// Yield background deliberation before intake waits for a writer, a turn or an inference slot.
 		// A specialist turn still holds the work: the screen sends again when it is free.
 		return c.json(
-			await (routed
-				? routed.submit(parsed.data, service.submit)
-				: service.submit(parsed.data)),
+			await duringIntake(() =>
+				routed
+					? routed.submit(parsed.data, service.submit)
+					: service.submit(parsed.data),
+			),
 			202,
 		);
 	});
@@ -189,10 +201,12 @@ export function registerDialogue(
 		async (c) => {
 			const parsed = await parseJsonBody(c, resubmitSchema);
 			if (!parsed.ok) return parsed.response;
-			const result = await service.resubmit(
-				c.req.param("conversationId"),
-				c.req.param("messageId"),
-				parsed.data,
+			const result = await duringIntake(() =>
+				service.resubmit(
+					c.req.param("conversationId"),
+					c.req.param("messageId"),
+					parsed.data,
+				),
 			);
 			if (result.ok) return c.json({ run: result.run });
 			return c.json(

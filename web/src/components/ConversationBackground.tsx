@@ -10,6 +10,7 @@ import type {
 	AvatarTheme,
 } from "./domains/conversation/AvatarStage";
 import type { AvatarWardrobe } from "./domains/conversation/AvatarViewControls";
+import type { FigureShader } from "./domains/conversation/themeShading";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const GlbAvatarBackground = lazy(
@@ -36,6 +37,8 @@ export function ConversationBackground(
 		theme?: AvatarTheme;
 		/** What the selected avatar wears. */
 		wardrobe?: AvatarWardrobe;
+		/** What the selected avatar is drawn in. */
+		shader?: FigureShader;
 		active: boolean;
 		cue?: AvatarCue | null;
 		phase?: "neutral" | "listening" | "thinking";
@@ -65,6 +68,7 @@ export function ConversationBackground(
 					backdrop={props.backdrop}
 					theme={props.theme}
 					wardrobe={props.wardrobe}
+					shader={props.shader}
 					phase={props.phase}
 					cue={props.cue}
 				/>

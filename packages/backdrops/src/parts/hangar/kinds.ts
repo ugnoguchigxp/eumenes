@@ -129,9 +129,9 @@ export const SCRAP = {
 	lamps: { every: 12, high: 11.5, dead: 3 },
 	mast: { aside: 4, high: 4.3 },
 } as const;
-/** Which side the mast of the block at `s` stands on. */
-export const mastSide = (s: number): Side =>
-	Math.floor(s / BLOCK) % 2 ? 1 : -1;
+/** Which side the mast of a yard's `block` stands on, the scrap being melted on the side `melts`: there it lights the press and the moulds, across from it the first block and the third. */
+export const mastSide = (melts: Side, block: number): Side =>
+	block % 2 ? melts : melts > 0 ? -1 : 1;
 
 /** All are halls to the city's light; the shaders tell them apart by what comes after the point. */
 const SORT = 8;
@@ -227,6 +227,8 @@ export const Kind = {
 	track: 14,
 	/** The scrapyard's floor, all of a block's. */
 	yard: 15,
+	/** Metal that glows. The flag says how hot it is, in tenths: 10 is molten and runs, 1 has all but gone out. */
+	hot: 16,
 } as const;
 export type KindName = keyof typeof Kind;
 /** The flags of a slab, one for either side of the way: a machine stands there, or it lies before a gate. */

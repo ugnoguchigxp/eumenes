@@ -1,4 +1,4 @@
-import { WATER, type Land } from "./land";
+import { CUT, WATER, type Land } from "./land";
 import type { WaterPart } from "../../parts/waters/open";
 
 /**
@@ -17,6 +17,8 @@ export type Ring = {
 	rows: number;
 	/** Rows bunch towards the window by this power. */
 	bunch: number;
+	/** Rows that stand elsewhere than that has them, by z: at the brink and the foot of the rock before a tunnel. */
+	set?: Readonly<Record<number, number>>;
 };
 export const near: Ring = {
 	length: 600,
@@ -25,6 +27,7 @@ export const near: Ring = {
 	columns: 61,
 	rows: 82,
 	bunch: 1.7,
+	set: { 8: -CUT.near, 9: -CUT.far },
 };
 export const far: Ring = {
 	length: 3000,
@@ -37,7 +40,7 @@ export const far: Ring = {
 
 export type Tile = {
 	index: number;
-	/** x, y, z from the tile's start; normals; per corner: town, forest, farm, village; sea, and the global x. */
+	/** x, y, z from the tile's start; normals; per corner: town, forest, farm, village; sea, the global x, factories, terraces. */
 	position: Float32Array;
 	normal: Float32Array;
 	land: Float32Array;
@@ -63,6 +66,8 @@ export type Tile = {
 const MOUTH = 70;
 
 function rowZ(ring: Ring, k: number) {
+	const set = ring.set?.[k];
+	if (set !== undefined) return set;
 	const t = k / (ring.rows - 1);
 	return ring.from + (ring.to - ring.from) * t ** ring.bunch;
 }
@@ -87,7 +92,7 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 	const position = new Float32Array(count * 3);
 	const normal = new Float32Array(count * 3);
 	const looks = new Float32Array(count * 4);
-	const extra = new Float32Array(count * 2);
+	const extra = new Float32Array(count * 4);
 	const range = new Float32Array(count * 3);
 	const sea = new Float32Array(count);
 	for (let i = 0; i < W; i++) {
@@ -107,9 +112,14 @@ export function buildTile(land: Land, ring: Ring, index: number): Tile {
 			// never fight over the same depth.
 			const h = heights[k * W + i]! - (ring.from < -1000 && k <= 2 ? 4 : 0);
 			position.set([x - start, h, z], v * 3);
-			const { town, forest, farm, village } = land.cover(x, z, h, column);
+			const { town, forest, farm, village, steps } = land.cover(
+				x,
+				z,
+				h,
+				column,
+			);
 			looks.set([town, forest, farm, village], v * 4);
-			extra.set([look.sea, x], v * 2);
+			extra.set([look.sea, x, look.works, steps], v * 4);
 			sea[v] = Math.min(1, Math.max(0, 1 - (column.edge + z) / MOUTH));
 		}
 	}

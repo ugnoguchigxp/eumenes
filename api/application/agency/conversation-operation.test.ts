@@ -5,6 +5,7 @@ import { runSchema } from "../../domains/dialogue/contracts";
 import { testConversationAgent } from "../../domains/dialogue/test/conversation-agent.fixture";
 import {
 	choice,
+	handoff,
 	sectionLines,
 	setup,
 } from "../../domains/dialogue/test/generation.fixture";
@@ -112,7 +113,7 @@ test("a mistaken goal receipt is taken back only with a grounded memory, which r
 });
 
 test.each(["text", "voice"] as const)(
-	"an explicit request for quiet stops proactive speech without a second model call (%s)",
+	"an explicit request for quiet stops proactive speech without a separate reply call (%s)",
 	async (source) => {
 		const text = "しばらくだまってて";
 		const line = "話しかけを再開しました。";
@@ -233,7 +234,8 @@ test("the structured decision records a goal through memory once and checks its 
 		...testConversationAgent,
 		operationContext: () => ({ goalRegistration: true, notes: [] }),
 		async respond(input) {
-			expect(input.operation?.action).toBe("record_goal");
+			if (!input.operation) return testConversationAgent.respond(input);
+			expect(input.operation.action).toBe("record_goal");
 			attempts++;
 			const { text, ended, calls, operationApplied } = await respondToOperation(
 				{ ...input, emotion: false },
@@ -262,19 +264,21 @@ test("the structured decision records a goal through memory once and checks its 
 			{ ...record, authority: "別の依頼" },
 			{ ...record, slot: 2 },
 		]) {
-			h.state.steps.push(choice(bad), choice(bad));
+			h.state.steps.push(handoff, choice(bad), choice(bad));
 			const run = await h.say(text);
 			expect(h.state.stewardRequests).toHaveLength(0);
 			expect(h.dialogue.answerText(run.id)).toBe(
 				"この発言から着手する内容を確定できませんでした。",
 			);
 		}
-		h.state.steps.push(choice(record));
+		h.state.steps.push(handoff, choice(record));
 		h.state.acceptAllowed = false;
 		const modelCalls = h.state.calls.length;
 		const run = await h.say(text);
 		expect(attempts).toBe(2);
-		expect(h.state.calls.length - modelCalls).toBe(1);
+		expect(
+			h.state.calls.slice(modelCalls).map((c) => !!c.session?.outputSchema),
+		).toEqual([false, true]);
 		expect(h.state.stewardRequests).toEqual([
 			expect.objectContaining({
 				kind: "goal",

@@ -17,7 +17,9 @@ PAINTS = {
     "dark": ((0.032, 0.032, 0.033), Stuff.METAL, 0, 0), "steel": ((0.2, 0.185, 0.17), Stuff.STEEL, 0, 0), "black": ((0.008, 0.008, 0.008), Stuff.RUBBER, 0, 0),
     "lamp": ((0.42, 0.6, 0.5), Stuff.PLASTIC, 0.6, 0), "bone": ((0.3, 0.3, 0.29), Stuff.METAL, 0, 0), "light": ((0.95, 0.97, 1.0), Stuff.PLASTIC, 1, 0),
     "red": ((0.25, 0.02, 0.015), Stuff.PAINT, 0, 0), "ochre": ((0.17, 0.115, 0.045), Stuff.PAINT, 0, 1), "hide": ((0.03, 0.03, 0.031), Stuff.CLOTH, 0, 0),
-    "hull": ((0.2, 0.196, 0.185), Stuff.PAINT, 0, 1)}
+    "hull": ((0.2, 0.196, 0.185), Stuff.PAINT, 0, 1),
+    # Of the smelter: what does not rust.
+    "brick": ((0.15, 0.105, 0.08), Stuff.STONE, 0, 0), "coke": ((0.018, 0.018, 0.019), Stuff.STONE, 0, 0), "ingot": ((0.21, 0.213, 0.22), Stuff.PLASTIC, 0, 0)}
 #: Metres within which one thing darkens another, and in how many ways each corner looks round for it.
 REACH, WAYS = 1.1, directions(36)
 #: The ways to the ceiling's lamps: from right above to 50 degrees off, the same to either side.

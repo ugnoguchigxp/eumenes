@@ -46,6 +46,7 @@ function fixture() {
 	return {
 		abort,
 		ship,
+		projector,
 		setShading,
 		props,
 		async made() {
@@ -88,4 +89,25 @@ test("a figure given up meanwhile does not go on", async () => {
 	abort.abort();
 	await made();
 	await given;
+});
+
+test("the projector goes together with the hologram: once the vision chosen for it is ready", async () => {
+	const { props, projector, made } = fixture();
+	const redraw = vi.fn();
+	const asked = () => !!projector.ask.mock.lastCall?.[0];
+	props.setProjection({ shading: "hologram", projector: true }, redraw);
+	expect(asked()).toBe(true);
+	const without = { shading: null, projector: false };
+	void props.setVision("code", redraw);
+	props.setProjection(without, redraw);
+	expect(asked()).toBe(true);
+	await made();
+	expect(redraw).toHaveBeenCalledOnce();
+	props.setProjection(without, redraw);
+	expect(asked()).toBe(false);
+	// A shading takes it away at once.
+	void props.setVision("none", redraw);
+	props.setProjection({ shading: "hologram", projector: true }, redraw);
+	props.setProjection(without, redraw);
+	expect(asked()).toBe(false);
 });

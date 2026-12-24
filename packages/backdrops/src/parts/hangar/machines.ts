@@ -41,16 +41,79 @@ type Sided = (typeof sides)[number];
 export type PartName = Middle | Sided;
 export const partNames: readonly PartName[] = [...middles, ...sides];
 
-/** The armour alone, as it lies in the machine: the middle of its foot, aside and to the front, and from where to where it goes up. */
+type Armour = {
+	x: number;
+	z: number;
+	low: number;
+	high: number;
+	eyes: readonly (readonly [number, number, number])[];
+};
+/**
+ * The armour alone, as it lies in the machine: the middle of its foot, aside and to the front, and from where to where
+ * it goes up. Its `eyes` are on its upper edge all round that middle, aside, up from its foot and to the front: by them it hangs.
+ */
 export const plates = {
-	platechest: { x: 0, z: 0.82, low: 13.72, high: 16.85 },
-	platearm: { x: 2.48, z: 0.4, low: 14.01, high: 16.83 },
-	platehand: { x: 3.8, z: 0.36, low: 10.86, high: 14.11 },
-	platethigh: { x: 1.83, z: 0.44, low: 6.16, high: 11.99 },
-	plateshin: { x: 2.47, z: -0.32, low: 1.84, high: 5.8 },
-} as const satisfies Partial<
-	Record<PartName, { x: number; z: number; low: number; high: number }>
->;
+	platechest: {
+		x: 0,
+		z: 0.82,
+		low: 13.72,
+		high: 16.85,
+		eyes: [
+			[-0.5, 3.13, -0.75],
+			[-0.84, 2.64, 0.55],
+			[0.5, 3.13, -0.75],
+			[0.84, 2.64, 0.55],
+		],
+	},
+	platearm: {
+		x: 2.48,
+		z: 0.4,
+		low: 14.01,
+		high: 16.83,
+		eyes: [
+			[-0.58, 2.82, -0.18],
+			[-0.58, 2.82, 0.18],
+			[0.26, 2.38, -0.47],
+			[0.26, 2.39, 0.46],
+		],
+	},
+	platehand: {
+		x: 3.8,
+		z: 0.36,
+		low: 10.86,
+		high: 14.11,
+		eyes: [
+			[-0.21, 3.14, -0.48],
+			[-0.14, 2.52, 0.37],
+			[0.17, 2.66, -0.31],
+			[0.28, 2.28, 0.26],
+		],
+	},
+	platethigh: {
+		x: 1.83,
+		z: 0.44,
+		low: 6.16,
+		high: 11.99,
+		eyes: [
+			[-0.68, 5.5, -0.88],
+			[-0.95, 5.48, 0.78],
+			[0.18, 5.43, -0.93],
+			[0.25, 5.83, 1.13],
+		],
+	},
+	plateshin: {
+		x: 2.47,
+		z: -0.32,
+		low: 1.84,
+		high: 5.8,
+		eyes: [
+			[-0.73, 3.92, -0.23],
+			[-0.52, 3.88, 0.57],
+			[0.31, 3.96, -0.68],
+			[0.37, 3.92, 0.61],
+		],
+	},
+} as const satisfies Partial<Record<PartName, Armour>>;
 type Plate = keyof typeof plates;
 
 /** What is drawn: each file as it is, those of its right side, and the hatch as it hangs open. */
@@ -144,15 +207,16 @@ export function piecesOf({ off, open }: Machine): Piece[] {
 export function plateOf(slot: Slot) {
 	if (isSingle(slot)) {
 		const { plate }: Group<Middle> = single[slot];
-		return plate && { piece: plate as Piece, ...plates[plate] };
+		return plate && { piece: plate as Piece, ...(plates[plate] as Armour) };
 	}
 	const [name, side] = pairedOf(slot);
 	const { plate }: Group<Sided> = paired[name];
 	if (!plate) return undefined;
-	const { x, ...rest } = plates[plate];
+	const { x, eyes, ...rest }: Armour = plates[plate];
 	return {
 		piece: (side > 0 ? plate : rightOf(plate)) as Piece,
 		x: x * side,
+		eyes: eyes.map(([aside, up, front]) => [aside * side, up, front] as const),
 		...rest,
 	};
 }

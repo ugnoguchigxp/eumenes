@@ -1,10 +1,15 @@
 import {
-	IcosahedronGeometry,
+	BufferGeometry,
+	Float32BufferAttribute,
 	InstancedBufferGeometry,
 	InstancedInterleavedBuffer,
 	InterleavedBufferAttribute,
+	LatheGeometry,
 	Mesh,
+	Quaternion,
 	ShaderMaterial,
+	Vector2,
+	Vector3,
 	type IUniform,
 } from "three";
 import { solidNoiseGlsl } from "../../parts/buildings/glsl";
@@ -16,7 +21,7 @@ import { trainShadowMap } from "./shadows";
  * The blocks heaped before a breakwater. Each is 10 numbers: x, y, z and a turn about z; width,
  * height and depth; r, g and b.
  */
-const STRIDE = 10;
+export const STRIDE = 10;
 
 const vertexShader = /* glsl */ `
 attribute vec4 aAt;
@@ -32,6 +37,11 @@ void main() {
 	float s = sin(aAt.w);
 	local.xy = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
 	n.xy = vec2(n.x * c - n.y * s, n.x * s + n.y * c);
+	// (And about y, so that no two lie alike.)
+	float a = aAt.w * 3.7;
+	mat2 about = mat2(cos(a), sin(a), -sin(a), cos(a));
+	local.xz = about * local.xz;
+	n.xz = about * n.xz;
 	vec4 world = modelMatrix * vec4(local + aAt.xyz, 1.0);
 	vNormal = n;
 	vWorld = world.xyz;
@@ -39,7 +49,7 @@ void main() {
 	gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
-/** Angular grain and strata, dark where the sea wets them, white where it breaks. */
+/** Cast concrete, dark and green where the sea wets it, white where it breaks. */
 const fragmentShader = /* glsl */ `
 ${common}
 varying vec3 vNormal;
@@ -53,14 +63,14 @@ void main() {
 	float distance = length(toEye);
 	vec3 view = toEye / distance;
 	float occ = shadowAt(vWorld, n);
-	float gRock = solidNoise(vWorld.xz * 0.45 + vWorld.y * 0.6) * 0.6 + solidNoise(vWorld.xy * 1.4) * 0.4;
-	float strata = 0.5 + 0.5 * sin(vWorld.y * 3.2 + gRock * 2.5);
-	vec3 rockCol = vColour * (0.72 + 0.42 * gRock + 0.10 * strata);
-	vec3 rockN = normalize(n + vec3(dFdx(gRock), 0.0, dFdy(gRock)) * 0.45);
+	float worn = solidNoise(vWorld.xz * 0.9 + vWorld.y * 0.8) * 0.6 + solidNoise(vWorld.xy * 2.6) * 0.4;
+	vec3 rockCol = vColour * (0.86 + 0.2 * worn);
+	vec3 rockN = n;
 	float rSun = max(dot(rockN, uSunDir), 0.0) * uSunStrength * (1.0 - occ * uShadowStrength * 0.6);
 	vec3 rLight = mix(uGroundAmbient, uSkyAmbient, rockN.y * 0.5 + 0.5) + uSunColour * rSun;
 	float wetBand = 1.0 - smoothstep(-0.4, 0.75, vWorld.y);
-	rockCol *= 1.0 - 0.34 * wetBand;
+	rockCol *= 1.0 - 0.36 * wetBand;
+	rockCol = mix(rockCol, vec3(0.24, 0.27, 0.18), 0.6 * (1.0 - smoothstep(-0.5, 0.25, vWorld.y + 0.5 * (worn - 0.5))));
 	float splash = (1.0 - smoothstep(0.0, 0.22, abs(vWorld.y + 0.35 + sin(uClock * 1.3 + vWorld.x * 0.6) * 0.08)));
 	rockCol = weathered(rockCol * rLight, rockN, view, rLight, 0.85);
 	rockCol = mix(rockCol, vec3(0.86, 0.89, 0.90) * rLight, splash * 0.55);
@@ -68,24 +78,43 @@ void main() {
 }
 `;
 
-/** An angular lump, flat-faceted. */
-function lump() {
-	const shape = new IcosahedronGeometry(1, 2).toNonIndexed();
-	const at = shape.getAttribute("position");
-	for (let i = 0; i < at.count; i++) {
-		const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
-		const n =
-			0.86 +
-			0.16 * Math.sin(x * 3.1 + y * 2.4 + z * 1.9) +
-			0.1 * Math.cos(x * 5.7 - z * 4.3 + y * 2.1);
-		at.setXYZ(i, x * n, y * n, z * n);
-	}
-	shape.computeVertexNormals();
+/** A tetrapod: four stout legs, each narrowing to its end, as far apart from one another as they can be. */
+function tetrapod() {
+	const ends = [
+		[1, 1, 1],
+		[1, -1, -1],
+		[-1, 1, -1],
+		[-1, -1, 1],
+	].map(([x, y, z]) => new Vector3(x, y, z).normalize());
+	const up = new Vector3(0, 1, 0);
+	const legs = ends.map((way) =>
+		new LatheGeometry(
+			[
+				[0.46, 0],
+				[0.31, 0.92],
+				[0.24, 1],
+				[0, 1],
+			].map(([r, h]) => new Vector2(r, h)),
+			10,
+		)
+			.applyQuaternion(new Quaternion().setFromUnitVectors(up, way))
+			.toNonIndexed(),
+	);
+	const shape = new BufferGeometry();
+	for (const name of ["position", "normal"])
+		shape.setAttribute(
+			name,
+			new Float32BufferAttribute(
+				legs.flatMap((leg) => [...leg.getAttribute(name).array]),
+				3,
+			),
+		);
+	for (const leg of legs) leg.dispose();
 	return shape;
 }
 
 export function createBreakwaters(uniforms: Record<string, IUniform>) {
-	const shape = lump();
+	const shape = tetrapod();
 	const material = new ShaderMaterial({
 		uniforms,
 		vertexShader,

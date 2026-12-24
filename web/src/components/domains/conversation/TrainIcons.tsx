@@ -4,6 +4,7 @@ import type {
 	SceneryTime,
 	SceneryWeather,
 } from "../../../domains/avatar";
+import { areaShapes } from "./WalkAreaIcons";
 
 /** Plain line drawings in the text colour: the shape says the value, never a colour. */
 const sun = (
@@ -205,7 +206,7 @@ const lands: Record<string, ReactNode> = {
 	),
 };
 
-/** The train window's landscape: chance (a die), skyline, houses, peaks, fields, waves. */
+/** The train window's landscape: chance (a die), skyline, houses, peaks, fields, waves, chimneys. */
 const landscapes: Record<string, ReactNode> = {
 	auto: chance,
 	city: (
@@ -231,28 +232,28 @@ const landscapes: Record<string, ReactNode> = {
 	sea: (
 		<path d="M3 10c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 15c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" />
 	),
+	industry: (
+		<>
+			<path d="M2.5 20.5h19M4 20.5v-7l5 3v-3l5 3v-3l1.5 1V20.5M17 20.5 17.6 8.5h2L20.2 20.5" />
+			<path d="M18.6 5.6c-.9-.6-.7-1.9.4-2 .3-1.2 2-1.3 2.4-.2" />
+		</>
+	),
 };
 
-type Icon = {
-	kind: "time" | "season" | "weather" | "landscape" | "pace" | "land";
-	value: string;
-	size: number;
-};
+const kinds = {
+	time: times,
+	season: seasons,
+	weather: weathers,
+	landscape: landscapes,
+	pace: paces,
+	land: lands,
+	area: { auto: chance, ...areaShapes },
+} satisfies Record<string, Record<string, ReactNode>>;
+type Icon = { kind: keyof typeof kinds; value: string; size: number };
 
 /** One small stroked drawing; decorative, so its name is always the label beside it. */
 export function TrainIcon({ kind, value, size }: Icon) {
-	const shapes: Record<string, ReactNode> =
-		kind === "time"
-			? times
-			: kind === "season"
-				? seasons
-				: kind === "landscape"
-					? landscapes
-					: kind === "pace"
-						? paces
-						: kind === "land"
-							? lands
-							: weathers;
+	const shapes: Record<string, ReactNode> = kinds[kind];
 	return (
 		<svg
 			width={size}

@@ -1,5 +1,6 @@
-import { mix, smooth } from "../../../parts/vector";
+import { clamp, mix, smooth } from "../../../parts/vector";
 import { noise2 } from "../../../parts/value-noise";
+import { formed, formsAt, hill, type Forms } from "./forms";
 import type { SceneName, Side, ViewName } from "./kinds";
 import type { Route, Visit } from "./route";
 import { lumps, rolling, type Soil } from "./soil";
@@ -11,10 +12,12 @@ type Asks = {
 	sheer: number;
 	/** The land falls away on both sides. */
 	ridge: number;
+	/** And deeper still, for the clouds that lie in the valleys, 0 to 1. */
+	deep: number;
 	/** The slope above the way, and that below it, begin so near. */
 	steep: number;
 };
-const asks: Record<SceneName, Asks> = {
+const asks: Record<SceneName, Omit<Asks, "deep">> = {
 	woods: { shore: 62, sheer: 0.4, ridge: 0, steep: 0 },
 	stream: { shore: 56, sheer: 0.4, ridge: 0, steep: 0 },
 	waterfall: { shore: 60, sheer: 0.4, ridge: 0, steep: 0.4 },
@@ -28,6 +31,7 @@ const asks: Record<SceneName, Asks> = {
 	ridge: { shore: 60, sheer: 0.4, ridge: 1, steep: 0 },
 	pass: { shore: 70, sheer: 0.4, ridge: 0, steep: 0.6 },
 };
+const deepAt = (visit: Visit) => (visit.unique === "seaOfClouds" ? 1 : 0);
 /** Metres before and after the end of a scene over which the land far off goes over into the next one's. */
 const OVER = 24;
 /** Far off they do so over more: over as many of these steps, in metres, to either side. */
@@ -38,10 +42,10 @@ const VIEW_OVER = 90;
 
 /** So far along the way a coast that ends or begins bears on the land. */
 const COAST = 2600;
-/** Hills that rise by `slope` from `d` = 0 on, and level out `high` metres up. */
-const hill = (d: number, slope: number, high: number) =>
-	d <= 0 ? 0 : high * (1 - Math.exp((-d * slope) / high));
-
+/** Where one ends the sea draws back from the way, this much further by the end of `VIEW_OVER`. */
+const BACK = 900;
+/** Where between 0 and 1 `smooth` comes to `t`. */
+const unsmooth = (t: number) => 0.5 - Math.sin(Math.asin(1 - 2 * t) / 3);
 /** All there is to know of the land along one line across the way, at `x`. */
 export type Column = {
 	x: number;
@@ -51,12 +55,18 @@ export type Column = {
 	level: number;
 	/** What the scene there asks for near the way, and those before and after it together far from it. */
 	asks: Asks;
-	wide: Pick<Asks, "ridge" | "steep">;
+	wide: Pick<Asks, "ridge" | "deep" | "steep">;
+	/** How the land lies about the scenes there (./forms.ts), and the cosine of the way's heading. */
+	forms: Forms;
+	slant: number;
 	/** The far views, how much of each, and the side that each has its sea or its valley on. */
 	views: { view: ViewName; share: number; side: Side }[];
 	/** The same far off the way, where one goes over into the next more slowly. */
 	afar: Column["views"];
-	/** The coasts that end before this place or begin after it: metres to there, and from where on the sea lies. */
+	/**
+	 * The coasts that end before this place or begin after it: metres to where the last of the sea is, less than 0
+	 * where it draws back, and from where on it lies before that.
+	 */
 	coasts: { gap: number; side: Side; shore: number }[];
 	/** Where the sea begins, on `side`; `sea`: how much there is one. */
 	shore: number;
@@ -87,7 +97,7 @@ export function createViews(route: Route) {
 			{ ...viewOf(route.visitAt(joint.to + 1)), share },
 		].filter((v) => v.share > 0);
 	}
-	/** The coasts that end or begin within `COAST` metres of `s`, where there is no sea. */
+	/** The coasts that end or begin within `COAST` metres of `s`. */
 	function coastsNear(s: number, x: number): Column["coasts"] {
 		const ends: { gap: number; side: Side; shore: number }[] = [];
 		for (const joint of route.between(Math.max(0, s - COAST), s + COAST)) {
@@ -98,7 +108,7 @@ export function createViews(route: Route) {
 			const at = (joint.from + joint.to) / 2 + (ending ? 1 : -1) * VIEW_OVER;
 			const p = route.at(Math.max(0, at));
 			const gap = ending ? x - p.x : p.x - x;
-			if (gap < 0) continue;
+			if (gap < -2 * VIEW_OVER) continue;
 			const { side } = ending ? joint : after;
 			ends.push({ gap, side, shore: p.z * side + 60 });
 		}
@@ -118,6 +128,7 @@ export function createViews(route: Route) {
 			shore: mix(a.shore, b.shore, t),
 			sheer: mix(a.sheer, b.sheer, t),
 			ridge: mix(a.ridge, b.ridge, t),
+			deep: mix(deepAt(visit), deepAt(other), t),
 			steep: mix(a.steep, b.steep, t),
 		};
 	}
@@ -131,16 +142,19 @@ export function createViews(route: Route) {
 			level += p.y / 5;
 		}
 		const own = askedAt(here.s);
-		const wide = { ridge: 0, steep: 0 };
+		const wide = { ridge: 0, deep: 0, steep: 0 };
 		let weights = 0;
 		for (const k of STEPS) {
 			const weight = 1 - Math.abs(k) / (STEPS.length / 2 + 0.5);
 			const there = askedAt(Math.max(0, here.s + k * WIDE));
 			wide.ridge += weight * there.ridge;
+			wide.deep += weight * there.deep;
 			wide.steep += weight * there.steep;
 			weights += weight;
 		}
-		wide.ridge /= weights;
+		// (The clouds need their valleys whole, on both sides, however short the scene is.)
+		wide.deep = smooth(0, 0.36, wide.deep / weights);
+		wide.ridge = Math.max(wide.ridge / weights, wide.deep);
 		wide.steep /= weights;
 		const views = viewsAt(here.s);
 		const afar: Column["views"] = [];
@@ -161,7 +175,7 @@ export function createViews(route: Route) {
 			own.shore *
 				(0.16 * lumps(x, 0, 26, seed + 40) + 0.07 * lumps(x, 0, 9, seed + 41)) +
 			// (Where the coast ends the sea draws back.)
-			(coast ? 900 * (1 - coast.share) ** 2 : 0);
+			(coast ? BACK * (1 - coast.share) ** 2 : 0);
 		return {
 			x,
 			z: here.z,
@@ -169,12 +183,14 @@ export function createViews(route: Route) {
 			level,
 			asks: own,
 			wide,
+			forms: formsAt(route, here.s),
+			slant: Math.cos(here.heading),
 			views,
 			shore: here.z * side + out,
 			side,
 			sea: coast?.share ?? 0,
 			afar,
-			coasts: coast ? [] : coastsNear(here.s, x),
+			coasts: coastsNear(here.s, x),
 		};
 	}
 
@@ -190,6 +206,7 @@ export function createViews(route: Route) {
 		const far = smooth(12, 90, off);
 		const ridge = mix(own.ridge, wide.ridge, far);
 		const steep = mix(own.steep, wide.steep, far);
+		const deep = mix(own.deep, wide.deep, far);
 		// Spurs and gullies, bolder the further off.
 		const spurs = rolling(x, z, 190, seed + 9);
 		if (view === "seaside") {
@@ -206,11 +223,12 @@ export function createViews(route: Route) {
 				(3 + 0.09 * Math.min(off, 600)) * spurs * smooth(24, 150, off)
 			);
 		if (view === "highland") {
-			const swell = 9 * rolling(x, z, 230, seed + 13) * smooth(16, 130, off);
+			const swell = 16 * rolling(x, z, 190, seed + 13) * smooth(16, 130, off);
 			return (
 				swell -
 				70 * smooth(420, 1000, off) -
-				ridge * 64 * smooth(6, 130, off) +
+				ridge * 64 * smooth(6, 130, off) -
+				deep * 80 * smooth(14, 190, off) +
 				(0.05 * off * spurs * smooth(80, 300, off)) / (1 + off / 500)
 			);
 		}
@@ -221,12 +239,14 @@ export function createViews(route: Route) {
 				(1 - ridge) *
 					hill(up - 22 + 14 * steep, 0.62, 300 + 90 * spurs) *
 					(1 - 0.4 * smooth(900, 2000, up)) -
-				ridge * 60 * smooth(6, 170, up) +
+				ridge * 60 * smooth(6, 170, up) -
+				deep * 90 * smooth(14, 190, up) +
 				(3 + 0.1 * Math.min(up, 600)) * spurs * smooth(20, 140, up)
 			);
 		}
 		return (
-			-118 * smooth(4 - 4 * steep, 250 - 60 * steep, down) +
+			-118 * smooth(4 - 4 * steep, 250 - 60 * steep, down) -
+			deep * 40 * smooth(14, 190, down) +
 			330 * smooth(300, 1050, down) +
 			(2 + 0.09 * Math.min(down, 700)) * spurs * smooth(20, 160, down)
 		);
@@ -234,28 +254,50 @@ export function createViews(route: Route) {
 	/** How wooded it is there, before what stands by the way is taken out. */
 	function wooded(view: ViewName, x: number, z: number, d: number, side: Side) {
 		const off = Math.abs(d);
-		const patches =
-			0.6 * noise2(x / 120, z / 120, seed + 3) +
-			0.4 * noise2(x / 47, z / 47, seed + 4);
+		// Far off the woods lie in greater patches, whose edges run out softly: the ground's grid is coarse there, and
+		// what is finer it would break up into its own corners (./shaders.ts draws the trees along the edge).
+		const far = smooth(260, 700, off);
+		const near =
+			far < 1
+				? 0.6 * noise2(x / 120, z / 120, seed + 3) +
+					0.4 * noise2(x / 47, z / 47, seed + 4)
+				: 0;
+		const broad = far > 0 ? noise2(x / 330, z / 330, seed + 5) : 0;
+		const patches = mix(near, broad, far);
+		const thick = (from: number, to: number, v: number) =>
+			smooth(from - 0.16 * far, to + 0.16 * far, v);
 		if (view === "seaside")
 			return -d * side > 0
-				? smooth(0.28, 0.44, patches + 0.3 * smooth(30, 120, off))
-				: smooth(0.36, 0.5, patches);
+				? thick(0.28, 0.44, patches + 0.3 * smooth(30, 120, off))
+				: thick(0.36, 0.5, patches);
 		if (view === "valley")
-			return smooth(0.22, 0.4, patches + 0.35 * smooth(40, 110, off));
+			return thick(0.22, 0.4, patches + 0.35 * smooth(40, 110, off));
 		if (view === "highland")
-			return smooth(0.62, 0.7, patches) * smooth(24, 60, off);
-		return smooth(0.3, 0.45, patches + 0.2 * smooth(30, 90, off));
+			return thick(0.62, 0.7, patches) * smooth(24, 60, off);
+		return thick(0.3, 0.45, patches + 0.2 * smooth(30, 90, off));
 	}
 
+	/** How much higher the land lies at `z` on the line `c` for what is about the scene there. */
+	const lying = (c: Column, z: number) =>
+		formed(
+			c.forms,
+			(z - c.z) * c.slant,
+			1 - Math.min(1, 3 * c.sea),
+			c.x,
+			z,
+			seed,
+		);
 	/** Puts the land far off at `z` on the line `c` into `soil`: its height, its woods and the sea. */
 	function far(c: Column, z: number, soil: Soil) {
 		const d = z - c.mid;
 		soil.h = c.level;
 		soil.woods = 0;
 		const slow = smooth(60, 260, Math.abs(d));
-		// (From a ridge one looks out over the slopes: few trees stand on them.)
-		const open = 1 - 0.75 * c.asks.ridge * (1 - smooth(150, 300, Math.abs(d)));
+		// (From a ridge one looks out over the slopes: few trees stand on them, and none before a sea of clouds.)
+		const open =
+			1 -
+			Math.max(0.75 * c.asks.ridge, c.asks.deep) *
+				(1 - smooth(150, 300, Math.abs(d)));
 		const add = (views: Column["views"], much: number) => {
 			if (much <= 0) return;
 			for (const { view, share, side } of views) {
@@ -265,6 +307,7 @@ export function createViews(route: Route) {
 		};
 		add(c.views, 1 - slow);
 		add(c.afar, slow);
+		soil.h += lying(c, z);
 		soil.sea = 0;
 		// Down to a coast that ends or begins there the land goes, no cliff in the sea's way.
 		const away = seaAway(c, z);
@@ -275,11 +318,13 @@ export function createViews(route: Route) {
 	}
 	/** Metres from the line `c` at `z` to the sea of a coast before or after it. */
 	const seaAway = ({ coasts }: Pick<Column, "coasts">, z: number) =>
-		coasts.reduce(
-			(least, { gap, side, shore }) =>
-				Math.min(least, Math.hypot(gap, Math.max(0, shore - z * side))),
-			COAST,
-		);
+		coasts.reduce((least, { gap, side, shore }) => {
+			// (So much of the coast there has to be for the sea to come in as far as `z`.)
+			const out = z * side - shore;
+			const share = 1 - Math.sqrt(clamp(out / BACK));
+			const on = Math.max(0, gap + 2 * VIEW_OVER * unsmooth(share));
+			return Math.min(least, Math.hypot(on, Math.max(0, -out)));
+		}, COAST);
 	/** Lets the sea into the land `soil` has at `z` on the line `c`. */
 	function sea(c: Column, z: number, soil: Soil) {
 		if (c.sea <= 0) return;
@@ -324,5 +369,5 @@ export function createViews(route: Route) {
 			soil.sea = 1;
 		}
 	}
-	return { column, far, sea, seaAway };
+	return { column, lying, far, sea, seaAway };
 }

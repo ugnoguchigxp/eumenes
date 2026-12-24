@@ -610,6 +610,18 @@ export function insertEvent(
 	return row ? toEvent(row) : null;
 }
 
+/** One indexed head lookup per conversation in the same statement, without event bodies. */
+export function eventHeads(db: Database, conversationIds: readonly string[]) {
+	return db
+		.query<{ id: string; seq: number | null }, [string]>(
+			`SELECT ids.value AS id, (
+			SELECT seq FROM terminal_events WHERE conversation_id = ids.value
+			ORDER BY seq DESC LIMIT 1
+		) AS seq FROM json_each(?) AS ids`,
+		)
+		.all(JSON.stringify(conversationIds));
+}
+
 export function recentEvents(
 	db: Database,
 	conversationId: string,

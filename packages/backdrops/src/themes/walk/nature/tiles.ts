@@ -27,10 +27,8 @@ export const rings: readonly Ring[] = [
 ];
 /** The rings whose ground is seen from so near that one tells the leaves on it apart. */
 export const NEAR_RINGS = 2;
-/** The ring that has all its trees, drawn whole near by. The next has some, as far as they are seen (./ground.ts). */
+/** The ring that has the trees. It reaches as far as they are seen (./trees.ts). */
 export const WOODS_RING = 1;
-/** The sides of the squares that the trees of that next ring are planted in, in metres: three to one of its tiles. */
-export const FAR_WOODS = 100;
 
 /** A tile's row and column are counted from here: the way keeps to the middle of a row of the coarse ones. */
 export const cornerOf = ({ size }: Pick<Ring, "size">, i: number, j: number) =>
@@ -131,6 +129,8 @@ export function buildTile(
 	const grown = new Float32Array(count * 4);
 	const grows = new Float32Array(count);
 	const clear = new Float32Array(count);
+	/** How thick the trees stand: the woods' floor goes on where they thin out. */
+	const trees = new Float32Array(count);
 	const soil = bare();
 	const far = Math.max(Math.abs(z0), Math.abs(z0 + size)) > 1000;
 	for (let a = 0; a < wide; a++) {
@@ -180,7 +180,7 @@ export function buildTile(
 				v * 4,
 			);
 			// The trees thin out on the steep and are gone where rock shows; so does the grass.
-			info[v * 4 + 1]! *= 1 - smooth(0.24, 0.36, 1 - up);
+			trees[v] = info[v * 4 + 1]! * (1 - smooth(0.24, 0.36, 1 - up));
 			grows[v]! *= 1 - smooth(0.2, 0.3, 1 - up);
 		}
 	const index = new Uint32Array(cells * cells * 6);
@@ -210,7 +210,7 @@ export function buildTile(
 		return {
 			h: mean(position, 3, 1),
 			path: mean(info, 4, 0),
-			woods: mean(info, 4, 1),
+			woods: mean(trees, 1, 0),
 			clear: mean(clear, 1, 0),
 		};
 	};
@@ -223,10 +223,7 @@ export function buildTile(
 		grows,
 		index,
 		water: seaOver(heights, sea, wide, cells, step),
-		trees:
-			ring === rings[WOODS_RING]
-				? woodsOf(land, x0, z0, size, false, under)
-				: [],
+		trees: ring === rings[WOODS_RING] ? woodsOf(land, x0, z0, size, under) : [],
 		under,
 	};
 }

@@ -1,0 +1,2 @@
+# Source: api/domains/dialogue/service/first-reply.ts
+text = '''依頼を既存の着手判定に渡し、対象・根拠・権限を確認します。引数は空のオブジェクトです。'''

@@ -11,7 +11,7 @@ const views: Partial<Record<SceneName, readonly [number, number]>> = {
 	shore: [0.7, 0],
 	flowers: [0.5, 0.4],
 	silverGrass: [0.45, 0.4],
-	pond: [0.6, 0.35],
+	pond: [0.75, 0.1],
 	rockPath: [0.75, 0],
 	ridge: [0.6, 0.55],
 	pass: [0.55, 0],

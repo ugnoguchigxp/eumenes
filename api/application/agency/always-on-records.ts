@@ -282,6 +282,7 @@ type Outcome = "idle" | "kept" | "more" | "stale" | "aborted" | "failed";
  * the next pass reads the same words again.
  */
 async function pass(input: {
+	signal: AbortSignal;
 	deps: AgencyHostDeps;
 	c: AgendaScope;
 	now(): number;
@@ -321,15 +322,17 @@ async function pass(input: {
 			related: prepared.related,
 			clock: agendaClock(at),
 			at,
-			signal: c.closed.signal,
+			signal: input.signal,
 		});
 	} catch (error) {
+		if (input.signal.aborted) return "aborted";
 		log.warn("agency.records_failed", {
 			subjectId: c.id,
 			reason: toErrorCode(error, "agency_records_failed"),
 		});
 		return "failed";
 	}
+	if (input.signal.aborted) return "aborted";
 	if (!out.ok) return out.reason === "aborted" ? "aborted" : "failed";
 	const refs = prepared.refs;
 	const extracted = out;
@@ -338,7 +341,7 @@ async function pass(input: {
 	try {
 		written = await deps.store.write((db) => {
 			if (
-				c.closed.signal.aborted ||
+				input.signal.aborted ||
 				c.forgetSeq !== forgetSeq ||
 				c.recordsSeq !== after
 			)
@@ -379,6 +382,7 @@ async function pass(input: {
 		});
 		return "failed";
 	}
+	if (!written && input.signal.aborted) return "aborted";
 	if (!written || c.closed.signal.aborted || c.forgetSeq !== forgetSeq)
 		return "stale";
 	const now2 = now();
@@ -411,14 +415,15 @@ export function scheduleRecords(input: {
 		c.recordsRun.again = true;
 		return;
 	}
-	const run = { again: false };
+	const run = { again: false, controller: new AbortController() };
+	const signal = AbortSignal.any([run.controller.signal, c.closed.signal]);
 	c.recordsRun = run;
 	void input.track(
 		(async () => {
 			try {
 				do {
 					run.again = false;
-					const outcome = await pass(input);
+					const outcome = await pass({ ...input, signal });
 					c.recordsOwed = outcome === "aborted";
 					if (outcome === "failed" || outcome === "aborted") break;
 					if (outcome === "more" || outcome === "stale") run.again = true;
@@ -426,6 +431,13 @@ export function scheduleRecords(input: {
 				} while (run.again && !c.closed.signal.aborted);
 			} finally {
 				c.recordsRun = null;
+				// A short foreground call may have finished before the interrupted provider returned.
+				if (
+					c.recordsOwed &&
+					run.controller.signal.aborted &&
+					!input.deps.inference.foregroundBusy()
+				)
+					scheduleRecords(input);
 			}
 		})(),
 	);

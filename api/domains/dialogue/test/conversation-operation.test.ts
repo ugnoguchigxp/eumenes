@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { expect, test } from "bun:test";
 import { SET_QUIET } from "eumenes-agency/agenda";
 import { waitFor } from "../../../infrastructure/wait-for";
@@ -61,12 +62,14 @@ test("a greeting after a completed quiet request receives a reply with no pendin
 		const greeting = "おはようございます。";
 		const request = `${greeting}しばらく私に話しかけないでください。`;
 		const stop = choice({ choice: "quiet_speech", authority: request });
-		h.state.steps.push(stop);
+		h.state.steps.push(handoff, stop);
 		const previous = await h.say(request);
 		const callStart = h.state.calls.length;
-		h.state.steps.push(stop, choice({ choice: "reply" }), { text: greeting });
+		h.state.steps.push(handoff, stop, choice({ choice: "reply" }), {
+			text: greeting,
+		});
 		const run = await h.say(greeting);
-		const [first, repair] = h.state.calls.slice(callStart);
+		const [, first, repair] = h.state.calls.slice(callStart);
 		const intake = JSON.parse(first!.messages.at(-1)!.content);
 		expect(intake.user).toBe(greeting);
 		expect(intake.proposalRef).toBeUndefined();
@@ -104,6 +107,7 @@ test("a screen-only note answer keeps every streamed fragment out of speech", as
 	let unsubscribe = () => {};
 	try {
 		h.state.steps.push(
+			handoff,
 			choice({
 				choice: "note_read",
 				noteId,
@@ -127,7 +131,9 @@ test("a screen-only note answer keeps every streamed fragment out of speech", as
 		expect(streamed).toEqual([]);
 		expect(h.dialogue.answerScreenOnly(run.id)).toBe(true);
 		expect(h.dialogue.answerText(run.id)).toBe(answer);
-		h.state.steps.push(choice({ choice: "reply" }), { text: "分かりました。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "分かりました。",
+		});
 		await h.say("はい、確認してください。");
 		expect(
 			JSON.parse(h.state.calls.at(-2)!.messages.at(-1)!.content).proposalRef,
@@ -158,10 +164,13 @@ test("a correction after selection prevents the saved operation from writing", a
 		return { text: "受付", ended: false, operationApplied: true };
 	});
 	try {
-		h.state.steps.push(choice({ choice: "reply" }), { text: "分かりました。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "分かりました。",
+		});
 		const { inputMessageId: id } = await h.say("目標は週3回歩くことです。");
 		const text = "その目標を覚えておいて。";
 		h.state.steps.push(
+			handoff,
 			choice({
 				choice: "record_goal",
 				authority: text,
@@ -195,6 +204,7 @@ test("stopping a reply cancels a planned note display before publication", async
 	const finish = Promise.withResolvers<void>();
 	let published = false;
 	const h = await operationFixture(async (input) => {
+		if (!input.operation) return testConversationAgent.respond(input);
 		expect(input.operation).toEqual({ action: "note_show", id: noteId });
 		preparing.resolve();
 		await finish.promise;
@@ -208,6 +218,7 @@ test("stopping a reply cancels a planned note display before publication", async
 	try {
 		const text = "見学メモを開いて。";
 		h.state.steps.push(
+			handoff,
 			choice({ choice: "note_show", noteId, authority: text }),
 		);
 		const run = await h.dialogue.submit({

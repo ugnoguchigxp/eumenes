@@ -1,11 +1,8 @@
 import { drawingRatio } from "../../parts/pixels";
 import { createSceneryClock } from "../../parts/climate/clock";
-import { beginningOf } from "./beginning";
-import {
-	defaultWalkChoice,
-	type WalkChoice,
-	type WalkLand,
-} from "./environment";
+import { hangarAreas, quayside } from "./areas";
+import { beforeDistrict, beforeView, beginningOf } from "./beginning";
+import { defaultWalkChoice, type WalkChoice } from "./environment";
 import type { Atmosphere } from "../../parts/climate/atmosphere";
 import type { WebGLRenderer } from "three";
 import type { Look, Vision } from "../../parts/vision/kinds";
@@ -14,7 +11,10 @@ import { createLand } from "./nature/land";
 import { createRoute } from "./nature/route";
 import type { NatureScene } from "./nature/scene";
 import { natureWay } from "./nature/way";
-import type { District as CityDistrict } from "../../parts/megacity/kinds";
+import type {
+	District as CityDistrict,
+	Road,
+} from "../../parts/megacity/kinds";
 import {
 	plan as steampunk,
 	type District as TownDistrict,
@@ -41,26 +41,56 @@ const streetShare = 0.34;
 /** Going elsewhere: the picture fades out over this long, and in again from the new road. */
 const fadeSeconds = 0.5;
 
-/** The way to walk: through nature, or through a town. */
-function courseOf(seed: number, land: WalkLand) {
+/** The one area to keep to, if any. */
+const only = <A extends string>(area: A) =>
+	area === "auto" ? undefined : (area as Exclude<A, "auto">);
+/**
+ * The way to walk: through nature or through a town, or through the one area chosen there; and `from` where on it.
+ * That is `start`, if given, on a way that is nothing but the area; else anywhere (./beginning.ts), or a little
+ * before the area begins, which one comes to as ever.
+ */
+function courseOf(seed: number, choice: WalkChoice, start?: number) {
+	const { land } = choice;
+	const past = start === undefined ? beginningOf(seed) : undefined;
+	/** Where to set out on `road`, if the area on it begins with `first`. */
+	const fromOf = <D extends string>(road: Road<D>, first?: D) =>
+		past === undefined
+			? start!
+			: first
+				? beforeDistrict(road, first, past)
+				: past;
 	if (land === "cyberpunk") {
-		const road = createStreet(seed);
-		return { kind: land, road, way: cityWay(road) } as const;
+		const area = only(choice.cyberpunk);
+		const kept = area === "quay" ? quayside : area;
+		const road = createStreet(seed, kept, past);
+		const from = fromOf(road, area);
+		return { kind: land, road, way: cityWay(road), from } as const;
 	}
 	if (land === "steampunk") {
-		const road = createTownStreet(steampunk, seed);
-		return { kind: land, road, way: cityWay(road) } as const;
+		const area = only(choice.steampunk);
+		const road = createTownStreet(steampunk, seed, area, past);
+		const from = fromOf(road, area);
+		return { kind: land, road, way: cityWay(road), from } as const;
 	}
 	if (land === "spacestation") {
-		const road = createRingRoad(seed);
-		return { kind: land, road, way: ringWay(road) } as const;
+		const area = only(choice.spacestation);
+		const road = createRingRoad(seed, area, past);
+		const from = fromOf(road, area);
+		return { kind: land, road, way: ringWay(road), from } as const;
 	}
 	if (land === "hangar") {
-		const road = createTownStreet(hangar, seed);
-		return { kind: land, road, way: hangarWay(road) } as const;
+		const area = only(choice.hangar);
+		const kept = area && hangarAreas[area];
+		const road = createTownStreet(hangar, seed, kept, past);
+		const from = fromOf(road, area);
+		return { kind: land, road, way: hangarWay(road), from } as const;
 	}
-	const road = createLand(createRoute(seed));
-	return { kind: land, road, way: natureWay(road) } as const;
+	const view = only(choice.nature);
+	const route = createRoute(seed, view, past);
+	const from =
+		past === undefined ? start! : view ? beforeView(route, view, past) : past;
+	const road = createLand(route);
+	return { kind: land, road, way: natureWay(road), from } as const;
 }
 type Course = ReturnType<typeof courseOf>;
 /** What draws a road, by its kind. */
@@ -290,12 +320,13 @@ export function createWalk(
 			? options.seed + walks++
 			: Math.floor(Math.random() * 100000);
 	let choice: WalkChoice = { ...defaultWalkChoice };
-	/** A new road through the chosen country, and one who sets out on it, `start` metres along or anywhere. */
+	/** A new road through the chosen area, and one who sets out on it, `start` metres along if that is given. */
 	function setOut(start?: number) {
-		const seed = seedOf();
-		const course = courseOf(seed, choice.land);
-		const from = start ?? beginningOf(seed);
-		return { course, walker: createWalker(course.way, from, choice.pace) };
+		const course = courseOf(seedOf(), choice, start);
+		return {
+			course,
+			walker: createWalker(course.way, course.from, choice.pace),
+		};
 	}
 	let { course, walker } = setOut(options.start);
 	const daylight = createSceneryClock(options.now);
@@ -315,9 +346,11 @@ export function createWalk(
 	/** The scene is still being made: nothing shows until it is. */
 	let waiting = false;
 	let gait: CompanionGait | null = null;
-	/** A new country chosen: fading out from the old road, or in on the new one, since `at`. */
+	/** Another place or area chosen: fading out from the old road, or in on the new one, since `at`. */
 	let going: { phase: "out" | "in"; at?: number } | undefined;
-	/** Starts again on a new road through the chosen country, at the chosen pace. */
+	/** The last of the numbers by which the walker asks for another walk. */
+	let asked: number | undefined;
+	/** Starts again on a new road through the chosen area, at the chosen pace. */
 	function goElsewhere() {
 		({ course, walker } = setOut(drawn ? undefined : options.start));
 		if (!shown || goesOn(shown, course)) return;
@@ -473,16 +506,20 @@ export function createWalk(
 			return !still;
 		},
 		/**
-		 * The walker's time, season, weather, pace and country. Cheap to call every frame: only a
-		 * change starts the slow turn to the new light and weather, or to the new pace; another
-		 * country starts the walk again on a new road there (at once while nothing shows).
+		 * The walker's time, season, weather, pace, place and area. Cheap to call every frame: only a
+		 * change starts the slow turn to the new light and weather, or to the new pace; another place
+		 * or area, or the same once more (`again` is another number than the last time), starts the walk
+		 * again on a new road there (at once while nothing shows).
 		 */
-		environment(next: WalkChoice) {
-			if (next.land !== choice.land) {
-				choice = { ...choice, land: next.land };
+		environment(next: WalkChoice, again = 0) {
+			const { land } = next;
+			const anew = again !== (asked ?? again);
+			asked = again;
+			if (anew || land !== choice.land || next[land] !== choice[land]) {
+				choice = { ...next, pace: choice.pace };
 				// (While what was chosen before is still being made there is nothing to fade out.)
-				if (drawn && !waiting) going = { phase: "out" };
-				else goElsewhere();
+				if (!drawn || waiting) goElsewhere();
+				else if (going?.phase !== "out") going = { phase: "out" };
 			}
 			if (next.pace !== choice.pace) {
 				walker.pace = next.pace;
@@ -514,11 +551,14 @@ export function createWalk(
 export type Walk = ReturnType<typeof createWalk>;
 export {
 	defaultWalkChoice,
+	walkAreas,
 	walkLands,
 	walkPaces,
 	walkSeasons,
 	walkTimes,
 	walkWeathers,
+	type WalkArea,
+	type WalkAreas,
 	type WalkChoice,
 	type WalkLand,
 	type WalkPace,

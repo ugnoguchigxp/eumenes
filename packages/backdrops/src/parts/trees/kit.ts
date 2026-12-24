@@ -19,6 +19,7 @@ import {
 	type WebGLRenderer,
 } from "three";
 import type { Vision } from "../vision/kinds";
+import { createArrivals } from "./arrivals";
 import { barkLayerOf, barkTexture } from "./bark";
 import { seated } from "./cards";
 import { closeUniforms, createCloseSprigs } from "./close";
@@ -154,7 +155,11 @@ function buildSpeciesData(layers: TreeStock["layers"]) {
 	return { data, tex, setRow, solid };
 }
 
-function createMaterials(uniforms: Uniforms, woods?: ShadowMap) {
+function createMaterials(
+	uniforms: Uniforms,
+	woods: ShadowMap | undefined,
+	until: number,
+) {
 	const bark = barkFragment(woods);
 	return {
 		barkMat: new ShaderMaterial({
@@ -167,7 +172,10 @@ function createMaterials(uniforms: Uniforms, woods?: ShadowMap) {
 		dissolvingMats: finenesses.map((fineness) => {
 			const { from, to } = barks[fineness];
 			return new ShaderMaterial({
-				uniforms: { ...uniforms, uSeen: { value: new Vector2(from, to) } },
+				uniforms: {
+					...uniforms,
+					uSeen: { value: new Vector2(from, Math.min(to, until)) },
+				},
 				vertexShader: barkVertex,
 				fragmentShader: bark,
 				side: FrontSide,
@@ -212,9 +220,21 @@ export function createTreeKit(
 	stock: TreeStock,
 	/**
 	 * `sheds`: petals and leaves come down from them (./shed.ts), blown about by `blow`. `woods`: one goes
-	 * in among them, so moss grows on their feet and the shadows of that map fall on their trunks.
+	 * in among them, so moss grows on their feet and the shadows of that map fall on their trunks. `finer`: so many
+	 * times as many pixels each way in the pictures of whole trees, where those are seen from near by. `until`: so
+	 * far off a tree begins to come in over its picture (cardVertex in ./far-glsl.ts), a metre further in it is whole.
 	 */
-	{ sheds = false, woods }: { sheds?: boolean; woods?: ShadowMap } = {},
+	{
+		sheds = false,
+		woods,
+		finer = 1,
+		until = barks.light.to,
+	}: {
+		sheds?: boolean;
+		woods?: ShadowMap;
+		finer?: 1 | 2;
+		until?: number;
+	} = {},
 ) {
 	const { layers } = stock;
 	const letSprigsGo = stock.hold?.();
@@ -225,6 +245,8 @@ export function createTreeKit(
 	const speciesBuf = buildSpeciesData(layers);
 	uniforms.uSprays = { value: atlas.texture };
 	uniforms.uBarkTex = { value: barkTex };
+	uniforms.uAmong = { value: woods ? 1 : 0 };
+	uniforms.uUntil = { value: until };
 	uniforms.uSpeciesData = { value: speciesBuf.tex };
 
 	// A few materials, shared by all the models.
@@ -234,7 +256,7 @@ export function createTreeKit(
 		foliageMat,
 		barkShadowMat,
 		foliageShadowMat,
-	} = createMaterials(uniforms, woods);
+	} = createMaterials(uniforms, woods, until);
 
 	const shed = sheds ? createShed(scene, uniforms) : undefined;
 
@@ -279,6 +301,7 @@ export function createTreeKit(
 		speciesBuf.tex,
 		atlas.texture,
 		barkTex,
+		finer,
 	);
 	uniforms.uSheet = { value: impostor.albedoTex };
 	uniforms.uSheetNormal = { value: impostor.normalTex };
@@ -309,23 +332,8 @@ export function createTreeKit(
 		closeBy.add(m, model, sprigs);
 		speciesBuf.solid(m);
 	}
-	const wanted = new Set<number>();
-	let trouble: { why: unknown } | undefined;
-	/** Takes up those that have been made since, `most` of them at once. Returns whether none is still to come. */
-	function come(most = Number.POSITIVE_INFINITY) {
-		if (trouble) throw trouble.why;
-		let left = most;
-		for (const m of wanted) {
-			const own = stock.grown.get(m);
-			if (!own || !left) continue;
-			take(m, own);
-			wanted.delete(m);
-			left--;
-		}
-		return !wanted.size;
-	}
-	for (const m of stock.grown.keys()) wanted.add(m);
-	come();
+	const arrivals = createArrivals(stock, take);
+	arrivals.come();
 
 	const hasFoliage = species.map(() => true);
 	/** How far on in its year each model is, as far as one sees it from afar. */
@@ -370,7 +378,7 @@ export function createTreeKit(
 				about;
 			const into = [b.barkCast, b.foliageCast];
 			if (from < drawn) {
-				const { bark, crossed } = drawnAt(least, most);
+				const { bark, crossed } = drawnAt(least, most, until);
 				for (const { fineness, dissolving } of bark)
 					into.push(
 						b[dissolving ? "dissolving" : "solid"][
@@ -440,19 +448,8 @@ export function createTreeKit(
 	return {
 		/** How many models there may be. */
 		count: species.length,
-		/** Asks for models that the stock may not have yet: each is drawn once it is there (`come`). */
-		want(models: Iterable<number>) {
-			const lacking = [...models].filter(
-				(m) => !wanted.has(m) && !bundles.has(m),
-			);
-			if (!lacking.length) return;
-			for (const m of lacking) wanted.add(m);
-			stock.grow(lacking).catch((why: unknown) => {
-				trouble = { why };
-			});
-		},
-		come,
-		has: (model: number) => bundles.has(model),
+		/** How it comes by its models on the way: `want` them, and take up with `come` what is there. */
+		...arrivals,
 		heightOf: (model: number) => stock.grown.get(model)!.model.height,
 		/** More of them come with every model. */
 		draws: draws as readonly { mesh: Mesh; caster: Mesh }[],

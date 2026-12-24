@@ -1,7 +1,11 @@
 import { expect, test, vi } from "bun:test";
 import { PlaneGeometry } from "three";
-import { plantAt, plantNames } from "../src/parts/undergrowth/kinds";
-import { plantShape } from "../src/parts/undergrowth/shape";
+import {
+	plantAt,
+	plantKinds,
+	plantNames,
+} from "../src/parts/undergrowth/kinds";
+import { plantFrom, plantShape } from "../src/parts/undergrowth/shape";
 import { createSceneUndergrowth, PLANT } from "../src/parts/undergrowth/three";
 
 vi.mock("../src/parts/undergrowth/atlas", () => ({
@@ -56,16 +60,17 @@ test("only the patches near by are drawn, those nearest with all their blades; a
 			.map(({ mesh }) =>
 				mesh.visible ? mesh.geometry.getAttribute("position").count : 0,
 			);
+	const { reach } = plantKinds.fern;
 	const [near, far] = [
-		corners((d) => d < 16),
-		corners((d) => d > 40 && d < 60),
+		corners((d) => d < 11),
+		corners((d) => d > 20 && d < reach),
 	];
 	expect(near.length).toBeGreaterThan(0);
 	expect(far.length).toBeGreaterThan(0);
 	expect(new Set(near).size).toBe(1);
 	expect(Math.max(...far)).toBeLessThan(near[0]!);
 	expect(Math.min(...far)).toBeGreaterThan(0);
-	expect(corners((d) => d > 75).every((n) => n === 0)).toBe(true);
+	expect(corners((d) => d > reach + PATCH).every((n) => n === 0)).toBe(true);
 	const { geometry } = group.patches[0]!.mesh;
 	undergrowth.clear(group);
 	expect(group.patches).toEqual([]);
@@ -73,6 +78,42 @@ test("only the patches near by are drawn, those nearest with all their blades; a
 	// (Three.js's own kind of mesh still has its corners: nothing of its class is touched.)
 	expect(new PlaneGeometry().getAttribute("position").count).toBe(4);
 	undergrowth.dispose();
+});
+
+test("the blades that are only seen near by open out of the few that are seen before", () => {
+	for (const name of plantNames) {
+		const [near, far] = [plantShape(name), plantShape(name, true)];
+		const { position: from, normal } = plantFrom(name);
+		expect(normal.length).toBe(from.length);
+		expect(from.length).toBe(near.position.length);
+		const [least, most] = [0, 1, 2]
+			.map((c) => far.position.filter((_, i) => i % 3 === c))
+			.reduce<[number[], number[]]>(
+				([low, high], own) => [
+					[...low, Math.min(...own)],
+					[...high, Math.max(...own)],
+				],
+				[[], []],
+			);
+		// None leaves the plant's bounds, and all of its blades have one that opens out of them.
+		for (const [i, v] of from.entries()) {
+			expect(v).toBeGreaterThanOrEqual(least[i % 3]! - 1e-9);
+			expect(v).toBeLessThanOrEqual(most[i % 3]! + 1e-9);
+		}
+		const tips = (at: number[], parts: number) => {
+			const size = (parts + 1) * 9;
+			return new Set(
+				Array.from({ length: at.length / size }, (_, k) =>
+					at
+						.slice((k + 1) * size - 6, (k + 1) * size - 3)
+						.map((v) => v.toFixed(6))
+						.join(),
+				),
+			);
+		};
+		const { parts } = plantKinds[name];
+		expect(tips(from, parts[0])).toEqual(tips(far.position, parts[1]));
+	}
 });
 
 test("each kind has its season, and one far off has fewer corners", () => {
@@ -93,7 +134,43 @@ test("each kind has its season, and one far off has fewer corners", () => {
 			expect(Math.abs(next.height - height)).toBeLessThan(0.35);
 		}
 	}
+	// (In April what is tall in summer has only just come up, and nothing of the winter's stands among it.)
+	for (const name of [
+		"fern",
+		"silver",
+		"white",
+		"violet",
+		"yellow",
+		"reed",
+	] as const) {
+		const [april, july] = [plantAt(name, 0.5), plantAt(name, 1.5)];
+		expect(april.height).toBeLessThan(0.55 * july.height);
+		expect(april.withered).toBeLessThan(0.05);
+	}
 	expect(plantAt("silver", 2.5).flowering).toBeGreaterThan(0.9);
 	expect(plantAt("silver", 1.2).flowering).toBe(0);
 	expect(plantAt("white", 3.4).flowering).toBe(0);
+});
+
+test("leaving lets go of the plants' own shapes, which the patches share, once one has been drawn", () => {
+	const undergrowth = createSceneUndergrowth({ uniforms: {}, light: "" });
+	const group = undergrowth.place("fern", plants);
+	const { mesh } = group.patches[0]!;
+	const freed = new Set<unknown>();
+	// (As the renderer does with a geometry that it has drawn: what hangs on it then goes from the graphics card.)
+	mesh.geometry.addEventListener("dispose", ({ target }) => {
+		for (const attribute of Object.values(target.attributes))
+			freed.add(attribute);
+	});
+	const { geometry } = mesh;
+	const shared = [
+		geometry.getAttribute("position"),
+		geometry.getAttribute("aFrom"),
+		geometry.getIndex(),
+	];
+	Reflect.apply(mesh.onAfterRender, mesh, []);
+	undergrowth.clear(group);
+	expect(freed.size).toBe(0);
+	undergrowth.dispose();
+	for (const attribute of shared) expect(freed.has(attribute)).toBe(true);
 });

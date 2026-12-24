@@ -14,7 +14,7 @@ import type {
 	GoalStore,
 } from "eumenes-agency/agenda/runtime";
 import { repeatedWork } from "./goal-work-confirmation";
-import { goalAccess } from "./goal-progress-context";
+import { goalAccess, initiativeRead } from "./goal-progress-context";
 import type {
 	GoalOwnerPort,
 	GoalProgressPorts,
@@ -445,9 +445,14 @@ export function createGoalReceipts(
 		}
 		let receipt = lookup(owner, db, row, attempt);
 		if (receipt.status === "absent" && attempt.ownerWorkId === null) {
+			// A foreground turn blocks new autonomous research even for legacy
+			// settings without a budget ledger. Receipt reconciliation stays live.
+			const research = initiativeRead(
+				attempt.operationRef ?? attempt.step.capabilityRef,
+			);
 			if (
-				attempt.actionBasis &&
-				(ports.idleUntil?.() != null || !sendGoalAction(db, attempt, now()))
+				((attempt.actionBasis || research) && ports.idleUntil?.() != null) ||
+				!sendGoalAction(db, attempt, now())
 			)
 				return retryReceipt(db, row, claimId, receiptUnknown);
 			receipt = checkedReceipt(

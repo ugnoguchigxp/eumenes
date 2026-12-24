@@ -1,7 +1,13 @@
 import { randomOf } from "../../../parts/megacity/writer";
 import { noise2 } from "../../../parts/value-noise";
 import { clamp, mix, smooth } from "../../../parts/vector";
-import { HANGING, scenes, type Call, type SceneName } from "./kinds";
+import {
+	HANGING,
+	scenes,
+	type Call,
+	type SceneKind,
+	type SceneName,
+} from "./kinds";
 import { createOrder, type Only } from "./order";
 
 /** One place on the way's middle line, a metre from the next. Metres and radians, from +x towards +z. */
@@ -42,7 +48,7 @@ const MOST = 0.62;
 /** Metres off its first line past which it heads back. */
 const STRAY = 160;
 /** What the way may rise or fall over a metre between two levels, on the whole. */
-const STEEP = 0.147;
+const STEEP = 0.135;
 /** From 0 at `a` to 1 at `b`: an even slope but for its two ends, so that it is nowhere much steeper than on the whole. */
 function slope(a: number, b: number, x: number) {
 	const t = clamp((x - a) / (b - a));
@@ -62,20 +68,17 @@ const byTheSea: Partial<Record<SceneName, readonly [number, number]>> = {
 	shore: [3.1, 3.3],
 	flowers: [9, 16],
 };
-/** Inland it goes up or down by so much, and stays between these. */
-const INLAND = [8, 36] as const;
-const rises: Partial<Record<SceneName, readonly [number, number]>> = {
-	ridge: [4, 9],
-	rockPath: [0, 7],
-	pass: [2, 9],
-	pond: [-6, 1],
-	stream: [-6, 1],
-	waterfall: [-3, 4],
-};
+/** Inland it stays between these: up to what lies high and down to the water (`rises` in ./kinds.ts), and else up or down by so much. */
+const INLAND = [8, 42] as const;
+const EITHER = [5, 11] as const;
+
+/** The middle part of a scene in which the way keeps to one level: a bridge on ropes hangs from posts as high as each other. */
+const levelOf = ({ scene, unique }: Pick<Call, "scene" | "unique">) =>
+	unique === "hangingBridge" ? 0.5 : scenes[scene].level;
 
 /** How the way winds of itself within a scene: radians off its heading, `l` metres into its `long`. */
 function winding(
-	{ scene, dress, unique, long }: Call,
+	{ scene, dress, unique, long, side }: Call,
 	random: () => number,
 ): (l: number) => number {
 	const phase = random() * Math.PI * 2;
@@ -86,20 +89,23 @@ function winding(
 	const straight = (own: (l: number) => number, half: number) => (l: number) =>
 		own(l) * smooth(half, half + 14, Math.abs(l - long / 2));
 	const own = {
-		woods: () => wave(0.24, 62),
-		stream: () => straight(wave(0.16, 56), 9),
-		waterfall: () => straight(wave(0.16, 56), 8),
+		// (Between cedars as they were planted, round the old trees, and at ease among birches.)
+		woods: () =>
+			dress === "cedars"
+				? wave(0.07, 90)
+				: dress === "birches"
+					? wave(0.26, 84)
+					: wave(0.36, 56),
+		stream: () => straight(wave(dress === "boulders" ? 0.34 : 0.16, 56), 9),
+		waterfall: () => straight(wave(dress === "wide" ? 0.32 : 0.16, 60), 8),
 		cutting: () => (l: number) => sign * 0.46 * Math.sin((l / long) * Math.PI),
 		cliff: () => wave(0.3, 84),
 		shore: () => wave(0.22, 72),
 		flowers: () => wave(0.3, 92),
 		silverGrass: () => wave(0.32, 58),
-		// Lengths of boards, each straight, at a small angle to the last.
-		pond: () => (l: number) => {
-			const k = Math.floor(l / 16);
-			const turn = (n: number) => 0.2 * (n % 2 ? 1 : -1) * sign;
-			return mix(turn(k), turn(k + 1), smooth(8, 16, l - k * 16));
-		},
+		// Round one side of the water.
+		pond: () => (l: number) =>
+			-side * 0.36 * Math.sin((l / long) * Math.PI * 2),
 		rockPath: () =>
 			unique === "hangingBridge"
 				? straight(wave(0.34, 48), HANGING.reach + HANGING.held)
@@ -120,11 +126,11 @@ function winding(
 /**
  * The way through open country: one scene after another (./order.ts), each with its own bends and level,
  * and between any two a bend that hides the next. It goes on for as far as it is asked for, always
- * on towards +x, and the same seed makes the same way.
+ * on towards +x, and the same seed makes the same way. `only` and `past`: see ./order.ts.
  */
-export function createRoute(seed: number, only?: Only) {
+export function createRoute(seed: number, only?: Only, past?: number) {
 	const random = randomOf(seed, 77);
-	const order = createOrder(seed, only);
+	const order = createOrder(seed, only, past);
 	/** The scenes planned; the last of them is not laid until the one after it is planned. */
 	let visits: (Visit & { wind(l: number): number })[] = [];
 	let points: WayPoint[] = [];
@@ -139,12 +145,15 @@ export function createRoute(seed: number, only?: Only) {
 	/** Metres over which the way can come from one level to that of the next scene. */
 	const between = (
 		last: Visit,
-		{ scene, long }: { scene: SceneName; long: number },
-	) => last.to - last.flat[1] + ((1 - scenes[scene].level) / 2) * long;
+		next: Pick<Call, "scene" | "long" | "unique">,
+	) => last.to - last.flat[1] + ((1 - levelOf(next)) / 2) * next.long;
 	function wish({ scene, view }: Call, last?: Visit) {
 		if (view === "seaside") return byTheSea[scene] ?? [9, 16];
-		const [a, b] = rises[scene] ?? [-6, 6];
 		const from = last?.level ?? mix(...INLAND, 0.4 + 0.3 * random());
+		const own = (scenes[scene] as SceneKind).rises;
+		// (Rather up from the lows, and down from the heights.)
+		const up = from < mix(...INLAND, 0.25 + 0.5 * random()) ? 1 : -1;
+		const [a, b] = own ?? [up * EITHER[0], up * EITHER[1]];
 		return [clamp(from + a, ...INLAND), clamp(from + b, ...INLAND)] as const;
 	}
 	function plan() {
@@ -160,7 +169,7 @@ export function createRoute(seed: number, only?: Only) {
 			return last.level - free <= own[1] && last.level + free >= own[0] - 3;
 		};
 		const call = order.next(from, fits);
-		const { long, scene } = call;
+		const { long } = call;
 		const asked = mix(...wish(call, last), random());
 		const free = last ? STEEP * between(last, call) : 0;
 		const level = last
@@ -177,7 +186,7 @@ export function createRoute(seed: number, only?: Only) {
 					(off > STRAY
 						? 0.28 + 0.06 * random()
 						: mix(0.34, MOST, off < -STRAY ? 1 : random()));
-		const flat = (scenes[scene].level / 2) * long;
+		const flat = (levelOf(call) / 2) * long;
 		visits.push({
 			...call,
 			index: (last?.index ?? -1) + 1,
@@ -206,28 +215,27 @@ export function createRoute(seed: number, only?: Only) {
 					next.heading,
 					smooth(-TURN, TURN, laid - here.to),
 				) + here.wind(l);
-			const y =
+			// From one level to the next.
+			const [a, b, from, to] =
 				laid < here.flat[0]
-					? mix(
-							last?.level ?? here.level,
-							here.level,
-							slope(last?.flat[1] ?? here.from, here.flat[0], laid),
-						)
-					: mix(
-							here.level,
-							next.level,
-							slope(here.flat[1], next.flat[0], laid),
-						);
-			// The ground is never quite even, but where the way has to be level.
-			const off = Math.max(0, here.flat[0] - laid, laid - here.flat[1]);
-			const uneven = 0.4 * (noise2(laid / 19, 0.5, seed) - 0.5);
+					? [last?.flat[1] ?? here.from, here.flat[0], last?.level, here.level]
+					: [here.flat[1], next.flat[0], here.level, next.level];
+			const rise = to - (from ?? to);
+			const y = to - rise * (1 - slope(a, b, laid));
+			// The ground is never quite even, but where the way has to be level; it goes up and down of itself where
+			// it does not climb.
+			const off = Math.max(0, Math.min(laid - a, b - laid));
+			const calm = smooth(0, 0.06, Math.abs(rise) / Math.max(1, b - a));
+			const uneven =
+				0.4 * (noise2(laid / 19, 0.5, seed) - 0.5) +
+				1.8 * (1 - calm) * (noise2(laid / 34, 7.5, seed) - 0.5);
 			const previous = points.at(-1);
 			if (previous) {
 				end.x += Math.cos((previous.heading + heading) / 2);
 				end.z += Math.sin((previous.heading + heading) / 2);
 				previous.curve = heading - previous.heading;
 			}
-			const height = y + uneven * smooth(2, 16, off);
+			const height = y + uneven * smooth(2, 24, off);
 			if (previous) previous.grade = height - previous.y;
 			points.push({
 				s: laid,

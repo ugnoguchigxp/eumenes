@@ -91,7 +91,7 @@ const comingIn = ([seen, whole]: readonly [number, number]) =>
  * Dissolving by coverage, in the quarters that four samples a pixel can show. The grain is fixed to the
  * tree or the card, and near a pixel in size at any distance: it neither swims over the branches nor glitters.
  */
-const dissolving = /* glsl */ `
+export const dissolving = /* glsl */ `
 float grainAt(vec3 at) {
 	float wide = max(length(dFdx(at)), length(dFdy(at)));
 	vec3 p = floor(at * exp2(floor(log2(1.0 / max(wide, 1e-5)))));
@@ -102,7 +102,7 @@ float dissolved(float amount, vec3 at) {
 }
 `;
 
-const spraySampling = /* glsl */ `
+export const spraySampling = /* glsl */ `
 uniform highp sampler2D uSprays;
 float levelOf(vec2 uv) {
 	vec2 cell = uv * ${num(SIDE)};
@@ -135,12 +135,22 @@ vec3 leafColour(float modelId, float turned, float treeVar, float due, float min
 `;
 
 /**
+ * The light on a leaf, further from that of the leaves round it (`about`), as each looks its own way: from some way
+ * off a spray is else but one flat shape.
+ */
+export const leafApart = /* glsl */ `
+float apart(vec4 pic, float about) {
+	return clamp(pic.r + 1.1 * (pic.r - about) + 0.22 * (fract(pic.g * 7.3) - 0.5), 0.0, 1.0);
+}
+`;
+
+/**
  * Who stands under a tree sees the day through its petals, and less of it through its leaves: what their
  * shaded side is lit by besides, within `glows` metres of the eye. Beyond that a crown's shaded side stays
  * dark. (`light`: the picture's own.)
  */
-const LEAF_GLOW = num(0.5);
-const dayGlow = /* glsl */ `
+export const LEAF_GLOW = num(0.5);
+export const dayGlow = /* glsl */ `
 vec3 dayThrough(float glows, float dist, float wrap, float light) {
 	float under = (1.0 - smoothstep(0.5 * glows, glows, dist)) * (1.0 - wrap) * mix(0.16, 1.15, light * light);
 	return (uSkyAmbient * 0.35 + uSunColour * uSunStrength * 0.42) * under;
@@ -148,7 +158,16 @@ vec3 dayThrough(float glows, float dist, float wrap, float light) {
 `;
 
 /** What a card and the solid sprig in its place are both lit by. */
+/** 1 where one goes in among the trees: eyes used to the shade see leaves in a crown's depth, not black. */
+export const among = /* glsl */ `
+uniform float uAmong;
+/** What the sunlit ground and the other crowns throw about reaches every side of a tree there. */
+vec3 strewnLight(float much) {
+	return uSunColour * (uAmong * uSunStrength * much * smoothstep(0.0, 0.5, uSunDir.y));
+}
+`;
 export const sprayColourFn = /* glsl */ `
+${among}
 ${leafColorFn}
 ${dayGlow}
 /** \`pic\` as on a tile: light, when it falls, twig, leaf. \`tree\`: turned (under 0 a flower), its own warmth, shade, model. */
@@ -157,7 +176,7 @@ vec3 sprayColour(vec4 pic, float due, vec3 n, vec3 view, float dist, float lit, 
 	float ndl = dot(n, uSunDir);
 	float wrap = max((ndl + 0.46) / 1.46, 0.0);
 	float sun = wrap * uSunStrength * mix(0.16, 1.0, lit);
-	float shade = 0.28 + 0.72 * lit;
+	float shade = mix(0.28 + 0.72 * lit, 0.58 + 0.42 * lit, uAmong);
 	bool flower = tree.x < 0.0;
 	vec3 baseCol = flower ? spRow(tree.w, 6).rgb : leafColour(tree.w, tree.x, tree.y, due, pic.g);
 	vec3 light = sky * shade + uSunColour * sun;
@@ -170,6 +189,7 @@ vec3 sprayColour(vec4 pic, float due, vec3 n, vec3 view, float dist, float lit, 
 		baseCol *= 0.42 + 0.74 * pic.r;
 	}
 	float through = spRow(tree.w, 1).w;
+	light += strewnLight(0.1 * pic.r);
 	light += dayThrough(spRow(tree.w, 10).w, dist, wrap, pic.r) * (flower ? 1.0 : ${LEAF_GLOW} * min(1.0, through * 1.75));
 	baseCol *= tree.z;
 	// Barré-Brisebois (GDC 2011) approximate backlit translucency.
@@ -264,6 +284,7 @@ vec3 mossed(vec3 bark, vec3 n, vec3 at, float high) {
 /** With `woods` the trees stand as in a wood, in the shadows of that map. */
 export const barkFragment = (woods?: ShadowMap) => /* glsl */ `
 ${common}
+${among}
 ${woods ? inWoods(woods) : ""}
 ${speciesGlsl}
 #ifdef DISSOLVE
@@ -316,7 +337,7 @@ void main() {
 	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
 	float sun = max(dot(n, uSunDir), 0.0) * uSunStrength * mix(0.42, 1.0, lit)${woods ? " * (1.0 - 0.95 * uShadowStrength * shadowAt(vWorld, normalize(vNormal)))" : ""};
 	float shade = (0.82 + 0.32 * lit) * (0.62 + 0.38 * smoothstep(-0.1, 1.2, vHigh));
-	vec3 light = sky * shade + uSunColour * sun;
+	vec3 light = sky * shade + uSunColour * sun + strewnLight(0.2);
 	vec3 colour = weathered(bark * vShade * light, n, view, light, 0.7);
 	gl_FragColor = vec4(fogged(colour, dist, view), seen);
 }
@@ -343,6 +364,8 @@ void main() {
 export const foliageVertex = /* glsl */ `
 ${treeCommonVert}
 ${closeGlsl}
+// So far off whole trees are seen.
+uniform float uUntil;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -379,10 +402,9 @@ void main() {
 	vModel = look.w;
 	float seen = 1.0;
 	gl_Position = projectionMatrix * viewMatrix * world;
-	if (aPart.x > 1.5) {
-		float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
-		seen = ${comingIn(comes.crossed)};
-	}
+	float far = length(cameraPosition.xz - (modelMatrix * vec4(tree.xyz, 1.0)).xz);
+	if (aPart.x > 1.5) seen = ${comingIn(comes.crossed)};
+	seen *= clamp(uUntil - far, 0.0, 1.0);
 	// A solid sprig stands in its place (where a theme has them drawn: ./stock.ts, closeTreeStock).
 	if (uCloseReach > 0.0 && spRow(look.w, 10).z > 0.5) {
 		float into = withinReach(closeTo(from, tree, look), aPart.w);
@@ -400,6 +422,7 @@ ${speciesGlsl}
 ${spraySampling}
 ${dissolving}
 ${sprayColourFn}
+${leafApart}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -438,6 +461,11 @@ void main() {
 	if (vPart.x < 0.999)
 		alpha = leafy && nearby > 0.5 ? alpha * leavesLeft(vPart.x, pic.g) : dissolved(alpha * vPart.x, vec3(vUv, vPart.w));
 	if (alpha < 0.14) discard;
+	if (uAmong > 0.0 && leafy && lod < 4.5) {
+		// (As much as in the far pictures by where those take over; close by the leaves are drawn apart as it is.)
+		float about = sampleSpray(floor(vSpray.x + 0.5), vUv, lod + 2.5).r;
+		pic.r = mix(pic.r, apart(pic, about), smoothstep(0.0, 1.5, lod));
+	}
 	vec3 colour = sprayColour(
 		vec4(pic.rg, twig, leaf), due, normalize(vNormal), view, dist, vPart.z, vec4(vSpray.w, vSpray.y, vShade, vModel)
 	);
@@ -531,17 +559,20 @@ vec4 spRow(float m, int row) {
 	return texelFetch(uSpeciesData, ivec2(int(m + 0.5), row), 0);
 }
 ${leafColorFn}
+${leafApart}
 void main() {
 	vec3 n = normalize(vNormal);
 	if (vPart.x > 0.5) {
 		bool flower = vSpray.w < 0.0;
-		// (Blossom as it looks from as far off as this picture is seen: ./mipmaps.ts.)
-		float clod = flower ? 3.0 : 0.0;
+		// (Blossom as it looks from as far off as this picture is seen: ./mipmaps.ts. Of leaves, a pixel to a pixel.)
+		float clod = flower ? 3.0 : 1.0;
 		float pad = 0.5 * exp2(clod) / ${num(SIDE)};
 		vec2 uv = clamp(vUv, pad, 1.0 - pad);
 		float ti = floor(vSpray.x + 0.5);
 		vec2 tile = vec2(mod(ti, ${num(ATLAS_COLS)}), floor(ti / ${num(ATLAS_COLS)}));
-		vec4 pic = textureLod(uSprays, (tile + uv) / vec2(${num(ATLAS_COLS)}, ${num(ATLAS_ROWS)}), clod);
+		vec2 at = (tile + uv) / vec2(${num(ATLAS_COLS)}, ${num(ATLAS_ROWS)});
+		vec4 pic = textureLod(uSprays, at, clod);
+		if (!flower) pic.r = apart(pic, textureLod(uSprays, at, 4.0).r);
 		float due = vPart.y * 0.58 + pic.g * 0.42;
 		float leaf = pic.a * step(vSpray.z, due);
 		float twig = pic.b * (1.0 - smoothstep(0.6, 0.96, vSpray.z));
@@ -572,125 +603,5 @@ void main() {
 		gAlbedo = vec4(bark, 1.0);
 		gNormal = vec4(n * 0.5 + 0.5, 0.05 + 0.45 * clamp(lit, 0.0, 1.0));
 	}
-}
-`;
-
-/**
- * Far impostor card picking one of 4 horizontal baked views and relighting dynamically. A tree stands at `aAt`, so
- * many metres tall; nothing of it shows until its model is there. With GONE the trees end within sight: `uCardGone`.
- */
-export const cardVertex = /* glsl */ `
-attribute vec4 aAt;
-attribute vec4 aKind;
-uniform vec4 uFrames[MODELS];
-uniform float uCardNear;
-#ifdef GONE
-// Seven trees in ten are gone about so far off, and the last between so far and so far.
-uniform vec3 uCardGone;
-#endif
-uniform vec4 uHole;
-${speciesGlsl}
-// Up to how far off its crown glows, and how much.
-varying vec2 vGlow;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying float vShade;
-varying float vWarm;
-varying float vTurn;
-varying float vModel;
-void main() {
-	float m = aKind.x;
-	vec4 frame = uFrames[int(m + 0.5)];
-	vec3 base = (modelMatrix * vec4(aAt.xyz, 1.0)).xyz;
-	vec3 toEye = cameraPosition - base;
-	float off = length(toEye.xz);
-	float stands = 1.0;
-#ifdef GONE
-	// (Each at its own distance, growing out of the ground: none is seen to come.)
-	float own = fract(aKind.y * 0.7548);
-	float gone = mod(aKind.y, 10.0) < 6.5 ? uCardGone.x * mix(0.8, 1.0, own) : mix(uCardGone.y, uCardGone.z, own);
-	stands = 1.0 - smoothstep(gone * 0.84, gone, off);
-#endif
-	if (off < uCardNear || stands <= 0.0 || frame.z <= 0.0 || (base.x > uHole.x && base.x < uHole.z && base.z > uHole.y && base.z < uHole.w)) {
-		gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
-		return;
-	}
-	float size = aAt.w / frame.z;
-	float turn = aKind.w;
-	float c = cos(turn);
-	float s = sin(turn);
-	// Camera horizontal direction in tree-local space to pick the matching cardinal view.
-	float lx = toEye.x * c + toEye.z * s;
-	float lz = -toEye.x * s + toEye.z * c;
-	float angle = atan(lx, lz);
-	float viewIdx = mod(floor(angle / 1.5707963 + 0.5) + 4.0, 4.0);
-	float cellIdx = floor(m + 0.5) * 4.0 + viewIdx;
-	float col = mod(cellIdx, ${num(IMPOSTOR_COLS)});
-	float row = floor(cellIdx / ${num(IMPOSTOR_COLS)});
-	float wide = frame.x * 2.0 * size * (0.9 + 0.2 * fract(aKind.y * 0.618)) * mix(0.6, 1.0, stands);
-	vec3 right = normalize(vec3(toEye.z, 0.0, -toEye.x));
-	vec3 world = base + right * position.x * wide + vec3(0.0, position.y * frame.y * size * stands, 0.0);
-	float u0 = (col * ${num(IMPOSTOR_CELL_W)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_W)};
-	float v0 = (row * ${num(IMPOSTOR_CELL_H)} + ${num(IMPOSTOR_PAD)}) / ${num(IMPOSTOR_H)};
-	float uw = ${num(IMPOSTOR_CELL_W - 2 * IMPOSTOR_PAD)} / ${num(IMPOSTOR_W)};
-	float vh = ${num(IMPOSTOR_CELL_H - 2 * IMPOSTOR_PAD)} / ${num(IMPOSTOR_H)};
-	vUv = vec2(u0 + (position.x + 0.5) * uw, v0 + position.y * vh);
-	vWorld = world;
-	vShade = aKind.z;
-	vWarm = (fract(sin(aKind.y * 7.233) * 9127.31) - 0.5) * 0.14;
-	vTurn = turn;
-	vModel = m;
-	vGlow = vec2(spRow(m, 10).w, mix(${LEAF_GLOW}, 1.0, spRow(m, 0).w));
-	gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
-}
-`;
-
-export const cardFragment = /* glsl */ `
-${common}
-${dayGlow}
-uniform sampler2D uSheet;
-uniform sampler2D uSheetNormal;
-varying vec2 vGlow;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying float vShade;
-varying float vWarm;
-varying float vTurn;
-varying float vModel;
-void main() {
-	vec4 albedo = texture2D(uSheet, vUv);
-	if (albedo.a < 0.25) discard;
-	vec4 enc = texture2D(uSheetNormal, vUv);
-	float cov = max(albedo.a, 0.25);
-	vec3 ln = clamp(enc.rgb / cov, 0.0, 1.0) * 2.0 - 1.0;
-	float lenN = length(ln);
-	ln = lenN > 0.05 ? ln / lenN : vec3(0.0, 1.0, 0.0);
-	float c = cos(vTurn);
-	float s = sin(vTurn);
-	vec3 n = normalize(vec3(ln.x * c - ln.z * s, ln.y, ln.x * s + ln.z * c));
-	float encA = enc.a / cov;
-	bool isLeaf = encA > 0.52;
-	float lit = clamp(isLeaf ? (encA - 0.55) / 0.45 : (encA - 0.05) / 0.45, 0.0, 1.0);
-	vec3 toEye = cameraPosition - vWorld;
-	float dist = length(toEye);
-	vec3 view = toEye / max(dist, 0.001);
-	vec3 baseCol = albedo.rgb / cov;
-	if (isLeaf) baseCol *= vec3(1.0 + vWarm, 1.0 + vWarm * 0.25, 1.0 - vWarm * 0.7);
-	vec3 sky = mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
-	float ndl = dot(n, uSunDir);
-	float sun = (isLeaf ? max((ndl + 0.4) / 1.4, 0.0) : max(ndl, 0.0)) * uSunStrength * mix(0.28, 1.0, lit);
-	float shade = isLeaf ? (0.38 + 0.62 * lit) : (0.76 + 0.28 * lit);
-	vec3 light = sky * shade + uSunColour * sun;
-	if (isLeaf) light += vGlow.y * dayThrough(vGlow.x, dist, max((ndl + 0.46) / 1.46, 0.0), 0.6);
-	vec3 colour = baseCol * vShade * light;
-	if (isLeaf) {
-		float snow = smoothstep(0.32, 0.78, n.y * 0.6 + 0.3 * lit) * uCover;
-		vec3 white = vec3(0.86, 0.88, 0.91) * (sky * shade + uSunColour * uSunStrength * max(n.y, 0.2) * 0.85);
-		colour = mix(colour, white, snow * 0.88);
-	} else {
-		colour = weathered(colour, n, view, light, 0.7);
-	}
-	float alpha = smoothstep(0.25, 0.56, albedo.a);
-	gl_FragColor = vec4(fogged(colour, dist, view), alpha);
 }
 `;

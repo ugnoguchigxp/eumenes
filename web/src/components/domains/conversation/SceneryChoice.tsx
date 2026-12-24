@@ -42,6 +42,7 @@ export function SceneryChoice({ theme }: { theme: AvatarTheme }) {
 				choice={theme.walk}
 				onChange={theme.onWalk}
 				onReset={() => theme.onWalkReset?.()}
+				onAgain={theme.onWalkAgain}
 				error={theme.walkError}
 			/>
 		);

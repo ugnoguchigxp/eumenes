@@ -18,11 +18,15 @@ import { drawAhead } from "../compile-ahead";
 import { blockSight, isBlocky } from "./blocks";
 import { createBlocks, type Figure } from "./blocks-three";
 import { createBoards } from "./boards";
+import { metreIn } from "./fire";
 import { createFire } from "./fire-three";
 import type { Vision } from "./kinds";
+import { isSketched } from "./manga";
 import { createSketch } from "./manga-three";
 import {
+	burningFigure,
 	eyeParts,
+	figureFuel,
 	fuelPicture,
 	sketchPicture,
 	visionPictures,
@@ -41,8 +45,8 @@ export type VisionView = {
 	pixels?: number;
 	/** How much of what has no depth of its own is outlined: on the sky, and on things. */
 	painted?: readonly [number, number];
-	/** Of a thing by itself. */
-	figure?: Omit<Figure, "level">;
+	/** Of a thing by itself; `away`: how far off it stands, in metres, for a fire on it. */
+	figure?: Omit<Figure, "level"> & { away?: number };
 };
 
 /** The picture's depth back into places. */
@@ -83,6 +87,7 @@ vec3 shownAt(vec2 uv) {
 	vec4 c = texture2D(uScene, uv);
 	return clamp(c.rgb / max(c.a, 0.01), 0.0, 1.0);
 }
+#define COVERS_AT(uv) texture2D(uScene, uv).a
 `;
 const paint = /* glsl */ `
 void main() {
@@ -92,7 +97,7 @@ void main() {
 const paintApart = /* glsl */ `
 void main() {
 	vec3 colour = vision(vUv);
-	gl_FragColor = bare ? vec4(0.0) : vec4(colour, 1.0);
+	gl_FragColor = vec4(colour * covers, covers);
 }
 `;
 /** For what is not shown: all four channels say something. */
@@ -112,11 +117,16 @@ export function depthOf(width: number, height: number) {
 
 /**
  * Paints a finished picture and its depth anew, in one of the visions (./kinds.ts). `alone`: the
- * picture is of a thing by itself, to be laid over others in dots.
+ * picture is of a thing by itself, to be laid over others; of a "figure" the flames go round it, and
+ * what is behind it is seen.
  */
-export function createVisionPass(renderer: WebGLRenderer, alone = false) {
-	const host = alone ? apart : whole;
-	const fire = createFire(renderer);
+export function createVisionPass(
+	renderer: WebGLRenderer,
+	alone: boolean | "figure" = false,
+) {
+	const burning = alone === "figure";
+	const fire = createFire(renderer, burning);
+	const host = fire.reach + (alone ? apart : whole);
 	const blocks = createBlocks(renderer);
 	const sketch = createSketch(renderer);
 	const uniforms = {
@@ -202,11 +212,19 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 		};
 		// Every vision of a thing by itself reaches its places by it, not only dots and cubes.
 		u.uOut.value.fromArray(sight.out);
-		if (vision === "flame")
-			fire.burn(source, clock, sight, (onto) =>
-				boards.draw(host + fuelPicture + keep, onto),
+		u.uLevel.value = figure && level ? 1 : 0;
+		if (vision === "flame") {
+			const away = figure?.away ?? 1;
+			fire.burn(
+				source,
+				clock,
+				// Seen as large however far off, it goes by in the picture as if it were a metre away.
+				level ? { ...sight, eye: sight.eye.map((v) => v * away) } : sight,
+				(onto) =>
+					boards.draw(host + (burning ? figureFuel : fuelPicture) + keep, onto),
+				burning ? metreIn(sight) / (level ? 1 : away) : undefined,
 			);
-		else if (pending !== "flame") fire.rest();
+		} else if (pending !== "flame") fire.rest();
 		if (isBlocky(vision))
 			blocks.gather(
 				vision,
@@ -219,13 +237,17 @@ export function createVisionPass(renderer: WebGLRenderer, alone = false) {
 				figure && { ...figure, level },
 			);
 		else if (!isBlocky(pending)) blocks.rest();
-		if (vision === "manga")
+		if (isSketched(vision))
 			sketch.draw(source, clock, sight, (onto) =>
 				boards.draw(host + sketchPicture + keep, onto),
 			);
-		else if (pending !== "manga") sketch.rest();
+		else if (!isSketched(pending)) sketch.rest();
 		boards.draw(
-			host + visionPictures[vision] + (alone ? paintApart : paint),
+			host +
+				(burning && vision === "flame"
+					? burningFigure
+					: visionPictures[vision]) +
+				(alone ? paintApart : paint),
 			picture,
 		);
 		return picture;

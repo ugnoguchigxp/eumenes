@@ -4,6 +4,7 @@ import {
 	CylinderGeometry,
 	DataTexture,
 	ShaderMaterial,
+	Vector3,
 	Vector4,
 	type WebGLRenderer,
 } from "three";
@@ -12,12 +13,13 @@ import { createSceneProps } from "../megacity/props";
 import { createSceneTown, type Layer, type TownLight } from "../megacity/town";
 import type { Finish } from "../post";
 import type { SceneSky } from "../sky/three";
-import { buildHangar } from "./block";
 import { hangarFloorFragment, hangarFloorVertex } from "./floor-glsl";
+import { createFloors } from "./floors";
 import { lampsAt } from "./hours";
-import type { District, HangarRoad } from "./kinds";
+import { type District, type HangarRoad } from "./kinds";
 import { machineLit } from "./light-glsl";
 import type { HangarShapes } from "./load";
+import { meltsOf } from "./smelter";
 import { createSpace } from "./space";
 import { hangarFragment, hangarVertex } from "./wall-glsl";
 
@@ -57,16 +59,24 @@ export function createSceneHangar(
 ) {
 	const [room, low] = [{ value: new Color() }, { value: new Color() }];
 	const few = { value: 0 };
-	const yard = { value: new Vector4(0, 0, 1, 0) };
+	const yards = { value: [new Vector4(), new Vector4()] };
+	const melts = { value: [0, 1, 2, 3].map(() => new Vector4()) };
+	const glow = { value: new Vector3() };
+	/** The way as it is now. */
+	let way = road;
 	return createSceneTown<District>(renderer, heaven, road, (uniforms) => {
 		// (Its things carry no pictures.)
 		const blank = new DataTexture(new Uint8Array(4), 1, 1);
 		blank.needsUpdate = true;
+		const floors = createFloors(shapes);
 		Object.assign(uniforms, {
 			uRoom: room,
 			uLow: low,
 			uFew: few,
-			uYard: yard,
+			uYard: yards,
+			uMelt: melts,
+			uGlow: glow,
+			uFloorDark: { value: floors.dark },
 			uArt: { value: blank },
 		});
 		const material = (vertexShader: string, fragmentShader: string) =>
@@ -92,26 +102,49 @@ export function createSceneHangar(
 		// They hide much of the walls: what is behind them then need not be worked out.
 		for (const mesh of props.meshes) mesh.renderOrder = -1;
 		return {
-			build: buildHangar,
+			build: floors.build,
 			layers,
 			floor: material(hangarFloorVertex, hangarFloorFragment),
 			company: [
 				{
 					objects: props.meshes,
+					along(next) {
+						way = next;
+					},
 					put: (blocks, { here, base }) => props.put(blocks, here, base),
-					light(_light, _clock, { here, base }) {
+					light(_light, clock, { here, base }) {
+						// What is molten never burns quite evenly.
+						const burns =
+							1 +
+							0.05 * Math.sin(clock * 1.7) +
+							0.04 * Math.sin(clock * 4.1 + 1);
 						// (One that has just been left counts until it is behind one's back.)
-						const next = road
+						const near = way
 							.stretches(Math.max(0, here - 3), here + YARD_SEEN)
-							.find(({ district }) => district === "scrap");
-						if (!next) return void yard.value.set(1e6, 0, 1, 0);
-						const { x, z, heading } = road.at(next.from);
-						yard.value.set(
-							x - base[0],
-							z - base[1],
-							Math.cos(heading),
-							Math.sin(heading),
-						);
+							.filter(({ district }) => district === "scrap");
+						for (const k of [1, 0]) {
+							const next = near[k];
+							if (!next) {
+								yards.value[k]!.set(1e6, 0, 1, 0);
+								continue;
+							}
+							const { x, z, heading } = way.at(next.from);
+							yards.value[k]!.set(
+								x - base[0],
+								z - base[1],
+								Math.cos(heading),
+								Math.sin(heading),
+							);
+							meltsOf(way.seed, next.from).forEach(
+								({ along, u, h, bright }, i) =>
+									melts.value[2 * k + i]!.set(along, u, h, bright * burns),
+							);
+						}
+						if (!near[0]) return;
+						const { x, y: v, z: c, w: t } = yards.value[0]!;
+						const { y } = way.at(near[0].from);
+						const { x: along, y: u, z: h } = melts.value[0]!;
+						glow.value.set(x + c * along - t * u, y + h, v + t * along + c * u);
 					},
 					dispose: () => props.dispose(),
 				},
@@ -124,7 +157,10 @@ export function createSceneHangar(
 				few.value = lamps.few;
 				return lit;
 			},
-			dispose: () => blank.dispose(),
+			dispose() {
+				blank.dispose();
+				floors.dispose();
+			},
 		};
 	});
 }

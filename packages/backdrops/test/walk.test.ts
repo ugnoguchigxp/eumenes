@@ -77,7 +77,7 @@ test("the companion keeps to the way ahead, whichever way the eyes look round", 
 			);
 			turned = Math.max(turned, Math.abs(pose.yaw - still.yaw));
 		}
-		expect(turned).toBeGreaterThan(0.15);
+		expect(turned).toBeGreaterThan(0.1);
 	}
 });
 

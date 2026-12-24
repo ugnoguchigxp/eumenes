@@ -15,6 +15,7 @@ export function appServices(s: Services) {
 		attitudeDataset: s.attitudeDataset,
 		conversation: s.conversation,
 		dialogue: s.dialogue,
+		onUserInput: s.inference.beginUserInput,
 		projectDialogue: s.projectHost.dialogue,
 		projectDisplay: s.projectHost.dialogue.readDisplay,
 		projectModule: {

@@ -164,7 +164,7 @@ export type AgendaScope = {
 	/** Ends the records writer's call (and a note's display) when the scope goes. */
 	closed: AbortController;
 	/** The writer's pass while one runs (one at a time); `again` is set by a reply that came in meanwhile. */
-	recordsRun: { again: boolean } | null;
+	recordsRun: { again: boolean; controller: AbortController } | null;
 	/** A pass was called off or failed: it owes a read of the words after `recordsSeq`. */
 	recordsOwed: boolean;
 	/** Grows with every forget: a writer pass that began before one is not kept. */

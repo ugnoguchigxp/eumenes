@@ -87,6 +87,24 @@ describe("terminals event ledger & detection", () => {
 			prompt_id: "p1",
 			prompt: a.prompt,
 		});
+		h.store.readSnapshot((db) => {
+			const state = h.terminals.conversationStateInTransaction(db, "conv-exec");
+			expect(state?.alive).toBe(true);
+			const heads = h.terminals.conversationVersionsInTransaction(db, [
+				"idle",
+				"conv-exec",
+			]);
+			expect([...heads]).toEqual([
+				[
+					"conv-exec",
+					{
+						alive: true,
+						activity: state!.activity,
+						seq: state!.recentEvents.at(-1)?.seq ?? 0,
+					},
+				],
+			]);
+		});
 
 		const c = await h.enqueue({
 			owner: "direct",
@@ -402,6 +420,34 @@ describe("terminals event ledger & detection", () => {
 			h.terminals.conversationStateInTransaction(db, "conv-x", 5),
 		);
 		expect(snap?.recentEvents.length).toBe(2);
+		h.store.readSnapshot((db) => {
+			let queries = 0;
+			const counted = new Proxy(db, {
+				get(target, key) {
+					if (key === "query")
+						return (sql: string) => {
+							queries++;
+							return target.query(sql);
+						};
+					return Reflect.get(target, key);
+				},
+			});
+			const ids = [
+				"conv-x",
+				...Array.from({ length: 80 }, (_, i) => "idle-" + i),
+			];
+			const versions = h.terminals.conversationVersionsInTransaction(
+				counted,
+				ids,
+			);
+			expect(queries).toBe(1);
+			expect([...versions]).toEqual([
+				["conv-x", { alive: false, activity: null, seq: fresh!.seq }],
+			]);
+			expect(
+				h.terminals.conversationVersionsInTransaction(db, ["idle-0"]).size,
+			).toBe(0);
+		});
 
 		// cancelQueued custom reason
 		const q = requestOf({
@@ -435,6 +481,12 @@ describe("terminals event ledger & detection", () => {
 		await h.store.write((db) =>
 			h.terminals.purgeConversationEventsInTransaction(db, "conv-x"),
 		);
+		expect(
+			h.store.read(
+				(db) =>
+					h.terminals.conversationVersionsInTransaction(db, ["conv-x"]).size,
+			),
+		).toBe(0);
 		expect(
 			h.store.read((db) =>
 				h.terminals.recentEventsInTransaction(db, "conv-x", 10),

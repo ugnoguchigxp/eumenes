@@ -21,7 +21,7 @@ import type { Species } from "../../../parts/trees/kinds";
 import { species } from "../../../parts/trees/species";
 import type { DressName, SceneName, ViewName } from "./kinds";
 
-/** Trees of one kind, so many metres tall as a rule: one model, and here and there a few of the other. */
+/** Trees of one kind, so many metres tall as a rule: one model, and here and there and in the open the other. */
 const grove = (tall: number, ...models: Species[]) => ({
 	tall,
 	models: models.map((model) => species.indexOf(model)),

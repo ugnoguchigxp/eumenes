@@ -24,6 +24,7 @@ export function bindTextAnswerAuthority(
 	run: Run,
 	requestId: string | null | undefined,
 	claim?: Claim,
+	reserved?: () => boolean,
 ): boolean {
 	if (
 		run.sourceKind !== "manual" ||
@@ -31,7 +32,7 @@ export function bindTextAnswerAuthority(
 		run.pinnedToolchainId
 	)
 		return false;
-	return bindRunAnswerAuthority(deps, tx, run, requestId, claim);
+	return bindRunAnswerAuthority(deps, tx, run, requestId, claim, reserved);
 }
 
 export function bindRunAnswerAuthority(
@@ -40,6 +41,7 @@ export function bindRunAnswerAuthority(
 	run: Run,
 	requestId: string | null | undefined,
 	claim?: Pick<Claim, "jobId" | "owner" | "attempt" | "generation">,
+	reserved?: () => boolean,
 ): boolean {
 	if (
 		!requestId ||
@@ -50,6 +52,15 @@ export function bindRunAnswerAuthority(
 	const { id, revision } = run;
 	return larm.bindAnswerAuthorityInTransaction(tx, requestId, (db) => {
 		const current = answerRun(db, id);
+		if (!current && claim && reserved?.()) {
+			const job = queue.getInTransaction(db, claim.jobId);
+			return job?.state === "running" &&
+				job.owner === claim.owner &&
+				job.attempt === claim.attempt &&
+				job.generation === claim.generation
+				? "running"
+				: null;
+		}
 		if (!current) return null;
 		if (current.status === "queued") return "queued";
 		if (current.status !== "running") {

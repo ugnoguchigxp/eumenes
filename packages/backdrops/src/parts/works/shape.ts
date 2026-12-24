@@ -25,6 +25,11 @@ export const stuffs = [
 	"lamp",
 	"roof",
 	"steel",
+	"painted",
+	"concrete",
+	"vermilion",
+	/** Concrete standing in the sea, whose face lies as high as its `seed` says: wet over it, and green with weed. */
+	"mole",
 ] as const;
 export type Stuff = (typeof stuffs)[number];
 

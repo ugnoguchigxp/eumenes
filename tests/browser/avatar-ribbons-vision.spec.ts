@@ -25,15 +25,18 @@ test.afterAll(() => {
 });
 
 const visions = [
+	"anime",
+	"manga",
+	"hologram",
 	"wireframe",
 	"code",
 	"flame",
 	"pixel",
 	"voxel",
-	"manga",
+	"rust",
 ] as const;
 /** Those that leave the colour and the image behind the ribbons to be seen. */
-const clear = ["pixel", "voxel"];
+const clear = ["anime", "hologram", "pixel", "voxel", "rust"];
 
 async function open(page: Page, search = "") {
 	const errors: string[] = [];
@@ -55,7 +58,7 @@ async function open(page: Page, search = "") {
 	return errors;
 }
 
-test("every vision draws the ribbons anew, dots and cubes leave the rest clear, and the usual picture comes back to the last pixel", async ({
+test("every vision draws the ribbons anew, cels, light, dots, cubes and rust leave the rest clear, and the usual picture comes back to the last pixel", async ({
 	page,
 }) => {
 	const errors = await open(page, "?still");

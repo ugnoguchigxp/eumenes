@@ -132,11 +132,16 @@ export function createResourceLedger(deps: Pick<DialogueDeps, "clock" | "id">) {
 			conversationId: string,
 		): ConversationResourcesResponse {
 			const resources: ConversationResourcesResponse["resources"] = [];
-			for (const row of allResources(db, conversationId)) {
-				if (row.forgottenAt) continue;
-				const resolved = registry.resolveInTransaction(db, row.uri);
-				if (!resolved.ok) continue;
-				const view = resolved.resource;
+			const rows = allResources(db, conversationId).filter(
+				(row) => !row.forgottenAt,
+			);
+			const views = registry.resolveManyInTransaction(
+				db,
+				rows.map((row) => row.uri),
+			);
+			for (const row of rows) {
+				const view = views.get(row.uri);
+				if (!view) continue;
 				resources.push({
 					ref: resourceName(row.ref),
 					uri: row.uri,
@@ -172,7 +177,7 @@ export function conversationResources(
 ): ConversationResourcesResponse {
 	const { resources, resourceLedger } = deps;
 	return resources && resourceLedger
-		? deps.store.read((db) =>
+		? deps.store.readSnapshot((db) =>
 				resourceLedger.responseInTransaction(
 					db,
 					resources.registry,

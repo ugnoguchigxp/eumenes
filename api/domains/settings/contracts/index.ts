@@ -1,4 +1,5 @@
 import { avatarThemes, themeSettingsShape } from "./avatar-themes";
+export { avatarShaders } from "./avatar-themes";
 import { initiativeSchema } from "./initiative";
 import { z } from "zod";
 import {

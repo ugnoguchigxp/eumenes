@@ -19,13 +19,21 @@ export function sentScreen(db: Database, runId: string) {
 	return runViewingSchema.safeParse(runViewing(db, runId)).data?.screen;
 }
 
+/** While the consultation owns the message, no general run exists to read its observation from. */
+export function submittedScreen(deps: DialogueDeps, db: Database, id: string) {
+	const opening = deps.openings?.get(id);
+	return opening && !opening.admitting
+		? opening.sent.viewing?.screen
+		: sentScreen(db, id);
+}
+
 /** Match the explicit Web observation against the latest report for this conversation. */
 export function currentRunScreen(
 	deps: DialogueDeps,
 	db: Database,
 	run: Pick<Run, "id" | "conversationId" | "sourceKind">,
 ) {
-	const sent = sentScreen(db, run.id);
+	const sent = submittedScreen(deps, db, run.id);
 	const live = deps.screens?.current(run.conversationId);
 	if (!live || sent === null) return undefined;
 	if (

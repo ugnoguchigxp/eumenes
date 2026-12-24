@@ -43,8 +43,10 @@ export type CloudView = CloudPlace & {
 	visibility: number;
 	/** One picture that stays: the steps begin at the same place every time. */
 	still?: boolean;
-	/** The scene the clouds stand in, its distance in alpha; none when they are behind everything. */
+	/** The scene the clouds stand in, its distance in alpha; for `open` ones, what they lie on, 1 over its distance in red. */
 	scene?: WebGLTexture | null;
+	/** For `open` ones: a place, from the eye, that they keep off: x, z, and from how far to how far they thin in. */
+	clear?: readonly [number, number, number, number];
 	/** Gives the program its light: the uniforms `air` declares. */
 	light: (at: Program["at"]) => void;
 };
@@ -53,10 +55,18 @@ export type CloudOptions = {
 	/** The light the clouds stand in, as GLSL (see cloudMarchFragment), and its uniforms. */
 	air: string;
 	airUniforms: readonly string[];
-	/** The clouds are behind everything, not standing in a scene. */
+	/** The clouds are drawn for themselves, to be laid over a sky or a land. */
 	open?: boolean;
 	/** At most this many texels are marched; a third of the picture along each side otherwise. */
 	most?: number;
+};
+
+/** What clouds are drawn into, as large as `resize` made it. */
+export type CloudPicture = {
+	readonly texture: WebGLTexture;
+	readonly frame: WebGLFramebuffer;
+	width: number;
+	height: number;
 };
 
 /**
@@ -79,6 +89,7 @@ export function createClouds(
 		[],
 		[
 			"uScene",
+			...(open ? ["uClear"] : []),
 			"uSkyRay",
 			"uCam",
 			"uVisibility",
@@ -89,10 +100,23 @@ export function createClouds(
 	);
 	const empty = gl.createVertexArray();
 	const noises = makeNoises(gl, empty);
-	const texture = gl.createTexture();
-	const frame = gl.createFramebuffer();
-	let width = 0;
-	let height = 0;
+	const pictures: CloudPicture[] = [];
+	/** One more picture to draw clouds into. */
+	function picture(): CloudPicture {
+		const made = {
+			texture: gl.createTexture(),
+			frame: gl.createFramebuffer(),
+			width: 0,
+			height: 0,
+		};
+		pictures.push(made);
+		return made;
+	}
+	const main = picture();
+	/** For clouds with nothing to end on. */
+	const nothing = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_2D, nothing);
+	gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
 	/** Each picture starts the clouds' steps at a different place, so their grain moves and the eye averages it out. */
 	let turn = 0;
 
@@ -123,26 +147,27 @@ export function createClouds(
 	}
 
 	return {
-		/** The clouds last drawn. */
-		texture,
+		/** The clouds last drawn, but for those drawn into another `picture`. */
+		texture: main.texture,
+		picture,
 		/** Their noises, for whatever else hangs in the air. */
 		noises,
 		set,
 		/** For a picture of `w` × `h`: a third of it along each side (they are soft; it is a costly pass). */
-		resize(w: number, h: number) {
+		resize(w: number, h: number, into = main) {
 			const share = Math.max(3, Math.sqrt((w * h) / most));
 			const nextWidth = Math.max(1, Math.ceil(w / share));
 			const nextHeight = Math.max(1, Math.ceil(h / share));
-			if (nextWidth === width && nextHeight === height) return;
-			width = nextWidth;
-			height = nextHeight;
-			gl.bindTexture(gl.TEXTURE_2D, texture);
+			if (nextWidth === into.width && nextHeight === into.height) return;
+			into.width = nextWidth;
+			into.height = nextHeight;
+			gl.bindTexture(gl.TEXTURE_2D, into.texture);
 			gl.texImage2D(
 				gl.TEXTURE_2D,
 				0,
 				gl.RGBA16F,
-				width,
-				height,
+				nextWidth,
+				nextHeight,
 				0,
 				gl.RGBA,
 				gl.HALF_FLOAT,
@@ -155,18 +180,18 @@ export function createClouds(
 				[gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
 			] as const)
 				gl.texParameteri(gl.TEXTURE_2D, name, value);
-			gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, into.frame);
 			gl.framebufferTexture2D(
 				gl.FRAMEBUFFER,
 				gl.COLOR_ATTACHMENT0,
 				gl.TEXTURE_2D,
-				texture,
+				into.texture,
 				0,
 			);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		},
-		/** Marches through the clouds seen in `view`, into `texture`. */
-		draw(view: CloudView) {
+		/** Marches through the clouds seen in `view`, into `texture` or another picture. */
+		draw(view: CloudView, into = main) {
 			for (const test of [
 				gl.DEPTH_TEST,
 				gl.STENCIL_TEST,
@@ -176,17 +201,16 @@ export function createClouds(
 			])
 				gl.disable(test);
 			gl.colorMask(true, true, true, true);
-			gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-			gl.viewport(0, 0, width, height);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, into.frame);
+			gl.viewport(0, 0, into.width, into.height);
 			gl.bindVertexArray(empty);
 			gl.useProgram(march.program);
 			view.light(march.at);
 			set(march.at, view);
-			if (!open) {
-				gl.activeTexture(gl.TEXTURE0);
-				gl.bindTexture(gl.TEXTURE_2D, view.scene ?? null);
-				gl.uniform1i(march.at.uScene!, 0);
-			}
+			gl.activeTexture(gl.TEXTURE0);
+			gl.bindTexture(gl.TEXTURE_2D, view.scene ?? nothing);
+			gl.uniform1i(march.at.uScene!, 0);
+			if (open) gl.uniform4fv(march.at.uClear!, view.clear ?? [0, 0, -2, -1]);
 			gl.uniformMatrix4fv(march.at.uSkyRay!, false, view.ray);
 			gl.uniform3fv(march.at.uCam!, view.eye);
 			gl.uniform1f(march.at.uVisibility!, view.visibility);
@@ -200,8 +224,11 @@ export function createClouds(
 			gl.deleteTexture(noises.cover);
 			gl.deleteTexture(noises.shape);
 			gl.deleteTexture(noises.detail);
-			gl.deleteTexture(texture);
-			gl.deleteFramebuffer(frame);
+			gl.deleteTexture(nothing);
+			for (const { texture, frame } of pictures) {
+				gl.deleteTexture(texture);
+				gl.deleteFramebuffer(frame);
+			}
 		},
 	};
 }

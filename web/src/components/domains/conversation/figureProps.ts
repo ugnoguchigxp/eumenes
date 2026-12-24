@@ -3,12 +3,13 @@ import {
 	frameGlbFigure,
 	solveBridge,
 	type AvatarView,
-	type AvatarVision,
 	type Bridge,
+	type FigureView,
 	type FlightFrame,
 	type GlbFigure,
 } from "../../../domains/avatar";
 import type { AvatarShadingController } from "../../../domains/avatar-shader-core";
+import type { FigureVision } from "../../../domains/avatar-shader-vision";
 import { avatarShaders } from "./avatarShaderRegistry";
 import { createFigureLook } from "./figureLook";
 import type { createGlbStage } from "./glbStage";
@@ -18,10 +19,10 @@ type Stage = Awaited<ReturnType<typeof createGlbStage>>;
 
 /** How the figure was last asked to look. */
 export type AskedLook = {
-	view: AvatarView;
+	view: FigureView;
 	flight?: FlightFrame;
 	projection: Projection;
-	vision: AvatarVision;
+	vision: FigureVision | "none";
 };
 
 /**
@@ -123,7 +124,10 @@ export function createFigureProps({
 			asked.flight = frame;
 			return flight.ask(frame, redraw);
 		});
-	const setProjection = (projection: Projection, redraw: () => void) => {
+	const setProjection = (next: Projection, redraw: () => void) => {
+		// What a hologram stands on stays under it until the vision that comes for it is ready.
+		const kept = look.waiting && asked.projection.projector;
+		const projection = kept ? { ...next, projector: true } : next;
 		asked.projection = projection;
 		look.setThemed(projection.shading);
 		// The ship brings a projector of its own.
@@ -132,7 +136,7 @@ export function createFigureProps({
 			redraw,
 		);
 	};
-	const setVision = (vision: AvatarVision, redraw: () => void) => {
+	const setVision = (vision: FigureVision | "none", redraw: () => void) => {
 		asked.vision = vision;
 		return look.setVision(vision, redraw);
 	};
@@ -170,7 +174,7 @@ export function createFigureProps({
 			} while (ready !== now());
 		},
 		/** The look and the framing of this moment. */
-		show(view: AvatarView, time: number) {
+		show(view: FigureView, time: number) {
 			asked.view = view;
 			clock = time;
 			const aboard = !!flight?.active && !!stage.incident;

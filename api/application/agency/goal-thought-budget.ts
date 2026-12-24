@@ -25,9 +25,13 @@ export function parkDelayMs(parks: number) {
 	]!;
 }
 
-/** Fingerprint of achieved criteria and evidence revisions; changes mean the goal moved forward. */
-export function progressDigestOf(context: GoalStepContext): string {
+/** Fingerprint of available read permissions, achieved criteria and evidence revisions; changes mean the goal moved forward. */
+export function progressDigestOf(
+	context: GoalStepContext,
+	readRevision?: string,
+): string {
 	return goalDigest([
+		...(readRevision ? [readRevision] : []),
 		context.criteria
 			.filter(({ status }) => status === "passed")
 			.map(({ id }) => id)

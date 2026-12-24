@@ -20,7 +20,7 @@ export const walkShadowMap: ShadowMap = {
 	bias: 0.02,
 };
 /** Metres ahead of the eye to the middle of the map. */
-const AHEAD = 22;
+export const AHEAD = 22;
 
 const fixtureShadowVertex = /* glsl */ `
 void main() {

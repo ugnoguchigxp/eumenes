@@ -77,6 +77,45 @@ async function pair(
 	};
 }
 
+test.each(["forget", "expired", "reused", "duplicate"])(
+	"a confirmed direct reply cannot reset a changed lease after %s",
+	async (reason) => {
+		const { threads, acquire, events, prepared, expire } = await pair({
+			holdIntake: true,
+		});
+		try {
+			const first = await acquire("reply", "direct");
+			first.turnStarted("first");
+			const prepare = first.done(emptyTotals, undefined, ["prompt"]);
+			expect(prepare).toBeFunction();
+			if (reason === "forget") threads.forget();
+			if (reason === "expired") expire();
+			if (reason === "reused") {
+				const next = await acquire("reply", "direct");
+				expect(next.mode).toBe("reset");
+				next.turnStarted("second");
+				next.done(emptyTotals, undefined, ["prompt"]);
+			}
+			if (reason === "duplicate") {
+				const other = await acquire(
+					"reply",
+					"direct",
+					"session",
+					"other format",
+				);
+				other.turnStarted("second");
+				other.done(emptyTotals, undefined, ["prompt"]);
+			}
+			const before = [...events];
+			prepare?.();
+			expect(events).toEqual(before);
+		} finally {
+			prepared.resolve();
+			await threads.close();
+		}
+	},
+);
+
 test("the next intake overlaps one revert, with no early generation, no lease reservation and no carried history", async () => {
 	const { threads, acquire, events, prepared } = await pair();
 	try {

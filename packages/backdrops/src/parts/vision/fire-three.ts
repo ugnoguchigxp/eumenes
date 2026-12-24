@@ -36,8 +36,15 @@ const kept = ([width, height]: readonly [number, number]) =>
 		depthBuffer: false,
 	});
 
-/** The fire of one picture (./fire.ts), kept from one frame to the next. */
-export function createFire(renderer: WebGLRenderer) {
+/** Flames as high as they are in the world, uMetre being what a metre is where they burn. */
+const measured = "#define FIRE_REACH(near) clamp(uMetre * 0.26, 0.03, 0.45)\n";
+
+/**
+ * The fire of one picture (./fire.ts), kept from one frame to the next. `own`: of one thing by itself,
+ * whose flames are as high as goes with it, and not higher the farther off they are.
+ */
+export function createFire(renderer: WebGLRenderer, own = false) {
+	const reach = own ? measured : "";
 	const uniforms = {
 		uAir: { value: null as Texture | null },
 		uHeat: { value: null as Texture | null },
@@ -77,29 +84,32 @@ export function createFire(renderer: WebGLRenderer) {
 	}
 
 	return {
-		/** To be among those of whatever shows the fire. */
+		/** To be among those of whatever shows the fire, which has `reach` before it. */
 		uniforms,
+		reach,
 		/**
 		 * Lets it burn on to `clock` seconds in a picture of that size, seen so: it stays where it is as
-		 * the eye moves. `lay` draws what burns: how strongly, and one over its depth.
+		 * the eye moves. `lay` draws what burns: how strongly, and one over its depth. `metre`: how large
+		 * a metre is there, in heights of the picture, for a thing by itself.
 		 */
 		burn(
 			size: { width: number; height: number },
 			clock: number,
 			sight: Sight,
 			lay: (onto: WebGLRenderTarget) => void,
+			metre = metreIn(sight),
 		) {
 			const { air, heat, fuel } = picturesOf(size.width, size.height);
 			const u = uniforms;
 			const { anew, steps } = fireSteps(clock, last?.clock);
 			u.uAspect.value = size.width / size.height;
-			u.uMetre.value = metreIn(sight);
+			u.uMetre.value = metre;
 			u.uMoment.value = clock;
 			lay(fuel[0]);
 			for (const way of fuelWays) {
 				u.uFuel.value = fuel[0].texture;
 				u.uWay.value.fromArray(way);
-				boards.draw(head + spreadPicture + foot, fuel[1]);
+				boards.draw(head + reach + spreadPicture + foot, fuel[1]);
 				fuel.reverse();
 			}
 			u.uFuel.value = fuel[0].texture;
@@ -120,7 +130,7 @@ export function createFire(renderer: WebGLRenderer) {
 					u.uAir.value = air[0].texture;
 					u.uHeat.value = heat[0].texture;
 					u.uStride.value = stride;
-					boards.draw(head + firePictures[kind] + foot, pair[1]);
+					boards.draw(head + reach + firePictures[kind] + foot, pair[1]);
 					if (drawn) pair.reverse();
 				}
 				// The eye has moved once, however many the steps.

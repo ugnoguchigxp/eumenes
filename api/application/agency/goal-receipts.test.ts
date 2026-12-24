@@ -136,6 +136,73 @@ test("a newer owner question supersedes a queued answer even across recovery", a
 	}
 });
 
+test.each(["web-note:research", "claude-code:read"])(
+	"an unmetered %s yields to foreground work before dispatch but still reconciles existing receipts",
+	async (operation) => {
+		let busy = false;
+		let available = false;
+		const starts: string[] = [];
+		const lookups: string[] = [];
+		const f = fixture(() => choice(operation), {
+			idleUntil: () => (busy ? 60_000 : null),
+			surface: () => ({
+				capabilities: [{ ...capability("read"), ref: operation }],
+				watches: [],
+				checks: [],
+			}),
+			owners: {
+				runner: {
+					lookupInTransaction(_db, _row, attempt) {
+						lookups.push(attempt.dispatchId);
+						return { status: available ? "absent" : "unknown" };
+					},
+					startInTransaction(_db, _row, attempt) {
+						starts.push(attempt.dispatchId);
+						return { status: "unknown" };
+					},
+					cancelInTransaction: () => true,
+					wake() {},
+				},
+			},
+		});
+		try {
+			const key = await f.register();
+			await f.store.write((db) => {
+				const grant = f.goals.authorizeWorkInTransaction(db, access, key, {
+					operationKey: "read",
+					toolchainRevisionId: "test:1",
+					workspace: "local",
+					impact: "read",
+					scope: workScope(),
+				});
+				f.progress.submitInTransaction(db, grant.progress);
+			});
+			await f.until(() => f.state(key).state.problem === receiptUnknown);
+			const poll = async () => {
+				const version = f.state(key).progressVersion;
+				f.advance(5000);
+				await f.until(() => f.state(key).progressVersion > version);
+			};
+			available = true;
+			busy = true;
+			await poll();
+			expect(starts).toEqual([]);
+			busy = false;
+			await poll();
+			expect(starts).toEqual([lookups[0]!]);
+			busy = true;
+			available = false;
+			const before = lookups.length;
+			await poll();
+			expect(lookups.length).toBeGreaterThan(before);
+			expect(new Set(lookups)).toEqual(new Set(starts));
+			expect(starts).toHaveLength(1);
+		} finally {
+			await f.close();
+		}
+	},
+);
+
 test("reservation and lost receipt keep one dispatch while the owner is unavailable", async () => {
 	let mode: "offline" | "absent" | "unknown" | "accepted" = "offline";
 	let digest = "running";
@@ -339,14 +406,18 @@ test.each(["selected", "provided"])(
 				expect(offered[1]).not.toContain("doc");
 			}
 			expect(goalWaitReason(f.state(key))).toContain("新しい資料");
-			expect(f.state(key).dueAtMs).toBe(3600020);
+			expect(f.state(key).dueAtMs).toBe(120020);
+			f.advance(119999);
+			await f.progress.recover();
+			await f.queue.tick();
+			expect(starts).toEqual([[]]);
 			expect(await notify("2", ["current"])).toBe("applied");
 			expect(await notify("2", ["current"])).toBe("replayed");
-			f.advance(3600000);
+			f.advance(1);
 			await f.until(
 				() =>
 					f.state(key).phase === "needs_user" ||
-					(f.state(key).dueAtMs ?? 0) > 3600020,
+					(f.state(key).dueAtMs ?? 0) > 120020,
 			);
 			expect(starts).toEqual([[], kind === "selected" ? ["doc"] : []]);
 			expect(f.state(key).phase).toBe("needs_user");

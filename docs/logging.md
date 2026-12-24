@@ -88,9 +88,13 @@ bun run logs -- --since 2026-10-08T10:00 --until 2026-10-08T10:30 --level warn
 
 既定は `info`。起動・復旧・終了、テキスト入力の受付、ジョブと推論の終了（確定）を残します。通常音声は1往復に集約します。警告とエラーは終了を待たずに記録します。
 
-成功したGET、画面の注意ポーリング（`POST /api/agency/conversations/:id/attention`）を含むHTTP受付の詳細、音声の細かな状態変化、チャンク生成は `debug` のみ。推論の途中経過も同様で、`inference.attempt_started`、`performance.stage` の成功行、`inference.prepared`、`inference.input_sections`／`input_tail`／`codex_input`、`inference.codex_thread`／`codex_first_output`／`codex_usage_updated`、`inference.agent_tools_offered`／`delivery_selected`、LARMの `provider_claimed`／`provider_readiness`／`provider_first_request`、`agency.llm_call`、`queue.execution_started` は `debug` にだけ残します。試行の開始時刻が要る集計（[性能の集計手順](performance.md#保存済みログから会話の基準値を取る)）は、これらを採取した期間のログに対して行うか、終了行の `durationMs` から開始を復元します。障害再現時は `EUMENES_LOG_LEVEL=debug bun run dev` で起動し直します。警告以上だけを保存したい場合は `EUMENES_LOG_LEVEL=warn` にします。その場合、開始・終了と所要時間による調査材料は残りません。
+成功したGET、画面の注意ポーリング（`POST /api/agency/conversations/:id/attention`）を含むHTTP受付の詳細、音声の細かな状態変化、チャンク生成は `debug` のみ。推論の途中経過も同様で、`inference.attempt_started`、`performance.stage` の成功行、`inference.prepared`、`inference.input_sections`／`input_tail`／`codex_input`、`inference.codex_thread`／`codex_usage_updated`、`inference.agent_tools_offered`／`delivery_selected`、LARMの `provider_claimed`／`provider_readiness`／`provider_first_request`、`agency.llm_call`、`queue.execution_started` は `debug` にだけ残します。試行の開始時刻が要る集計（[性能の集計手順](performance.md#保存済みログから会話の基準値を取る)）は、これらを採取した期間のログに対して行うか、終了行の `durationMs` から開始を復元します。障害再現時は `EUMENES_LOG_LEVEL=debug bun run dev` で起動し直します。警告以上だけを保存したい場合は `EUMENES_LOG_LEVEL=warn` にします。その場合、開始・終了と所要時間による調査材料は残りません。
 
-`sqlite.slow_operation` は200ms以上の操作だけを警告します。クラウド経路の日常の選択（`inference.cloud_selected` の `reason=cloud_only`／`cloud_requested`）は `debug` で、ローカル側の失敗を理由にクラウドへ切り替えた場合だけ警告に残します。
+`inference.codex_first_output` はテキスト会話の返答時に、スレッドを再利用した場合も推論試行ごとに最初の出力を1回 `info` で記録します。音声対話の詳細と返答以外の処理は `debug` です。`attemptId`、`runId` で照合します。`sdkProcessMs` は接続の準備、`sdkThreadMs` はスレッドの取得と巻戻し、`sdkInputMs` は画像対応の確認や入力の組立てなどの送信準備、`durationMs` は `turn/start` 送信から最初の出力通知までの時間です。受付応答までの `sdkAckMs` は `durationMs` に含まれ、応答より先に出力が届いた場合には記録されません。制御用の出力を含むため、利用者に届く本文の開始時刻には `dialogue.first_delta` を使います。
+
+`sqlite.slow_operation` は200ms以上の操作だけを警告します。`phase` が `writer_wait` なら書込みを依頼してから実行に入るまで、`write` なら取引自体、`commit_listeners` なら確定後の通知全体です。`commit_listener` は一つの通知先、`read` と `snapshot` は読取りを表します。通知全体と個別の処理や、その中で行う読取りを二重に足さないでください。`errorFrames` で書込みの依頼元や通知先の登録箇所をたどれます。SQL文、引数、会話本文は残しません。
+
+クラウド経路の日常の選択（`inference.cloud_selected` の `reason=cloud_only`／`cloud_requested`）は `debug` で、ローカル側の失敗を理由にクラウドへ切り替えた場合だけ警告に残します。
 
 繰り返す警告は `warnThrottled` で間引きます。component・イベント・`reason`・`phase` の組ごとに1分に1行までで、次に通した行の `count` に畳み込んだ件数（その行自体を含む）を残します。対象は `agency.llm_call_failed`、`toolchain.query_embedding_failed`／`toolchain.vectors_refresh_failed`、`memory.turn_vectors_refresh_failed` です。失敗そのものの記録（エラー、終了行の理由）は間引きません。
 
@@ -206,7 +210,7 @@ Toolchainのlive検証も、一時DBを削除する前に運用ログを `verifi
 | | `count` | その時点で生きているスレッド数（使用中を含む。上限は全体で32、同じ先頭の空きは2） |
 | | `attemptId`・`connectionId` | 呼出しの試行と保存済み接続の ID |
 | | `outcome=prepared` | 先に巻戻しを始めた本文用スレッドを取得した。接続準備の完了や入力キャッシュの読取を表す値ではない |
-| `inference.codex_reply_preparation` | `attemptId`・`sdkThreadSlot` | 着手判定の入力開始通知を受け、同じ会話の直前の本文用スレッドの巻戻しを開始。試行は着手判定側、スレッド番号は本文側。判定の結果や取消によってはそのターンでは使用しない |
+| `inference.codex_reply_preparation` | `attemptId`・`sdkThreadSlot` | 直接返答または着手判定と組になった返答が完了したとき、次の本文用にスレッドの巻戻しを開始。着手判定の入力開始時に直前の本文用スレッドを準備した場合は判定側の試行を記録する。準備を開始しても、次の入力の照合や取消で未使用になることがある |
 | `inference.codex_process` | `outcome` | `started`（ハンドシェイクまで終わった）・`exited` |
 | | `count` | その時点で生きているプロセス数 |
 | | `exitCode`・`processSignal` | `exited` のとき、分かる場合だけ |
@@ -249,7 +253,7 @@ CLI 0.179.0 との[互換性検査](../spec/verification/llm-intake-wait-2026-12
 
 ## 入力の区画とキャッシュの切れ目（2026-11-22追加）
 
-Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。`inference.codex_first_output` の `durationMs` は送信から最初の SDK 出力までの時間です。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。
+Codex の `inference.codex_input` は SDK 送信直前の指示、出力形式、機能、記憶、ログ各件、状態と今回の入力の推定量・起動内限定の鍵付きハッシュを残します。`count` は画像数、`mode` はスレッドの使用方法です。初出力と本文公開を区別する計測項目は[正常系の出力量](#正常系の出力量)を参照してください。`wirePrefix` は送信区画の一致、実際のキャッシュ読取は `inference.codex_usage_updated` で区別します。音声実行に付随する詳細は `debug` で記録します。
 
 LLM呼出しの試行ごとに、`inference.attempt_started` の直後に `inference.input_sections` を1行記録します（`debug`）。同じ種別の連続する呼出しで、入力の先頭から何トークン目までが前回と同じだったか、最初に分かれた区画はどれかを、あとから集計するための記録です（[集計](performance.md#保存済みログから会話の基準値を取る)）。
 

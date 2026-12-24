@@ -25,7 +25,7 @@ Litter forestFloor(vec2 p, float px) {
 	float drift = fbm2(p / 2.6);
 	vec3 colour = soil * (0.75 + 0.5 * noise2(p * 31.0) * (1.0 - smoothstep(0.004, 0.03, px)));
 	vec2 tilt = vec2(0.0);
-	float seen = 1.0 - smoothstep(0.012, 0.05, px);
+	float seen = 1.0 - smoothstep(0.02, 0.085, px);
 	// Too far off to tell the leaves apart: their mean, in patches.
 	vec3 mean = mix(vec3(0.27, 0.21, 0.14), vec3(0.37, 0.285, 0.18), noise2(p / 1.7)) * (0.62 + 0.42 * noise2(p * 4.1) + 0.4 * noise2(p * 9.7) * (1.0 - smoothstep(0.05, 0.2, px)));
 	colour = mix(colour, mean, (1.0 - seen) * 0.85);

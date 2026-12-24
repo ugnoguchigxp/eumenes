@@ -1,19 +1,19 @@
 import { limb, stack, wall, type Foot } from "../../../../parts/crags/shape";
 import { layStream } from "../../../../parts/streams/shape";
 import { noise2 } from "../../../../parts/value-noise";
-import { mix, type V } from "../../../../parts/vector";
+import { mix, smooth, type V } from "../../../../parts/vector";
 import {
 	archRing,
 	block,
 	courses,
-	deadTree,
 	tube,
 	type Frame,
 } from "../../../../parts/works/shape";
-import { BEHIND } from "../lies";
+import { BEHIND, inTheOpen, POND, POOL } from "../lies";
 import {
 	between,
 	beside,
+	faceOf,
 	fernsOnRock,
 	footing,
 	middleFrame,
@@ -22,9 +22,11 @@ import {
 	strew,
 	tree,
 	undergrowth,
+	type Feeler,
 	type Setting,
 	type Stage,
 } from "../stage";
+import { mooredBoat } from "./boat";
 import { boards, ropeRail } from "./paths";
 import { flank } from "./woods";
 
@@ -148,14 +150,23 @@ function stoneArch(stage: Stage) {
 	}
 }
 
-/** Peeled poles to hold on to, either side of a bridge: `w` metres from its middle, the posts as far down as `low`. */
-function poleRails(stage: Stage, half: number, w: number, low = -0.5) {
+/**
+ * Peeled poles to hold on to on a bridge, `from` so many metres along from the scene's middle `to` so many:
+ * `out` metres to either side of the way's own middle, or to one only, their posts as far down as `low`.
+ */
+function poleRails(
+	stage: Stage,
+	[from, to]: readonly [number, number],
+	out: number,
+	low = -0.5,
+	sides: readonly number[] = [-1, 1],
+) {
 	const { works } = stage;
 	const f = middleFrame(stage);
-	const bays = Math.max(3, Math.round((half * 2) / 2.6));
-	for (const side of [-w, w]) {
+	const bays = Math.max(3, Math.round((to - from) / 2.6));
+	for (const side of sides.map((s) => s * out)) {
 		for (let k = 0; k <= bays; k++) {
-			const l = mix(-half + 0.3, half - 0.3, k / bays);
+			const l = mix(from + 0.3, to - 0.3, k / bays);
 			tube(
 				works,
 				[
@@ -169,8 +180,8 @@ function poleRails(stage: Stage, half: number, w: number, low = -0.5) {
 			tube(
 				works,
 				[
-					[f(-half, h, side), 0.045],
-					[f(half, h, side), 0.04],
+					[f(from, h, side), 0.045],
+					[f(to, h, side), 0.04],
 				],
 				{ stuff: "plank", seed: 8, sides: 7, lump: 0.1 },
 			);
@@ -205,7 +216,7 @@ function logBridge(stage: Stage, half: number) {
 				shade: 0.8 + 0.3 * r(),
 			},
 		);
-	poleRails(stage, half, 1);
+	poleRails(stage, [-half, half], 1);
 }
 
 /** Great flat stones from bank to bank, on two heaps of stones in the bed. */
@@ -239,15 +250,6 @@ function slabs(stage: Stage, half: number) {
 					},
 				);
 	}
-}
-
-/** Boards on posts, a hand rail either side, over a pool so clear that it looks blue. */
-function boardBridge(stage: Stage, half: number) {
-	const { mid } = stage.plan;
-	boards(stage, mid.s - half, mid.s + half, 1.7, {
-		posts: (x, z) => footing(stage, x, z),
-	});
-	poleRails(stage, half, 0.8, -0.2);
 }
 
 /** A boulder held in a tree's roots, and water welling up at its foot. */
@@ -317,17 +319,21 @@ export const brook: Setting = function* (stage) {
 	layStream(stage.stream, plan.stream!);
 	const [deck] = plan.decks;
 	const half = deck ? (deck[1] - deck[0]) / 2 : 0;
-	if (visit.unique === "bluePool") {
-		boardBridge(stage, half);
-		const pool = plan.place(0, -7);
-		stage.sight = {
-			at: [pool.x, plan.mid.y, pool.z],
-			from: plan.mid.s - 22,
-			to: plan.mid.s - 3,
-		};
-	} else if (visit.dress === "maples") stoneArch(stage);
+	if (visit.dress === "maples") stoneArch(stage);
 	else if (visit.dress === "mossy") logBridge(stage, half);
 	else slabs(stage, half);
+	if (visit.unique === "bluePool") {
+		const pool = plan.place(0, POOL);
+		stage.sight = {
+			at: [
+				pool.x,
+				plan.stream!.find((p) => plan.within(p.x, p.z).down > POOL)!.level,
+				pool.z,
+			],
+			from: plan.mid.s - 20,
+			to: plan.mid.s + 3,
+		};
+	}
 	yield;
 	if (visit.unique === "spring") yield* spring(stage);
 	yield* rocksInBed(
@@ -340,7 +346,8 @@ export const brook: Setting = function* (stage) {
 	yield;
 	yield* rocksBeside(stage, { every: 8, off: [2.2, 5], across: [0.4, 1.6] });
 	yield;
-	// Maples reach out over the water, and the wood closes behind.
+	const open = inTheOpen(visit);
+	// Maples reach out over the water, and the wood closes behind; but in a meadow.
 	for (const [along, down, tall] of [
 		[-6.4, 5, 9],
 		[6.6, 7.5, 8],
@@ -349,12 +356,15 @@ export const brook: Setting = function* (stage) {
 		[-6.6, 15, 10],
 		[8, 19, 9],
 	] as const) {
+		if (open) break;
 		const p = plan.place(along + 1.2 * (r() - 0.5), down);
 		if (stage.land.soil(p.x, p.z).path > 2.6)
 			tree(stage, p.x, p.z, tall, { name: "maples" });
 	}
-	yield* flank(stage, visit.from + 2, plan.mid.s - half - 8);
-	yield* flank(stage, plan.mid.s + half + 8, visit.to - 1);
+	if (!open) {
+		yield* flank(stage, visit.from + 2, plan.mid.s - half - 8);
+		yield* flank(stage, plan.mid.s + half + 8, visit.to - 1);
+	}
 	yield;
 	yield* undergrowth(stage, 210);
 };
@@ -375,7 +385,10 @@ function sprayAt(stage: Stage, at: V, high: number, wide: number) {
 		});
 }
 
-/** The rock round the pool: a bowl open towards the way, notched where the water comes over. */
+/**
+ * The rock round the pool: a bowl open towards the way, notched where the water comes over, and the cliff that goes on
+ * from it to both sides. All but the notch stands close before the ground (`faceOf`).
+ */
 function* bowl(
 	stage: Stage,
 	foot: {
@@ -383,38 +396,88 @@ function* bowl(
 		round: number;
 		notch: number;
 		low: number;
-		step?: number;
+		step: number;
 		seed: number;
 	},
-	top: (along: number, down: number) => number,
+	top: number,
 ): Generator<void> {
-	const { plan, crags } = stage;
-	const feet: Foot[] = [];
-	const { middle, round, notch, low, step = 0.24, seed } = foot;
-	for (let a = -112; a <= 112; a += 7) {
-		const t = (a * Math.PI) / 180;
-		const out = round * (1 + 0.1 * (noise2(a / 21, seed, 5) - 0.5));
-		const [along, down] = [
-			Math.sin(t) * out * 1.24,
-			middle - Math.cos(t) * out,
-		];
-		const { x, z } = plan.place(along, down);
-		const behind = plan.place(
-			along * 1.2,
-			middle + (down - middle) * 1.2 - 1.4,
+	const { plan, crags, visit } = stage;
+	const { middle, round, notch, low, step, seed } = foot;
+	/** From a place before the rock on into it. */
+	const feeler = (
+		along: number,
+		down: number,
+		turn: number,
+		far: number,
+	): Feeler => {
+		const from = plan.place(along, down);
+		const to = plan.place(along + Math.sin(turn), down - Math.cos(turn));
+		return { ...from, dx: to.x - from.x, dz: to.z - from.z, far };
+	};
+	const angles = (from: number, to: number, by: number) =>
+		Array.from(
+			{ length: Math.round((to - from) / by) + 1 },
+			(_, i) => ((from + i * by) * Math.PI) / 180,
 		);
-		const high =
-			Math.abs(along) < notch
-				? top(along, down)
-				: Math.max(low + 1, footing(stage, behind.x, behind.z) + 0.3);
-		feet.push({ x, z, low, high });
-	}
+	// (Where the notch ends, seen from the pool's middle.)
+	const edge = (Math.asin((notch + 0.9) / round) * 180) / Math.PI;
+	const last = Math.max(66, edge + 14);
+	const turns = angles(edge, last, (last - edge) / 5);
+	const sidesOf = (side: number) =>
+		faceOf(
+			stage,
+			turns.map((t) => feeler(0, middle, side * t, round + 7)),
+			0.2,
+		);
+	const out = (round + 2.2) / 0.8;
+	const beyond = (side: number) =>
+		faceOf(
+			stage,
+			Array.from({ length: 11 }, (_, i) =>
+				feeler(side * (out + i * 2.8), middle + 3, 0, 20),
+			),
+			0.3,
+		);
+	const [left, right] = [yield* sidesOf(-1), yield* sidesOf(1)];
+	// (Smoothest, and a hand's breadth behind the water, for as far as that is wide.)
+	const notched = [-1, -0.72, -0.36, 0, 0.36, 0.72, 1].map((share): Foot => {
+		const along = share * (notch + 0.5);
+		const down = middle - round - (Math.abs(share) < 1 ? 0.3 : 0);
+		const { x, z } = plan.place(along, down);
+		const lies = plan.place(along, down - 0.05 * (top - low));
+		return {
+			x,
+			z,
+			low,
+			high: top,
+			rough: Math.abs(share) < 1 ? 0.22 : 0.6,
+			back: [
+				[0, 0],
+				[lies.x - x, lies.z - z],
+			],
+		};
+	});
+	const flip = visit.side > 0;
+	const breaks = { lean: 0, push: 1.2, seed };
 	yield* wall(
 		crags.green,
-		feet,
-		{ block: [2.8, 1.9], push: 1.2, lean: 0.07, step, seed },
-		stage.visit.side > 0,
+		[...left.reverse(), ...notched, ...right],
+		{ ...breaks, block: [2.8, 1.9], step },
+		flip,
 	);
+	for (const side of [-1, 1]) {
+		const next = side < 0 ? left[0] : right.at(-1);
+		const feet = yield* beyond(side);
+		if (next) feet.unshift(next);
+		if (feet.length < 3) continue;
+		if (side < 0) feet.reverse();
+		yield* wall(
+			crags.green,
+			feet,
+			{ ...breaks, block: [3.4, 2.3], step: 0.42, seed: seed + 4 + side },
+			flip,
+		);
+	}
 }
 
 export const waterfall: Setting = function* (stage) {
@@ -449,7 +512,7 @@ export const waterfall: Setting = function* (stage) {
 				step: great ? 0.3 : 0.24,
 				seed: 36,
 			},
-			() => level(-back - 1.2) - 0.12,
+			level(-back - 1.2) - 0.12,
 		);
 		const tiers = great ? [4.5] : visit.dress === "steps" ? [2.6, 5.4] : [];
 		for (const [k, off] of tiers.entries()) {
@@ -486,19 +549,20 @@ export const waterfall: Setting = function* (stage) {
 			from: mid.s - 26,
 			to: mid.s + 5,
 		};
-		boards(stage, mid.s - 2.9, mid.s + 2.9, 1.5);
-		ropeRail(stage, mid.s - 2.7, mid.s + 2.8, visit.side * 0.9, {
-			every: 1.8,
-			ropes: [0.85, 0.45],
-		});
+		const [from, to] = plan.decks[0]!;
+		boards(stage, from, to, 1.5, { posts: (x, z) => footing(stage, x, z) });
+		// (Open to the fall.)
+		poleRails(stage, [from - mid.s, to - mid.s], 0.7, -0.2, [visit.side]);
 		yield* fernsOnRock(stage, 0.045);
 	}
 	yield;
 	yield* rocksInBed(stage, 70, behind ? 4 : -14, 44, 1.9);
 	yield;
 	yield* rocksBeside(stage, { every: 7, off: [2.2, 5], across: [0.4, 1.7] });
-	yield* flank(stage, visit.from + 2, mid.s - 9);
-	yield* flank(stage, mid.s + 9, visit.to - 1);
+	if (!inTheOpen(visit)) {
+		yield* flank(stage, visit.from + 2, mid.s - 9);
+		yield* flank(stage, mid.s + 9, visit.to - 1);
+	}
 	yield;
 	yield* undergrowth(stage, 210);
 };
@@ -580,29 +644,58 @@ function* walkBehind(stage: Stage): Generator<void> {
 	yield* fernsOnRock(stage, 0.03);
 }
 
-/** Boards over a still pond. */
+/** Fog over the water that never quite lifts, and rocks that stand out of it. */
+function* morningMist(stage: Stage, half: number): Generator<void> {
+	const { plan, random: r } = stage;
+	const { level } = plan.pond!;
+	for (const [along, down, across] of [
+		[-3, -1.2, 2.6],
+		[-1.2, 0.3, 1.5],
+		[-5, 0.2, 1.1],
+	] as const) {
+		const p = plan.place(along, POND.off + down);
+		strew(stage, p.x, p.z, across, { pattern: "outcrop" });
+		yield;
+	}
+	for (let k = 0; k < 16; k++) {
+		const p = plan.place(
+			mix(-1, 1, r()) * half,
+			POND.off + mix(-0.5, 1.1, r()) * POND.wide,
+		);
+		stage.puffs.push({
+			at: [p.x, level + 0.7 + r(), p.z],
+			wide: 9 + 5 * r(),
+			thick: 0.38,
+			how: "bank",
+			turn: r(),
+		});
+	}
+	const at = plan.place(-3, POND.off - 1);
+	stage.sight = {
+		at: [at.x, level + 1.2, at.z],
+		from: plan.mid.s - 26,
+		to: plan.mid.s + 2,
+	};
+}
+
+/** A still pond, and the way along its shore. */
 export const pond: Setting = function* (stage) {
 	const { visit, plan, random: r, land } = stage;
 	const { level, inside } = plan.pond!;
-	const { mid } = plan;
-	const [[from, to]] = plan.decks as [[number, number]];
-	const wet = (x: number, z: number) => land.soil(x, z).bank < 0.25;
-	boards(stage, from, to, 1.75, {
-		posts: (x, z) => (wet(x, z) ? level - 1 : footing(stage, x, z)),
-	});
-	yield;
+	const half = visit.long * 0.33;
+	/** Anywhere over the water or a little beyond its edge. */
+	const anywhere = (much = 1) =>
+		plan.place(
+			mix(-half, half, r()) * much,
+			POND.off + mix(-1.15, 1.15, r()) * POND.wide * much,
+		);
 	const lilies = { lilies: 900, reeds: 260, mirror: 130 }[
 		visit.dress as "lilies"
 	];
 	for (let k = 0; k < lilies; k++) {
 		if (k % 150 === 149) yield;
-		const s = mix(from, to, r());
-		const { x, z } = beside(
-			stage,
-			s,
-			(r() < 0.5 ? -1 : 1) * (1.5 + 20 * r() ** 1.3),
-		);
-		if (inside(x, z) < 0.4 || land.soil(x, z).path < 1.35) continue;
+		const { x, z } = anywhere();
+		if (inside(x, z) < 0.4) continue;
 		if (noise2(x / 5, z / 5, 71) < (visit.dress === "lilies" ? 0.42 : 0.56))
 			continue;
 		plant(stage, "lily", x, z, 0.8 + 0.7 * r(), { y: level + 0.045 });
@@ -613,11 +706,12 @@ export const pond: Setting = function* (stage) {
 	];
 	for (let k = 0; k < reeds; k++) {
 		if (k % 150 === 149) yield;
-		const s = mix(visit.from + 4, visit.to - 4, r());
-		const { x, z } = beside(stage, s, (r() < 0.5 ? -1 : 1) * (1.6 + 27 * r()));
+		const { x, z } = anywhere(1.1);
 		const deep = inside(x, z);
-		if (deep < -1.6 || land.soil(x, z).path < 1.7) continue;
-		const thick = noise2(x / 6, z / 6, 72);
+		if (deep < -1.6) continue;
+		// (Between the way and the water only here and there, or one saw nothing of it.)
+		const near = 1 - smooth(5, 11, land.soil(x, z).path);
+		const thick = noise2(x / 6, z / 6, 72) - 0.26 * near;
 		if (
 			deep >
 				(visit.dress === "reeds" ? 1.4 + 9 * Math.max(0, thick - 0.5) : 1.5) ||
@@ -628,67 +722,13 @@ export const pond: Setting = function* (stage) {
 			y: Math.max(level - 0.1, footing(stage, x, z)),
 		});
 	}
-	if (visit.unique === "drownedTrees")
-		for (let k = 0; k < 15; k++) {
-			const p = plan.place(
-				mix(-0.75, 0.75, r()) * (to - from) * 0.5,
-				(k % 3 ? 1 : -0.62) * (3.4 + 15 * r()),
-			);
-			if (inside(p.x, p.z) < 1.2 || land.soil(p.x, p.z).path < 3.4) continue;
-			deadTree(
-				stage.works,
-				[p.x, level - 1, p.z],
-				{
-					high: 6 + 5 * r(),
-					radius: 0.17 + 0.12 * r(),
-					spread: 0.25 + 0.3 * r(),
-					forks: 2,
-					lean: [0.12 * (r() - 0.5), 0, 0.12 * (r() - 0.5)],
-				},
-				{ stuff: "bleached", seed: k + 3, shade: 0.8 + 0.2 * r() },
-			);
-			stage.solid.push({ x: p.x, z: p.z, r: 0.3, what: "dead tree" });
-			yield;
-		}
-	if (visit.unique === "mistyIsland") {
-		for (const [along, down, tall] of [
-			[-4, 14, 7.5],
-			[-1.8, 15.6, 6],
-			[-3.4, 16.8, 5],
-		] as const) {
-			const p = plan.place(along, down);
-			tree(stage, p.x, p.z, tall, { name: "blackPines" });
-		}
-		const p = plan.place(-3, 14.2);
-		strew(stage, p.x, p.z, 1.6, { pattern: "outcrop" });
-	}
-	if (visit.unique) {
-		// Fog over the water, that never quite lifts.
-		for (let k = 0; k < 16; k++) {
-			const p = plan.place(
-				mix(-1, 1, r()) * (to - from) * 0.5,
-				mix(7, 25, r()) * (k % 4 ? 1 : -0.6),
-			);
-			stage.puffs.push({
-				at: [p.x, level + 0.7 + r(), p.z],
-				wide: 9 + 5 * r(),
-				thick: visit.unique === "mistyIsland" ? 0.42 : 0.24,
-				how: "bank",
-				turn: r(),
-			});
-		}
-		const at = plan.place(-3, 14);
-		stage.sight = {
-			at: [at.x, level + 2.5, at.z],
-			from: mid.s - 26,
-			to: mid.s + 2,
-		};
-	}
-	yield* rocksBeside(stage, { every: 14, off: [2.4, 9], across: [0.5, 1.6] });
+	if (visit.unique === "mooredBoat") yield* mooredBoat(stage);
+	if (visit.unique === "morningMist") yield* morningMist(stage, half);
+	yield* rocksBeside(stage, { every: 9, off: [2.4, 9], across: [0.5, 1.6] });
 	for (let k = 0; k < 5; k++) {
 		const p = plan.place(
 			between(stage, -0.62, 0.62) * visit.long,
-			(r() < 0.5 ? -1 : 1) * between(stage, 20, 28),
+			POND.off + POND.wide + between(stage, 3, 9),
 		);
 		if (land.soil(p.x, p.z).bank > 1.5) tree(stage, p.x, p.z, 7 + 4 * r());
 	}

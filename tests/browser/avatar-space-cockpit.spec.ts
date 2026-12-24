@@ -140,6 +140,8 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 			"アニメ",
 			"ぬいぐるみ",
 			"漫画",
+			"Flame",
+			"錆",
 			"クレイ",
 			"標準",
 			"ホログラム",

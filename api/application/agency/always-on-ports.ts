@@ -438,9 +438,14 @@ async function executeAgendaReply(
 			remember(c.given, run.runId, sources);
 		});
 		const respondInput: Parameters<typeof runRespond>[0] = {
-			messages: goals
-				? goalReplyInstructions(messages, goalWork !== undefined, !!args.intake)
-				: messages,
+			messages:
+				goals && !args.intake?.firstReply
+					? goalReplyInstructions(
+							messages,
+							goalWork !== undefined,
+							!!args.intake,
+						)
+					: messages,
 			chat,
 			...(args.intake ? { first } : {}),
 			tools: goals

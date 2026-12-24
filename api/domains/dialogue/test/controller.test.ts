@@ -67,6 +67,62 @@ test("the run stream returns a completed answer outside recent history and refle
 	expect(await readProgress()).toMatchObject({ status: "completed", text: "" });
 });
 
+test("foreground activity brackets the intake wait, rejection and resubmission but not invalid input", async () => {
+	h = await setup({ autoStart: false });
+	const hono = new Hono();
+	const entered = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const transitions: string[] = [];
+	hono.onError(() => new Response(null, { status: 409 }));
+	registerDialogue(
+		hono,
+		{
+			...h.dialogue,
+			async submit() {
+				transitions.push("submit");
+				entered.resolve();
+				await release.promise;
+				throw Error("rejected");
+			},
+			async resubmit() {
+				transitions.push("resubmit");
+				throw Error("rejected");
+			},
+		},
+		undefined,
+		() => {
+			transitions.push("begin");
+			return () => {
+				transitions.push("end");
+			};
+		},
+	);
+	const send = (url: string, body: object) =>
+		hono.request(url, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+	expect((await send("/api/runs", {})).status).toBe(400);
+	const input = { requestId: crypto.randomUUID(), text: "確認" };
+	const waiting = send("/api/runs", { ...input, conversationId: "main" });
+	await entered.promise;
+	expect(transitions).toEqual(["begin", "submit"]);
+	release.resolve();
+	expect((await waiting).status).toBe(409);
+	expect(
+		(await send("/api/conversations/main/messages/m/resubmit", input)).status,
+	).toBe(409);
+	expect(transitions).toEqual([
+		"begin",
+		"submit",
+		"end",
+		"begin",
+		"resubmit",
+		"end",
+	]);
+});
+
 test("the dialogue controller validates requests and delegates one run per request ID", async () => {
 	const hono = await app();
 	const invalid = await hono.request("/api/runs", {

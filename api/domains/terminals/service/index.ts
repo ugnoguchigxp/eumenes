@@ -46,6 +46,44 @@ function defaultCommand(): readonly string[] | null {
  * Claude Code sessions (PTYs) and the queue of requests for them. Requests are saved in
  * SQLite and sent by the dispatcher after commit. Terminal input and output stay out of the log.
  */
+function directSessions(sessions: ReturnType<typeof createSessions>) {
+	// Last live direct session for each conversation, or its last ended session.
+	const byId = new Map<string, Session>();
+	for (const session of sessions.all()) {
+		if (session.owner !== "direct" || session.conversationId === undefined)
+			continue;
+		const previous = byId.get(session.conversationId);
+		if (!previous || sessions.isLive(session) || !sessions.isLive(previous))
+			byId.set(session.conversationId, session);
+	}
+	return byId;
+}
+
+/** The exact projection used by the agenda to detect a change across all its conversations. */
+function buildConversationVersions(
+	sessions: ReturnType<typeof createSessions>,
+	tx: Database,
+	ids: readonly string[],
+) {
+	const versions = new Map<
+		string,
+		{ alive: boolean; activity: TerminalActivity | null; seq: number }
+	>();
+	if (!ids.length) return versions;
+	const direct = directSessions(sessions);
+	for (const { id, seq } of repository.eventHeads(tx, ids)) {
+		const session = direct.get(id);
+		const alive = Boolean(session && sessions.isLive(session));
+		if (alive || seq !== null)
+			versions.set(id, {
+				alive,
+				activity: alive && session ? session.activity : null,
+				seq: seq ?? 0,
+			});
+	}
+	return versions;
+}
+
 function buildConversationState(
 	sessions: ReturnType<typeof createSessions>,
 	ledger: Ledger,
@@ -53,10 +91,7 @@ function buildConversationState(
 	conversationId: string,
 	limit: number,
 ): TerminalStateSnapshot | null {
-	const direct = sessions
-		.all()
-		.filter((s) => s.owner === "direct" && s.conversationId === conversationId);
-	const session = direct.findLast((s) => sessions.isLive(s)) ?? direct.at(-1);
+	const session = directSessions(sessions).get(conversationId);
 	const alive = Boolean(session && sessions.isLive(session));
 	const recentEvents = ledger.recentEvents(tx, conversationId, limit);
 	if (!alive && recentEvents.length === 0) return null;
@@ -393,6 +428,8 @@ export function createTerminals(options: TerminalsOptions = {}) {
 			limit = 5,
 		): TerminalStateSnapshot | null =>
 			buildConversationState(sessions, ledger, tx, conversationId, limit),
+		conversationVersionsInTransaction: (tx: Database, ids: readonly string[]) =>
+			buildConversationVersions(sessions, tx, ids),
 		/** Sessions as the board shows them. */
 		activities(): Array<{
 			terminalSessionId: string;

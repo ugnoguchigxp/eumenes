@@ -160,6 +160,7 @@ export function createRebuildingAgencyHost(
 			db: Parameters<Host["planForgetInTransaction"]>[0],
 			input: Parameters<Host["planForgetInTransaction"]>[1],
 		) => current.planForgetInTransaction(db, input),
+		hasPendingAssignment: () => current.hasPendingAssignment(),
 		invalidateTopics: () => current.invalidateTopics(),
 		attend: (id: string, report?: AgencyActivity) => current.attend(id, report),
 		status: (id: string) => current.status(id),

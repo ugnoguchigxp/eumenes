@@ -1,3 +1,4 @@
+import { LANDMARK } from "../../../../parts/trees/far-glsl";
 import { mix, type V } from "../../../../parts/vector";
 import { trunk, tube } from "../../../../parts/works/shape";
 import {
@@ -46,7 +47,19 @@ function giant(stage: Stage) {
 		{ stuff: "bark", seed: 3 + Math.floor(r() * 40) },
 	);
 	stage.solid.push({ x, z, r: radius * 1.5, what: "giant tree" });
-	// Its limbs, and its crown: several trees' worth of leaves about its top.
+	// Its limbs, and its crown: a tree's worth of leaves upon each of them and upon its top.
+	const leaves = ([x, y, z]: V, tall: number) =>
+		stage.trees.push({
+			model: groves.beeches.models[0]!,
+			x,
+			y,
+			z,
+			tall,
+			turn: r() * 6.28,
+			seed: LANDMARK + Math.floor(r() * 600),
+			shade: 0.9 + 0.12 * r(),
+		});
+	leaves([foot[0] + 0.7, foot[1] + 13.6, foot[2] + 0.4], 12);
 	for (let k = 0; k < 6; k++) {
 		const a = (k / 6) * Math.PI * 2 + r();
 		const [c, s] = [Math.cos(a), Math.sin(a)];
@@ -66,20 +79,12 @@ function giant(stage: Stage) {
 			],
 			{ stuff: "bark", seed: k * 7, sides: 10, lump: 0.2 },
 		);
-	}
-	for (let k = 0; k < 7; k++) {
-		const a = (k / 7) * Math.PI * 2;
-		const out = k ? 4.6 + 2 * r() : 0;
-		stage.trees.push({
-			model: groves.beeches.models[0]!,
-			x: x + Math.cos(a) * out,
-			y: foot[1] + 7.6 + 2.4 * r(),
-			z: z + Math.sin(a) * out,
-			tall: 14 + 3 * r(),
-			turn: r() * 6.28,
-			seed: Math.floor(r() * 600),
-			shade: 0.9 + 0.12 * r(),
-		});
+		for (const [out, up] of [
+			[3.6, 1.4],
+			[6.6, 3.4],
+			[9.3, 5.2],
+		] as const)
+			leaves(at(out, up), 6.5 + 2.5 * r());
 	}
 	for (let k = 0; k < 46; k++) {
 		const a = r() * Math.PI * 2;
@@ -157,8 +162,14 @@ export const woods: Setting = function* (stage) {
 		stage,
 		visit.from + 2,
 		visit.to - 1,
-		visit.dress === "birches" ? 4.6 : 6.5,
-		visit.dress === "cedars" ? [18, 25] : [13, 18],
+		{ cedars: 4.4, birches: 6, broadleaf: 11 }[visit.dress as "cedars"],
+		(
+			{
+				cedars: [20, 27],
+				birches: [11, 15],
+				broadleaf: [15, 21],
+			} as const
+		)[visit.dress as "cedars"],
 	);
 	yield;
 	yield* rocksBeside(stage, { every: 7, off: [2.2, 5], across: [0.4, 1.7] });

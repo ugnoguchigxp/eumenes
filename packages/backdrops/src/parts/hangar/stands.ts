@@ -26,8 +26,8 @@ const GENTLE = 3.96;
 const HATCH = 4.86;
 /** Of what hangs beside a machine: metres off the way, and how high its middle is. */
 const HUNG = { aside: 4.5, high: 0.7 } as const;
-/** How long the hook is that it hangs from, and where its chain ends below the ceiling. */
-const HOOK = 3.02;
+/** How long the hook is that it hangs from, how far to either side the ends of its bar are and how high over the armour; and where its chain ends below the ceiling. */
+const HOOK = { long: 3.02, half: 0.5, over: 0.45 } as const;
 const CHAINED = HIGH - 2.4;
 /** The feet of a machine: metres to either side of its middle, to their edges, to the heel. */
 const FEET = { aside: 3.36, inner: 2.39, outer: 4.33, heel: -1.55 } as const;
@@ -141,6 +141,23 @@ function bridge(d: Hangar, s: number, side: Side, open: boolean) {
 	}
 }
 
+type Place = readonly [s: number, u: number, h: number];
+/** A chain drawn tight from one place to another that lies lower and not right below it. */
+function sling(d: Hangar, [s0, u0, h0]: Place, [s1, u1, h1]: Place) {
+	const run = Math.hypot(s1 - s0, u1 - u0);
+	const shear = (h1 - h0) / run;
+	const thick = 0.045 * Math.hypot(1, shear);
+	d.box(
+		(s0 + s1) / 2,
+		(u0 + u1) / 2,
+		(h0 + h1 - thick) / 2,
+		[run, thick, 0.045],
+		Kind.tube,
+		inks.dark,
+		{ yaw: Math.atan2(u1 - u0, s1 - s0), shear },
+	);
+}
+
 /** What stands in the hall's bays that lie in this block, on its floor. With `bridged` a gantry goes between them. */
 export function stands(
 	d: Hangar,
@@ -225,16 +242,23 @@ function stand(
 	if (at + BAY / 2 >= long.gantry) return;
 	const off = [...machine.off].flatMap((slot) => plateOf(slot) ?? []);
 	const whole = off.length > 6;
-	/** Puts armour up with its middle there, its foot `h` high, a hook on it. */
+	/** Puts armour up with its middle there, its foot `h` high, on a hook by four chains. */
 	const hang = (
-		{ piece, x, z, low, high }: (typeof off)[number],
+		{ piece, x, z, low, high, eyes }: (typeof off)[number],
 		aside: number,
 		h: number,
 	) => {
 		d.prop(piece, beside + side * x, side * (aside + z), h - low, {
 			tint: tone,
 		});
-		const top = h + high - low + HOOK;
+		const bar = h + high - low + HOOK.over;
+		for (const [x, up, front] of eyes)
+			sling(
+				d,
+				[beside - side * Math.sign(x) * HOOK.half, side * aside, bar],
+				[beside - side * x, side * (aside - front), h + up],
+			);
+		const top = bar + HOOK.long;
 		d.prop("hook", beside, side * aside, top, { tint: inks.own });
 		d.round(
 			beside,

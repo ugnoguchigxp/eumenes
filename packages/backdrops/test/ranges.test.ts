@@ -52,9 +52,11 @@ function slopesOf(
 	{ normal, range }: { normal: Float32Array; range: Float32Array },
 	v: number,
 ) {
+	// (On a walk each corner has a fourth number, of the woods.)
+	const each = range.length / (normal.length / 3);
 	return {
-		share: range[v * 3]!,
-		rest: [range[v * 3 + 1]!, range[v * 3 + 2]!],
+		share: range[v * each]!,
+		rest: [range[v * each + 1]!, range[v * each + 2]!],
 		whole: [
 			-normal[v * 3]! / normal[v * 3 + 1]!,
 			-normal[v * 3 + 2]! / normal[v * 3 + 1]!,
@@ -81,7 +83,7 @@ test("ground without mountains keeps the slope of its grid; where they stand the
 	let plain = 0;
 	let raised = 0;
 	for (const tile of tiles)
-		for (let v = 0; v < tile.range.length / 3; v++) {
+		for (let v = 0; v < tile.normal.length / 3; v++) {
 			const { share, rest, whole } = slopesOf(tile, v);
 			expect(share).toBeGreaterThanOrEqual(0);
 			expect(share).toBeLessThanOrEqual(1);

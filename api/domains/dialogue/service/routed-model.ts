@@ -60,11 +60,10 @@ export function turnModelCall(
 	 * feeling is read from its leading emoji when the agent asks for one: the marks are the emojis `runRespond` reads
 	 * (the delivery judge is not run for a reply that starts with one).
 	 */
+	const emotionEnabled = !!deps.conversationAgent.system().emotionRules;
 	const replySession = () => ({
 		...(options.session?.context ? { context: options.session.context } : {}),
-		...(deps.conversationAgent.system().emotionRules
-			? { emotionMarks: emotionEmojis }
-			: {}),
+		...(emotionEnabled ? { emotionMarks: emotionEmojis } : {}),
 	});
 
 	/** One model call on the run's request: a streamed reply (`onDelta`) or a silent choice (`outputSchema`). */
@@ -78,6 +77,7 @@ export function turnModelCall(
 		dialogueStep: DialogueStep,
 		tools?: NativeTool[],
 		decision?: LogDecision,
+		select?: (confirm: () => Promise<void>) => void,
 	) => {
 		signal.throwIfAborted();
 		const stream = deps.larm.executeStream;
@@ -92,6 +92,16 @@ export function turnModelCall(
 				},
 				...messages.slice(1),
 			] as AgentMessage[];
+		const replyOptions = onDelta ? replySession() : undefined;
+		// A tool preamble is not an answer. Only the exclusive reply branch can stream before completion.
+		if (select && codexLog)
+			codexLog.decision = {
+				variants: {},
+				emotionMarks: replyOptions?.emotionMarks,
+				receive() {
+					throw Error("invalid_output");
+				},
+			};
 		const fitted =
 			onDelta && input.fitHistory
 				? await input.fitHistory(
@@ -107,6 +117,10 @@ export function turnModelCall(
 		assertScreenCurrent(deps, input);
 		let outgoing = (fitted?.messages ?? messages) as ChatMessage[];
 		const prepareCodexInput = fitted?.prepareCodexInput;
+		if (select && codexLog?.confirm) {
+			select(codexLog.confirm);
+			delete codexLog.confirm;
+		}
 		const receipt = await withLogContext(
 			{ phase: "generation", dialogueStep },
 			() =>
@@ -131,14 +145,14 @@ export function turnModelCall(
 								}
 							: {}),
 						...(codexLog ? { codexLog } : {}),
-						...(input.codexLog && !decision && !deps.jointCodexIntake
+						...(input.codexLog && !decision && !select && !deps.jointCodexIntake
 							? codexLog
 								? { codexFrame: "reply" as const }
 								: dialogueStep.startsWith("intake")
 									? { codexFrame: "intake" as const }
 									: {}
 							: {}),
-						...(onDelta ? replySession() : {}),
+						...replyOptions,
 						...(fitted ? { context: fitted.context } : {}),
 						...(prepareCodexInput
 							? {
@@ -160,6 +174,7 @@ export function turnModelCall(
 		return { receipt, messages: outgoing };
 	};
 	return {
+		emotionEnabled,
 		streamed,
 		unstreamed(messages: ChatMessage[], signal: AbortSignal) {
 			assertScreenCurrent(deps, input);

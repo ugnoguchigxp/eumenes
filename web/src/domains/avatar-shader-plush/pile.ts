@@ -9,7 +9,10 @@ import {
 	type WebGLProgramParametersWithUniforms,
 	type WebGLRenderer,
 } from "three";
-import { smoothVertexNormals } from "../avatar-shader-core";
+import {
+	disposeLayerGeometry,
+	smoothVertexNormals,
+} from "../avatar-shader-core";
 
 /** Most shells drawn on a close-up. Fewer are drawn as the pile shrinks on screen. */
 export const PLUSH_PILE_MAX_SHELLS = 9;
@@ -143,7 +146,7 @@ export function addPlushPile(
 		source.addEventListener("dispose", function release() {
 			source.removeEventListener("dispose", release);
 			layer.removeFromParent();
-			geometry.dispose();
+			disposeLayerGeometry(geometry, "aPileNormal", "aPileShell");
 		});
 		return layer;
 	});

@@ -13,6 +13,21 @@ import type { CallSession } from "../contracts";
 afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
+test("overlapping submissions interrupt background work until the last intake ends, before any model call", async () => {
+	const { inference } = await setup();
+	const seen: boolean[] = [];
+	const off = inference.onActivity(() => seen.push(inference.foregroundBusy()));
+	const first = inference.beginUserInput();
+	const second = inference.beginUserInput();
+	expect(inference.foregroundBusy()).toBeTrue();
+	first();
+	first();
+	expect(inference.foregroundBusy()).toBeTrue();
+	second();
+	expect(inference.foregroundBusy()).toBeFalse();
+	expect(seen).toEqual([true, true, true, false]);
+	off();
+});
 test("answers and transcripts fall back once, speech never does; adapters preserve paths and usage; no duplicate adoption", async () => {
 	const h = await setup();
 	expect(await h.inference.answer(messages, new AbortController().signal)).toBe(

@@ -10,9 +10,12 @@ import {
 	type PartName,
 	type Piece,
 } from "./machines";
+import type { SmelterName } from "./smelter";
 import type { WreckName } from "./wrecks";
 
-const files: Record<PartName | GoodName | WreckName, URL> = {
+/** All that there is a file of. */
+type FileName = PartName | GoodName | WreckName | SmelterName;
+const files: Record<FileName, URL> = {
 	head: new URL("./assets/head.glb?no-inline", import.meta.url),
 	torso: new URL("./assets/torso.glb?no-inline", import.meta.url),
 	hatch: new URL("./assets/hatch.glb?no-inline", import.meta.url),
@@ -74,8 +77,16 @@ const files: Record<PartName | GoodName | WreckName, URL> = {
 	litter: new URL("./assets/litter.glb?no-inline", import.meta.url),
 	bale: new URL("./assets/bale.glb?no-inline", import.meta.url),
 	claw: new URL("./assets/claw.glb?no-inline", import.meta.url),
+	furnace: new URL("./assets/furnace.glb?no-inline", import.meta.url),
+	furnacetop: new URL("./assets/furnacetop.glb?no-inline", import.meta.url),
+	ladle: new URL("./assets/ladle.glb?no-inline", import.meta.url),
+	mould: new URL("./assets/mould.glb?no-inline", import.meta.url),
+	ingots: new URL("./assets/ingots.glb?no-inline", import.meta.url),
+	slagpot: new URL("./assets/slagpot.glb?no-inline", import.meta.url),
 };
-export type HangarShapes = PropShapes<Piece | GoodName | WreckName>;
+export type HangarShapes = PropShapes<
+	Piece | GoodName | WreckName | SmelterName
+>;
 
 const attributes = [...corners, ...targets];
 /** The hatch as it hangs open. */
@@ -126,9 +137,7 @@ const each = (
 });
 
 /** The files, with what is made of them: the right halves of the pairs, and the hatch hanging open. */
-export function withOthers(
-	read: PropShapes<PartName | GoodName | WreckName>,
-): HangarShapes {
+export function withOthers(read: PropShapes<FileName>): HangarShapes {
 	const rights = sides.map((name) => [
 		rightOf(name),
 		each(read[name], (one) =>

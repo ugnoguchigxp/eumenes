@@ -23,6 +23,7 @@
 | 空 | `sky/three.ts` の `createSceneSky(renderer)`・`createSceneStars()` | 太陽と月の状態 | 空を描く uniforms、色を拾う地図、星 |
 | 空と雲と遠い山を半分の細かさで描く | `sky/half.ts` の `createHalfSky(renderer, sky, material)` | 空の材質 | 場面に入れる mesh と、毎コマの `render` |
 | 雲 | `clouds/sky.ts` の `createSkyClouds(renderer)` | 見る向き・場所・天候 | 雲の絵 |
+| 見下ろす雲海 | 同じ物の `renderSea(view, 幅, 高さ, sea)`（`sky/half.ts` からも呼べる） | 雲の上面の高さと厚み、縮める倍率、雲を入れない場所、地面までの距離の絵（`CloudSea`） | [雲海](#雲海) |
 | 山 | `mountains/three.ts` の `createSceneMountains(renderer, stock, made)` | 山の種類と番号の一覧 | 地面の高さの uniforms と、空に描く遠い山並み |
 | 火山 | `volcano/index.ts` の `createLavaTextures(...)`・`createFountains(gl)`・`createPlumes(...)`・`createCraterFire(gl)`、`craterGlsl`・`lavaGlsl`（three.js を使わない WebGL2 向け） | 山の部品の高さと並び（`Layout`）、目の場所、時刻 | [火山](#火山) |
 | 水 | `waters/three.ts` の `createSceneWaters(renderer)` | 水の種類（`waterKinds`） | 波と泡の uniforms |
@@ -30,6 +31,7 @@
 | 岩壁 | `crags/shape.ts` の `wall`・`stack`・`limb`・`columns`、`crags/three.ts` の `createSceneCrags(...)` | 足元の線と高さ、割れ方（`Breaks`）、苔と潮の量 | [岩壁](#岩壁) |
 | 下草 | `undergrowth/three.ts` の `createSceneUndergrowth(...)` | 種類（`undergrowth/kinds.ts`）と、1株8個の数値 | [下草と林の床](#下草と林の床) |
 | 林の床と光の筋 | `woodland/floor.ts` の GLSL、`woodland/shafts.ts` の `createSunShafts(...)` | 場所、画素の大きさ | [下草と林の床](#下草と林の床) |
+| 遠い林 | `woodland/canopy.ts` の `createCanopy()` と `canopyGlsl` | 場所、見る向き、1画素の大きさ、葉の落ち方 | [遠い林](#遠い林) |
 | 沢と滝 | `streams/shape.ts` の `layStream(...)`、`streams/three.ts` の `createSceneStreams(...)` | 流れの線、水面の高さ、幅 | [沢と滝](#沢と滝) |
 | 霧・水しぶき・潮吹き | `mist/three.ts` の `createSceneMist(...)` | かたまりの場所と動き方（`Puff`） | [沢と滝](#沢と滝) |
 | 古い造り物 | `works/shape.ts` の `beam`・`block`・`rope`・`archRing` など、`works/three.ts` の `createSceneWorks(...)` | 端から端まで、太さ、材料 | [古い造り物](#古い造り物) |
@@ -50,7 +52,7 @@
 
 ## 岩
 
-岩は、かたまりを平面で切って作ります。切った面がそのまま形になるので、1つの岩は多くて90頂点、岩の山は多くて170頂点です。種類ごとに、1つの岩が4形、積み重なった山が3形あり、向き・大きさ・高さ・明るさを変えて使い回します。形は最初に使うときに作られ、4種類の全部で約40 ms です。
+岩は、かたまりを平面で切って作ります。切った面がそのまま形になるので、1つの岩は多くて90頂点、岩の山は多くて170頂点です。種類ごとに、1つの岩が4形、積み重なった山が3形あり、向き・大きさ・高さ・明るさを変えて使い回します。形は最初に使うときに作られ、4種類で約40 ms です（`fieldstone` を足す前の値）。
 
 | 種類 | 見え方 |
 | --- | --- |
@@ -58,6 +60,7 @@
 | `basalt` 玄武岩 | 角の鋭い、背の高い暗い岩 |
 | `sandstone` 砂岩 | 平たい赤茶の岩。層ごとに段がつく |
 | `limestone` 石灰岩 | 淡い灰色の丸い岩。穴としみ |
+| `fieldstone` 野の石 | 道端や草地に半ば埋まった、低くて丸い石。散歩の自然が使う |
 
 | 置き方 | |
 | --- | --- |
@@ -108,7 +111,7 @@ for (const _ of wall(rock, feet, { block: [2.4, 1.6], push: 0.8, step: 0.3, seed
 const crags = createSceneCrags({
 	uniforms,
 	kind: "granite", // 岩の表面（../rocks）
-	soft: 0.45, // 角の丸さ
+	soft: 0.68, // 角の丸さ
 	light: `${placed}\n${weatheringGlsl({ moss: 0.95, turf: 0, tide: 0 })}`,
 });
 scene.add(crags.build(rock));
@@ -123,11 +126,27 @@ scene.add(crags.build(rock));
 
 - `wall`・`stack`・`limb` は少しずつ作る generator です。1歩は数ミリ秒なので、歩いている間に作れます。まとめて作るときは `whole(...)` に渡します。
 - 面の向きは進む向きで決まります。裏返すと黒く見えるので、`crags.test.ts` が全部の面を確かめます。
+- 苔・地衣・水の筋の模様は、場所の3つの座標から決まります。どちらを向いた面でも引き伸ばされません。`weatheringGlsl` は `rockGlsl` の後に置きます。
+- `lit(rock, world, grown)` の `grown` は、苔と草が生えるかを決める面の向きです。岩の三角形の向きをそのまま渡すと、苔が三角形に見えます。角を丸めた向きを渡します（省くと `rock.normal`）。
+- 壁は、後ろの地面より必ず手前に立てます。地面が前に出ると、岩の代わりに地面の粗い絵が見えます。散歩は `stage.ts` の `faceOf` で、地面の実際の断面を測り、`Foot` の `back` に「高さごとに、足元からどれだけ奥か」を渡します。`back` の無い壁は `lean` の1つの傾きで倒れます。
+- `Foot` の `rough` は、塊の出っ張りをその足元だけ弱める割合です（省くと1）。滝の水の後ろや橋の入口のように、岩が前に出てはいけない所で使います。
 - `weatheringGlsl` の `moss` は苔、`turf` は棚の草、`tide` は波で黒くなる高さ（m）です。
+
+## 雲海
+
+飛行の「雲海」と同じ雲を、自分の地面の上に重ねます。`renderSea` が半分の細かさで雲を描き、使う側が、その絵を地面の手前と奥に分けて場面へ重ねます。散歩の `nature/cloud-sea.ts` が見本です。
+
+- `land` には、画面の各点の地面までの距離の逆数を赤に入れた絵を渡します（0 は何も無い所）。雲は地面で止まります。地面を輪に分けて描くテーマは、**内側の輪がある所を外側の輪から抜いて**測ります。抜かないと、粗い地面の縁が雲にまっすぐな線で出ます。
+- `small` は飛行の雲を何分の1に縮めるかです。飛行のままの大きさ（数 km）では、谷が雲の切れ間に入って何も見えないことがあります。散歩は5です。
+- `clear` は雲を入れない場所（目からの x・z と、雲が濃くなり始める距離・満ちる距離）です。歩く人の足元に雲を入れないために使います。
 
 ## 木
 
 `treeStock()` が16本の型（形・葉の絵・樹皮の絵）を作り、`createTreeKit(...)` がそれを並べて描きます。
+
+- 一部の種類しか使わない場所は、`closeTreeStock([])` のように最初に要る型の番号だけを渡します（省くと16本すべて）。残りは、必要になったときに `kit.want(番号の並び)` で頼みます。別スレッドで育ち、`kit.come(一度に受け取る数)` を呼んだときに描けるようになります。`come` は、頼んだ物がそろったら `true` を返します。まだ無い型の木は `kit.has(番号)` で見分け、一覧から外します。最初の分を作れなければ `come` が失敗を投げ、歩き始めた後に作れなかった型は、次に頼まれたときに作り直します（3回まで）。
+- 葉の絵は、1枚の大きな絵に種類ごとのます目を取ってあり、届いたますだけを書き足します。
+- 遠くの札（`trees/far-glsl.ts` の `cardVertex`）は、4方向から描いた木の絵を1枚見せ、次の向きへ移る所では2枚を混ぜます。`aAt.w` は、木の高さ（m）です。`#define GONE` を付けて `uCardGone`（最初の木が終わる距離と、最後の木が終わる距離）を渡すと、木ごとに少しずつ違う距離で、2.5 m の間に溶けて消えます。色は `cardFragment(woods)` です。影の地図を渡すと、幹が木陰で暗くなり、葉の模様の繰り返しも目立たなくなります。影の地図の無いテーマは `cardFragment()` とします。
 
 - `plant(trees, x, z, { ahead, about }, drawn)`：木の一覧を作り直します。`x`・`z` は目の位置、`about` は次に作り直すまでに目がどの向きへでも動く距離、`ahead` は x の向きへ進む距離（m）です。**次の作り直しまでに動く分を必ず渡します**。足りないと、枝や葉がまとめて現れます。散歩は2 mごとに `about: 2`、車窓は10 mごとに `ahead: 10` です。
 - `drawn` から後ろの木は、影だけを落とします。
@@ -141,6 +160,9 @@ scene.add(crags.build(rock));
 - 型は16本が上限です（樹種の表と遠景の絵の大きさ）。いまちょうど16本です。
 - 近づいても、枝と葉の位置と長さは変わりません。葉の2枚目の面は溶けて現れ、細い枝と短い枝は細い線から太くなります。
 - `createTreeKit(..., { sheds: true })` で、近くの木から花びらと葉が舞い落ちます。`plant` に `base`（原点が土地のどこにあるか）も渡し、毎コマ `blow(light, clock, still, vision)` を呼びます。`light` は `Atmosphere` です（`wind` と `rain` を使います）。`still` では毎回同じ絵になり、`vision` が `"none"` 以外の間は描きません。`sheds` を渡さないテーマでは何も作られません。
+- `createTreeKit(..., { finer: 2 })` で、遠くの木の絵を縦横2倍の細かさにします。絵の板が30 m ほどの近さから見えるテーマ向けです。GPU の記憶は約22 MB から約90 MB に増えます。
+- `until`（m）を渡すと、本物の木はその距離から1 m の間に現れます。札には `uCardNear` を `until` より `GOES + 1` m 小さく渡します。札は `uCardNear` までの `GOES` m（4 m）で溶けて消えるので、入れ替わりで跳びません。
+- `woods`（影の地図）を渡すと、林の中を歩くテーマとして、幹の根元に苔が生え、幹に影が落ち、葉の奥の影が明るめになります。遠くの札には、近くの木と同じ小枝の絵から葉の濃淡が付きます。
 - 何が、いつ、どれだけ散るかは `trees/shed.ts` だけで決まります。樹種の `year`・`spray`・`flowers` から出すので、樹種を足しても書き足すものはありません。落ちる速さ・枚数・見える距離もここの表です。
 - 1枚の位置は時刻の式で決まり、前のコマの位置を覚えません。木の一覧を作り直しても、原点を移しても跳びません。覚えるのは直前12秒の風と雨だけで（`climate/wind.ts` の `createPast`）、舞っている間に天候が変わっても、離れた時の風のまま落ちます。
 - `bun x playwright test browser/trees.spec.ts`（`packages/backdrops` で実行）が、歩いた1秒の間に木だけで絵が変わる量を測り、上限を超えると失敗します。
@@ -151,13 +173,13 @@ scene.add(crags.build(rock));
 
 街は「地区 → 通りと街区 → 敷地 → 建てるもの → 箱・屋根・円柱の並び」の順に決まります。窓・部屋・看板の絵は形を作らず、壁の面に描きます。陸の光は部品が当てます（窓の映り込みと夜の明かりが空の色と一体のため）。
 
-地区は `office`（オフィス）・`shopping`（商店）・`dense`（密集）・`redevelop`（再開発）・`suburb`（郊外）・`works`（工場）・`country`（田園）の7つです。
+地区は `office`（オフィス）・`shopping`（商店）・`dense`（密集）・`redevelop`（再開発）・`suburb`（郊外）・`country`（田園）の6つです。工場は別の部品です（下の「工場の設備」）。
 
 ```ts
 const out = createWriter();
 // 長さ120 m、奥行き60 m の街区。場所と向きはここで付ける
 const here = out.turned({ at: [x, ground, z], yaw });
-for (const lot of layBlocks({
+const lots = layBlocks({
 	from: 0,
 	to: 120,
 	front: [2, 4], // 手前の端から最初の敷地まで
@@ -165,11 +187,11 @@ for (const lot of layBlocks({
 	district: "suburb",
 	urban: () => 0.4, // 街の込み具合。0〜1
 	random,
-})) {
-	const own = createRandom(lot.seed);
-	const plan = planOf(lot, { random: own, near: true });
-	if (plan) building(here, plan, own);
-}
+});
+// 隣どうしを見比べて、型・階数・看板を決める
+planTown(lots, { near: () => true }).forEach((plan, i) => {
+	if (plan) building(here, plan, createRandom(lots[i].seed));
+});
 
 const buildings = createSceneBuildings({ uniforms, shadow: shadowMap });
 const town = buildings.build(out.values);
@@ -179,10 +201,28 @@ buildings.clear(town); // 使い終わったら
 ```
 
 - 街は x に沿って並び、手前の通りが +z 側、奥が −z 側です。`turned` は重ねて使えます。
-- `near: true` は、手すり・室外機・配管まで形で作ります。遠くの建物は `false` にします。
+- `planTown` の `near` が `true` を返す敷地は、手すり・室外機・配管まで形で作ります。遠くの建物は `false` にします。
+- 1つの区間の敷地は、まとめて `planTown` へ渡します。壁の続く隣に、同じ型の4〜6階のビルや同じ絵の看板が並ばないように決めるためです。
+- 看板は `signs.ts` が決め、絵は `sign-sheet.ts` が1枚の版下（2048×1024）に描きます。`planTown` の `sight`（目の高さと、奥へ1 m ごとに見える高さ）を渡すと、広告塔は手前の建物に隠れない屋上にだけ立ちます。渡さなければ、最前列だけです。
 - 庭の木は `out.trees` に入ります。木の部品へ渡します。
 - 建てられない敷地（川・線路・斜面）を飛ばす判断は、使う側がします。
 - `surroundings` に GLSL を渡すと、テーマの明かりや床の模様を足せます。車窓は駅とトンネルの灯り、ホームの床と天井に使っています（`train/station-light.ts`）。
+
+### 工場の設備
+
+`layPlant` が区間に設備を並べ、`raise` が1つずつ形にします。業種は `steel`（製鉄）・`chemical`（化学）・`storage`（倉庫とタンク）・`workshops`（町工場）の4つです。
+
+```ts
+const yard = { out: createWriter(), works: works(), vents: [] }; // 箱と円柱、回転体、湯気の出口
+for (const unit of layPlant({ from: 0, to: 120, trade: "steel", random }))
+	raise(yard, unit, createRandom(unit.seed));
+
+const town = buildings.build(yard.out.values);
+const round = createSceneWorks({ uniforms, light }).build(yard.works); // タンク・冷却塔など
+```
+
+- 手前（+z 側）ほど低く、高い設備は奥の列に入ります。
+- `vents` は湯気の出口です（x・y・z と口の半径）。湯気の絵は車窓の `train/steam.ts` が描きます。
 
 ## 草と花
 
@@ -201,7 +241,7 @@ const meadow = createMeadowUniforms();
 // 陸の光・空の地図・影の値と、季節の値
 const uniforms = { ...climate.uniforms, ...sky.map, ...shadowValues, ...meadow.uniforms };
 const grass = createGrass({ uniforms, verge: VERGE, shadow: shadowMap });
-scene.add(...grass.meshes);
+scene.add(grass.mesh);
 
 // 毎コマ
 meadow.set(light); // Atmosphere。季節・雪の高さ・雨
@@ -221,13 +261,13 @@ grass.update({
 
 地面の材質には `meadowGround(VERGE)` を入れ、`meadowGround(...)` の色を使います。足もとは `grassFloor` の草の敷き藁を重ねます。書き方は見本の `showMeadow` にあります。
 
+- 株は目の近くだけに立ちます。届く距離は草の背丈で決まり、10〜22 m です（`grass/glsl.ts` の `REACH_MIN`・`REACH_MAX`）。その先は `meadowGround` の色が続けます。
 - 花壇は、道の中心から `verge` + 約22 m までに出ます。道のない草原では、どこでも同じ距離（例えば `verge + 5`）を返すと、全体に花壇が散ります。
-- `grass.placed(place, where)` は、道の割れ目や縁の雑草のように、1株ずつ場所を決めて植えるときに使います。
 - 地面を作り直したときは `grass.reset()` を呼びます。
 
 ## 下草と林の床
 
-羊歯・笹・低い木・ススキ・野の花3色・葦・睡蓮・松葉の束の10種です。14 m 四方の区画ごとに1回で描き、近い区画は葉を全部、遠い区画は少ない面で描きます。60 m より遠い区画は描かないので、その先は地面の色で続けます。
+羊歯・笹・低い木・ススキ・野の花3色・葦・睡蓮・松葉の束の10種です。14 m 四方の区画ごとに1回で描き、遠い区画は少ない葉で描きます。株が10 m から 6 m へ近づく間に、その葉から残りの葉が開きます（`shape.ts` の `plantFrom`）。種類ごとに見える距離（`kinds.ts` の `reach`。羊歯・笹・松葉 24 m、低い木 26 m、野の花 30 m、ススキ・睡蓮 36 m、葦 40 m）があり、その先は地面の色で続けます。春の背丈は、夏の背丈に `spring` を掛けた値です（ススキ 0.2、羊歯 0.36、野の花 0.5）。冬の背丈は同じように `winter` を掛け、`withers` はその種類のうち冬に枯れ色になる割合です。
 
 ```ts
 const undergrowth = createSceneUndergrowth({ uniforms, light });
@@ -242,6 +282,17 @@ undergrowth.show(group, "fern", x, z); // 目の場所。近い区画と遠い�
 
 GLSL が `noise2`・`fbm2` を何度も呼ぶときは、`climate/noise-map.ts` の `mapped(...)` で包むと、計算の代わりに1枚の絵から読みます。模様は計算した物と別なので、草の株と色をそろえる所には使いません。
 
+## 遠い林
+
+木を描かない距離の林を、地面の色だけで木の頭の並びに見せます。形は増えません。`createCanopy()` は、木の頭16×16個の高さ・番号・中心までのずれを入れた1枚の絵です。
+
+- `canopyAt(p, view, mu, grain, bare)`：場所 `p` で見える木の頭を返します。`view` と `mu` は見る向き、`grain` は1画素の大きさ（m）、`bare` は葉の落ち方（0〜1）です。手前の木が奥の木を隠すように、見る向きへ絵をずらして読みます。
+- `grain` が 0.35 m を超えると少しずつぼかし、2.4 m で平らな色に戻します。戻さないと、遠くでちらつきます。
+- 林の境では、木の頭の中心で「立つか立たないか」を決めます。画素ごとに決めると、頭が途中で切れます。
+- 急な斜面では、地面でなく立てた面に木の頭を並べます。
+
+散歩の `nature/shaders.ts` の `wooding` と `crownColour` が見本です。
+
 ## 沢と滝
 
 `layStream` に、上流から下流への点（場所・水面の高さ・半分の幅）を渡します。水面の傾きから、さざ波・段の泡・滝の筋が決まります。滝も同じ線で、点の間を急に下げるだけです。
@@ -252,7 +303,7 @@ GLSL が `noise2`・`fbm2` を何度も呼ぶときは、`climate/noise-map.ts` 
 
 ## 古い造り物
 
-板・樹皮・白く枯れた木・石・煉瓦・綱・鉄・鋼・白塗り・灯り・屋根の11種の材料で、形を1つの入れ物へ足していきます。石橋・木道・杭と綱・灯台・石灯籠・枯れ木は、この組み合わせです。
+板・樹皮・白く枯れた木・石・煉瓦・綱・鉄・鋼・白塗り・灯り・屋根・白く塗った鋼板・コンクリート・赤い塗装・海に立つコンクリートの15種の材料で、形を1つの入れ物へ足していきます。石橋・板の橋・杭と綱・灯台・石灯籠・枯れ木は、この組み合わせです。
 
 ```ts
 const built = works();
@@ -260,6 +311,10 @@ beam(built, [0, 1, 0], [3, 1, 0], [0.2, 0.3], { stuff: "plank" });
 rope(built, [0, 1, 0], [3, 1, 0], 0.2, 0.02, { stuff: "rope" }); // たるみと太さ
 const mesh = createSceneWorks({ uniforms, light }).build(built);
 ```
+
+- 白塗り（`whitewash`）は、`seed: 1` で汚れの少ない白になります。
+- 海に立つコンクリート（`mole`）は、`seed` に水面の高さを渡すと、水際が濡れて海藻の色になります。
+- 灯台は `works/lighthouse.ts` の `lighthouse(works, 足元, 向き, 大きさ, 白く保つか)` で、散歩の入り江と車窓の海が使います。防波堤の先の小さな灯台は `pierLight` です。
 
 ## 道
 
@@ -516,7 +571,7 @@ birds.update(
 
 ## 巨大都市の通り
 
-道なりに歩きながら作り続ける、高い建物に挟まれた通りです。散歩の地形「[サイバーパンク](avatar.md#地形サイバーパンク)」が使います。地区は、大通り・裏通り・夜市・ネオン街・岸壁・橋と、屋内の繁華街・駅の8つです。設計と確認の記録は[設計書](../spec/avatar-walk-cyberpunk-2026-12-23.md)にあります。
+道なりに歩きながら作り続ける、高い建物に挟まれた通りです。散歩のロケーション「[サイバーパンク](avatar.md#ロケーションサイバーパンク)」が使います。地区は、大通り・裏通り・夜市・ネオン街・岸壁・橋と、屋内の繁華街・駅の8つです。設計と確認の記録は[設計書](../spec/avatar-walk-cyberpunk-2026-12-23.md)にあります。
 
 ```ts
 const city = createSceneMegacity(renderer, heaven, await loadProps(), road);
@@ -549,7 +604,7 @@ weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(
 
 ## 石造りの古い町
 
-1900年ごろにも、もっと後にも見えるヨーロッパの町です。散歩の地形「[スチームパンク](avatar.md#地形スチームパンク)」が使います。通りは、石の商店街 `galerie`・門の続く通り `portes`・坂の路地 `ruelle`・機械の広場 `place`・運河岸 `quai` の5つです。設計と確認の記録は[設計書](../spec/avatar-walk-steampunk-2026-12-23.md)と[見どころと仕掛け](../spec/avatar-walk-steampunk-sights-2026-12-23.md)にあります。
+1900年ごろにも、もっと後にも見えるヨーロッパの町です。散歩のロケーション「[スチームパンク](avatar.md#ロケーションスチームパンク)」が使います。通りは、石の商店街 `galerie`・門の続く通り `portes`・坂の路地 `ruelle`・機械の広場 `place`・運河岸 `quai` の5つです。設計と確認の記録は[設計書](../spec/avatar-walk-steampunk-2026-12-23.md)と[見どころと仕掛け](../spec/avatar-walk-steampunk-sights-2026-12-23.md)にあります。
 
 ```ts
 const road = createTownStreet(plan, seed); // plan は steamtown/kinds.ts
@@ -581,7 +636,7 @@ const weather = createWeather(renderer, glass, look, townFinish);
 
 ## 回る輪の町
 
-宇宙に浮いて回る輪の内側の町です。散歩の地形「[宇宙ステーション](avatar.md#地形宇宙ステーション)」が使います。区画は `lift`・`view`・`homes`・`shops`・`clinic`・`works`・`engine`・`farm`・`water`・`aquaria`・`waterwall`・`woods` の12です。設計と確認の記録は[設計書](../spec/avatar-walk-space-station-2026-12-23.md)にあります。
+宇宙に浮いて回る輪の内側の町です。散歩のロケーション「[宇宙ステーション](avatar.md#ロケーション宇宙ステーション)」が使います。区画は `lift`・`view`・`homes`・`shops`・`clinic`・`works`・`engine`・`farm`・`water`・`aquaria`・`waterwall`・`woods` の12です。設計と確認の記録は[設計書](../spec/avatar-walk-space-station-2026-12-23.md)にあります。
 
 ```ts
 const road = createRingRoad(seed); // ringtown/kinds.ts。第2引数に区画名を渡すと、その区画だけが続く
@@ -618,7 +673,7 @@ const weather = createWeather(renderer, glass, look, ringFinish);
 
 ## 機体の並ぶ格納庫
 
-身長 18 m の機体が並ぶ、艦内の格納庫です。散歩の地形「[整備ドック](avatar.md#地形整備ドック)」が使います。区画は `gantry`（高い通路）・`floor`（床）・`guns`（砲塔の廊下）・`scrap`（廃棄所）・`command`（指揮所）・`descent`（下りトンネル）・`passage`（連絡路）の7つです。設計と確認の記録、まだ作っていない動く物は[設計書](../spec/avatar-walk-hangar-2026-12-23.md)にあります。
+身長 18 m の機体が並ぶ、艦内の格納庫です。散歩のロケーション「[整備ドック](avatar.md#ロケーション整備ドック)」が使います。区画は `gantry`（高い通路）・`floor`（床）・`guns`（砲塔の廊下）・`scrap`（廃棄所）・`command`（指揮所）・`descent`（下りトンネル）・`passage`（連絡路）の7つです。設計と確認の記録、まだ作っていない動く物は[設計書](../spec/avatar-walk-hangar-2026-12-23.md)にあります。
 
 ```ts
 const road = createTownStreet(plan, seed); // plan は hangar/kinds.ts
@@ -630,11 +685,13 @@ const weather = createWeather(renderer, glass, look, hangarFinish);
 - 使い方は[巨大都市の通り](#巨大都市の通り)と同じで、町の本体（`megacity/town.ts`）と小物の描き方をそのまま使います。空を描かないのは[回る輪の町](#回る輪の町)と同じ `enclosed: indoors` です。
 - 寸法はすべて `kinds.ts` にあります。区画の長さは街区（24 m）の倍数にします。1周の並びは `plan.round` です。
 - 格納庫は1つの書き方で、通路と床の両方を作ります。`hall.ts`・`gate.ts`・`stands.ts` は、格納庫の床が道の 12.8 m 下（`DEEP`）にある物として書き、床を歩く区画では `raised` が全部を同じだけ上げます。シェーダーの高さも `levelAt` が同じだけ直します。
-- 街区ごとの置き方は `block.ts` が選びます。格納庫は `hall.ts`（壁・天井・クレーン・突き当たり）と `gate.ts`（発進口）と `stands.ts`（機体・階段・外した装甲・床の道具）、廊下は `guns.ts`、廃棄所は `scrap.ts`、指揮所とトンネルは `command.ts`、連絡路は `passage.ts` です。最後に、道に近い物から順に並べ替えます。手前の物が奥を隠すので、描く量が減ります。
+- 街区ごとの置き方は `block.ts` が選びます。格納庫は `hall.ts`（壁・天井・クレーン・突き当たり）と `gate.ts`（発進口）と `stands.ts`（機体・階段・外した装甲・床の道具）、廊下は `guns.ts`、廃棄所は `scrap.ts`（炉と鋳造は `smelter.ts`、2つで使う置き方は `lots.ts`）、指揮所とトンネルは `command.ts`、連絡路は `passage.ts` です。最後に、道に近い物から順に並べ替えます。手前の物が奥を隠すので、描く量が減ります。
 - 機体は31点（装甲ありの組15点、骨組みの組11点、外した装甲5点）、小物は16点のファイルです。機体は1つの形にまとめず、`machines.ts` の `piecesOf` が「どの部位の装甲が無いか（`off`）・ハッチが開いているか（`open`）」から部品の一覧を返し、同じ場所に並べます。左右のある部品は左だけを持ち、右の `…_right` と、開いたハッチ `hatchopen` は `load.ts` の `withOthers` が読んだ時に作ります。画像は使いません。
-- 廃棄所の物は14点のファイルです（`wrecks.ts`）。座った機体・残骸・くず鉄の山は、`scripts/hangar/wrecks.py` が同じ機体の部品から組みます。どこに何を置くかは `scrap.ts` の `lotsOf` が番号から決めます。置き方を足すときは、破片を置いてよい場所も返します。
+- 廃棄所の物は、残骸14点（`wrecks.ts`）と製錬の設備6点（`smelter.ts`）のファイルです。座った機体・残骸・くず鉄の山は、`scripts/hangar/wrecks.py` が同じ機体の部品から組みます。炉・取鍋・鋳型などは `scripts/hangar/smelter.py` です。どこに何を置くかは `scrap.ts` の `lotsOf` が番号から決めます。置き方を足すときは、破片を置いてよい場所も返します。
+- 溶かす側は `meltSide` が番号から決め、作業灯の側（`mastSide`）もそれに合わせます。熱い物は `Kind.hot` の箱で、旗に熱さを1〜10で入れます。まわりを照らす2つの光源は `meltsOf` が返し、`yard-glsl.ts` の `yardLight` が足します。歩く人の目線も、`hangar-way.ts` が同じ光源へ向けます。
+- 廃棄所と格納庫の床の暗がりは `contact.ts` が、街区を建てる時に物の形から計算します。床に置く物を足しても、書き足す所はありません。暗がりは1枚の絵（`uFloorDark`、384 m で1周）に入り、`floors.ts` が街区を建てるたびに上書きします。
 - 廃棄所の錆は[錆と付着](#錆と付着)の `corrosionGlsl` です（`yard-glsl.ts` の `rusted`）。ファイルは塗装の色のままで、シェーダーが、廃棄所にある物だけを錆びさせます。天井と、10〜16 m より先は、同じ模様から細かいひびと剥がれを省いた軽い式 `stained` へ少しずつ移ります。
-- 作り直すのは `bun packages/backdrops/scripts/hangar/make.ts [名前…]` です。1点 40,000 バイトまでと、1機の三角形の上限（近 48,000・中 12,000・遠 3,200）は `scripts/hangar/specs.ts` にあり、作る時と `test/hangar.test.ts` の両方が確かめます。通路と床から見えない面は書き出しの時に外すので、**機体の道からの距離（`ASIDE`）を変えたら、`build.py` の `AT` も同じ値にして作り直します**。外した装甲の寸法は `machines.ts` の `plates` にも書いてあり、ファイルと合わなければ試験が落ちます。床の足元の暗がりは `wall-glsl.ts` の `FOOT`（機体の中心から足まで）が決めます。
+- 作り直すのは `bun packages/backdrops/scripts/hangar/make.ts [名前…]` です。1点 40,000 バイトまでと、1機の三角形の上限（近 48,000・中 12,000・遠 3,200）は `scripts/hangar/specs.ts` にあり、作る時と `test/hangar.test.ts` の両方が確かめます。通路と床から見えない面は書き出しの時に外すので、**機体の道からの距離（`ASIDE`）を変えたら、`build.py` の `AT` も同じ値にして作り直します**。外した装甲の寸法と、吊り鎖を掛ける4点（`eyes`）は `machines.ts` の `plates` にも書いてあり、ファイルと合わなければ試験が落ちます。機体の足元の暗がりは `wall-glsl.ts` の `FOOT`（機体の中心から足まで）が決めます。
 - 箱は分割の無い形なので、曲がる所に置く長い物は、短く切って並べます（`passage.ts` の `along`）。
 - 格納庫・上部構造の外側を向いた面には、旗 `Out`（どちらを向いているか）を付けます。窓の外から見えると星空を描くので、先の区画が宇宙に浮かんで見えることがありません。旗は1つの箱に1方向だけなので、ほかの箱は、その内側に収めます（試験が、格納庫の両端から何も突き出ていないことを確かめます）。星空は `space-glsl.ts` の1つの式で、窓の外の全画面の面（`space.ts`）と同じ絵になります。
 - 壁のシェーダー（`wall-glsl.ts`）では `discard` を使いません。1か所でもあると、GPU が隠れた面の計算を省けなくなります。
@@ -646,7 +703,7 @@ const weather = createWeather(renderer, glass, look, hangarFinish);
 
 ## ビジョン
 
-描き終えた絵を、線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）・ドット絵（`pixel`）・立方体（`voxel`）・漫画（`manga`）のどれかで描き替える最後の段です。色と奥行きだけを読むので、テーマの材質は変えません。
+画面の「背景テーマ」メニューでは「シェーダー」と呼びます。描き終えた絵を、アニメ（`anime`）・漫画（`manga`）・ホログラム（`hologram`）・線（`wireframe`）・落ちる記号（`code`）・炎（`flame`）・ドット絵（`pixel`）・立方体（`voxel`）・錆びた鉄（`rust`）のどれかで描き替える最後の段です。種類と並びは `parts/vision/kinds.ts` にあります。色と奥行きだけを読むので、テーマの材質は変えません。
 
 ```ts
 const look: Look = { vision: "none" }; // 選び直しは、この値を書き換えるだけ
@@ -667,6 +724,10 @@ const post = createBackdropPost(renderer, look); // ないテーマ。描くた�
 - 炎は、目の場所と向きが変わっても燃えている物の上に残ります。three.js のテーマでは `fire-three.ts`、飛行では `themes/flight/vision.ts` が、同じ式と手順（`fireSteps`・`fireDraws`）で進めます。
 - ドット絵と立方体は、先に小さな絵へ集めてから描きます（`parts/vision/blocks.ts`、three.js のテーマでは `blocks-three.ts`、飛行では `themes/flight/vision.ts`）。立方体の升目は世界の軸にそろうので、`eye` を渡さないテーマでは立方体が景色と一緒に動きません。見えた立方体は、世界の場所を番号にした GPU 上の表（`RGBA32UI`、1024×1024）に色と一緒に覚え、向こう側が見通せるようになるまで残します。時計（`clock`）が進まない絵と、5秒より長くあいた後の絵では、覚えた物を捨てて新しく求めるので、同じ場面は同じ絵になります。整数の絵を割り当てたままにすると、次に同じ番号を普通の絵として読む描画が WebGL エラーで消えます。three.js の外で描くテーマは、描き終えたら外してください（`themes/flight/vision.ts`）。人物の立方体はこの段ではなく、`web/src/domains/avatar-shader-vision/statue.ts` の模型です。
 - 漫画は、先に下絵（ならした明るさ・奥行きの逆数・主線・細かい物の多さ）を1枚作り、前のコマの下絵を目の動きに合わせて写し直して混ぜます（`parts/vision/manga.ts`、three.js のテーマでは `manga-three.ts`、飛行では `themes/flight/vision-sketch.ts`）。白黒は小さな揺れも目立つためです。時計（`clock`）が進まない絵と、0.5秒以上あいた後の絵では前のコマを使わないので、同じ場面は同じ絵になります。紙が灰色に沈まないように、漫画の間だけ、最後に明るさを圧縮しません（`post.ts`）。
+- アニメは、漫画と同じ下絵を使い、色を残したまま明るさだけを段に分けて線を引きます（`parts/vision/anime.ts`）。ホログラムは、ワイヤーフレームと同じ網を面に敷き、元の絵の明るさを青い光に直します（`parts/vision/hologram.ts`）。
+- 錆は、[錆と付着](#錆と付着)の計算を、面の世界の場所で読みます（`parts/vision/rust.ts`）。元の絵の色を「塗装の色」と「当たっている光」に分け、錆にも同じ光を当てます。雲のように空の一部として扱いたい物があるテーマは、`AIRY_AT(uv)`（0〜1）を先に定義します（例：`themes/flight/vision.ts`）。GPU を使わないブラウザー（SwiftShader）では、シェーダーの用意に1分以上かかります。
+- 背景が透けるテーマ（光のリボン）では、`covers`（後ろをどれだけ隠すか、0〜1）を返して色と一緒に重ねます。新しい描き方を足すときも必ず `covers` を決めます。
+- 人物の Flame は、この段の炎を人物だけの絵に使います（`createVisionPass(renderer, "figure")`、`web/src/domains/avatar-shader-vision/post.ts`）。炎の高さは人物の1mの大きさから決めるので、「胸上」でも全身でも体に合った高さです。
 - 物を1つだけ描き替えて重ねるときは `createVisionPass(renderer, true)` を使い、描くときに `figure`（立方体の大きさ、輪郭の細かさ、奥行きの中心）を渡します。人物がこの形です。
 - 背景の色と画像に重ねるテーマは、`createBackdropPost(renderer, look, finish, plain)` の `plain` に、ふだんの絵を画面へ直接描く処理を渡します。`none` の間と、選んだビジョンの用意ができるまでは `plain` だけが動き、ドット絵と立方体では何も無い所が透明のまま残ります。渡さないテーマは、これまでどおり全面を塗ります。three.js を使わない光のリボンは、同じ canvas に three.js を重ねてこの形で使っています（`web/src/domains/avatar/ribbons/vision.ts`、パッケージの外からの入口は `@eumenes/backdrops/parts/post`）。
 - 奥行きのない、絵1枚だけのテーマには使えません。
@@ -734,12 +795,13 @@ barnacles.update(); // 量・機能・喫水線・物体の位置を変えたあ
 - 値の変更（`set`）は軽く、毎コマ呼べます。
 - 入切（`turn`）は、その組み合わせを初めて使うときにシェーダーを作るため、0.5〜1.2秒かかります。滑らかに消すには、量を0まで下げてから切ります。
 - 材質に `aoMap` があれば、窪みとして読み、錆を増やします。
+- 法線のない形（面ごとに平らに描く物）では、面の向きから計算します。
 - `corrosion.dispose()` で、足した材質はすべて元に戻ります。
 - `corrosionPresets` に5つの組み合わせがあります：Clean、Dry Rust、Peeling Industrial、Ship Hull (Waterline)、Sunken Relic。
 
 ### 自前のシェーダーで使う
 
-`corrosion/glsl.ts` の `corrosionGlsl(features, values)` が GLSL を返します。`values` を渡すと定数として埋め込み、渡さなければ uniform になります。入口は `corrode(place, colour, metal, rough)` です。海中探索の沈没船は `submarine/wear.ts` でこの形を使い、錆・塗装の剥がれ・錆ダレ・フジツボを入れています。藻や海綿などの付着は `submarine/growth/` が受け持ちます。
+`corrosion/glsl.ts` の `corrosionGlsl(features, values)` が GLSL を返します。`values` を渡すと定数として埋め込み、渡さなければ uniform になります。入口は `corrode(place, colour, metal, rough)` です。海中探索の沈没船は `submarine/wear.ts` でこの形を使い、錆・塗装の剥がれ・錆ダレ・フジツボを入れています。藻や海綿などの付着は `submarine/growth/` が受け持ちます。シェーダー「錆」は、背景では `vision/rust.ts` がこの形で、人物と操縦席では `web/src/domains/avatar-shader-vision/rust.ts` が `createCorrosion` で使います。
 
 `place` に渡す画素の大きさは、画素シェーダーの中で `corrosionPixel(dFdx(p), dFdy(p))` で求めます（`p` は模様を読む座標）。斜めから見る面で、模様がぼけすぎず、ちらつきもしない大きさになります。`corrode` の中では微分を使わないので、頂点シェーダーからも呼べます。遠くから見る大きな物には `corrosionSpeck(p, pixel)` で、距離によらず数画素の大きさに見える粒を足せます。
 
@@ -798,8 +860,9 @@ bun run --cwd packages/backdrops test:browser browser/parts.spec.ts
 | `rocks.test.ts` | 穴・裏返りがない、同じ番号で同じ形、底が地面より下、`topAt` と描いた面の一致 |
 | `crags.test.ts` | 岩壁・沖の岩・アーチ・石柱と、古い造り物の面が全部外を向くこと |
 | `undergrowth.test.ts` | 下草の株が自分の区画に入ること、遠い区画を描かないこと、季節の移り変わりに飛びがないこと |
-| `walk-nature.test.ts` | 地形「自然」の道200 km分：場面と1つしか無い物の順番、遠景の替わる所、勾配と曲がり、次の場面が隠れること、道の下の地面 |
-| `walk-nature-stage.test.ts` | 全部の装いと1つしか無い物を作り、道の上に物が無いこと |
+| `walk-areas.test.ts` | 散歩の「地形」で1つのエリアを選んだときの道：エリアの過不足、区画の順番、広場と運河の端が家並みで閉じること、自然で遠景が替わらないこと、歩き始めがそのエリアの始まる15 m 手前になること |
+| `walk-nature.test.ts` | ロケーション「自然」の道200 km分：場面と1つしか無い物の順番、遠景の替わる所、勾配と曲がり、次の場面が隠れること、道の下の地面 |
+| `walk-nature-stage.test.ts` | 全部の装いと1つしか無い物を作り、道の上に物が無いこと、橋の上に岩が出ないこと、池と沢の中に木が無いこと、滝の水が岩に隠れないこと |
 | `marks.test.ts` | 看板などの文字の代わりの点が、どれも離れていて（つながると線になり字に見える）、枠に収まり、空の列がないこと |
 | `buildings.test.ts` | 敷地が重ならない、建物が自分の敷地に収まる、回した街が元の街と同じ形 |
 | `grass.test.ts` | 草の高さと枯れ方、月ごとの花、日ごとの変化に飛びがないこと |

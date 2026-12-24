@@ -1,4 +1,4 @@
-/** The scrapyard: what is left of machines lies in heaps to either side, is pressed into bales, and waits to be melted down. */
+/** The scrapyard: what is left of machines lies in heaps to either side, is pressed into bales, and on one side melted down (./smelter.ts). */
 import { BLOCK, type Side } from "../megacity/kinds";
 import { randomOf, scale } from "../megacity/writer";
 import { sides } from "./built";
@@ -12,94 +12,14 @@ import {
 	mastSide,
 	type Hangar,
 } from "./kinds";
+import { bales, drums, heap, lying, type Lot } from "./lots";
+import { BELT, casting, furnace, meltSide } from "./smelter";
 
 const { half: WIDE, high: HIGH, lamps, mast } = SCRAP;
 /** Metres from column to column, and from girder to girder overhead. */
 const COLUMNS = 8;
-/** A bale: how long, wide and high; as many stand on one another at the wall. */
-const BALE = { long: 1.62, wide: 1.2, high: 1.08, most: 4 } as const;
-/** The crane: how far into the yard, how high its girders and its rails lie, how far off the way its claw hangs, and from where. */
-const CRANE = { at: 60, high: 9.9, rail: 9.2, aside: 8.6, claw: 7.4 } as const;
-/** Colours that drums and cases once had. */
-const faded = [inks.ochre, inks.green, inks.blue, inks.rust, inks.pale];
-
-/**
- * What may lie along one side of a block. `at`: from metres along the block. It answers where by the way it leaves
- * room for litter: how far along, and how large.
- */
-type Lot = (lot: {
-	d: Hangar;
-	at: (along: number) => number;
-	side: Side;
-	random: () => number;
-}) => readonly (readonly [along: number, size: number])[];
-
-const heap = (
-	{ d, at, side, random }: Parameters<Lot>[0],
-	name: "heapa" | "heapb",
-	along: number,
-	off: number,
-	size = 1,
-) => {
-	const by = size * (0.92 + random() * 0.16);
-	d.prop(name, at(along), side * off, 0, {
-		turn: random() < 0.5 ? Math.PI : 0,
-		size: [by, by * (0.9 + random() * 0.25), by],
-		tint: inks.own,
-	});
-};
-const lying = (
-	{ d, at, side, random }: Parameters<Lot>[0],
-	name: "wrecktorso" | "wreckhead" | "wreckarm" | "wreckleg",
-	along: number,
-	off: number,
-	turn = 0,
-	more = 0.5,
-) =>
-	d.prop(name, at(along), side * off, 0, {
-		turn: turn + (random() - 0.5) * more,
-		tint: inks.own,
-	});
-/** Oil drums that nobody has fetched, side by side. */
-function drums(
-	{ d, at, side, random }: Parameters<Lot>[0],
-	along: number,
-	off: number,
-	count: number,
-) {
-	for (let i = 0; i < count; i++) {
-		const tint = faded[Math.floor(random() * faded.length)]!;
-		const s = at(along + (i % 3) * 0.64 + (i > 2 ? 0.32 : 0));
-		const u = side * (off + (i > 2 ? 0.56 : 0));
-		d.round(s, u, 0, [0.58, 0.88, 0.58], Kind.pipe, tint);
-		for (const h of [0.28, 0.58])
-			d.round(s, u, h, [0.61, 0.03, 0.61], Kind.pipe, tint);
-	}
-}
-/** Bales upon bales, fewer the nearer to the way: each stands on another one or on the floor. */
-function bales(
-	{ d, at, side, random }: Parameters<Lot>[0],
-	along: number,
-	columns: number,
-) {
-	for (let row = 0; row < 3; row++)
-		for (let i = 0; i < columns; i++) {
-			const most = BALE.most - row - (i === 0 || i === columns - 1 ? 1 : 0);
-			const high = Math.max(row ? 0 : 1, most - (random() < 0.4 ? 1 : 0));
-			for (let k = 0; k < high; k++)
-				d.prop(
-					"bale",
-					at(along + i * BALE.long),
-					side * (WIDE - 1.1 - row * BALE.wide),
-					k * BALE.high,
-					{
-						turn: (random() < 0.5 ? Math.PI : 0) + (random() - 0.5) * 0.08,
-						tint: inks.own,
-					},
-				);
-		}
-}
-
+/** The crane: how far into the yard, how high its girders and its rails lie, and from where its claw hangs. */
+const CRANE = { at: 60, high: 9.9, rail: 9.2, claw: 7.4 } as const;
 /** One that sits against the wall, as it was left. */
 const sitting: Lot = (lot) => {
 	const { d, at, side } = lot;
@@ -148,7 +68,7 @@ const pressed: Lot = (lot) => {
 /** A frame of four posts, rams that push a plate down on what lies on its bed, and the belt that carries the bales off. */
 const press: Lot = (lot) => {
 	const { d, at, side } = lot;
-	const [s, u] = [at(17), side * 10.6];
+	const [s, u] = [at(7), side * 10.6];
 	d.box(s, u, 0, [5.4, 1, 3], Kind.crate, scale(inks.dark, 1.3), { seed: 1 });
 	d.box(s, u - side * 1.52, 0.78, [5.4, 0.22, 0.06], Kind.stripe, inks.hazard);
 	for (const a of [-2.4, 2.4])
@@ -174,8 +94,8 @@ const press: Lot = (lot) => {
 	}
 	// What it is about to press, on its bed.
 	d.prop("heapb", s, u, 1, { size: [0.5, 0.42, 0.42], tint: inks.own });
-	// The belt, on legs, with what came out last.
-	const [from, to] = [at(5.4), at(14.3)];
+	// The belt, on legs, with what came out last: it goes on towards the furnace.
+	const [from, to] = [at(9.7), at(18.6)];
 	const middle = (from + to) / 2;
 	d.box(middle, u, 0.72, [to - from, 0.14, 1.3], Kind.plate, inks.dark);
 	for (const b of [-0.72, 0.72])
@@ -183,17 +103,17 @@ const press: Lot = (lot) => {
 	for (let a = from + 0.5; a < to; a += 1.8)
 		for (const b of [-0.6, 0.6])
 			d.box(a, u + b, 0, [0.12, 0.64, 0.12], Kind.beam, inks.steel);
-	for (const a of [6.8, 11.9])
+	for (const a of [12.1, 17.2])
 		d.prop("bale", at(a), u, 0.86, { tint: inks.own });
-	d.box(at(21.4), side * 8.3, 0, [0.9, 1.7, 0.6], Kind.crate, inks.green, {
+	d.box(at(2.6), side * 8.3, 0, [0.9, 1.7, 0.6], Kind.crate, inks.green, {
 		seed: 3,
 	});
-	bales(lot, 1.6, 2);
-	lying(lot, "wreckhead", 9.4, 6.4, 1.2);
+	bales(lot, 20.6, 2);
+	lying(lot, "wreckhead", 14.6, 6.4, 1.2);
 	return [
-		[3, 1],
-		[14.8, 1],
-		[20.2, 1],
+		[3.8, 1],
+		[9.2, 1],
+		[21, 1],
 	];
 };
 const mounds: Lot = (lot) => {
@@ -204,31 +124,30 @@ const mounds: Lot = (lot) => {
 	drums(lot, 13.2, 5.5, 5);
 	return [
 		[17, 1],
-		[21.1, 1],
+		[21.3, 0.9],
 	];
 };
-/** What lies on either side of each of the yard's blocks: one machine sits there, one press stands there. */
+/**
+ * What lies on either side of each of the yard's blocks. On the one side the scrap goes from the press on through the
+ * furnace into moulds; across from them one machine sits, in the first block or in the furnace's light.
+ */
 export function lotsOf(seed: number, from: number) {
 	const random = randomOf(seed, from, 431);
-	const some = [chest, limbs, pressed, mounds, chest, limbs];
+	const some = [chest, limbs, pressed, mounds];
 	for (let i = some.length - 1; i > 0; i--) {
 		const k = Math.floor(random() * (i + 1));
 		[some[i], some[k]] = [some[k]!, some[i]!];
 	}
-	// Either on the side its block's mast lights, and one across the way from the other; the third block is the crane's.
-	const [odd, even] = [random() < 0.5 ? 1 : 3, 0];
-	const [sits, stands] = random() < 0.5 ? [odd, even] : [even, odd];
-	const lit = (block: number, side: Side) =>
-		side === mastSide(from + block * BLOCK);
+	// (Both are blocks whose mast lights that side; the one of the press and the one of the moulds light theirs.)
+	const sits = random() < 0.5 ? 0 : 2;
+	const melts = meltSide(seed, from);
+	const line = [undefined, press, furnace, casting];
 	return Array.from({ length: long.scrap / BLOCK }, (_, block) =>
 		sides.map((side) => ({
 			side,
 			lot:
-				block === sits && lit(block, side)
-					? sitting
-					: block === stands && lit(block, side)
-						? press
-						: some.pop()!,
+				(side === melts ? line[block] : block === sits ? sitting : undefined) ??
+				some.pop()!,
 		})),
 	);
 }
@@ -246,7 +165,7 @@ export function scrapyard(
 	if (from === s0) end(d, from, 1);
 	if (to === s1) end(d, to, -1);
 	crane(d, from, s0, s1);
-	const lit = mastSide(s0);
+	const lit = mastSide(meltSide(d.road.seed, from), (s0 - from) / BLOCK);
 	const [s, u] = [middle, lit * mast.aside];
 	d.box(s, u, 0, [0.9, 0.12, 0.9], Kind.beam, inks.dark);
 	d.round(s, u, 0.1, [0.1, mast.high, 0.1], Kind.pipe, inks.ochre);
@@ -389,7 +308,7 @@ function end(d: Hangar, s: number, inward: Side) {
 		d.box(face, 0, h, [0.26, 0.4, 2 * WIDE - 0.6], Kind.beam, inks.steel);
 }
 
-/** A crane on rails along the walls; its claw holds a bale over one of the heaps, never over the way. */
+/** A crane on rails along the walls; its claw lets a bale down on the belt to the furnace, and never hangs over the way. */
 function crane(d: Hangar, from: number, s0: number, s1: number) {
 	const s = from + CRANE.at;
 	if (s < s0 || s >= s1) return;
@@ -410,7 +329,7 @@ function crane(d: Hangar, from: number, s0: number, s1: number) {
 			Kind.beam,
 			inks.dark,
 		);
-	const u = (randomOf(d.road.seed, from, 7)() < 0.5 ? -1 : 1) * CRANE.aside;
+	const u = meltSide(d.road.seed, from) * BELT.aside;
 	d.box(s, u, CRANE.high + 1.06, [2.3, 0.6, 1.9], Kind.crate, inks.ochre);
 	for (const k of [-0.14, 0.14])
 		d.round(

@@ -38,8 +38,9 @@ export function noise(seed: number, x: number) {
 
 /**
  * The line passes through one landscape after another, each chosen at random and each as likely
- * as the others: the city, a residential suburb, the mountains, the fields and the sea. Each is a
- * few kilometres of the line, and the next one comes in over most of a kilometre.
+ * as the others: the city, a residential suburb, the mountains, the fields, the sea and a stretch
+ * of factories. Each is a few kilometres of the line, and the next one comes in over most of a
+ * kilometre.
  */
 export const landscapes = [
 	"city",
@@ -47,17 +48,21 @@ export const landscapes = [
 	"mountains",
 	"fields",
 	"sea",
+	"industry",
 ] as const;
 export type Landscape = (typeof landscapes)[number];
-/** How built-up, how hilly and how much by the sea each landscape is. */
-const traits: Record<Landscape, { town: number; relief: number; sea: number }> =
-	{
-		city: { town: 0.85, relief: 0.05, sea: 0 },
-		suburb: { town: 0.24, relief: 0.12, sea: 0 },
-		mountains: { town: 0, relief: 0.82, sea: 0 },
-		fields: { town: 0.03, relief: 0.08, sea: 0 },
-		sea: { town: 0.08, relief: 0.28, sea: 1 },
-	};
+/** How built-up, how hilly, how much by the sea each landscape is, and how much of it is factories. */
+type Traits = { town: number; relief: number; sea: number; works: number };
+const traits: Record<Landscape, Traits> = {
+	city: { town: 0.85, relief: 0.05, sea: 0, works: 0 },
+	suburb: { town: 0.24, relief: 0.12, sea: 0, works: 0 },
+	mountains: { town: 0, relief: 0.82, sea: 0, works: 0 },
+	fields: { town: 0.03, relief: 0.08, sea: 0, works: 0 },
+	sea: { town: 0.08, relief: 0.28, sea: 1, works: 0 },
+	industry: { town: 0.5, relief: 0.04, sea: 0, works: 1 },
+};
+/** What rises high over the plain, so that hills and fields keep their distance from it. */
+const tall = (kind: Landscape) => kind === "city" || kind === "industry";
 /** A landscape's length along the line, how far its ends wander, and how long the change takes. */
 const STRETCH = 3600;
 const WANDER = 1000;
@@ -75,15 +80,7 @@ export function landscapeAt(
 	x: number,
 	only: TrainLandscape = "auto",
 ) {
-	if (only !== "auto") {
-		const fixed = traits[only];
-		return {
-			kind: only,
-			town: fixed.town,
-			relief: fixed.relief,
-			sea: fixed.sea,
-		};
-	}
+	if (only !== "auto") return { kind: only, ...traits[only] };
 	let k = Math.floor(x / STRETCH);
 	if (x < boundary(seed, k)) k--;
 	else if (x >= boundary(seed, k + 1)) k++;
@@ -98,13 +95,10 @@ export function landscapeAt(
 	const a = traits[prevKind];
 	const b = traits[kind];
 	const c = traits[nextKind];
-	const blend = (key: "town" | "relief" | "sea") =>
-		before * a[key] + own * b[key] + after * c[key];
-	// Buffer transitions between city and mountains/fields so skyscrapers never touch bare cliffs.
+	// Buffer transitions between city or factories and mountains/fields so nothing tall touches bare cliffs.
 	const cityEdge = (other: Landscape) =>
-		kind === "city" && (other === "mountains" || other === "fields");
-	const mtnEdge = (other: Landscape) =>
-		kind === "mountains" && other === "city";
+		tall(kind) && (other === "mountains" || other === "fields");
+	const mtnEdge = (other: Landscape) => kind === "mountains" && tall(other);
 	const townBefore = cityEdge(prevKind)
 		? 1 - smooth(-BLEND / 2, BLEND * 0.15, dPrev)
 		: mtnEdge(prevKind)
@@ -127,13 +121,40 @@ export function landscapeAt(
 			? smooth(BLEND * 0.1, BLEND / 2, dNext)
 			: after;
 	const reliefOwn = Math.max(0, 1 - reliefBefore - reliefAfter);
+	const built = (key: "town" | "works") =>
+		townBefore * a[key] + townOwn * b[key] + townAfter * c[key];
 	return {
 		kind,
-		town: townBefore * a.town + townOwn * b.town + townAfter * c.town,
+		town: built("town"),
 		relief:
 			reliefBefore * a.relief + reliefOwn * b.relief + reliefAfter * c.relief,
-		sea: blend("sea"),
+		sea: before * a.sea + own * b.sea + after * c.sea,
+		works: built("works"),
 	};
+}
+
+/** So long are the parts a line by the sea all the way counts as one after another, and so far their ends wander. */
+const SHORES = 3300;
+/** The stretches by the sea that reach into [from, to), each with its number. */
+export function shoresAt(
+	seed: number,
+	from: number,
+	to: number,
+	only: TrainLandscape = "auto",
+) {
+	if (only !== "auto" && only !== "sea") return [];
+	const step = only === "sea" ? SHORES : STRETCH;
+	const begins = (k: number) =>
+		only === "sea"
+			? k * SHORES + (mix(seed + 43, k) / 4294967296 - 0.5) * 500
+			: boundary(seed, k);
+	const found: { k: number; from: number; to: number }[] = [];
+	for (let k = Math.floor(from / step) - 1; k * step - WANDER < to; k++) {
+		if (only === "auto" && stretchOf(seed, k) !== "sea") continue;
+		const own = { k, from: begins(k), to: begins(k + 1) };
+		if (own.to > from && own.from < to) found.push(own);
+	}
+	return found;
 }
 
 /** How hilly the land is along the line, 0 a plain to 1 among mountains. */
@@ -166,8 +187,15 @@ export function createRoute(seed: number, landscape: TrainLandscape = "auto") {
 			const roll = random();
 			const hills = reliefAt(seed, cursor + 200, landscape);
 			const town = townAt(seed, cursor + 90, landscape);
-			const kind: EventKind | null =
-				hills > 0.5
+			const factories = landscapeAt(seed, cursor + 90, landscape).works > 0.5;
+			const kind: EventKind | null = factories
+				? // From a bridge the works behind stand in the open: no wall or shed on the banks.
+					roll < 0.35
+					? "station"
+					: roll < 0.8
+						? "river"
+						: null
+				: hills > 0.5
 					? roll < 0.8
 						? "tunnel"
 						: roll < 0.88
@@ -226,7 +254,9 @@ export function createRoute(seed: number, landscape: TrainLandscape = "auto") {
 		}
 		return Number.POSITIVE_INFINITY;
 	}
-	return { seed, landscape, between, urbanity, nextStop };
+	/** How much of the land at x is factories, 0 to 1. */
+	const works = (x: number) => landscapeAt(seed, x, landscape).works;
+	return { seed, landscape, between, urbanity, works, nextStop };
 }
 export type Route = ReturnType<typeof createRoute>;
 

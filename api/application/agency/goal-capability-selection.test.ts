@@ -86,8 +86,17 @@ test("only explicitly registered acceptance checks enter a read policy", () => {
 				"read@1",
 			)[0]?.scope.limits,
 		).toBeUndefined();
+		for (const durationMs of [90_001, 1_800_000]) {
+			const permitted = { ...limits, durationMs };
+			expect(
+				createGoalWorkspaceRegistry(
+					JSON.stringify([{ ...current, limits: permitted }]),
+				).readPolicies("read@1")[0]?.scope.limits,
+			).toEqual(permitted);
+		}
 		for (const bad of [
-			{ ...limits, durationMs: 90001 },
+			{ ...limits, durationMs: 0 },
+			{ ...limits, durationMs: 1_800_001 },
 			{ ...limits, maxCost: -1 },
 			{ maxCost: 0 },
 		]) {

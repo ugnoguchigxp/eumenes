@@ -63,12 +63,13 @@ test("the noises come round whole, however far the scene has gone or the clouds 
 	expect(cloudOffsets([260, -715], [0, 0]).cover[0]).toBeCloseTo(near.cover[0]);
 });
 
-test("behind a sky the clouds are marched as in the flight, but stop at no scene and thin into the sky", () => {
+test("behind a sky the clouds are marched as in the flight, but end only on what is told of there, and thin into the sky", () => {
 	const over = cloudMarchFragment("");
 	const behind = cloudMarchFragment("", true);
 	expect(over).toContain("texelFetch(uScene");
 	expect(over).toContain("mix(lit, haze");
-	expect(behind).not.toContain("uScene");
+	expect(behind).toContain("nearness > 0.0 ? 1.0 / nearness : 1e9");
+	expect(over).not.toContain("uClear");
 	expect(behind).not.toContain("haze = ");
 	expect(behind).toContain("1.0 - hidden");
 	// The train window's sky and the walk's both lay them over their own colours.

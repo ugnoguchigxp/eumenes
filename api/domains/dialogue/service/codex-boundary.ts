@@ -87,7 +87,9 @@ export function codexBoundary(
 			new Date(nowMs).toISOString(),
 			{ limits, through },
 		);
-		if (shown.length && !history.summary) throw new StaleAnswerInput();
+		// Transient screen turns deliberately contribute no summary material.
+		if (shown.some((u) => !u.screenScope) && !history.summary)
+			throw new StaleAnswerInput();
 		const next = conversationPrefixFrom(deps, db, conversationId, {
 			...input,
 			assignRefs: false,

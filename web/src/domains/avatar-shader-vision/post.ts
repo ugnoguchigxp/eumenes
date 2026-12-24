@@ -142,18 +142,29 @@ void main() {
 	if (least >= 0.9999999) gl_FragColor = texture2D(uDrawn, vUv);
 }
 `;
+/** The fire has all of the figure in it already, its shadows too. */
+const over = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uFigure;
+void main() {
+	gl_FragColor = texture2D(uFigure, vUv);
+}
+`;
 /** From how large a step in depth on there is an outline, in metres. */
 const step = 0.03;
 
-/** Draws the figure apart, and lays it over what is there anew, in dots. */
-export function createDotsPost(renderer: AvatarShaderRenderArgs["renderer"]) {
+/** Draws the figure apart, and lays it over what is there anew: in dots, or with flames round it. */
+export function createPaintedPost(
+	renderer: AvatarShaderRenderArgs["renderer"],
+	vision: "pixel" | "flame",
+) {
 	const uniforms = {
 		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
 		uDrawn: { value: null as WebGLRenderTarget["texture"] | null },
 		uDepth: { value: null as WebGLRenderTarget["depthTexture"] },
 	};
 	const boards = createBoards(renderer, uniforms);
-	const pass = createVisionPass(renderer, true);
+	const pass = createVisionPass(renderer, "figure");
 	let made: WebGLRenderTarget | undefined;
 	const size = new Vector2();
 	const before = new Color();
@@ -179,7 +190,7 @@ export function createDotsPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 		return made;
 	}
 	return {
-		render({ scene, camera }: AvatarShaderRenderArgs, root: Object3D) {
+		render({ scene, camera, time }: AvatarShaderRenderArgs, root: Object3D) {
 			renderer.getDrawingBufferSize(size);
 			const figure = pictureOf(size.x, size.y);
 			const target = renderer.getRenderTarget();
@@ -195,17 +206,18 @@ export function createDotsPost(renderer: AvatarShaderRenderArgs["renderer"]) {
 				.getWorldPosition(place)
 				.sub(camera.getWorldPosition(eye))
 				.dot(camera.getWorldDirection(ahead));
-			uniforms.uFigure.value = pass.paint("pixel", figure, {
+			const painted = pass.paint(vision, figure, {
 				camera: camera as VisionView["camera"],
-				clock: 0,
+				clock: time,
 				pixels: renderer.getPixelRatio(),
-				figure: { keen: (0.1 * away) / step },
-			}).texture;
+				figure: { keen: (0.1 * away) / step, away },
+			});
+			uniforms.uFigure.value = painted.texture;
 			uniforms.uDrawn.value = figure.texture;
 			uniforms.uDepth.value = figure.depthTexture;
 			renderer.setRenderTarget(target);
 			if (autoClear) renderer.clear(true, true, false);
-			boards.draw(laid, target, !autoClear);
+			boards.draw(vision === "pixel" ? laid : over, target, !autoClear);
 			renderer.autoClear = autoClear;
 			renderer.setClearColor(before, clearAlpha);
 		},

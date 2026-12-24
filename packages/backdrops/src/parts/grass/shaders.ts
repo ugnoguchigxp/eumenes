@@ -1,29 +1,16 @@
 import { common, groundNoise } from "../climate/glsl";
 import { shadowGlsl, type ShadowMap } from "../sun-shadows";
 import { GRASS_FINE, TILE } from "./strokes";
-import { FAR_TALL, grassColours, m, meadow, REACH_MAX } from "./glsl";
+import { grassColours, m, meadow } from "./glsl";
 
-/** Cells to a side of the map of the ground under each ring of grass. */
+/** Cells to a side of the map of the ground under the grass, and metres to a cell. */
 export const MAP_CELLS = 96;
-export const NEAR_FIELD = 44;
-export const NEAR_SPACING = 0.72;
-export const NEAR_SHIFT = 12;
-export const NEAR_MAP_CELL = 0.65;
-
-/** Wide enough for all that is in view within REACH_MAX, whichever way one looks. */
-export const FAR_FIELD = 72;
-export const FAR_SPACING = 1.95;
-export const FAR_SHIFT = 20;
-export const FAR_MAP_CELL = 1.15;
-
-/** How often a card shows its picture side by side: a wide far one twice, or its blades would be broader. */
-const times = /* glsl */ `
-#ifdef FAR_RING
-const float TIMES = 2.0;
-#else
-const float TIMES = 1.0;
-#endif
-`;
+export const MAP_CELL = 0.6;
+/** Metres to a side of the field of clumps, wide enough for all in view within REACH_MAX (./glsl.ts), and from one to the next. */
+export const FIELD = 38;
+export const SPACING = 0.72;
+/** The field's middle lies so far ahead of the eye. */
+export const SHIFT = 6;
 
 /** What `grassVertex` is given and hands on, how it reads the ground, and what its flowers look like now. */
 const clump = /* glsl */ `
@@ -31,21 +18,12 @@ uniform vec2 uBase;
 uniform vec2 uEye;
 uniform vec2 uForward;
 uniform float uRain;
-#ifdef PLACED
-attribute vec4 aPlace;
-attribute float aWhere;
-#else
-uniform float uField;
 uniform float uSpacing;
-uniform float uRingShift;
-uniform float uMapCell;
 uniform vec2 uCenterFold;
 uniform vec2 uMapOrigin;
 uniform sampler2D uMap;
 attribute vec2 aOffset;
 attribute float aSeed;
-#endif
-${times}
 /** (u 0..1, v 0..1, cardAngle rad, outwardTilt) */
 attribute vec4 aCard;
 varying vec3 vWorld;
@@ -79,12 +57,11 @@ uniform vec4 uBedEye[4];
 float stubbleTurn(float seed) {
 	return clamp((uStubble - 0.08 - 0.84 * fract(seed * 37.7)) / 0.08, -1.0, 1.0);
 }
-#ifndef PLACED
 vec4 mapCell(vec2 c) {
 	return texture2D(uMap, (clamp(c, 0.0, ${MAP_CELLS - 1}.0) + 0.5) / ${MAP_CELLS}.0);
 }
 vec4 mapAt(vec2 p) {
-	vec2 c = (p - uMapOrigin) / uMapCell - 0.5;
+	vec2 c = (p - uMapOrigin) / ${MAP_CELL} - 0.5;
 	vec2 i = floor(c);
 	vec2 f = c - i;
 	vec4 a = mapCell(i);
@@ -93,7 +70,6 @@ vec4 mapAt(vec2 p) {
 	vec4 e = mapCell(i + vec2(1.0, 1.0));
 	return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
-#endif
 void cull() {
 	gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
 	vWorld = vec3(0.0);
@@ -125,11 +101,8 @@ vec4 accentOf(float tile, float seed) {
 `;
 
 /**
- * Card-cluster vertex shader shared by:
- * - near ring (3 crossed 2-segment tilted planes, 0..31 m shifted forward)
- * - mid-far ring (`FAR_RING`: 2 crossed wide planes, from 15 m as far as each clump's height is worth
- *   drawing, at most REACH_MAX, shifted forward)
- * - those put one by one (`PLACED`: out to REACH_MAX, along a path's cracks, kerb and verges)
+ * The vertex shader of the clumps: three crossed, tilted cards each, as far off as its height is worth
+ * drawing, at most REACH_MAX.
  * No clump stands where snow lies. `verge`: see `meadow` in ./glsl.ts.
  */
 export const grassVertex = (verge: number) => /* glsl */ `
@@ -141,32 +114,10 @@ ${clump}
 void main() {
 	float seed;
 	vec2 at;
-	float ground;
-	float wooded = 0.0;
-	vec3 groundN = vec3(0.0, 1.0, 0.0);
-	float open = 1.0;
-	float fade = 1.0;
-	float road = 0.0;
 	vec2 fwd = normalize(uForward + vec2(1e-5, 0.0));
 	vec2 rightVec = vec2(-fwd.y, fwd.x);
-#ifdef PLACED
-	vec3 stand = (modelMatrix * vec4(aPlace.xyz, 1.0)).xyz;
-	at = stand.xz;
-	ground = stand.y;
-	seed = aPlace.w;
-	open = aWhere;
-	vec2 rel = at - uEye;
-	float ahead = dot(rel, fwd);
-	float sideD = abs(dot(rel, rightVec));
-	float far = length(rel);
-	if (ahead < -4.0 || (ahead > 5.0 && sideD > ahead * 1.25 + 8.0) || far > ${REACH_MAX}.0) {
-		cull();
-		return;
-	}
-	fade = 1.0 - smoothstep(${(REACH_MAX * 0.7).toFixed(1)}, ${REACH_MAX}.0, far);
-#else
-	vec2 center = uEye + fwd * uRingShift;
-	at = center + mod(aOffset - uCenterFold + uField * 0.5, uField) - uField * 0.5;
+	vec2 center = uEye + fwd * ${m(SHIFT)};
+	at = center + mod(aOffset - uCenterFold + ${m(FIELD / 2)}, ${m(FIELD)}) - ${m(FIELD / 2)};
 	vec2 jitter = vec2(fract(aSeed * 13.7), fract(aSeed * 7.31)) - 0.5;
 	at += jitter * (uSpacing * 0.88);
 	seed = aSeed;
@@ -178,28 +129,23 @@ void main() {
 		cull();
 		return;
 	}
-#ifdef FAR_RING
-	fade = smoothstep(15.0, 24.0, far);
-#else
-	fade = 1.0 - smoothstep(21.0, 31.0, far);
-#endif
-	if (fade < 0.02) {
-		cull();
-		return;
-	}
 	vec4 m = mapAt(at);
 	if (m.w < 0.35) {
 		cull();
 		return;
 	}
-	ground = m.x;
-	wooded = m.z;
-	road = m.y;
-	fade *= smoothstep(0.35, 0.8, m.w);
-	float hx = mapAt(at + vec2(uMapCell, 0.0)).x;
-	float hz = mapAt(at + vec2(0.0, uMapCell)).x;
-	groundN = normalize(vec3(ground - hx, uMapCell, ground - hz));
-#endif
+	float ground = m.x;
+	float wooded = m.z;
+	float road = m.y;
+	float fade = smoothstep(0.35, 0.8, m.w);
+	// In spring one in three has yet to come up.
+	if (fract(seed * 71.3) < 0.35 * uGrassYoung) {
+		cull();
+		return;
+	}
+	float hx = mapAt(at + vec2(${MAP_CELL}, 0.0)).x;
+	float hz = mapAt(at + vec2(0.0, ${MAP_CELL})).x;
+	vec3 groundN = normalize(vec3(ground - hx, ${MAP_CELL}, ground - hz));
 	vec2 place = at + uBase;
 	float patchy = fbm2(place / 35.0);
 	// Grass sinks away as the ground whitens; none stands where snow lies.
@@ -224,45 +170,19 @@ void main() {
 
 	// In a bed of flowers clump by clump turns into one, and back: sinks, and comes up as the other.
 	vec2 bed = vec2(0.0);
-#ifdef PLACED
-	if (open > 0.5) bed = bedAt(place, ${m(verge - 0.2)});
-#else
 	if (wooded < 0.6) bed = bedAt(place, road);
-#endif
 	int kind = int(bed.x);
 	float up = clamp((uBedPlant[kind].y - 0.08 - 0.84 * fract(seed * 67.3)) / 0.08, -1.0, 1.0);
 	bool flower = uBedPlant[kind].y > 0.0 && fract(seed * 83.9) < uBedOther[kind].a * bed.y;
 	if (flower) changing *= smoothstep(0.0, 1.0, abs(up));
 	flower = flower && up > 0.0;
 
-#ifdef PLACED
-	if (open < 0.5) {
-		// Paving cracks and kerb joints: compact low broadleaf/verge weeds.
-		if (r < 0.24 * uBloom.x) tile = 4.0;
-		else if (r < 0.68) tile = 6.0;
-		else tile = 2.0;
-		width = (0.30 + 0.16 * fract(seed * 19.3));
-		tall = (0.14 + 0.20 * (0.45 + 0.55 * uGrassHeight / 0.55)) * vary;
-	} else {
-		// Lush roadside verges & gravel lip: dense grass, broadleaf, seasonal accents.
-		if (r < 0.20 * uBloom.x) tile = 4.0;
-		else if (r < 0.38 * uBloom.y) tile = 5.0;
-		else if (r < 0.62) tile = 6.0;
-		else if (r < 0.84) tile = 2.0;
-		else tile = 0.0;
-		if (turn > 0.0) tile = 7.0;
-		width = (0.46 + 0.22 * fract(seed * 19.3));
-		tall = (0.24 + 0.34 * max(0.32, uGrassHeight / 0.55)) * vary * changing;
-	}
-#endif
 	if (flower) {
 		vec4 plant = uBedPlant[kind];
 		tile = plant.x;
 		width = plant.w * (0.84 + 0.32 * fract(seed * 19.3));
 		tall = plant.z * (0.8 + 0.36 * fract(seed * 31.1)) * smoothstep(0.0, 1.0, up);
-	}
-#ifndef PLACED
-	else
+	} else
 	// Silver grass thins out towards the edge of its colonies; in spring dandelions flower among it.
 	if (r < 0.72 * smoothstep(0.54, 0.62, colonies(place)) && r > 0.08 * uBloom.x && wooded < 0.4) {
 		tile = 3.0;
@@ -275,10 +195,8 @@ void main() {
 	} else {
 		if (r < 0.18 * uBloom.x) tile = 4.0;
 		else if (r < 0.28 * uBloom.y) tile = 5.0;
-#ifndef FAR_RING
-		// Broad leaves among the blades: from afar all is blades.
+		// Broad leaves among the blades.
 		else if (r > 0.95) tile = 6.0;
-#endif
 		width = (0.76 + 0.32 * fract(seed * 19.3)) * vary;
 		// Young grass is slender.
 		width *= mix(0.75, 1.0, smoothstep(0.25, 0.5, fieldCard(0.0)));
@@ -303,11 +221,6 @@ void main() {
 	under *= mix(1.0, AMONG, matSeen(0.0008 * far / max(mu, 0.02)));
 	toFar = smoothstep(0.5, 0.95, far / reach);
 	under = mix(under, meadowLook.colour, toFar);
-#ifdef FAR_RING
-	width *= 2.25;
-	tall *= ${FAR_TALL};
-#endif
-#endif
 	vGround = vec4(mix(under * (1.0 - 0.22 * uWet), snowColour, snowy), 0.9 * toFar);
 	// Low grass is light to its foot, as is dead grass, which lets the light through; the foot goes over
 	// into the ground within some 10 cm above its roots.
@@ -317,12 +230,7 @@ void main() {
 		0.0,
 		1.0 / (0.07 + 0.1 / max(tall, 0.3))
 	);
-	// In the cracks of the paving there is no ground to go over into.
-	if (open < 0.5) vShade.yw = vec2(mix(0.5, 0.8, uGrassDry), 1000.0);
-#ifdef FAR_RING
-	vShade.w = 2.2;
-#endif
-	// Smoothly sink cards into the terrain at LOD edges instead of popping.
+	// At the edge of the field they sink into the ground, so that none is seen to come.
 	tall *= mix(0.16, 1.0, fade);
 	width *= mix(0.75, 1.0, fade);
 
@@ -338,32 +246,18 @@ void main() {
 	float wind = (sin(uClock * 1.7 + place.x * 0.32 + place.y * 0.2) * 0.45 + gust * 0.55) * (0.6 + 0.4 * gust);
 	vec2 sway = vec2(0.72, 0.32) * wind * (0.28 + 0.4 * uRain) * tall * v * v;
 
-	// A clump's blades spread from its foot: in the paving's cracks from one root.
-#ifdef PLACED
-	float foot = open < 0.5 ? 0.45 : 0.5;
-#else
-	float foot = 0.88;
-#endif
-	float aside = (u - 0.5) * width * mix(foot, 1.0, v);
+	// A clump's blades spread from its foot.
+	float aside = (u - 0.5) * width * mix(0.88, 1.0, v);
 	vec2 offsetXZ = dirX * aside + dirZ * (tilt * tall * v) + sway;
 	// The card's foot lies along the ground's slope, a little under it.
 	float lie = -dot(groundN.xz, dirX) * aside / max(groundN.y, 0.6);
-#ifdef PLACED
-	// Paving is flat; the gravel may slope away under the card.
-	float sink = open < 0.5 ? 0.008 : 0.03;
-#else
-	float sink = 0.018;
-#endif
-	float rise = v * tall + lie - sink;
+	float rise = v * tall + lie - 0.018;
 	vec3 world = vec3(at.x + offsetXZ.x, ground + rise, at.y + offsetXZ.y);
 
 	vWorld = world;
 	// Half the clumps show their picture mirrored.
-	vUv = vec2(mix(u, 1.0 - u, step(0.5, fract(seed * 91.7))) * TIMES, v);
-	vGroundN = groundN;
-#ifndef PLACED
+	vUv = vec2(mix(u, 1.0 - u, step(0.5, fract(seed * 91.7))), v);
 	vGroundN = normalize(mix(groundN, vec3(0.0, 1.0, 0.0), levelled(road) * smoothstep(0.8, 0.95, groundN.y)));
-#endif
 	vCardN = normalize(vec3(dirZ.x, 0.45, dirZ.y));
 	vTile = tile;
 	vFade = fade;
@@ -394,7 +288,6 @@ void main() {
 export const grassFragment = (shadow: ShadowMap) => /* glsl */ `
 ${common}
 ${grassColours}
-${times}
 uniform highp sampler2DArray uGrassAtlas;
 varying vec3 vWorld;
 varying vec2 vUv;
@@ -427,7 +320,7 @@ void main() {
 	float side = mix(0.03, 0.3, smoothstep(1.0, 4.0, level));
 	// Near by, where the picture is enlarged, its soft edges are drawn in to a pixel's width.
 	float crisp = inversesqrt(clamp(texels * ${(GRASS_FINE ** 2).toFixed(1)}, 0.11, 1.0));
-	float cover = clamp((tex.a - 0.5) * crisp * mix(1.6, 1.0, smoothstep(1.5, 3.5, level)) + 0.5, 0.0, 1.0) * smoothstep(0.0, side, vUv.x) * smoothstep(0.0, side, TIMES - vUv.x);
+	float cover = clamp((tex.a - 0.5) * crisp * mix(1.6, 1.0, smoothstep(1.5, 3.5, level)) + 0.5, 0.0, 1.0) * smoothstep(0.0, side, vUv.x) * smoothstep(0.0, side, 1.0 - vUv.x);
 
 	vec3 toEye = cameraPosition - vWorld;
 	float distance = length(toEye);

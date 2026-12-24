@@ -55,7 +55,11 @@ import {
 	withCycle,
 	type GoalCycle,
 } from "./goal-deliberation";
-import { thoughtCounted, thoughtLimitReached } from "./goal-thought-budget";
+import {
+	thoughtCounted,
+	thoughtLimitReached,
+	progressDigestOf,
+} from "./goal-thought-budget";
 import { workDeclined } from "./goal-work-confirmation";
 
 import {
@@ -80,6 +84,8 @@ export interface GoalOwnerPort {
 		row: GoalProgress,
 		attempt: GoalAttempt,
 		permit: GoalPermit,
+		/** Only the reservation callback receives an attempt not yet persisted by the store. */
+		phase?: "reserve" | "dispatch",
 	): { cost: number; durationMs: number; readOnly?: boolean } | null;
 	startInTransaction(
 		db: Database,
@@ -331,6 +337,11 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 			note === workDeclined ||
 			(note.startsWith("goal_action_hold") &&
 				note !== "goal_action_hold_daily");
+		// Persist the checked read surface even when the quote failed before a thought was recorded.
+		const state =
+			note === "goal_action_hold_configuration" || note === thoughtLimitReached
+				? snapshot(db, row)
+				: null;
 		// The step is cleared below; this line keeps which step could not go on, for the goal's later reading.
 		log.warn("agency.goal_parked", {
 			reason: note,
@@ -354,6 +365,12 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 				state: {
 					...withCycle(withGoalProof(current.state, proof), {
 						...parkedCycle(current, note, cycle),
+						...(state?.readRevision && {
+							progressDigest: progressDigestOf(
+								state.context,
+								state.readRevision,
+							),
+						}),
 						parks: cycleOf(current).parks + 1,
 						pending: null,
 						pendingThought: null,
@@ -434,6 +451,7 @@ export function createGoalProgress(ports: GoalProgressPorts) {
 	const observer = createGoalMemoryObserver(ports, advance, now);
 	const recovery = createGoalRecovery(ports, {
 		observer,
+		snapshot,
 		advance,
 		scopeAllowed,
 		slotTurn,

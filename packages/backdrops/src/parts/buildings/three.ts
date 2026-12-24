@@ -1,15 +1,23 @@
 import {
 	BoxGeometry,
 	BufferGeometry,
+	CanvasTexture,
+	CustomBlending,
 	CylinderGeometry,
+	DataTexture,
 	DoubleSide,
 	Float32BufferAttribute,
 	Group,
 	InstancedBufferGeometry,
 	InstancedInterleavedBuffer,
 	InterleavedBufferAttribute,
+	LinearMipmapLinearFilter,
 	Mesh,
+	OneFactor,
+	OneMinusSrcAlphaFactor,
 	ShaderMaterial,
+	Vector3,
+	Vector4,
 	type IUniform,
 } from "three";
 import type { ShadowMap } from "../sun-shadows";
@@ -21,6 +29,9 @@ import {
 	openAir,
 	type Surroundings,
 } from "./glsl";
+import { designRects, signFragment, signVertex } from "./sign-glsl";
+import { drawSigns, SHEET } from "./sign-sheet";
+import { schemes, Sign } from "./signs";
 import { Kind, shapes, STRIDE, Wall, type Shape } from "./writer";
 
 type Values = Float32Array | readonly number[];
@@ -62,6 +73,25 @@ function unitShapes(): Record<Shape, BufferGeometry> {
 	return { box, prism: flat, cylinder };
 }
 
+/** The signs' sheet as a texture; a plain one where nothing can be drawn (outside a page). */
+function signSheet() {
+	const canvas =
+		typeof document === "undefined" ? null : document.createElement("canvas");
+	const g = canvas?.getContext("2d");
+	if (!canvas || !g) {
+		const plain = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+		plain.needsUpdate = true;
+		return plain;
+	}
+	[canvas.width, canvas.height] = SHEET;
+	drawSigns(g);
+	const sheet = new CanvasTexture(canvas);
+	sheet.minFilter = LinearMipmapLinearFilter;
+	// Signs that stand out from a wall are seen from far aside.
+	sheet.anisotropy = 8;
+	return sheet;
+}
+
 /**
  * Buildings for a three.js scene, drawn in the land's light (../climate). `uniforms` holds that
  * light, the sky's map and the shadows' values; `shadow` is the map they are looked up in;
@@ -93,6 +123,34 @@ export function createSceneBuildings(options: {
 	const clearGlass = material(
 		{ CLEAR_GLASS: "1" },
 		{ transparent: true, depthWrite: false, side: DoubleSide },
+	);
+	const sheet = signSheet();
+	const signUniforms = {
+		...options.uniforms,
+		uSigns: { value: sheet },
+		uDesigns: { value: designRects.map((rect) => new Vector4(...rect)) },
+		uAccents: { value: schemes.map(({ accent }) => new Vector3(...accent)) },
+		uTints: { value: schemes.map(({ tint }) => new Vector3(...tint)) },
+	};
+	const sign = (defines: Record<string, string>, more = {}) =>
+		new ShaderMaterial({
+			uniforms: signUniforms,
+			defines,
+			vertexShader: signVertex,
+			fragmentShader: signFragment(options.shadow),
+			...more,
+		});
+	const boards = sign({ BOARDS: "1" });
+	/** Letters cover what is behind them, light is added to it. */
+	const films = sign(
+		{},
+		{
+			transparent: true,
+			depthWrite: false,
+			blending: CustomBlending,
+			blendSrc: OneFactor,
+			blendDst: OneMinusSrcAlphaFactor,
+		},
 	);
 	const dark = (defines: Record<string, string>) =>
 		new ShaderMaterial({
@@ -145,21 +203,34 @@ export function createSceneBuildings(options: {
 		build(values: Record<Shape, Values>): Town {
 			const town = { group: new Group(), casters: new Group() };
 			towns.add(town);
+			const put = (
+				shape: Shape,
+				list: Values,
+				material: ShaderMaterial,
+				casts: boolean,
+				order = 0,
+			) => {
+				if (!list.length) return;
+				const mesh = instanced(shape, list, material);
+				mesh.renderOrder = order;
+				town.group.add(mesh);
+				if (!casts) return;
+				const caster = new Mesh(mesh.geometry, cast[shape]);
+				caster.frustumCulled = false;
+				town.casters.add(caster);
+			};
 			for (const shape of shapes) {
-				const [opaque, clear] =
-					shape === "box" ? sorted(values.box, isClear) : [values[shape], []];
-				if (opaque.length) {
-					const mesh = instanced(shape, opaque, solid[shape]);
-					const caster = new Mesh(mesh.geometry, cast[shape]);
-					caster.frustumCulled = false;
-					town.group.add(mesh);
-					town.casters.add(caster);
+				if (shape !== "box") {
+					put(shape, values[shape], solid[shape], true);
+					continue;
 				}
-				if (clear.length) {
-					const mesh = instanced(shape, clear, clearGlass);
-					mesh.renderOrder = 2;
-					town.group.add(mesh);
-				}
+				const [solids, clear] = sorted(values.box, isClear);
+				const [rest, film] = sorted(solids, isFilm);
+				const [walls, board] = sorted(rest, isBoard);
+				put(shape, walls, solid.box, true);
+				put(shape, board, boards, true);
+				put(shape, film, films, false, 1);
+				put(shape, clear, clearGlass, false, 2);
 			}
 			return town;
 		},
@@ -171,6 +242,9 @@ export function createSceneBuildings(options: {
 				...Object.values(solid),
 				...Object.values(cast),
 				clearGlass,
+				boards,
+				films,
+				sheet,
 			])
 				each.dispose();
 		},
@@ -180,6 +254,9 @@ export type SceneBuildings = ReturnType<typeof createSceneBuildings>;
 
 const isClear = (kind: number, flags: number) =>
 	kind === Kind.glass && (flags & Wall.clear) !== 0;
+const isBoard = (kind: number) => kind === Kind.sign;
+const isFilm = (kind: number, flags: number) =>
+	kind === Kind.glow || (kind === Kind.sign && (flags & Sign.cut) !== 0);
 /** The boxes a test of their kind and flags lets by, and before them the others. */
 export function sorted(
 	values: Values,

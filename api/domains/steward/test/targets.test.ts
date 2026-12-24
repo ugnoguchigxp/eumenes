@@ -192,6 +192,32 @@ test("a request the agency could not settle ends without a change and is told to
 	expect(h.inbox()).toMatchObject([{ state: "none", what: "" }]);
 });
 
+test("an unresolved notification arriving after preview remains available for the next answer", async () => {
+	const h = await setup();
+	const settle = async (id: string) => {
+		const { request } = await target(h, "correct", { requestId: id });
+		await h.store.write((db) => {
+			h.steward.targetRequestInTransaction(db, { id, request });
+			expect(
+				h.steward.settleTargetInTransaction(db, { id, outcome: "unresolved" }),
+			).toBeTrue();
+		});
+	};
+	const take = (selection?: "preview" | ReadonlySet<string>) =>
+		h.store.write((db) =>
+			h.steward
+				.takeUnresolvedTargetsInTransaction(db, "c1", selection)
+				.map(({ id }) => id),
+		);
+	await settle("before");
+	const shown = await take("preview");
+	expect(shown).toEqual(["before"]);
+	await settle("after");
+	expect(await take(new Set(shown))).toEqual(["before"]);
+	expect(await take()).toEqual(["after"]);
+	expect(await take()).toEqual([]);
+});
+
 test("an applied request ends done with its words cleared, and a forgotten source clears a request that waits", async () => {
 	const h = await setup();
 	const a = await target(h, "suppress", { requestId: "t-a" });

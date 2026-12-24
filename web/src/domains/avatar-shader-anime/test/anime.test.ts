@@ -304,7 +304,11 @@ test("anime attaches colour-traced outline hulls to eligible skinned meshes, siz
 	expect(ink.uniforms.uInkPixelsPerMm?.value).toBeCloseTo(2, 5);
 	expect(faceInk.uniforms.uInkPixelsPerMm).toBe(ink.uniforms.uInkPixelsPerMm);
 
-	const geometryDisposed = vi.fn();
+	// The body's own buffers are shared with the maid at the helm: they are not the line's to give back.
+	const given: string[][] = [];
+	const geometryDisposed = vi.fn(() => {
+		given.push(Object.keys(layer.geometry.attributes));
+	});
 	const materialDisposed = vi.fn();
 	layer.geometry.addEventListener("dispose", geometryDisposed);
 	ink.addEventListener("dispose", materialDisposed);
@@ -317,6 +321,8 @@ test("anime attaches colour-traced outline hulls to eligible skinned meshes, siz
 
 	bodice.geometry.dispose();
 	expect(geometryDisposed).toHaveBeenCalledTimes(1);
+	expect(given).toEqual([["aOutlineNormal"]]);
+	expect(layer.geometry.index).toBeNull();
 	expect(materialDisposed).toHaveBeenCalledTimes(1);
 	expect(bodice.children).toHaveLength(0);
 	expect(() => {

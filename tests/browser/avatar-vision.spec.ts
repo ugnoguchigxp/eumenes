@@ -62,10 +62,10 @@ async function serve(page: Page) {
 	});
 }
 
-test("a vision draws the figure and the theme alike, but for the fire that spares the figure, stands still with reduced motion, and leaves no trace", async ({
+test("the figure and the theme are drawn each in the shader chosen for it, stand still with reduced motion, and keep no trace", async ({
 	playwright,
 }) => {
-	test.setTimeout(140_000);
+	test.setTimeout(200_000);
 	const browser = await playwright.chromium.launch({
 		args: [
 			"--mute-audio",
@@ -91,9 +91,12 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 		const stage = page.locator(host);
 		await expect(stage).toHaveAttribute("data-avatar-state", "ready");
 
-		// The section stands right after the themes, whatever theme is chosen.
+		// The theme's section stands right after the themes; the figure's is in the other menu.
 		await page.getByText("背景テーマ").click();
-		const section = page.getByRole("group", { name: "ビジョン" });
+		const section = page.getByRole("group", {
+			name: "シェーダー",
+			exact: true,
+		});
 		await expect(section).toBeVisible();
 		expect(
 			await section.evaluate((node) =>
@@ -102,10 +105,17 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 		).toBe("背景テーマ");
 		const choice = (name: string) =>
 			section.getByRole("button", { name, exact: true });
-		await expect(choice("通常")).toHaveAttribute("aria-pressed", "true");
+		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
 		await choice("Code").click();
 		await expect(choice("Code")).toHaveAttribute("aria-pressed", "true");
-		await choice("通常").click();
+		await page.getByText("モデルの表示調整").click();
+		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
+		await choice("ドット絵").click();
+		await expect(choice("ドット絵")).toHaveAttribute("aria-pressed", "true");
+		await choice("標準").click();
+		await page.getByText("背景テーマ").click();
+		await expect(choice("Code")).toHaveAttribute("aria-pressed", "true");
+		await choice("標準").click();
 		await page.getByText("背景テーマ").click();
 
 		const show = async (
@@ -161,30 +171,28 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 					.toBeGreaterThan(50);
 				await page.waitForTimeout(4000);
 			}
-			const plain = await show({ theme, vision: "none" }, `${theme}-none`);
+			const usual = { theme, vision: "none", shader: "standard" } as const;
+			const plain = await show(usual, `${theme}-none`);
 			const seen: Partial<Record<string, Buffer>> = {};
 			for (const vision of [
+				"anime",
+				"manga",
+				"hologram",
 				"wireframe",
 				"code",
 				"flame",
 				"pixel",
 				"voxel",
-				"manga",
+				"rust",
 			] as const) {
 				const picture = await show(
-					{ theme, vision },
+					{ theme, vision, shader: vision },
 					`${theme}-${vision}`,
-					// Without a theme nothing is there to burn.
-					theme !== "none" || vision !== "flame",
+					true,
 				);
-				if (theme === "none" && vision === "flame") {
-					// Nothing is there to burn.
-					expect(await difference(plain, picture)).toBeLessThan(0.001);
-					continue;
-				}
-				// Dots and cubes keep the colours, the others do not.
+				// Cels, dots and cubes keep the colours, and rust what is left of the paint; the others do not.
 				expect(await difference(plain, picture), vision).toBeGreaterThan(
-					vision === "pixel" || vision === "voxel" ? 1 : 5,
+					["anime", "pixel", "voxel", "rust"].includes(vision) ? 1 : 5,
 				);
 				for (const other of Object.values(seen))
 					expect(await difference(other!, picture), vision).toBeGreaterThan(1);
@@ -211,11 +219,46 @@ test("a vision draws the figure and the theme alike, but for the fire that spare
 							vision === "voxel" ? 20 : 12,
 						);
 			}
-			if (seen.flame) {
-				const flame = await colours(seen.flame, true);
+			// Embers and fire are red, on the figure and, where there is something to burn, behind it.
+			for (const beside of theme === "none" ? [false] : [false, true]) {
+				const flame = await colours(seen.flame!, beside);
 				expect(flame[0]!).toBeGreaterThan(flame[2]! * 2);
 			}
-			const again = await show({ theme, vision: "none" }, `${theme}-again`);
+			// Rust is brown, on the figure and on what stands behind it.
+			for (const beside of theme === "submarine" ? [false, true] : [false]) {
+				const [red, , blue] = await colours(seen.rust!, beside);
+				expect(red! / blue!).toBeGreaterThan(1.3);
+			}
+			// Projected light is blue.
+			if (theme === "submarine") {
+				const light = await colours(seen.hologram!, true);
+				expect(light[2]!).toBeGreaterThan(light[0]! * 2);
+			}
+			if (theme === "ribbons") {
+				// One without the other: what is beside the figure, and the figure, change alone.
+				const figure = await show(
+					{ ...usual, shader: "code" },
+					"figure-alone",
+					true,
+				);
+				const [r, g, b] = await colours(figure);
+				expect(g!).toBeGreaterThan(Math.max(r!, b!) * 1.3);
+				const [before, beside] = await Promise.all([
+					colours(plain, true),
+					colours(figure, true),
+				]);
+				for (const [i, mean] of beside.entries())
+					expect(Math.abs(mean - before[i]!)).toBeLessThan(2);
+				const behind = await show(
+					{ ...usual, vision: "code" },
+					"theme-alone",
+					true,
+				);
+				expect(await uneven(behind)).toBeGreaterThan(0.2);
+				const own = await colours(behind);
+				expect(own[1]!).toBeLessThan(Math.max(own[0]!, own[2]!) * 1.3);
+			}
+			const again = await show(usual, `${theme}-again`);
 			// (The ribbons' colours still come in by a hair with every picture; tests/browser/avatar-ribbons-vision.spec.ts compares one moment.)
 			expect(await difference(plain, again)).toBeLessThan(
 				theme === "ribbons" ? 0.05 : 0.001,

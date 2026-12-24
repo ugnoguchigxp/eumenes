@@ -3,7 +3,11 @@ import type { Database } from "bun:sqlite";
 import { isPersonTerminalInterrupt } from "./always-on-cycle";
 import type { AgendaScope } from "./always-on-scope";
 import type { AgencyHostDeps } from "./host-types";
-import { workObservation, workVersionInTransaction } from "./work-observation";
+import {
+	workObservation,
+	workVersionInTransaction,
+	workVersionReader,
+} from "./work-observation";
 
 test("isPersonTerminalInterrupt detects person interrupt/superseded/stop codes cleanly", () => {
 	expect(
@@ -67,6 +71,33 @@ test("workObservation and workVersionInTransaction reflect terminal events only 
 	seq = 5;
 	const v2 = workVersionInTransaction(liveDeps, db, scope);
 	expect(v1).not.toBe(v2);
+	const idle = { ...scope, id: "idle" } as AgendaScope;
+	const scopes = new Map([
+		[scope.id, scope],
+		[idle.id, idle],
+	]);
+	let reads = 0;
+	const deps = {
+		developmentTerminals: {
+			conversationVersionsInTransaction(tx: Database, ids: string[]) {
+				reads++;
+				expect(tx).toBe(db);
+				expect(ids).toEqual([...scopes.keys()]);
+				return new Map([[scope.id, { alive: true, activity: "working", seq }]]);
+			},
+		},
+		terminalObservationInTransaction: () => {
+			throw Error("duplicate_read");
+		},
+	} as unknown as AgencyHostDeps;
+	const read = workVersionReader(deps, db, scopes);
+	expect(read(scope)).toBe(v2);
+	expect(read(idle)).toBe("[]");
+	expect(reads).toBe(1);
+	seq--;
+	expect(workVersionReader(deps, db, scopes)(scope)).toBe(v1);
+	expect(reads).toBe(2);
+	seq++;
 
 	const obs = workObservation(liveDeps, db, scope)!;
 	expect(obs).not.toBeNull();

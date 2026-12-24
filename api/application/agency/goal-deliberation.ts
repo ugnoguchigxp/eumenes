@@ -74,6 +74,7 @@ export type Deliberation = (
 
 type Snapshot = {
 	readonly ordinaryWorkspace?: boolean;
+	readonly readRevision?: string;
 	readonly context: GoalStepContext;
 	readonly input: {
 		readonly sources: readonly string[];
@@ -103,9 +104,9 @@ function fitEvidence(
 	context: GoalStepContext,
 	used: number,
 ): { ref: string; summary: string }[] {
-	const items = context.evidence.map(({ ref, summary }) => ({
+	const items = context.evidence.map(({ ref, version, summary }) => ({
 		ref,
-		summary: summary.slice(0, SUMMARY_CHARACTERS),
+		summary: `版 ${version}。${summary}`.slice(0, SUMMARY_CHARACTERS),
 	}));
 	const size = (item: { ref: string; summary: string }) =>
 		JSON.stringify(item).length + 1;
@@ -155,32 +156,49 @@ export function planInputs(snapshot: Snapshot) {
 	const inputs = {
 		goal: {
 			desiredState: context.goal.desiredState,
-			criteria: context.criteria.map(({ id, text, status }) => ({
+			criteria: context.criteria.map(({ id, text, status, evidenceRefs }) => ({
 				id,
-				text,
+				text: evidenceRefs.length
+					? `${text}（根拠 ${evidenceRefs.join("、")}）`
+					: text,
 				status,
 			})),
 		},
 		history: context.attempts
 			.slice(-HISTORY_ATTEMPTS)
-			.map(({ capabilityRef, request, outcome, observed }) => ({
-				capabilityRef,
-				request: cut(request) ?? "",
-				outcome,
-				observed: cut(observed),
-			})),
+			.map(
+				({
+					capabilityRef,
+					request,
+					outcome,
+					observed,
+					criterionIds,
+					evidenceRefs,
+				}) => ({
+					capabilityRef,
+					request: cut(`条件 ${criterionIds.join("、")}。${request}`)!,
+					outcome,
+					observed: cut(
+						evidenceRefs.length
+							? `根拠 ${evidenceRefs.join("、")}。${observed ?? ""}`
+							: observed,
+					),
+				}),
+			),
 		evidence: [] as { ref: string; summary: string }[],
-		capabilities: snapshot.capabilities.map(({ ref, description, effect }) => ({
-			ref,
-			// A write that may not start yet says so where the means are described.
-			description:
-				effect === "write" &&
-				editFrom !== null &&
-				editFrom > (context.editAvailability?.nowMs ?? 0)
-					? `${description}（${new Date(editFrom).toISOString()} より前には使えない）`
-					: description,
-			effect,
-		})),
+		capabilities: snapshot.capabilities.map(
+			({ ref, description, effect, allowedScope, untried }) => ({
+				ref,
+				// A write that may not start yet says so where the means are described.
+				description:
+					effect === "write" &&
+					editFrom !== null &&
+					editFrom > (context.editAvailability?.nowMs ?? 0)
+						? `${description}（${new Date(editFrom).toISOString()} より前には使えない）`
+						: `${description}（範囲 ${allowedScope}）${untried?.length ? ` この範囲で未試行の条件 ${untried.join("、")}` : ""}`,
+				effect,
+			}),
+		),
 		checks: context.checks.map(({ ref, description, criterionIds }) => ({
 			ref,
 			description,
@@ -400,7 +418,7 @@ export async function deliberateGoal(input: {
 	const { snapshot, ledger } = input;
 	const { context } = snapshot;
 	let cycle = ownRun(input.cycle, input.answered ?? []);
-	const progressDigest = progressDigestOf(context);
+	const progressDigest = progressDigestOf(context, snapshot.readRevision);
 	const progressed =
 		cycle.progressDigest !== undefined &&
 		cycle.progressDigest !== null &&

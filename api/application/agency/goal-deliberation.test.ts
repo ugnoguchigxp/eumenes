@@ -664,6 +664,18 @@ test("a stopped goal is looked at again after 2, 5, 15 minutes, then every hour"
 	expect(cycleOf({ state: {} } as never)).toEqual(cycle());
 });
 
+test("an explicit assignment has priority over a new goal turn even after the idle period", () => {
+	let now = 1000;
+	const watch = createIdleWatch(undefined, () => now);
+	let pending = true;
+	watch.watchAssignments(() => pending);
+	watch.onUserInput();
+	now += GOAL_IDLE_AFTER_MS;
+	expect(watch.until()).toBeGreaterThan(now);
+	pending = false;
+	expect(watch.until()).toBeNull();
+});
+
 test("a goal thinks only once the foreground has been quiet for two minutes", () => {
 	let clock = 1_000_000;
 	let busy = false;
@@ -699,34 +711,38 @@ test("a goal thinks only once the foreground has been quiet for two minutes", ()
 	expect(createIdleWatch(undefined).until()).toBeNull();
 });
 
-test("speech interrupts a cloud thought and a late result cannot be used", async () => {
-	const clock = 1_000_000;
-	let speechStarted!: () => void;
-	const watch = createIdleWatch(
-		undefined,
-		() => clock,
-		(listener) => {
-			speechStarted = listener;
-			return () => {};
-		},
-	);
-	const job = new AbortController();
-	let providerSignal!: AbortSignal;
-	const cloud = Promise.withResolvers<string>();
-	const thought = watch.duringTurn(job.signal, (signal) => {
-		providerSignal = signal;
-		return cloud.promise;
-	});
-	expect(providerSignal.aborted).toBe(false);
-	speechStarted();
-	expect(providerSignal.aborted).toBe(true);
-	expect(job.signal.aborted).toBe(false);
-	cloud.resolve("late decision");
-	await expect(thought).rejects.toMatchObject({
-		code: "goal_cycle_llm_preempted",
-	});
-	expect(watch.until()).toBe(clock + GOAL_IDLE_AFTER_MS);
-});
+test.each(["speech", "text"])(
+	"%s interrupts a cloud thought and a late result cannot be used",
+	async (source) => {
+		const clock = 1_000_000;
+		let speechStarted!: () => void;
+		const watch = createIdleWatch(
+			undefined,
+			() => clock,
+			(listener) => {
+				speechStarted = listener;
+				return () => {};
+			},
+		);
+		const job = new AbortController();
+		let providerSignal!: AbortSignal;
+		const cloud = Promise.withResolvers<string>();
+		const thought = watch.duringTurn(job.signal, (signal) => {
+			providerSignal = signal;
+			return cloud.promise;
+		});
+		expect(providerSignal.aborted).toBe(false);
+		if (source === "speech") speechStarted();
+		else watch.onUserInput();
+		expect(providerSignal.aborted).toBe(true);
+		expect(job.signal.aborted).toBe(false);
+		cloud.resolve("late decision");
+		await expect(thought).rejects.toMatchObject({
+			code: "goal_cycle_llm_preempted",
+		});
+		expect(watch.until()).toBe(clock + GOAL_IDLE_AFTER_MS);
+	},
+);
 
 test("a goal does not think while the foreground is busy; it waits until idling can begin", async () => {
 	const { fixture } = await import("./goal-progress.fixture");
@@ -930,4 +946,27 @@ test("an unadopted later round or another revision is never fed into the next tu
 	} finally {
 		store.close();
 	}
+});
+
+test("the existing reflection can link evidence revisions, attempts and unused reads to open criteria", () => {
+	const state = snapshot(
+		context({
+			criteria: [
+				{ id: "root", status: "open", text: "確認", evidenceRefs: ["read:1"] },
+			],
+		}),
+	);
+	const inputs = planInputs({
+		...state,
+		capabilities: state.capabilities.map((item) => ({
+			...item,
+			untried: ["root"],
+		})),
+	});
+	expect(inputs.goal.criteria[0]?.text).toContain("read:1");
+	expect(inputs.evidence[0]?.summary).toContain("版 1");
+	expect(inputs.history[0]?.request).toContain("root");
+	expect(inputs.history[0]?.observed).toContain("read:1");
+	expect(inputs.capabilities[0]?.description).toContain("eumenes-avatar");
+	expect(inputs.capabilities[0]?.description).toContain("未試行の条件 root");
 });

@@ -106,6 +106,7 @@ export function createIdleWatch(
 	onSpeechStart?: (listener: () => void) => () => void,
 ) {
 	let generation = 0;
+	let assignmentPending: (() => boolean) | undefined;
 	let lastForegroundAt: number | null = null;
 	let wasBusy = false;
 	const turns = new Set<AbortController>();
@@ -124,7 +125,8 @@ export function createIdleWatch(
 	onSpeechStart?.(foreground);
 	function until(): number | null {
 		const at = now();
-		if (activity?.foregroundBusy()) return at + GOAL_IDLE_AFTER_MS;
+		if (activity?.foregroundBusy() || assignmentPending?.())
+			return at + GOAL_IDLE_AFTER_MS;
 		if (lastForegroundAt === null) return null;
 		const from = lastForegroundAt + GOAL_IDLE_AFTER_MS;
 		return from > at ? from : null;
@@ -154,6 +156,11 @@ export function createIdleWatch(
 	}
 	return {
 		until,
+		onUserInput: foreground,
+		// The agenda is assembled after the goal worker. Read its current assignments when the worker would start.
+		watchAssignments(read: () => boolean) {
+			assignmentPending = read;
+		},
 		generation: () => generation,
 		duringTurn,
 		deliberate(input: Parameters<typeof deliberateGoal>[0]) {

@@ -1,20 +1,20 @@
-import type { Plan } from "./build";
 import {
 	cuts,
 	eras,
+	grounds,
 	palettes,
-	spacing,
 	type Cut,
 	type District,
 	type Era,
+	type Ground,
 	type Style,
 } from "./kinds";
 import { between, pick } from "./writer";
 
 /**
  * A town laid out before any building is made, the way a town grows: a district, then the streets
- * and the blocks between them, then the plots in each block, then a building on each plot. It lies
- * along x, its first street in front of it, and goes back along -z.
+ * and the blocks between them, then the plots in each block, then a building on each plot
+ * (./plans.ts). It lies along x, its first street in front of it, and goes back along -z.
  */
 export type Lot = {
 	/** Along the first street, in metres. */
@@ -29,6 +29,12 @@ export type Lot = {
 	band: number;
 	/** Facing the block's back street, not the first one. */
 	rear: boolean;
+	/** Plots of one row stand wall to wall, one after another along x. */
+	row: number;
+	/** The main road runs along this side of it: -1 at x0, 1 at x1, 0 at neither. */
+	corner: -1 | 0 | 1;
+	/** The whole block is one place's own. */
+	ground?: Ground;
 	seed: number;
 	/** How built-up the land is at the plot. */
 	u: number;
@@ -53,9 +59,10 @@ function blocks(
 	scale: number,
 	random: () => number,
 ) {
-	const out: [number, number][] = [];
+	const out: { x0: number; x1: number; first: boolean; last: boolean }[] = [];
 	let x = from;
-	for (const end of [...mains, to]) {
+	for (const [i, end] of [...mains, to].entries()) {
+		let first = i > 0;
 		while (end - x > cut.block[0] * scale * 0.6) {
 			const length = between(cut.block, random) * scale;
 			const stop =
@@ -66,13 +73,40 @@ function blocks(
 					: random() < cut.alley
 						? between([2.5, 4], random)
 						: between([5, 8], random);
-			out.push([x, stop - street]);
+			const last = stop === end && i < mains.length;
+			out.push({ x0: x, x1: stop - street, first, last });
+			first = false;
 			x = stop;
 		}
 		// The main road itself.
 		x = end + between([12, 16], random);
 	}
 	return out;
+}
+
+/** Whether whole blocks may be one place's: not in the first row, too near to be seen whole, nor far off. */
+const open = (front: number) => front <= -35 && front > -170;
+/**
+ * Of a suburb's rows of blocks this share is deep enough for estates, and of the blocks in one so
+ * many are: one block in eight of all.
+ */
+const DEEP = { rows: 0.3, estates: 0.42, depth: [46, 64] } as const;
+/** What takes this block for itself, if anything. */
+function groundOf(
+	district: District,
+	front: number,
+	wide: number,
+	deep: boolean,
+	random: () => number,
+): Ground | undefined {
+	const roll = random();
+	if (!open(front) || wide < 32) return;
+	if (deep && wide > 44 && random() < DEEP.estates) return "estate";
+	let sum = 0;
+	for (const [ground, share] of grounds[district]) {
+		sum += share;
+		if (roll < sum) return ground;
+	}
 }
 
 /** What a stretch of town is laid out from. */
@@ -96,21 +130,55 @@ export function layBlocks(stretch: Stretch): Lot[] {
 	const mains =
 		random() < 0.6 ? [from + (to - from) * (0.25 + random() * 0.5)] : [];
 	const lots: Lot[] = [];
+	let row = 0;
 	let front = -between(stretch.front, random);
 	for (let band = 0; front > -stretch.back; band++) {
 		// Far back, blocks and plots are bigger: no one sees them one by one.
 		const scale = front < -170 ? 1.5 : 1;
-		const depth = between(cut.blockDepth, random) * scale;
-		for (const [x0, x1] of blocks(from + 3, to, mains, cut, scale, random)) {
+		const deep = district === "suburb" && open(front) && random() < DEEP.rows;
+		const depth = between(deep ? DEEP.depth : cut.blockDepth, random) * scale;
+		for (const { x0, x1, first, last } of blocks(
+			from + 3,
+			to,
+			mains,
+			cut,
+			scale,
+			random,
+		)) {
 			const style = styleOf(district, random);
+			const ground = groundOf(district, front, x1 - x0, deep, random);
+			if (ground) {
+				lots.push({
+					x0,
+					x1,
+					front,
+					back: front - depth,
+					district,
+					style,
+					band,
+					rear: false,
+					row: ++row,
+					corner: first ? -1 : last ? 1 : 0,
+					ground,
+					seed: Math.floor(random() * 2 ** 31),
+					u: urban((x0 + x1) / 2),
+				});
+				continue;
+			}
 			const strip = Math.min(depth, between(cut.lotDepth, random) * scale);
 			const strips: [number, number, boolean][] = [
 				[front, front - strip, false],
 			];
-			if (depth - strip > cut.lotDepth[0] * 0.8)
-				strips.push([front - strip, front - depth, true]);
+			// Behind the first strip one more, or in a deep block as many as there is room for.
+			const end = front - depth;
+			for (let at = front - strip; at - end > cut.lotDepth[0] * 0.8;) {
+				const far = at - end > cut.lotDepth[1] * scale * 2 ? at - strip : end;
+				strips.push([at, far, true]);
+				at = far;
+			}
 			for (const [near, far, rear] of strips) {
 				let x = x0;
+				row++;
 				while (x < x1 - 1) {
 					let width = between(cut.lot, random) * scale;
 					if (x1 - (x + width) < cut.lot[0] * scale * 0.6) width = x1 - x;
@@ -124,6 +192,8 @@ export function layBlocks(stretch: Stretch): Lot[] {
 						style,
 						band,
 						rear,
+						row,
+						corner: first && x === x0 ? -1 : last && x + width >= x1 ? 1 : 0,
 						seed: Math.floor(random() * 2 ** 31),
 						u: urban(middle),
 					});
@@ -136,87 +206,4 @@ export function layBlocks(stretch: Stretch): Lot[] {
 			(random() < 0.2 ? between([12, 16], random) : between([5, 9], random));
 	}
 	return lots;
-}
-
-/**
- * How tall a plot's building may be: by district, taller where the town is denser, and the
- * further back the taller, so the skyline rises behind the near streets.
- */
-function floorsFor(lot: Lot, random: () => number) {
-	const floors = floorsBy(lot, random);
-	// Along the first street most buildings are low, so the eye sees over them; now and then a tall one
-	// stands right there and fills the view.
-	return lot.band === 0 && random() > 0.2
-		? Math.max(3, Math.round(floors * 0.6))
-		: floors;
-}
-function floorsBy(lot: Lot, random: () => number) {
-	const dense = 0.6 + 0.6 * lot.u;
-	const back = Math.min(1, -lot.front / 250);
-	switch (lot.district) {
-		case "office":
-			if (random() < 0.62 - back * 0.25)
-				return Math.round(between([4, 9], random) * (0.85 + 0.2 * lot.u));
-			return Math.round(
-				(between([7, 15], random) + back * between([0, 14], random)) * dense,
-			);
-		case "shopping":
-			return Math.round(between([3, 7], random) * (0.85 + 0.2 * lot.u));
-		case "dense":
-			return Math.round(
-				between([4, 9], random) + back * between([0, 6], random),
-			);
-		case "suburb":
-			return Math.round(between([3, 6], random));
-		default:
-			return 3;
-	}
-}
-
-/**
- * What is built on a plot, or nothing where it is too small. `near`: with its small things in
- * geometry; `front`: where the plot begins, if not where it was laid out to; x is counted from
- * `from`. The random numbers go on into the building itself (./build.ts).
- */
-export function planOf(
-	lot: Lot,
-	options: {
-		random: () => number;
-		near: boolean;
-		front?: number;
-		from?: number;
-	},
-): Plan | null {
-	const { random, near, front = lot.front, from = 0 } = options;
-	const { gap, setback } = spacing[lot.district];
-	const left = between(gap, random) / 2;
-	const right = between(gap, random) / 2;
-	const back = between(setback, random);
-	const w = lot.x1 - lot.x0 - left - right;
-	const depth = front - lot.back - back;
-	if (w < 3 || depth < 4) return null;
-	// A plot in front stands back from the street before it; one behind, from its back street.
-	const d = Math.min(
-		depth,
-		lot.district === "dense" || lot.district === "suburb" ? 14 : depth,
-	);
-	const z = lot.rear ? lot.back + back + d / 2 : front - back - d / 2;
-	return {
-		x: lot.x0 + left + w / 2 - from,
-		z,
-		w,
-		d,
-		floors: floorsFor(lot, random),
-		style: lot.style,
-		district: lot.district,
-		shop:
-			!lot.rear &&
-			(lot.district === "shopping" ||
-				(lot.district !== "suburb" &&
-					lot.district !== "country" &&
-					lot.band === 0 &&
-					random() < 0.4)),
-		near,
-		rear: lot.rear,
-	};
 }

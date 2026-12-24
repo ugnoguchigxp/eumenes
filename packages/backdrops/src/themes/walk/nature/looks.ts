@@ -9,12 +9,14 @@ import {
 	Mesh,
 	type Scene,
 	ShaderMaterial,
+	Vector2,
 	Vector3,
 	Vector4,
 	type WebGLRenderer,
 } from "three";
 import type { Atmosphere } from "../../../parts/climate/atmosphere";
 import { createNoiseMap } from "../../../parts/climate/noise-map";
+import { createCanopy } from "../../../parts/woodland/canopy";
 import { createClimateUniforms } from "../../../parts/climate/three";
 import { weatheringGlsl } from "../../../parts/crags/glsl";
 import { createSceneCrags } from "../../../parts/crags/three";
@@ -29,7 +31,7 @@ import { createHalfSky } from "../../../parts/sky/half";
 import { createSceneSky } from "../../../parts/sky/three";
 import { createSceneStreams } from "../../../parts/streams/three";
 import { createTreeKit } from "../../../parts/trees/kit";
-import { cardFragment, cardVertex } from "../../../parts/trees/shaders";
+import { cardFragment, cardVertex, GOES } from "../../../parts/trees/far-glsl";
 import type { TreeStock } from "../../../parts/trees/stock";
 import { plantAt } from "../../../parts/undergrowth/kinds";
 import { createSceneUndergrowth } from "../../../parts/undergrowth/three";
@@ -42,8 +44,6 @@ import { createWalkShadows, walkShadowMap } from "../shadows";
 import { PATH_HALF, ROAD_HALF } from "./lies";
 import { setWalkMassif, walkStock } from "./ranges";
 import {
-	cloudsFragment,
-	cloudsVertex,
 	groundFragment,
 	groundVertex,
 	lighting,
@@ -56,9 +56,11 @@ import {
 } from "./shaders";
 import { NEAR_RINGS, rings, type Tile } from "./tiles";
 import { SEEN, TREE_STRIDE } from "./trees";
+import { createCloudSea, lieUnderClouds } from "./cloud-sea";
 
-/** Nearer than this a tree is built whole; further, a card shows it. */
-export const WHOLE = 52;
+/** Nearer than this a tree is built whole; further, a card shows it, up to UNTIL both. */
+const WHOLE = 28;
+export const UNTIL = WHOLE + GOES + 1;
 export const earthPath = footpath("earth", PATH_HALF * 2);
 /** An old road over the pass, too narrow for two. */
 export const oldRoad = footpath("asphalt", ROAD_HALF * 2);
@@ -76,13 +78,13 @@ function createKinds(shared: Shared) {
 			green: createSceneCrags({
 				uniforms,
 				kind: "granite",
-				soft: 0.45,
+				soft: 0.68,
 				light: `${placed}\n${green}`,
 			}),
 			dry: createSceneCrags({
 				uniforms,
 				kind: "limestone",
-				soft: 0.45,
+				soft: 0.68,
 				light: `${placed}\n${dry}`,
 			}),
 		},
@@ -153,10 +155,10 @@ export function createLooks(
 		uShadowMatrix: { value: new Matrix4() },
 		uShadowStrength: { value: 0 },
 		uFlowering: { value: new Vector3() },
-		uSilver: { value: 0 },
+		uSilver: { value: new Vector2() },
 		uShaded: { value: 0 },
-		uClouds: { value: 0 },
 		uNoiseMap: { value: createNoiseMap() },
+		uCanopy: { value: createCanopy() },
 	};
 	/** The big mountains off to either side (./ranges.ts), and those many kilometres off. */
 	const mountains = createSceneMountains(renderer, walkStock, setWalkMassif);
@@ -181,7 +183,7 @@ export function createLooks(
 	scene.add(...sky.meshes);
 
 	// Each ring has its own hole, where the finer ring lies; the coarser rings sit a little back, so where
-	// two overlap the finer one shows. The trees have one where a finer ring has trees of its own.
+	// two overlap the finer one shows.
 	const zero = () => ({ value: new Vector4(0, 0, 0, 0) });
 	const holes = rings.map(zero);
 	const none = zero();
@@ -211,49 +213,42 @@ export function createLooks(
 	const kit = createTreeKit(scene, renderer, shared, trees, {
 		sheds: true,
 		woods: walkShadowMap,
+		finer: 2,
+		until: UNTIL,
 	});
-	/** `thinned`: how far off seven in ten of the trees are gone. */
-	const cardMaterial = (hole: { value: Vector4 }, thinned: number) =>
-		new ShaderMaterial({
-			uniforms: {
-				...shared,
-				uHole: hole,
-				uCardGone: { value: new Vector3(thinned, SEEN.from, SEEN.to) },
-			},
-			vertexShader: cardVertex,
-			fragmentShader: cardFragment,
-			alphaToCoverage: true,
-			depthWrite: true,
-			defines: { MODELS: kit.count, GONE: "1" },
-		});
-	const cards = {
-		/** What the scenes have planted by the way. */
-		free: cardMaterial(none, SEEN.to),
-		woods: cardMaterial(none, SEEN.thinned),
-		holed: cardMaterial(holes[2]!, SEEN.to),
-	};
-	const clouds = new ShaderMaterial({
-		uniforms: shared,
-		vertexShader: cloudsVertex,
-		fragmentShader: cloudsFragment,
-		transparent: true,
-		depthWrite: false,
-		side: DoubleSide,
+	const cards = new ShaderMaterial({
+		uniforms: {
+			...shared,
+			uHole: none,
+			uCardGone: { value: new Vector2(SEEN.from, SEEN.to) },
+		},
+		vertexShader: cardVertex,
+		fragmentShader: cardFragment(walkShadowMap),
+		alphaToCoverage: true,
+		depthWrite: true,
+		defines: { MODELS: kit.count, GONE: "1" },
 	});
+	const cloudSea = createCloudSea(
+		renderer,
+		shared,
+		skyUniforms.uUnproject,
+		sky,
+	);
+	scene.add(cloudSea.mesh);
 	const kinds = createKinds(shared);
 	const grass = createGrass({
 		uniforms: shared,
 		verge: VERGE,
 		shadow: walkShadowMap,
 	});
-	scene.add(...grass.meshes);
+	scene.add(grass.mesh);
 	const shadows = createWalkShadows(renderer, shared, kit.draws);
 	const shafts = createSunShafts(shared);
 	scene.add(shafts.mesh);
 	const weather = createWeather(renderer, false, look);
 
 	/** Trees too far off to be built whole, TREE_STRIDE numbers each. Their models are asked for, if they are new. */
-	function cardsOf(trees: readonly number[], material: ShaderMaterial) {
+	function cardsOf(trees: readonly number[]) {
 		const count = trees.length / TREE_STRIDE;
 		const at = new Float32Array(count * 4);
 		const kind = new Float32Array(count * 4);
@@ -280,7 +275,7 @@ export function createLooks(
 		geometry.setAttribute("aAt", new InstancedBufferAttribute(at, 4));
 		geometry.setAttribute("aKind", new InstancedBufferAttribute(kind, 4));
 		geometry.instanceCount = count;
-		const mesh = new Mesh(geometry, material);
+		const mesh = new Mesh(geometry, cards);
 		mesh.frustumCulled = false;
 		return mesh;
 	}
@@ -304,6 +299,7 @@ export function createLooks(
 		const mesh = new Mesh(geometry, material);
 		// After what stands on it: it takes the longest to draw, and only what is not hidden is drawn.
 		mesh.renderOrder = 2;
+		lieUnderClouds(mesh, material.uniforms.uHole!);
 		return mesh;
 	}
 	/** Water over ground so deep under it at each corner; `sea`: 1 for the sea, 0 for a pond. */
@@ -337,9 +333,8 @@ export function createLooks(
 		shadows,
 		shafts,
 		weather,
-		clouds,
+		cloudSea,
 		cardsOf,
-		cards,
 		groundOf,
 		islands,
 		lid,
@@ -348,7 +343,7 @@ export function createLooks(
 		meshesOf(tile: Tile, r: number) {
 			const meshes = [groundOf(tile, grounds[r]!)];
 			if (tile.water) meshes.push(waterOf(tile.water, seas[r]!, 1));
-			if (tile.trees.length) meshes.push(cardsOf(tile.trees, cards.woods));
+			if (tile.trees.length) meshes.push(cardsOf(tile.trees));
 			return meshes;
 		},
 		/** Lights everything for `light`; `under`: how far leaves or rock close over the way, 0 to 1. */
@@ -367,7 +362,10 @@ export function createLooks(
 			).map((name) => plantAt(name, light.season).flowering);
 			shared.uFlowering!.value.set(white, violet, yellow);
 			const silver = plantAt("silver", light.season);
-			shared.uSilver!.value = Math.max(silver.flowering, silver.withered);
+			shared.uSilver!.value.set(
+				Math.max(silver.flowering, silver.withered),
+				silver.height,
+			);
 			shared.uWaves!.value = light.waves;
 			shared.uShaded!.value = under;
 			// Out in the open clear air carries further than a town's: far views stay far. Rain, snow and mist
@@ -380,15 +378,10 @@ export function createLooks(
 			skyUniforms.uRidgeSide.value = side;
 		},
 		dispose() {
-			for (const material of [
-				...grounds,
-				islands,
-				lid,
-				...Object.values(cards),
-				clouds,
-			])
+			for (const material of [...grounds, islands, lid, cards])
 				material.dispose();
 			shared.uNoiseMap!.value.dispose();
+			shared.uCanopy!.value.dispose();
 			kinds.dispose();
 			water.dispose();
 			grass.dispose();
@@ -398,6 +391,7 @@ export function createLooks(
 			mountains.dispose();
 			kit.dispose();
 			weather.dispose();
+			cloudSea.dispose();
 			sky.dispose();
 		},
 	};

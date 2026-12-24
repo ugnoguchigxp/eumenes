@@ -102,5 +102,23 @@ export const rockKinds = {
 		pits: 1,
 		rough: 0.9,
 	},
+	/** Granite that has lain about for ages: low and round, no two sides of it square to each other. */
+	fieldstone: {
+		chips: 12,
+		bite: [0.24, 0.5],
+		lean: 0.8,
+		high: [0.36, 0.6],
+		deep: [0.66, 0.95],
+		worn: 0.34,
+		beds: null,
+		colour: [0.5, 0.49, 0.47],
+		patches: [0.42, 0.4, 0.37],
+		dark: [0.2, 0.2, 0.2],
+		grain: 1,
+		bands: 0,
+		cracks: 0.2,
+		pits: 0.15,
+		rough: 0.9,
+	},
 } as const satisfies Record<string, RockKind>;
 export type RockName = keyof typeof rockKinds;

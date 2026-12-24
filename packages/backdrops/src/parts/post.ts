@@ -228,7 +228,8 @@ void main() {
 	// Purely spatial dither keeps reduced-motion frames byte-identical.
 	col += (ign(gl_FragCoord.xy) - 0.5) / 255.0;
 #ifdef OVER
-	float there = texture2D(uScene, vUv).a;
+	// A glow goes on past what is there: it hides as much of what is behind as it is bright.
+	float there = max(texture2D(uScene, vUv).a, max(col.r, max(col.g, col.b)));
 #else
 	float there = 1.0;
 #endif

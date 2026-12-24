@@ -123,6 +123,16 @@ export function createInference(
 	const listeners = new Set<() => void>();
 	/** Told when a request starts or ends running (see foregroundBusy). */
 	const activityListeners = new Set<() => void>();
+	let pendingInputs = 0;
+	function notifyActivity() {
+		for (const listener of activityListeners) {
+			try {
+				listener();
+			} catch {
+				// a listener never disturbs a request
+			}
+		}
+	}
 	const statusSubscriptions = new Map<string, () => void>();
 	const active = new Map<string, Running>();
 	const cooldown = new Map<string, number>();
@@ -245,15 +255,7 @@ export function createInference(
 		prune,
 		isClosed: () => closed,
 		commitGeneration: () => commitGeneration,
-		touch: () => {
-			for (const listener of activityListeners) {
-				try {
-					listener();
-				} catch {
-					// a listener never disturbs a request
-				}
-			}
-		},
+		touch: notifyActivity,
 	};
 	const {
 		captureDirect,
@@ -308,12 +310,26 @@ export function createInference(
 				listeners.delete(listener);
 			};
 		},
+		// A valid submission already needs the foreground while it waits for
+		// the writer and its queue claim, before it has an inference request.
+		beginUserInput() {
+			pendingInputs++;
+			notifyActivity();
+			let ended = false;
+			return () => {
+				if (ended) return;
+				ended = true;
+				pendingInputs--;
+				notifyActivity();
+			};
+		},
 		/**
-		 * True while a request that serves the user right now is running:
+		 * True during intake or while a request that serves the user right now is running:
 		 * conversation answers, ASR and TTS. Background work (World extraction,
 		 * background controls) and probes never count. Read-only, in memory.
 		 */
 		foregroundBusy: () =>
+			pendingInputs > 0 ||
 			[...active.values()].some((a) => !BACKGROUND_SUBJECT.test(a.row.subject)),
 		/** Told after a request started or ended running. Returns the unsubscribe function. */
 		onActivity(listener: () => void) {

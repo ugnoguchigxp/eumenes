@@ -110,6 +110,7 @@ export function parkGenerationInTransaction(
 	tx: Database,
 	run: Run,
 	claim: Claim<GeneratePayload>,
+	reserved?: (jobId: string) => void,
 ): boolean {
 	if (!deps.steward?.hasPendingForgetInTransaction(tx, run.conversationId))
 		return false;
@@ -132,6 +133,7 @@ export function parkGenerationInTransaction(
 		concurrencyKey: `conversation:${run.conversationId}`,
 		deadlineAtMs: Date.parse(run.deadlineAt!),
 	});
-	linkAnswer(tx, run.id, job.id);
+	if (reserved) reserved(job.id);
+	else linkAnswer(tx, run.id, job.id);
 	return true;
 }

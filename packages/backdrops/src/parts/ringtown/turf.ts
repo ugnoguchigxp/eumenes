@@ -1,4 +1,4 @@
-import { ShaderMaterial, Vector3, type IUniform, type Mesh } from "three";
+import { Vector3, type IUniform } from "three";
 import type { Atmosphere } from "../climate/atmosphere";
 import { createClimateUniforms } from "../climate/three";
 import { createGrass, type GroundUnder } from "../grass/three";
@@ -15,7 +15,7 @@ import { growing } from "./planting";
 const [NEAR, FAR] = [1.55, sections.woods.closed - 0.4];
 type Colour = Atmosphere["skyAmbient"];
 /** One sees none of it from further off than this. */
-const REACH = 46;
+const REACH = 26;
 
 /** The grass and the flowers of the land (../grass) on the wood's floor. `uniforms`: the town's. */
 export function createTurf(
@@ -45,13 +45,8 @@ export function createTurf(
 		verge: 2.4,
 		shadow: streetShadowMap,
 	});
-	const bent = new Set<unknown>();
-	for (const mesh of grass.meshes) {
-		const material = mesh.material as ShaderMaterial;
-		if (bent.has(material)) continue;
-		bent.add(material);
-		material.vertexShader = grassBent(material.vertexShader);
-	}
+	const { material } = grass.mesh;
+	material.vertexShader = grassBent(material.vertexShader);
 	const wooded = (s: number) => road.at(Math.max(s, 0)).district === "woods";
 	/** Under the trees it is thin, and the path is trodden bare. */
 	const ground: GroundUnder = (x, z, into) => {
@@ -69,11 +64,8 @@ export function createTurf(
 		into[3] = grows ? 1 : 0;
 		return true;
 	};
-	const show = (meshes: readonly Mesh[], on: boolean) => {
-		for (const mesh of meshes) mesh.visible = on;
-	};
 	return {
-		objects: grass.meshes,
+		objects: [grass.mesh],
 		green: meadow.uniforms.uGrassGreen,
 		along(next) {
 			road = next as RingRoad;
@@ -99,7 +91,7 @@ export function createTurf(
 		/** Before each picture: `here` metres along the way, from where in the scene, and which way. */
 		look(here, place, forward) {
 			const near = [-4, 0, REACH].some((off) => wooded(here + off));
-			show(grass.meshes, near);
+			grass.mesh.visible = near;
 			if (!near) return;
 			grass.update({
 				eye: [place.x + base[0], place.z + base[1]],

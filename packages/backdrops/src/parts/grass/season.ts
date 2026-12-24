@@ -13,8 +13,8 @@ type Growth = {
 };
 const growth: Growth[] = [
 	{ at: 0, height: 0.05, dry: 0.85, young: 0 },
-	{ at: 0.45, height: 0.13, dry: 0.15, young: 1 },
-	{ at: 1, height: 0.32, dry: 0, young: 0.5 },
+	{ at: 0.45, height: 0.06, dry: 0.12, young: 1 },
+	{ at: 1, height: 0.24, dry: 0, young: 0.5 },
 	{ at: 1.6, height: 0.55, dry: 0.05, young: 0 },
 	{ at: 2.2, height: 0.5, dry: 0.35, young: 0 },
 	{ at: 2.7, height: 0.42, dry: 0.8, young: 0 },

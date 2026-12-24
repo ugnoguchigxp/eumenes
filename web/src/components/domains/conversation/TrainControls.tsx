@@ -5,10 +5,13 @@ import {
 	scenerySeasons,
 	sceneryTimes,
 	sceneryWeathers,
+	walkAreas,
 	walkLands,
 	walkPaces,
 	type SceneryChoice,
 	type TrainLandscape,
+	type WalkArea,
+	type WalkAreas,
 	type WalkLand,
 	type WalkPace,
 } from "../../../domains/avatar";
@@ -50,6 +53,7 @@ const landscapeLabels: Record<TrainLandscape, string> = {
 	mountains: "山",
 	fields: "田園",
 	sea: "海",
+	industry: "工業地帯",
 };
 const landscapeRow: SceneryRow = {
 	key: "landscape",
@@ -83,11 +87,70 @@ const landLabels: Record<WalkLand, string> = {
 };
 const landRow: SceneryRow = {
 	key: "land",
-	title: "地形",
+	title: "ロケーション",
 	values: walkLands,
 	labels: landLabels,
 	icon: (value, size) => <TrainIcon kind="land" value={value} size={size} />,
 };
+const areaLabels: { [L in WalkLand]: Record<WalkArea<L>, string> } = {
+	nature: {
+		auto: "おまかせ",
+		seaside: "海沿い",
+		valley: "谷",
+		highland: "高原",
+		mountain: "山あい",
+	},
+	cyberpunk: {
+		auto: "おまかせ",
+		neon: "ネオン街",
+		avenue: "商業大通り",
+		backstreet: "住宅の裏通り",
+		market: "夜市",
+		quay: "岸壁と橋",
+		arcade: "屋内の繁華街",
+		station: "駅",
+	},
+	steampunk: {
+		auto: "おまかせ",
+		galerie: "石の商店街",
+		portes: "門の続く通り",
+		ruelle: "坂の路地",
+		place: "機械の広場",
+		quai: "運河岸",
+	},
+	spacestation: {
+		auto: "おまかせ",
+		lift: "エレベーターの広場",
+		view: "展望の通り",
+		homes: "住宅地",
+		shops: "商店街",
+		works: "工場",
+		engine: "エンジニア室",
+		farm: "農業プラント",
+		water: "水プラント",
+		aquaria: "養殖の水槽",
+		woods: "空気の森",
+		waterwall: "水の壁の回廊",
+		clinic: "病院",
+	},
+	hangar: {
+		auto: "おまかせ",
+		gantry: "格納庫の通路",
+		floor: "格納庫の床",
+		guns: "砲塔の廊下",
+		command: "指揮所",
+		scrap: "廃棄所",
+	},
+};
+/** The areas of the chosen place; each place keeps its own choice, under its name. */
+const areaRow = (land: WalkLand, onAgain?: () => void): SceneryRow => ({
+	key: land,
+	title: "地形",
+	values: walkAreas[land],
+	labels: areaLabels[land],
+	icon: (value, size) => <TrainIcon kind="area" value={value} size={size} />,
+	onAgain,
+});
 
 const rows: readonly SceneryRow[] = [
 	{
@@ -117,19 +180,18 @@ const rows: readonly SceneryRow[] = [
 	},
 ];
 
-/**
- * Time, season and weather for the lab, train and walk. The moving scenes add their own choices.
- */
+/** Time, season and weather for the train and the walk, each with its own choices after them. */
 export function TrainControls<
 	Choice extends SceneryChoice & {
 		landscape?: TrainLandscape;
 		pace?: WalkPace;
 		land?: WalkLand;
-	},
+	} & Partial<WalkAreas>,
 >({
 	choice,
 	onChange,
 	onReset,
+	onAgain,
 	error,
 	name = "車窓",
 	walk = false,
@@ -137,15 +199,23 @@ export function TrainControls<
 	choice: Choice;
 	onChange(next: Partial<Choice>): void;
 	onReset(): void;
+	/** The walk's area was chosen once more: another walk through it. */
+	onAgain?(): void;
 	/** Why the last save failed; absent or null: none. */
 	error?: string | null;
 	/** What the scene is called in the control's labels. */
 	name?: string;
-	/** The walk's: with the country (any, or one kind) and the pace (on foot, jogging or on a bike). */
+	/** The walk's: with the place, the area of it (any, or one) and the pace (on foot, jogging or on a bike). */
 	walk?: boolean;
 }) {
+	const defaults = walk ? defaultWalkChoice : defaultTrainChoice;
+	const chosen: Readonly<Record<string, string | undefined>> = choice;
 	const extra = walk
-		? [landRow, paceRow]
+		? [
+				landRow,
+				areaRow(choice.land ?? defaultWalkChoice.land, onAgain),
+				paceRow,
+			]
 		: choice.landscape
 			? [landscapeRow]
 			: [];
@@ -154,16 +224,9 @@ export function TrainControls<
 			label={`${name}の設定`}
 			rows={[...rows, ...extra]}
 			choice={choice}
-			automatic={
-				choice.time === defaultTrainChoice.time &&
-				choice.season === defaultTrainChoice.season &&
-				choice.weather === defaultTrainChoice.weather &&
-				(walk
-					? choice.pace === defaultWalkChoice.pace &&
-						choice.land === defaultWalkChoice.land
-					: choice.landscape === undefined ||
-						choice.landscape === defaultTrainChoice.landscape)
-			}
+			automatic={Object.entries(defaults).every(
+				([key, value]) => (chosen[key] ?? value) === value,
+			)}
 			onChange={onChange}
 			onReset={onReset}
 			error={error}

@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { expect, test } from "bun:test";
 import { choice, setup, type Harness } from "./generation.fixture";
 
@@ -28,7 +29,7 @@ const open = (authority: string, fields: Record<string, unknown>) =>
 	});
 
 async function offer(h: Harness) {
-	h.state.steps.push(choice({ choice: "reply" }), {
+	h.state.steps.push(handoff, choice({ choice: "reply" }), {
 		text: "展示帳を開きましょうか？",
 	});
 	return h.say("展示を見る方法を教えて");
@@ -69,7 +70,9 @@ test("a closed screen is a record, not a move or an invitation to accept a pre-g
 	try {
 		await offer(h);
 		const closed = await closeScreen(h);
-		h.state.steps.push(choice({ choice: "reply" }), { text: "はい。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "はい。",
+		});
 		await h.say("ふむふむ");
 		const intake = JSON.parse(h.state.calls.at(-2)!.messages.at(-1)!.content);
 		expect(intake.history.map((row: { id: string }) => row.id)).not.toContain(
@@ -104,10 +107,12 @@ test("the prior display receipt is available as context but never offered as a p
 	const h = await fixture();
 	try {
 		const request = "展示帳を開いて";
-		h.state.steps.push(open(request, { basis: "user" }));
+		h.state.steps.push(handoff, open(request, { basis: "user" }));
 		const done = await h.say(request);
 		expect(done.artifactOpenRevisionId).toBe(screen.artifactRevisionId);
-		h.state.steps.push(choice({ choice: "reply" }), { text: "はい。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "はい。",
+		});
 		await h.say("なるほど");
 		const intake = JSON.parse(h.state.calls.at(-2)!.messages.at(-1)!.content);
 		expect(intake.history).toContainEqual(
@@ -131,7 +136,7 @@ test("quoting a reaction without a request or proposal basis cannot open a scree
 	try {
 		for (const text of ["どれどれ", "ちょっと考えます"]) {
 			const unsupported = open(text, {});
-			h.state.steps.push(unsupported, unsupported);
+			h.state.steps.push(handoff, unsupported, unsupported);
 			const run = await h.say(text);
 			expect(run.artifactOpenRevisionId).toBeUndefined();
 		}
@@ -149,19 +154,20 @@ test("assent binds the immediately preceding proposal once, and a fresh explicit
 			basis: "proposal",
 			basisRef: proposal.answerMessageId,
 		});
-		h.state.steps.push(accept);
+		h.state.steps.push(handoff, accept);
 		const done = await h.say(answer);
 		expect(done.artifactOpenRevisionId).toBe(screen.artifactRevisionId);
 		const stale = open(answer, {
 			basis: "proposal",
 			basisRef: done.answerMessageId,
 		});
-		h.state.steps.push(stale, stale);
+		h.state.steps.push(handoff, stale, stale);
 		expect((await h.say(answer)).artifactOpenRevisionId).toBeUndefined();
-		h.state.steps.push(accept, accept);
+		h.state.steps.push(handoff, accept, accept);
 		expect((await h.say(answer)).artifactOpenRevisionId).toBeUndefined();
 		const reopen = "さっきの画面をもう一度開いて";
 		h.state.steps.push(
+			handoff,
 			open(reopen, { basis: "user", contextRefs: [done.answerMessageId] }),
 		);
 		expect((await h.say(reopen)).artifactOpenRevisionId).toBe(
@@ -187,6 +193,7 @@ test("correcting the accepted proposal before settlement cancels the display wit
 		};
 		const answer = "そうして";
 		h.state.steps.push(
+			handoff,
 			open(answer, { basis: "proposal", basisRef: proposal.answerMessageId }),
 		);
 		const run = await h.say(answer);
@@ -208,6 +215,7 @@ test("an explicit lookup cannot promote a proposal from before a closed screen",
 			basisRef: proposal.answerMessageId,
 		});
 		h.state.steps.push(
+			handoff,
 			choice({ choice: "lookup_history", query: "展示帳" }),
 			old,
 			old,
@@ -236,7 +244,7 @@ test("a thread change preserves the display receipt alongside a closed game in t
 	try {
 		const closed = await closeScreen(h);
 		const request = "展示帳の画面を開いて。";
-		h.state.steps.push({
+		h.state.steps.push(handoff, {
 			text: JSON.stringify({
 				decision: {
 					open_artifact: {
@@ -250,6 +258,7 @@ test("a thread change preserves the display receipt alongside a closed game in t
 		const done = await h.say(request);
 		expect(done.artifactOpenRevisionId).toBe(screen.artifactRevisionId);
 		h.state.steps.push(
+			handoff,
 			{ text: '{"decision":{"reply":true}}' },
 			{ text: "はい。" },
 		);
@@ -335,10 +344,12 @@ test("only a current result question reads the registered game, and the answer n
 			query: screen.title,
 			authority: question,
 		});
-		h.state.steps.push(choice({ choice: "reply" }), { text: "はい。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "はい。",
+		});
 		await h.say("ふむ");
 		expect(reads).toBe(0);
-		h.state.steps.push(read);
+		h.state.steps.push(handoff, read);
 		const run = await h.say(question);
 		expect(run.artifactOpenRevisionId).toBeUndefined();
 		expect(h.dialogue.answerText(run.id)).toBe(latest);
@@ -352,7 +363,9 @@ test("only a current result question reads the registered game, and the answer n
 				]),
 			).size,
 		).toBe(3);
-		h.state.steps.push(choice({ choice: "reply" }), { text: "はい。" });
+		h.state.steps.push(handoff, choice({ choice: "reply" }), {
+			text: "はい。",
+		});
 		await h.say("ひとやすみ");
 		for (const call of h.state.calls.slice(-2)) {
 			const wire = JSON.stringify(call.messages);
@@ -361,7 +374,7 @@ test("only a current result question reads the registered game, and the answer n
 			expect(wire).not.toContain(closed.text);
 		}
 		latest = null;
-		h.state.steps.push(read);
+		h.state.steps.push(handoff, read);
 		const none = await h.say(question);
 		expect(h.dialogue.answerText(none.id)).toContain(
 			"確定した結果はまだありません",

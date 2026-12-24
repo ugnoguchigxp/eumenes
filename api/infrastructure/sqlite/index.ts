@@ -17,7 +17,7 @@ import { flock, LOCK_EX_NB, LOCK_UN } from "../flock";
 import { getLogger } from "../logger";
 import { backupBeforeMigration } from "./pre-migration-backup";
 import { copyMigratedTemplate, shouldUseTestTemplate } from "./test-template";
-import { measureStoreStep } from "./timing";
+import { measureStoreStep, recordWriterWait } from "./timing";
 import { createTransactionWriter, type TransactionObserver } from "./tx-hooks";
 import {
 	connectParticipant,
@@ -385,28 +385,36 @@ export function openStore(
 			);
 		},
 		write: (operation, options) => {
+			// Capture the synchronous caller before serialized() crosses the promise boundary.
+			const location = new Error();
+			const queuedAt = performance.now();
 			return serialized(() => {
+				recordWriterWait(queuedAt, location);
 				const before = changes.get()?.count;
 				activeTx = true;
 				for (const observer of txObservers) observer.begin();
 				let committed = false;
 				try {
-					const result = measureStoreStep("write", () =>
-						w.transaction(() => {
-							const value = operation(txWriter);
-							if (isThenable(value)) {
-								void Promise.resolve(value).catch(() => {});
-								throw new Error("async_write_callback");
-							}
-							for (const observer of txObservers) observer.beforeCommit?.();
-							return value;
-						})(),
+					const result = measureStoreStep(
+						"write",
+						() =>
+							w.transaction(() => {
+								const value = operation(txWriter);
+								if (isThenable(value)) {
+									void Promise.resolve(value).catch(() => {});
+									throw new Error("async_write_callback");
+								}
+								for (const observer of txObservers) observer.beforeCommit?.();
+								return value;
+							})(),
+						location,
 					);
 					committed = true;
 					activeTx = false;
 					for (const observer of txObservers) observer.commit();
 					// Only committed mutations notify. Idle worker scans and rollbacks do not.
-					if (changes.get()?.count !== before) notify();
+					if (changes.get()?.count !== before)
+						measureStoreStep("commit_listeners", notify, location);
 					return result;
 				} finally {
 					if (!committed) {

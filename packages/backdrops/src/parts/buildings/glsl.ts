@@ -1,14 +1,15 @@
-import { markGlsl } from "../marks";
 import { shadowGlsl, type ShadowMap } from "../sun-shadows";
 import { common } from "../climate/glsl";
+import { metalGlsl } from "./metal-glsl";
 
 /** Where a corner of a box, roof or cylinder comes to be: `place` for its light and its shadow alike. */
-const standing = /* glsl */ `
+export const standing = /* glsl */ `
 attribute vec4 aAt;
 attribute vec4 aSize;
 attribute vec4 aLook;
 attribute vec4 aGrid;
 attribute vec2 aTurn;
+uniform float uNight;
 /** Turned about y with its building. */
 vec3 turnedBy(vec3 v, vec2 turn) {
 	return vec3(v.x * turn.x + v.z * turn.y, v.y, v.z * turn.x - v.x * turn.y);
@@ -19,11 +20,19 @@ vec4 place(inout vec3 n, out vec3 own) {
 #ifdef PRISM
 	// A quarter turn about y lays the ridge across; a turn, unlike a swap, keeps the faces outward.
 	if (aAt.w > 0.5) { p = vec3(p.z, p.y, -p.x); n = vec3(n.z, n.y, -n.x); }
+	// A saw's tooth: the ridge over one side, which stands upright.
+	if (aAt.w > 1.5) {
+		float over = aAt.w > 2.5 ? -0.5 : 0.5;
+		p.x += over * p.y;
+		n.y -= over * n.x;
+	}
 	float turn = 0.0;
 #else
 	float turn = aAt.w;
 #endif
 	own = p * aSize.xyz;
+	// A lamp out in the open is seen by its light: by day there is little of it.
+	if (aSize.w > 10.5) own *= mix(0.45, 1.0, uNight);
 	n = normalize(n / aSize.xyz);
 	float c = cos(turn);
 	float s = sin(turn);
@@ -57,13 +66,13 @@ void main() {
 }
 `;
 
-/** The same for the sun's shadows (../sun-shadows.ts): lamps, fences and clear glass cast none. */
+/** The same for the sun's shadows (../sun-shadows.ts): lamps, fences, frames and clear glass cast none. */
 export const buildingShadowVertex = /* glsl */ `
 ${standing}
 void main() {
 	float kind = floor(aSize.w + 0.5);
 	float clear = mod(floor(floor(aGrid.w + 0.5) / 32.0), 2.0);
-	if (kind == 3.0 || kind == 7.0 || (kind == 5.0 && clear > 0.5)) {
+	if (kind == 3.0 || kind == 7.0 || kind > 9.5 || (kind == 5.0 && clear > 0.5)) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
@@ -203,7 +212,29 @@ float side_shade(float fromFront, float kind) {
 	float open = kind == 2.0 ? 0.75 : 0.5;
 	return mix(open, 1.0, exp(-fromFront / 3.5));
 }
-${markGlsl}
+/**
+ * An open corridor's wall, one home to a cell: its door, a small window with bars, the meters
+ * between them, and the lamp on the ceiling that lights them all at night.
+ */
+vec3 corridorWall(vec3 wall, vec3 light, vec2 f, vec2 cell, vec2 fw, float seed, float detail) {
+	vec2 door = inside(f, vec2(0.12, 0.0), vec2(0.30, 0.70), fw);
+	vec2 window = inside(f, vec2(0.55, 0.36), vec2(0.82, 0.70), fw);
+	vec2 meters = inside(f, vec2(0.38, 0.10), vec2(0.47, 0.66), fw);
+	float bars = 0.72 + 0.28 * step(0.45, fract(f.x * 46.0));
+	vec3 leaf = mix(vec3(0.34, 0.37, 0.40), vec3(0.42, 0.33, 0.28), step(0.5, hash(vec3(seed, 3.0, 9.0))));
+	float on = step(hash(vec3(cell, seed + 7.0)), vGrid.z * uNight * uLit);
+	// The slab above keeps the sky off: the wall darkens towards the ceiling by day.
+	vec3 colour = wall * mix(0.92, 0.58, f.y);
+	vec3 pane = mix(vec3(0.42, 0.45, 0.47) * light, room(cell, seed), on) * mix(0.86, bars, detail);
+	colour = mix(colour, leaf * light * 0.8, door.x * door.y * detail);
+	colour = mix(colour, vec3(0.58, 0.59, 0.58) * light * 0.66, meters.x * meters.y * detail);
+	colour = mix(colour, pane, mix(0.09, window.x * window.y, detail));
+	vec2 lamp = vec2(f.x - 0.42, (f.y - 0.9) * 0.6);
+	float pool = exp(-dot(lamp, lamp) * 9.0);
+	vec3 white = vec3(0.90, 0.87, 0.78);
+	colour += (wall / max(light, vec3(0.05))) * white * pool * 0.72 * uNight;
+	return mix(colour, white, uNight * (1.0 - smoothstep(0.03, 0.05, length(lamp * vec2(1.0, 2.2)))) * detail);
+}
 void main() {
 	vec3 n = normalize(vNormal);
 	// Which face it is, the building tells by its own way round; the light, by the world's.
@@ -241,6 +272,11 @@ void main() {
 		gl_FragColor = vec4(fogged(base, distance * 0.6, view), 1.0);
 		return;
 	}
+	if (kind == 11.0) {
+		vec3 lens = mix(uSkyAmbient * vec3(0.5, 0.51, 0.5), base, uNight);
+		gl_FragColor = vec4(fogged(lens, distance * mix(1.0, 0.5, uNight), view), 1.0);
+		return;
+	}
 	float sunRaw = max(dot(n, uSunDir), 0.0) * uSunStrength;
 	float occ = shadowAt(vWorld, n);
 	float sOcc = occ * uShadowStrength;
@@ -272,62 +308,28 @@ void main() {
 	return;
 #endif
 
+	if (kind == 10.0) {
+		float wide = side ? vSize.z : vSize.x;
+		vec4 seen = steelFrame(base, light, vec2(across + 0.5 * wide, vLocal.y), fm, vec2(wide, vSize.y), seed);
+		if (seen.a < 0.5 || abs(own.y) > 0.5) discard;
+		gl_FragColor = vec4(fogged(seen.rgb, distance, view), 1.0);
+		return;
+	}
+
 	if (kind == 7.0) {
+#ifdef CYLINDER
+		if (abs(own.y) > 0.5) discard;
+#endif
 		// Clean rails and posts without noisy screen-space random dither speckles at distance.
 		float postSpacing = 0.24;
 		float bars = 1.0 - smoothstep(0.04, 0.04 + fm.x * 1.4, abs(fract(across / postSpacing) - 0.5) * postSpacing);
 		float rails = step(vSize.y - 0.09, vLocal.y) + step(vLocal.y, 0.08);
 		float postsOnly = 1.0 - smoothstep(0.07, 0.07 + fm.x * 1.4, abs(fract(across / 2.4) - 0.5) * 2.4);
 		float far = smoothstep(0.05, 0.16, fm.x);
-		float keep = mix(max(bars, rails), max(rails, postsOnly), far);
+		float keep = mix(max(bars, rails), max(rails, postsOnly), max(far, bit(flags, 8192.0)));
 		if (keep < 0.45) discard;
 		vec3 fenceCol = base * light;
 		gl_FragColor = vec4(fogged(fenceCol, distance, view), 1.0);
-		return;
-	}
-
-	if (kind == 6.0) {
-		// Signage: framed plate, tenant bands on tall vertical signs, marks of dots, capped night glow.
-		float wide = side ? vSize.z : vSize.x;
-		vec2 at = metres + vec2(0.5 * wide, 0.0);
-		float hSize = max(vSize.y, 0.01);
-		vec2 uvSign = vec2(at.x / max(wide, 0.01), at.y / hSize);
-		float borderX = min(uvSign.x, 1.0 - uvSign.x) * wide;
-		float borderY = min(uvSign.y, 1.0 - uvSign.y) * hSize;
-		float frameRim = 1.0 - smoothstep(0.04, 0.11, min(borderX, borderY));
-		bool upright = hSize > wide * 1.35;
-		vec3 plateBase = base;
-		float tenantDiv = 0.0;
-		if (upright && hSize > 5.0) {
-			float bandH = 3.2;
-			float bandIdx = floor(at.y / bandH);
-			float bandF = fract(at.y / bandH);
-			tenantDiv = 1.0 - smoothstep(0.0, 0.05, min(bandF, 1.0 - bandF));
-			float pickB = hash(vec3(bandIdx, seed, 19.0));
-			vec3 alt = pickB < 0.35 ? base : pickB < 0.65 ? vec3(0.84, 0.82, 0.78) : vec3(0.52, 0.62, 0.68);
-			plateBase = mix(base, alt, 0.65);
-		}
-		float size = upright ? clamp(0.68 * wide, 0.28, 0.85) : clamp(0.46 * hSize, 0.28, 1.1);
-		vec2 lane = upright
-			? vec2(at.x - 0.5 * (wide - size), at.y - 0.25)
-			: vec2(at.x - 0.28, at.y - 0.5 * (hSize - size));
-		vec2 ch = lane / max(size, 0.05);
-		vec2 index = floor(ch);
-		vec2 lc = fract(ch);
-		float inRow = upright
-			? step(0.0, ch.x) * step(ch.x, 1.0) * step(0.0, ch.y) * step(lane.y, hSize - 0.45)
-			: step(0.0, ch.y) * step(ch.y, 1.0) * step(0.0, ch.x) * step(lane.x, wide - 0.45);
-		float glyph = markAt(lc, hash(vec3(index, seed + 71.0)), max(fm.x, fm.y) / max(size, 0.05));
-		// Lower width threshold (0.32 m) fixes blank front faces on narrow projecting signs.
-		float ink = inRow * glyph * step(0.32, wide) * (1.0 - smoothstep(0.08, 0.20, max(fm.x, fm.y) / max(size, 0.05)));
-		vec3 panelDay = mix(plateBase * light, plateBase * light * 0.68, max(frameRim * 0.85, tenantDiv * 0.55));
-		vec3 panelNight = mix(plateBase * 0.86, plateBase * 1.02, frameRim * 0.4) * (1.0 - tenantDiv * 0.35);
-		vec3 panel = mix(panelDay, panelNight, uNight * 0.9);
-		vec3 inkCol = mix(plateBase * light * 0.22, vec3(0.95, 0.92, 0.84) * 1.04, uNight * 0.72 * step(0.5, dot(plateBase, vec3(0.33))));
-		vec3 darkInk = mix(plateBase * 0.16, vec3(0.18, 0.2, 0.22), uNight);
-		vec3 chosenInk = dot(plateBase, vec3(0.33)) > 0.62 ? darkInk : inkCol;
-		vec3 painted = mix(panel, chosenInk, ink * 0.9);
-		gl_FragColor = vec4(fogged(painted, distance * 0.8, view), 1.0);
 		return;
 	}
 
@@ -348,9 +350,16 @@ void main() {
 	}
 
 #ifdef PRISM
+	if (bit(flags, 16384.0) > 0.5) {
+		float lumps = solidNoise(metres * 0.7) * 0.6 + solidNoise(metres * 2.6) * 0.4;
+		vec3 heaped = base * (0.72 + 0.5 * lumps) * light;
+		gl_FragColor = vec4(fogged(weathered(heaped, n, view, light, 1.0), distance, view), 1.0);
+		return;
+	}
 	// Gable roof shader: Japanese ceramic tiles (kawara), slate shingles, or standing-seam metal.
 	if (kind == 1.0 && abs(n.y) > 0.22) {
-		float stylePick = hash(vec3(seed, 3.0, 11.0));
+		float sheeted = bit(flags, 2048.0);
+		float stylePick = mix(hash(vec3(seed, 3.0, 11.0)), 0.9, sheeted);
 		bool alongZ = abs(own.x) > abs(own.z);
 		float runX = alongZ ? vLocal.z : vLocal.x;
 		float runY = vLocal.y;
@@ -378,6 +387,7 @@ void main() {
 			// Standing-seam metal roof.
 			float seam = 1.0 - smoothstep(0.0, 0.08, abs(fract(runX * 2.1) - 0.5) * 0.5);
 			roofCol = base * mix(1.0, 0.86 + 0.18 * seam, detailR);
+			roofCol = mix(roofCol, rusted(vec2(runX, runY * 3.0), seed), sheeted * rustOn(vec2(runX * 0.4, runY), seed) * 0.7);
 		}
 		// Ridge cap along the peak and shade near the eaves.
 		float ridge = step(vSize.y - 0.22, vLocal.y);
@@ -391,10 +401,19 @@ void main() {
 	}
 #endif
 
+#ifdef PRISM
+	if (abs(own.x) > 0.9 && bit(flags, 4.0) > 0.5) {
+		// The upright side of a saw's tooth is all window, for the even light of the north.
+		vec3 pane = mix(vec3(0.16, 0.18, 0.2), skyAt(reflect(-view, n)), 0.55) * mix(1.0, 0.86, step(0.9, fract(vLocal.z / 1.6)));
+		pane = mix(pane, vec3(0.78, 0.72, 0.56), uNight * uLit * step(0.45, hash(vec3(seed, floor(vLocal.z / 6.4), 5.0))));
+		gl_FragColor = vec4(fogged(pane, distance, view), 1.0);
+		return;
+	}
+#endif
 	float walled = kind == 0.0 || kind == 2.0 || kind == 4.0 || kind == 5.0 ? 1.0 : 0.0;
 	// Ground contact darkening based on local height so buildings on raised ground still ground cleanly.
 	float foot = mix(1.0, mix(0.62, 1.0, smoothstep(0.0, 4.5, vLocal.y)), walled);
-	float gap = walled > 0.5 ? side_shade(max(fromFront, 0.0), kind) : 1.0;
+	float gap = walled > 0.5 && bit(flags, 8192.0) < 0.5 ? side_shade(max(fromFront, 0.0), kind) : 1.0;
 	vec3 colour = base * (ambient * gap + uSunColour * sun * gap) * foot;
 
 	if (walled > 0.5 && abs(n.y) < 0.5) {
@@ -416,7 +435,9 @@ void main() {
 			} else {
 				wall *= 1.0 + grain * 0.07 * detail;
 			}
-		} else if (matPick < 0.42 && ribbon < 0.5) {
+		} else if (bit(flags, 2048.0) > 0.5) {
+			wall = sheeted(base, metres.x, metres.y, fm.x, vSize.y, seed);
+		} else if (bit(flags, 512.0) > 0.5 || (matPick < 0.42 && ribbon < 0.5)) {
 			// Small Japanese facade tile (tight courses, very gentle variation, never blocky).
 			float tileY = fract(vLocal.y / 0.35);
 			float tileX = fract(across / 0.55 + floor(vLocal.y / 0.35) * 0.5);
@@ -447,6 +468,8 @@ void main() {
 		float eaves = mix(1.0, 0.72, house * smoothstep(vSize.y - 1.2, vSize.y, vLocal.y));
 		colour = wall * wallLight * gap * foot * mix(1.0, slab, balconies * step(2.5, face) * step(face, 3.5)) * eaves;
 
+		if (bit(flags, 2048.0) > 0.5) colour += wall * floodlit(across, vSize.y - vLocal.y, seed);
+
 		float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(view, n), 0.0), 3.0);
 		vec3 r = reflect(-view, n);
 		vec3 interior = vec3(0.09, 0.1, 0.12) * (0.8 + 0.45 * hash(vec3(cell, seed + 40.0))) + uSkyAmbient * 0.12;
@@ -472,7 +495,10 @@ void main() {
 			float mullion = ribbon * (1.0 - inside(f, vec2(0.05, 0.0), vec2(0.95, 1.0), fw).x);
 			float upper = mix(step(1.0, cell.y), 1.0, bit(flags, 4.0)) * below;
 			float present = house > 0.5 ? step(0.4, hash(vec3(cell.yx, seed + face))) : 1.0;
-			float there = upper * present;
+			bool frontal = face > 2.5;
+			float corridor = bit(flags, 128.0);
+			float blank = frontal ? max(bit(flags, 256.0), step(face, 3.5) * corridor) : corridor;
+			float there = upper * present * (1.0 - max(blank, bit(flags, 1024.0)));
 			float mask = pane.x * pane.y * there;
 			float frameMask = max(frameOut.x * frameOut.y - pane.x * pane.y, 0.0) * there;
 			vec2 roomCell = ribbon > 0.5 ? vec2(floor(cell.x / 3.0), cell.y) : vec2(floor(cell.x / 2.0), cell.y);
@@ -507,8 +533,18 @@ void main() {
 			vec3 front = mix(mix(interior, mirrored(r, seed), 0.42) * 1.18, vec3(0.76, 0.68, 0.54), uNight * open);
 			colour = mix(colour, front * (0.85 + 0.15 * hash(vec3(cell.x, 1.0, seed))), shop * 0.9);
 		}
+		if (bit(flags, 128.0) > 0.5 && face > 2.5 && face < 3.5)
+			colour = corridorWall(wall * wallLight * gap, wallLight, f, cell, fw, seed, detail);
 		colour *= mix(0.82, 1.0, smoothstep(0.0, 0.42, edge));
 		colour = mix(colour, wall * light * 1.08, (1.0 - below) * step(vSize.y - 0.45, vLocal.y));
+	}
+	if (kind == 1.0 && bit(flags, 4096.0) > 0.5) colour = platedSteel(base, light, metres, fm, n, view, seed);
+	else if (kind == 1.0 && bit(flags, 2048.0) > 0.5) {
+#ifdef PRISM
+		colour = sheeted(vGrid.rgb, metres.x, metres.y, fm.x, vSize.y, seed) * light;
+#else
+		colour = slatted(base, metres.y / vGrid.y, fm.y / vGrid.y) * (light + vec3(0.6, 0.47, 0.32) * vGrid.z * uNight * smoothstep(-1.0, 4.0, vLocal.y));
+#endif
 	}
 	if (kind == 1.0) surfaced(themed, vWorld, n, base, colour);
 	colour = weathered(colour, n, view, light, kind == 5.0 ? 0.0 : 1.0);
@@ -531,6 +567,7 @@ varying vec4 vGrid;
 varying vec2 vTurn;
 ${shadowGlsl(shadow)}
 ${solidNoiseGlsl}
+${metalGlsl}
 ${surroundings}
 ${facade}
 `;

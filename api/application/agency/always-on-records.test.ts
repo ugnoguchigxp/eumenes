@@ -274,6 +274,39 @@ test("a pass that fails does not move the position and sets no timer: the same w
 	}
 });
 
+test("foreground inference interrupts a pending records call and retries its unchanged input after a late result", async () => {
+	const held = Promise.withResolvers<void>();
+	let first: AbortSignal | undefined;
+	const f = await agendaFixture({
+		script: async (kind, _request, _index, signal) => {
+			if (kind !== "records") return undefined;
+			if (!first) {
+				first = signal;
+				await held.promise;
+			}
+			return noRecords();
+		},
+	});
+	try {
+		await f.start();
+		await exchange(f, "a", "来月は箱根へ行く");
+		expect(first?.aborted).toBeFalse();
+		f.setBusy(true);
+		expect(first?.aborted).toBeTrue();
+		f.setBusy(false);
+		held.resolve();
+		await settle();
+		const calls = f.calls("records");
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.prompt).toContain("来月は箱根へ行く");
+		await f.advance(1000);
+		expect(f.calls("records")).toHaveLength(2);
+	} finally {
+		held.resolve();
+		await f.close();
+	}
+});
+
 test("a pass the main conversation called off leaves the position and reads the same words when the conversation is free", async () => {
 	let n = 0;
 	const f = await agendaFixture({

@@ -54,9 +54,15 @@ export function decisionSchema(
 	variants: Record<string, Schema>,
 	tools: NativeTool[],
 	replyRequired = false,
+	emotionMarks?: readonly string[],
 ) {
+	// Use the caller's actual control alphabet. A one-character word is a complete reply.
+	const marks = emotionMarks?.join("").replace(/[\\^\]\-[]/gu, "\\$&");
+	const body = marks
+		? { type: "string", pattern: `[^\\s\\uFE0F\\u200D${marks}]` }
+		: nonBlankReply;
 	const choices = [
-		strict({ reply: replyRequired ? nonBlankReply : { type: "string" } }),
+		strict({ reply: replyRequired ? body : { type: "string" } }),
 	];
 	if (tools.length)
 		choices.push(

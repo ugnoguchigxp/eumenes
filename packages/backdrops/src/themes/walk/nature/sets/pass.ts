@@ -12,6 +12,7 @@ import {
 	fernsOnRock,
 	footing,
 	frameOf,
+	gorgeFace,
 	middleFrame,
 	rocksBeside,
 	tree,
@@ -112,22 +113,16 @@ function* bridge(stage: Stage): Generator<void> {
 	}
 	yield;
 	for (const end of [-1, 1]) {
-		const feet: Foot[] = [];
-		for (let down = -26; down <= 30; down += 3) {
-			const along = end * (SPAN - 2.4 + 0.08 * down) + 3 * Math.sin(down / 26);
-			const p = plan.place(along, down);
-			const q = plan.place(along + end * 3, down);
-			const g = plan.place(along - end * 7, down);
-			const low = footing(stage, g.x, g.z) - 1;
-			const high =
-				footing(stage, q.x, q.z) + (Math.abs(down) < 3.4 ? -0.6 : 0.1);
-			if (high - low > 3) feet.push({ x: p.x, z: p.z, low, high });
-		}
+		const downs = Array.from({ length: 33 }, (_, i) => (i - 18) * 3);
+		const feet = yield* gorgeFace(stage, end, 27, downs);
+		// (Under the road itself its top is out of sight.)
+		for (const foot of feet)
+			if (Math.abs(plan.within(foot.x, foot.z).down) < 3.4) foot.high -= 0.6;
 		if (feet.length > 2)
 			yield* wall(
 				crags.green,
 				feet,
-				{ block: [3.6, 2.4], push: 1.3, lean: 0.2, step: 0.5, seed: 87 + end },
+				{ block: [3.6, 2.4], push: 1.3, lean: 0, step: 0.5, seed: 87 + end },
 				end < 0 ? visit.side < 0 : visit.side > 0,
 			);
 	}

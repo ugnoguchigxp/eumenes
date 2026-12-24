@@ -5,11 +5,15 @@ export type Openness = "closed" | "half" | "open";
 /** One side of the way: 1 its right (+z), -1 its left. */
 export type Side = 1 | -1;
 
-/** What stands far off, for a kilometre or two. */
+/** How the land lies about a scene, from a few metres off the way on: ./forms.ts. */
+export type FormName =
+	"hollow" | "glen" | "basin" | "hillside" | "crest" | "knoll" | "own";
+
+/** What stands far off, for some hundreds of metres. */
 export const viewNames = ["seaside", "valley", "highland", "mountain"] as const;
 export type ViewName = (typeof viewNames)[number];
 
-type SceneKind = {
+export type SceneKind = {
 	/** Metres from its beginning to its end, the least and the most. */
 	long: readonly [number, number];
 	open: Openness;
@@ -19,16 +23,21 @@ type SceneKind = {
 	uniques: readonly [string, string];
 	/** The middle part of it, 0 to 1, in which the way keeps to one level. */
 	level: number;
+	/** The land about it is one of these: not the same as about the scene before, where that can be helped. */
+	forms: readonly [FormName, ...FormName[]];
+	/** Metres that the way goes up to it from the last scene, the least and the most; below 0 it goes down. Without: either. */
+	rises?: readonly [number, number];
 };
 
-/** What lies within forty metres of the way, for a hundred metres or so. */
+/** What lies within forty metres of the way, for a hundred metres or so. (No bridge is built with a bend in its deck.) */
 export const scenes = {
 	woods: {
-		long: [90, 140],
+		long: [85, 115],
 		open: "closed",
 		dresses: ["broadleaf", "cedars", "birches"],
 		uniques: ["giantTree", "fallenTrunk"],
 		level: 0.1,
+		forms: ["hollow", "hillside", "crest"],
 	},
 	stream: {
 		long: [76, 100],
@@ -36,6 +45,8 @@ export const scenes = {
 		dresses: ["maples", "mossy", "boulders"],
 		uniques: ["spring", "bluePool"],
 		level: 0.3,
+		forms: ["glen"],
+		rises: [-13, -7],
 	},
 	waterfall: {
 		long: [76, 100],
@@ -43,6 +54,8 @@ export const scenes = {
 		dresses: ["wide", "slender", "steps"],
 		uniques: ["greatFall", "fallToWalkBehind"],
 		level: 0.3,
+		forms: ["own"],
+		rises: [-9, -4],
 	},
 	cutting: {
 		long: [46, 62],
@@ -50,13 +63,15 @@ export const scenes = {
 		dresses: ["mossy", "banded", "ferny"],
 		uniques: ["rockArch", "columns"],
 		level: 0.1,
+		forms: ["own"],
 	},
 	cliff: {
-		long: [100, 140],
+		long: [90, 120],
 		open: "open",
 		dresses: ["pines", "grassy", "rocky"],
 		uniques: ["seaCave", "lighthouse"],
 		level: 0.2,
+		forms: ["hillside"],
 	},
 	shore: {
 		long: [90, 120],
@@ -64,27 +79,33 @@ export const scenes = {
 		dresses: ["ledges", "boulders", "shingle"],
 		uniques: ["oldBoat", "blowhole"],
 		level: 0.4,
+		forms: ["own"],
 	},
 	flowers: {
-		long: [90, 140],
+		long: [85, 115],
 		open: "open",
 		dresses: ["white", "violet", "yellow"],
 		uniques: ["loneTree", "stoneRing"],
 		level: 0.1,
+		forms: ["hillside", "knoll", "crest", "hollow"],
+		rises: [4, 10],
 	},
 	silverGrass: {
-		long: [90, 140],
+		long: [85, 115],
 		open: "open",
 		dresses: ["field", "slope", "pines"],
 		uniques: ["bleachedTree", "stoneLanterns"],
 		level: 0.1,
+		forms: ["crest", "knoll", "hillside", "hollow"],
 	},
 	pond: {
 		long: [84, 120],
 		open: "open",
 		dresses: ["lilies", "reeds", "mirror"],
-		uniques: ["drownedTrees", "mistyIsland"],
+		uniques: ["mooredBoat", "morningMist"],
 		level: 0.7,
+		forms: ["basin"],
+		rises: [-12, -6],
 	},
 	rockPath: {
 		long: [80, 110],
@@ -92,6 +113,8 @@ export const scenes = {
 		dresses: ["chain", "rail", "overhang"],
 		uniques: ["hangingBridge", "leaningPine"],
 		level: 0.1,
+		forms: ["own"],
+		rises: [5, 12],
 	},
 	ridge: {
 		long: [84, 120],
@@ -99,13 +122,17 @@ export const scenes = {
 		dresses: ["rocks", "pines", "grassy"],
 		uniques: ["seaOfClouds", "balancedRocks"],
 		level: 0.1,
+		forms: ["own"],
+		rises: [9, 14],
 	},
 	pass: {
-		long: [120, 200],
+		long: [110, 120],
 		open: "half",
 		dresses: ["bridge", "bends", "avenue"],
 		uniques: ["brickArches", "stoneTunnel"],
-		level: 0.1,
+		level: 0.4,
+		forms: ["own"],
+		rises: [6, 12],
 	},
 } as const satisfies Record<string, SceneKind>;
 export type SceneName = keyof typeof scenes;
@@ -119,11 +146,11 @@ export const views: Record<
 	{ long: readonly [number, number]; scenes: readonly SceneName[] }
 > = {
 	seaside: {
-		long: [1200, 2000],
+		long: [500, 900],
 		scenes: ["woods", "stream", "cutting", "cliff", "shore", "flowers"],
 	},
 	valley: {
-		long: [1000, 1600],
+		long: [350, 700],
 		scenes: [
 			"woods",
 			"stream",
@@ -131,16 +158,25 @@ export const views: Record<
 			"cutting",
 			"pond",
 			"silverGrass",
+			"flowers",
 			"pass",
 		],
 	},
 	highland: {
-		long: [1000, 1800],
+		long: [350, 700],
 		scenes: ["flowers", "silverGrass", "pond", "ridge", "woods", "stream"],
 	},
 	mountain: {
-		long: [1000, 1800],
-		scenes: ["woods", "waterfall", "cutting", "rockPath", "ridge", "pass"],
+		long: [350, 700],
+		scenes: [
+			"woods",
+			"waterfall",
+			"cutting",
+			"rockPath",
+			"ridge",
+			"silverGrass",
+			"pass",
+		],
 	},
 };
 
@@ -156,6 +192,7 @@ export type Call = {
 	unique?: UniqueName;
 	/** Metres from its beginning to its end. */
 	long: number;
+	form: FormName;
 	/** The far view changes at its middle to the next scene's. */
 	joint: boolean;
 };

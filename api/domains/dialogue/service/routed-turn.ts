@@ -1,3 +1,5 @@
+import { type firstReply, selectReply } from "./first-reply";
+import { workIntake } from "../repository/work-intake";
 import type { LogDecision } from "./conversation-log";
 import { turnModelCall } from "./routed-model";
 import type { Database } from "bun:sqlite";
@@ -10,6 +12,7 @@ import { ValidationFailure } from "../../../infrastructure/validation-log";
 import {
 	ANSWER_TIMEOUT_CODE,
 	type AgentMessage,
+	type AgentToolDefinition,
 	type AgentToolCall,
 	type ConversationOperation,
 } from "../contracts";
@@ -45,6 +48,7 @@ const MEMORY_CALLS = 3;
 export type RoutedTurnOptions = {
 	signal: AbortSignal;
 	delta: (text: string) => void;
+	acceptOpening?: (work: boolean, receipt?: Receipt) => Promise<void>;
 	protectOperation?: (check: (db: Database) => boolean) => void;
 	preparation?: SpeechPreparation;
 	session?: Pick<CallSession, "context" | "refs">;
@@ -108,10 +112,29 @@ export async function runConversationTurn(
 	const turn = createTurn(deps, input, options, debug);
 	let work: Awaited<ReturnType<typeof routeWorkIntake>> = null;
 	try {
-		work = await routeWorkIntake(turn);
-		if (!work && !turn.answered()) await turn.talk();
+		const select =
+			!!options.acceptOpening ||
+			(!deps.jointCodexIntake &&
+				!!input.routed &&
+				!!deps.toolchains &&
+				!!deps.agency?.assignWorkInTransaction &&
+				turn.canChoose &&
+				!deps.openingIntents?.has(input.runId) &&
+				!deps.store.read((db) => workIntake(db, input.runId)));
+		const first = select
+			? selectReply(deps, input, options.signal, turn.emotionEnabled)
+			: undefined;
+		if (first) await turn.talk(undefined, false, undefined, undefined, first);
+		if (first && !first.completed()) {
+			log.info("dialogue.first_reply", { count: turn.calls() });
+		} else {
+			if (first) await options.acceptOpening?.(true);
+			work = await routeWorkIntake(turn);
+			if (!work && !turn.answered()) await turn.talk();
+		}
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
+		if (options.acceptOpening && !turn.published() && !work) throw error;
 		if (code === "screen_closed" && !options.signal.aborted) {
 			if (input.final.kind === "utterances" && !turn.said())
 				turn.answer("表示中の画面が閉じられました。");
@@ -263,6 +286,48 @@ function withHostSpeech(before: string, text: string, said: string) {
 	return [before.trim(), text, hosted].filter(Boolean).join("\n");
 }
 
+async function streamTalk(
+	call: ReturnType<typeof turnModelCall>["streamed"],
+	request: { messages: AgentMessage[]; tools: AgentToolDefinition[] },
+	delta: (text: string) => void,
+	replyRequired: boolean,
+	first: LogDecision | undefined,
+	selection: ReturnType<typeof firstReply> | undefined,
+	exclusive: boolean,
+	acceptOpening: RoutedTurnOptions["acceptOpening"],
+	chatSignal: AbortSignal,
+) {
+	const selected = selection?.request(request.messages, request.tools);
+	let confirm: (() => Promise<void>) | undefined;
+	const invoke = (delta: (text: string) => void) =>
+		call(
+			selected?.messages ?? request.messages,
+			delta,
+			replyRequired ? { replyRequired: true } : {},
+			first
+				? "joint"
+				: request.messages.some((m) => m.role === "tool")
+					? "after_tool"
+					: "reply",
+			(selected?.tools ?? request.tools).map((tool) => ({
+				type: "function" as const,
+				function: tool,
+			})),
+			first,
+			selected
+				? (f) => {
+						confirm = f;
+					}
+				: undefined,
+		);
+	return selected
+		? await selected.complete(invoke, delta, exclusive, async (receipt) => {
+				await acceptOpening?.(false, receipt);
+				await confirm?.();
+				chatSignal.throwIfAborted();
+			})
+		: await invoke(delta);
+}
 function createTurn(
 	deps: DialogueDeps,
 	input: GenerateInput,
@@ -288,7 +353,11 @@ function createTurn(
 		if (text) published = true;
 		options.delta(text);
 	};
-	const { streamed: call, unstreamed } = turnModelCall(
+	const {
+		streamed: call,
+		unstreamed,
+		emotionEnabled,
+	} = turnModelCall(
 		deps,
 		input,
 		options,
@@ -311,6 +380,7 @@ function createTurn(
 		input,
 		signal,
 		routed: input.routed,
+		emotionEnabled,
 		answered: () => answered,
 		canChoose: !!(input.requestId && deps.larm.executeStream),
 		argumentMemorySearched: false,
@@ -407,6 +477,7 @@ function createTurn(
 			screenOnly = false,
 			decision?: LogDecision,
 			operationCurrentInTransaction?: (db: Database) => boolean,
+			selection?: ReturnType<typeof firstReply>,
 		): Promise<boolean | undefined> {
 			signal.throwIfAborted();
 			let initial = decision;
@@ -458,7 +529,11 @@ function createTurn(
 					},
 					messages: messages as AgentMessage[],
 					...(operation ? { operation, operationCurrentInTransaction } : {}),
-					...(decision ? { intake: decision } : {}),
+					...(decision
+						? { intake: decision }
+						: selection
+							? { intake: selection }
+							: {}),
 					chat: {
 						async complete(request, onDelta, chatSignal) {
 							const output = conversationOutput(onDelta, system);
@@ -477,27 +552,25 @@ function createTurn(
 								initial = undefined;
 								const replyRequired =
 									userTurn && !said.trim() && !spoken.trim() && !pendingDisplay;
-								const { receipt: answered, messages: sent } = await call(
-									request.messages as AgentMessage[],
+								const { receipt: answered, messages: sent } = await streamTalk(
+									call,
+									request,
 									output.delta,
-									replyRequired ? { replyRequired: true } : {},
-									first
-										? "joint"
-										: request.messages.some((m) => m.role === "tool")
-											? "after_tool"
-											: "reply",
-									request.tools.map((tool) => ({
-										type: "function" as const,
-										function: tool,
-									})),
+									replyRequired,
 									first,
+									selection,
+									!!input.codexLog,
+									options.acceptOpening,
+									chatSignal,
 								);
 								chatSignal.throwIfAborted();
 								receipt = answered;
-								if (first?.completed())
+								if (first?.completed() || selection?.completed())
 									return { text: "", toolCalls: [], deferred: true as const };
 								const { imageAnswer: trace, ...reply } = completedTalk(
-									answered,
+									selection && answered.toolCalls?.length
+										? { ...answered, value: "" }
+										: answered,
 									sent,
 									output,
 								);
@@ -505,6 +578,7 @@ function createTurn(
 								return reply;
 							} catch (error) {
 								if (
+									!(selection && options.acceptOpening && !toolMade) &&
 									!chatSignal.aborted &&
 									emptyReplyCall(error, request.tools.length > 0)
 								)
@@ -534,7 +608,7 @@ function createTurn(
 				replyFailure(code);
 				return operation ? false : undefined;
 			}
-			if (decision?.completed()) return;
+			if (decision?.completed() || selection?.completed()) return;
 			if (decision) answered = true;
 			// A user turn needs a reply, a handover announcement, or visible output that can be published at adoption.
 			if (!reply.ended && !reply.text.trim() && !said.trim() && userTurn) {

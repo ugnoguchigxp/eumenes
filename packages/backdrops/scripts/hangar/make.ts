@@ -1,6 +1,6 @@
 /**
- * The hangar's machine, its goods and what lies in the scrapyard: builds them in Blender (./build.py, ./goods.py and
- * ./wrecks.py), packs their files and checks them (./specs.ts).
+ * The hangar's machine, its goods and what lies in the scrapyard: builds them in Blender (./build.py, ./goods.py,
+ * ./wrecks.py and ./smelter.py), packs their files and checks them (./specs.ts).
  *   bun packages/backdrops/scripts/hangar/make.ts [file...] [--packed]
  * With names only those are built anew; with `--packed` what Blender wrote the last time is packed again.
  */
@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goodNames } from "../../src/parts/hangar/goods";
 import { partNames } from "../../src/parts/hangar/machines";
+import { smelterNames } from "../../src/parts/hangar/smelter";
 import { wreckNames } from "../../src/parts/hangar/wrecks";
 import { packed, ready, type Built } from "../megacity/glb";
 import { blender, workOf } from "../workshop";
@@ -21,6 +22,7 @@ const makers: readonly [string, readonly string[]][] = [
 	["build.py", partNames],
 	["goods.py", goodNames],
 	["wrecks.py", wreckNames],
+	["smelter.py", smelterNames],
 ];
 for (const name of wanted)
 	if (!makers.some(([, names]) => names.includes(name)))
@@ -40,7 +42,12 @@ if (!process.argv.includes("--packed"))
 	}
 await ready();
 const files: Record<string, Uint8Array> = {};
-for (const name of [...partNames, ...goodNames, ...wreckNames]) {
+for (const name of [
+	...partNames,
+	...goodNames,
+	...wreckNames,
+	...smelterNames,
+]) {
 	const built: Built = JSON.parse(
 		readFileSync(join(raw, `${name}.json`), "utf8"),
 	);

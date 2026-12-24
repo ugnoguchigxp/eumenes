@@ -4,9 +4,8 @@ export {
 	classifyAvatarMaterial,
 	isBlushStroke,
 	rgbaHex,
-	type AvatarShaderOption,
 } from "./contracts";
-export { smoothVertexNormals } from "./geometry";
+export { disposeLayerGeometry, smoothVertexNormals } from "./geometry";
 export {
 	AMBIENT_AND_SOFT_CLIP_GLSL,
 	FACE_BLUSH_GLSL,

@@ -112,9 +112,15 @@ test("under the sea the maid is a hologram over its projector until another shad
 		await shader("クレイ").click();
 		await plain();
 
-		// Out of the theme and back: a hologram again, whatever was chosen and whatever she wears.
+		// What was chosen stays, there and elsewhere.
 		await scene({ theme: "none" });
-		await expect(shader("標準")).toHaveAttribute("aria-pressed", "true");
+		await expect(shader("クレイ")).toHaveAttribute("aria-pressed", "true");
+		await scene({ theme: "submarine" });
+		await expect(shader("クレイ")).toHaveAttribute("aria-pressed", "true");
+		await plain();
+		// Out of the theme and back, one left as she is becomes a hologram again, whatever she wears.
+		await scene({ theme: "none" });
+		await shader("標準").click();
 		await scene({ theme: "submarine", outfit: "knit" });
 		await expect(shader("ホログラム")).toHaveAttribute("aria-pressed", "true");
 		await projected();

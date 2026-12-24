@@ -26,40 +26,59 @@ export const trainPassage: Passage = {
 const CELL = 10;
 const BACK = 34;
 const FRONT = -8;
-const COLUMNS = CHUNK / CELL;
+/** What a chunk holds may stand out over its ends so far. */
+const OVER = 60;
+const COLUMNS = (CHUNK + 2 * OVER) / CELL;
 /** Metres round a house that birds take as part of it. */
 const ROOM = 3;
 
-/** The highest roof in each square of a chunk's town. */
-export function roofs({ box, prism }: Pick<Chunk, "box" | "prism">) {
+const square = (v: number, most: number) =>
+	Math.min(most - 1, Math.max(0, Math.floor(v / CELL)));
+/** The highest roof, tank or chimney in each square of a chunk's town. */
+export function roofs({
+	works,
+	...town
+}: Pick<Chunk, "box" | "prism" | "cylinder" | "works">) {
 	const tops = new Float32Array(COLUMNS * BACK).fill(Number.NEGATIVE_INFINITY);
-	for (const values of [box, prism])
+	const stand = (x: number, z: number, reach: number, top: number) => {
+		if (z > FRONT) return;
+		const last = [
+			square(FRONT - z + reach, BACK),
+			square(OVER + x + reach, COLUMNS),
+		] as const;
+		for (let k = square(FRONT - z - reach, BACK); k <= last[0]; k++)
+			for (let c = square(OVER + x - reach, COLUMNS); c <= last[1]; c++) {
+				const at = k * COLUMNS + c;
+				tops[at] = Math.max(tops[at]!, top);
+			}
+	};
+	for (const shape of ["box", "prism", "cylinder"] as const) {
+		const values = town[shape];
 		for (let i = 0; i < values.length; i += STRIDE) {
-			const [x, base, z] = [values[i]!, values[i + 1]!, values[i + 2]!];
-			if (z > FRONT) continue;
-			const [wide, tall, deep] = [
-				values[i + 4]!,
-				values[i + 5]!,
-				values[i + 6]!,
-			];
-			// Turned either way, it stands within this of its middle.
-			const reach = Math.hypot(wide, deep) / 2 + ROOM;
-			const square = (v: number, most: number) =>
-				Math.min(most - 1, Math.max(0, Math.floor(v / CELL)));
-			for (
-				let k = square(FRONT - z - reach, BACK);
-				k <= square(FRONT - z + reach, BACK);
-				k++
-			)
-				for (
-					let c = square(x - reach, COLUMNS);
-					c <= square(x + reach, COLUMNS);
-					c++
-				) {
-					const at = k * COLUMNS + c;
-					tops[at] = Math.max(tops[at]!, base + tall);
-				}
+			const [x, base, z, turn, wide, tall, deep] = values.subarray(i, i + 7);
+			// Turned about y either way, it stands within this of its middle.
+			const reach = Math.hypot(wide!, deep!) / 2 + ROOM;
+			if (shape === "prism" || Math.abs(turn!) < 0.02) {
+				stand(x!, z!, reach, base! + tall!);
+				continue;
+			}
+			// Laid over, it goes from its foot along the line, and so high.
+			const [along, up] = [-Math.sin(turn!) * tall!, Math.cos(turn!) * tall!];
+			const parts = Math.max(1, Math.ceil(Math.abs(along) / CELL));
+			for (let k = 0; k <= parts; k++)
+				stand(
+					x! + (along * k) / parts,
+					z!,
+					reach,
+					base! +
+						Math.max(0, (up * Math.min(k + 1, parts)) / parts) +
+						wide! / 2,
+				);
 		}
+	}
+	const { position } = works;
+	for (let i = 0; i < position.length; i += 3)
+		stand(position[i]!, position[i + 2]!, ROOM, position[i + 1]!);
 	return tops;
 }
 const known = new WeakMap<Chunk, Float32Array>();
@@ -71,7 +90,7 @@ export function roofAt(chunk: Chunk, x: number, z: number) {
 		known.set(chunk, tops);
 	}
 	const k = Math.floor((FRONT - z) / CELL);
-	const c = Math.floor(x / CELL);
+	const c = Math.floor((x + OVER) / CELL);
 	return (
 		(k >= 0 && k < BACK && c >= 0 && c < COLUMNS
 			? tops[k * COLUMNS + c]
@@ -110,11 +129,12 @@ export function trainHaunt(
 			if (ground <= WATER) return WATER;
 			const { forest } = land.cover(x, z, ground, column);
 			const index = Math.floor(x / CHUNK);
-			const chunk = chunkAt(index);
-			return Math.max(
-				ground + WOODS * smooth(0.2, 0.5, forest),
-				chunk ? roofAt(chunk, x - index * CHUNK, z) : Number.NEGATIVE_INFINITY,
-			);
+			let top = ground + WOODS * smooth(0.2, 0.5, forest);
+			for (const at of [index - 1, index, index + 1]) {
+				const chunk = chunkAt(at);
+				if (chunk) top = Math.max(top, roofAt(chunk, x - at * CHUNK, z));
+			}
+			return top;
 		},
 	};
 }

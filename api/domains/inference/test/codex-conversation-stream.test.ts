@@ -12,6 +12,47 @@ import { assistant, codexCall, fakeCodex, user } from "./codex.fixture";
 
 afterEach(() => configureLogging({ level: "silent" }));
 
+test("the first SDK output is timed once per reply including reuse and final-only messages", async () => {
+	const lines: string[] = [];
+	configureLogging({
+		level: "info",
+		destination: { write: (line) => void lines.push(line) },
+	});
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		for (const deltas of [2, 0]) {
+			await codex.behave({ text: "回答内容", deltas });
+			await agents.run(
+				codexCall([user("質問内容")], {
+					attemptId: "attempt-" + deltas,
+					codexDialogue: { stage: "reply", conversationId: "fixture" },
+				}),
+			);
+		}
+		const outputs = lines
+			.map((line) => JSON.parse(line))
+			.filter((r) => r.event === "inference.codex_first_output");
+		expect(outputs.map(({ mode, attemptId }) => [mode, attemptId])).toEqual([
+			["new", "attempt-2"],
+			["reset", "attempt-0"],
+		]);
+		for (const r of outputs) {
+			for (const field of [
+				"sdkProcessMs",
+				"sdkThreadMs",
+				"sdkInputMs",
+				"durationMs",
+				"sdkAckMs",
+			])
+				expect(r[field]).toBeGreaterThanOrEqual(0);
+		}
+		expect(lines.join("")).not.toMatch(/質問内容|回答内容/);
+	} finally {
+		await codex.cleanup();
+	}
+});
+
 test("a required reply streams the answer body and rejects a blank provider result", async () => {
 	const codex = await fakeCodex();
 	try {

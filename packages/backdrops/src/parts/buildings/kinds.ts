@@ -1,13 +1,9 @@
 /** What a town is made of: its districts, how they are cut into plots, and what is built when. */
 export type District =
-	| "office"
-	| "shopping"
-	| "dense"
-	| "redevelop"
-	| "suburb"
-	| "works"
-	| "country";
+	"office" | "shopping" | "dense" | "redevelop" | "suburb" | "country";
 export type Era = "old" | "mid" | "new";
+/** What may have a whole block to itself: a school, a hospital, a town hall, an estate of flats. */
+export type Ground = "school" | "hospital" | "hall" | "estate";
 /** What the buildings of one block share: when they were built and what they are clad in. */
 export type Style = { era: Era; walls: number[][]; storey: number };
 
@@ -56,13 +52,6 @@ export const cuts: Record<District, Cut> = {
 		blockDepth: [26, 38],
 		alley: 0.2,
 	},
-	works: {
-		block: [80, 150],
-		lot: [28, 60],
-		lotDepth: [30, 46],
-		blockDepth: [40, 64],
-		alley: 0.1,
-	},
 	country: {
 		block: [60, 140],
 		lot: [10, 16],
@@ -104,9 +93,24 @@ export const eras: Record<District, [number, number]> = {
 	dense: [0.5, 0.35],
 	redevelop: [0, 0],
 	suburb: [0.45, 0.45],
-	works: [0.5, 0.5],
 	country: [0.6, 0.4],
 };
+
+/** Share of the blocks past the first row that one place has to itself, by district. */
+const civic: readonly (readonly [Ground, number])[] = [
+	["school", 0.035],
+	["hospital", 0.028],
+	["hall", 0.02],
+];
+export const grounds: Record<District, readonly (readonly [Ground, number])[]> =
+	{
+		office: civic,
+		shopping: civic,
+		dense: civic,
+		redevelop: [],
+		suburb: civic,
+		country: [],
+	};
 
 /** Gaps either side of a building and how far it stands back from its street, by district. */
 export const spacing: Record<
@@ -118,6 +122,5 @@ export const spacing: Record<
 	dense: { gap: [0.4, 1.2], setback: [0.5, 2] },
 	redevelop: { gap: [0, 0], setback: [0, 0] },
 	suburb: { gap: [1.5, 4], setback: [2, 4] },
-	works: { gap: [3, 8], setback: [3, 8] },
 	country: { gap: [3, 6], setback: [3, 6] },
 };

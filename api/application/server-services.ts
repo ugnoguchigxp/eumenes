@@ -279,6 +279,7 @@ function buildServerAgency(
 		},
 		ports.dialogue,
 	);
+	registeredGoals.idle.watchAssignments(agency.hasPendingAssignment);
 	return { agency, agendaGoalStore, registeredGoals, memoryHost };
 }
 

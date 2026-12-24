@@ -7,9 +7,9 @@ import {
 	type AvatarOutfit,
 	type AvatarView,
 } from "../../../domains/avatar";
-import {
-	DEFAULT_AVATAR_SHADER_ID,
-	type AvatarShaderOption,
+import type {
+	AvatarShaderId,
+	AvatarShaderOption,
 } from "../../../domains/avatar-shader-core/contracts";
 import type { AvatarTheme } from "./AvatarStage";
 import { StageMenu } from "./StageMenu";
@@ -22,11 +22,20 @@ export type AvatarWardrobe = {
 	error?: string | null;
 };
 
+/** What the figure can be drawn in, and what it is drawn in now. */
+type ShaderChoice = {
+	options: readonly AvatarShaderOption[];
+	shown: AvatarShaderId;
+	onChoose(id: AvatarShaderId): void;
+	/** Why the last choice was not saved. */
+	error?: string | null;
+};
+
 /** The model's own view: framing, direction, clothes and shader. What is behind it has its own menu. */
 export function AvatarViewControls({
 	open,
 	onOpenChange,
-	shaders,
+	shader,
 	view,
 	onChange,
 	theme,
@@ -34,7 +43,7 @@ export function AvatarViewControls({
 }: {
 	open: boolean;
 	onOpenChange(open: boolean): void;
-	shaders?: readonly AvatarShaderOption[];
+	shader?: ShaderChoice;
 	view: AvatarView;
 	onChange: (view: AvatarView) => void;
 	theme?: AvatarTheme;
@@ -188,21 +197,22 @@ export function AvatarViewControls({
 					{wardrobe.error && <p role="alert">{wardrobe.error}</p>}
 				</fieldset>
 			)}
-			{shaders && shaders.length > 0 && (
+			{shader && (
 				<fieldset className="avatar-view-section">
 					<legend>シェーダー</legend>
 					<div className="avatar-view-actions avatar-shaders">
-						{shaders.map(({ id, label }) => (
+						{shader.options.map(({ id, label }) => (
 							<button
 								key={id}
 								type="button"
-								aria-pressed={(view.shading ?? DEFAULT_AVATAR_SHADER_ID) === id}
-								onClick={() => onChange({ ...view, shading: id })}
+								aria-pressed={shader.shown === id}
+								onClick={() => shader.onChoose(id)}
 							>
 								{label}
 							</button>
 						))}
 					</div>
+					{shader.error && <p role="alert">{shader.error}</p>}
 				</fieldset>
 			)}
 		</StageMenu>

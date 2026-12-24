@@ -88,7 +88,7 @@ test("Esc and a press outside close the theme menu; a press inside or in the ima
 	expect(options()).toBeNull();
 });
 
-test("the vision is a section of its own right after the themes, whichever theme is chosen", () => {
+test("the backdrop's shader is a section of its own right after the themes, and there is none without a theme", () => {
 	const onVision = vi.fn();
 	const envisioned = (kind: AvatarThemeKind, vision: AvatarVision) => {
 		const base = stage(kind);
@@ -100,8 +100,7 @@ test("the vision is a section of its own right after the themes, whichever theme
 			},
 		};
 	};
-	const section = () => screen.queryByRole("group", { name: "ビジョン" });
-	const note = () => section()!.querySelector("p")?.textContent;
+	const section = () => screen.queryByRole("group", { name: "シェーダー" });
 	const hook = render(stage("train"));
 	theme();
 	expect(section()).toBeNull();
@@ -115,37 +114,28 @@ test("the vision is a section of its own right after the themes, whichever theme
 			button.getAttribute("aria-pressed"),
 		]);
 	expect(buttons()).toEqual([
-		["通常", "true"],
+		["標準", "true"],
+		["アニメ", "false"],
+		["漫画", "false"],
+		["ホログラム", "false"],
 		["ワイヤーフレーム", "false"],
 		["Code", "false"],
 		["Flame", "false"],
 		["ドット絵", "false"],
 		["ボクセル", "false"],
-		["漫画", "false"],
+		["錆", "false"],
 	]);
 	fireEvent.click(screen.getByRole("button", { name: "ワイヤーフレーム" }));
 	expect(onVision).toHaveBeenCalledExactlyOnceWith("wireframe");
-	expect(note()).toBeUndefined();
-	hook.rerender(envisioned("none", "flame"));
-	expect(buttons().map(([, pressed]) => pressed)).toEqual([
-		"false",
-		"false",
-		"false",
-		"true",
-		"false",
-		"false",
-		"false",
+	hook.rerender(envisioned("ribbons", "flame"));
+	expect(buttons().filter(([, pressed]) => pressed === "true")).toEqual([
+		["Flame", "true"],
 	]);
+	hook.rerender(envisioned("walk", "manga"));
+	expect(buttons().filter(([, pressed]) => pressed === "true")).toEqual([
+		["漫画", "true"],
+	]);
+	// Nothing is there to be drawn.
 	hook.rerender(envisioned("none", "manga"));
-	expect(buttons().at(-1)).toEqual(["漫画", "true"]);
-	expect(note()).toBeUndefined();
-	hook.rerender(envisioned("none", "voxel"));
-	expect(note()).toBeUndefined();
-	// The fire leaves the model as it is: with nothing else to burn, nothing changes.
-	hook.rerender(envisioned("none", "flame"));
-	expect(note()).toBe("Flameは背景だけに効くので、このテーマでは変わりません");
-	for (const kind of ["ribbons", "walk"] as const) {
-		hook.rerender(envisioned(kind, "flame"));
-		expect(note(), kind).toBe("Flameは背景だけが変わります");
-	}
+	expect(section()).toBeNull();
 });

@@ -175,7 +175,7 @@ const page = {
 		const host = document.createElement("div");
 		host.style.cssText = `position:relative;width:${W}px;height:${H}px`;
 		document.body.append(host);
-		const walk = createWalk(host, () => {}, { seed: 2, start: 200 });
+		const walk = createWalk(host, () => {}, { seed: 83, start: 350 });
 		walk.resize();
 		let seconds = 0;
 		const seen: number[] = [];

@@ -396,7 +396,7 @@ test("voice fragments and joined input never reach ordinary storage and partial 
 
 test("an ASR commit shows its input during thinking and streams the latest answer while a Project turn is still running", () =>
 	exerciseVoiceIntake(false));
-test("voice intake uses the shared decision while a different project is still responding", () =>
+test("voice admits a complete answer without a separate decision while another project is responding", () =>
 	exerciseVoiceIntake(true));
 async function exerciseVoiceIntake(combined: boolean) {
 	const dir = mkdtempSync(join(tmpdir(), "consultation-ordinary-voice-"));
@@ -524,7 +524,12 @@ async function exerciseVoiceIntake(combined: boolean) {
 			events.voiceCommit(id, turn.revision, { screen: null });
 		const sending = commit();
 		void sending.catch(() => {});
-		await linking.promise;
+		// A provider with a non-exclusive preamble can finish before submitVoice subscribes.
+		if (combined) {
+			firstDelta.resolve();
+			finish.resolve();
+		}
+		await Promise.race([linking.promise, sending]);
 		let duplicateResolved = false;
 		const retrying = commit().then((receipt) => {
 			duplicateResolved = true;
@@ -538,12 +543,25 @@ async function exerciseVoiceIntake(combined: boolean) {
 		expect(accepted).toMatchObject({ runId: expect.any(String), text: input });
 		expect(duplicate.runId).toBe(accepted.runId);
 		const runId = accepted.runId!;
+		if (combined)
+			expect((await dialogue.waitForTerminal(runId))?.status).toBe("completed");
 		expect((await history.conversation("main")).messages).toEqual([
 			expect.objectContaining({ text: input, role: "user", runId }),
+			...(combined
+				? [
+						expect.objectContaining({
+							text: first + second,
+							role: "assistant",
+							runId,
+						}),
+					]
+				: []),
 		]);
 		const runs = await chat.runs("main");
 		expect(
-			runs.findLast((run) => ["queued", "running"].includes(run.status))?.id,
+			runs.findLast((run) =>
+				(combined ? ["completed"] : ["queued", "running"]).includes(run.status),
+			)?.id,
 		).toBe(runId);
 		const progress: RunProgress[] = [];
 		const watching = chat.watchRun(runId, lifetime.signal, (value) =>
@@ -556,17 +574,21 @@ async function exerciseVoiceIntake(combined: boolean) {
 				const turn = voice.get(id)!;
 				if (turn.status === "failed")
 					throw new Error(turn.error ?? "voice_failed");
-				return turn.audioChunks.length === 1 && progress.at(-1)?.text === first;
+				return combined
+					? turn.status === "ready"
+					: turn.audioChunks.length === 1 && progress.at(-1)?.text === first;
 			},
 			{ timeout: 2000 },
 		);
-		expect(spoken).toEqual([first]);
-		expect(dialogue.get(runId)?.status).toBe("running");
-		expect(progress.at(-1)).toMatchObject({ status: "running", text: first });
-		expect(dialogue.answerText(runId)).toBeNull();
+		if (!combined) {
+			expect(spoken).toEqual([first]);
+			expect(dialogue.get(runId)?.status).toBe("running");
+			expect(progress.at(-1)).toMatchObject({ status: "running", text: first });
+			expect(dialogue.answerText(runId)).toBeNull();
+		}
 		expect(voice.takeAudio(id, 0)).toEqual(wav);
 		expect(f.routeCalls()).toBe(1);
-		expect(intakes).toBe(combined ? 1 : 0);
+		expect(intakes).toBe(0);
 		if (combined) expect(f.host.intake(id)?.runId).toBe(runId);
 		else expect(f.host.intake(id)).toBeNull();
 		finish.resolve();

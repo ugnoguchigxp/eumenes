@@ -108,6 +108,35 @@ async function untilSpoken(f: Awaited<ReturnType<typeof agendaFixture>>) {
 		await f.advance(15_000);
 }
 
+test("foreground inference cancels an in-flight idle plan even before a user message is saved", async () => {
+	const held = Promise.withResolvers<void>();
+	let first: AbortSignal | undefined;
+	const f = await agendaFixture({
+		script: async (kind, _request, _index, signal) => {
+			if (kind !== "plan") return undefined;
+			if (first) return planNothing();
+			first = signal;
+			await held.promise;
+			return planTalk("user-a");
+		},
+	});
+	try {
+		await f.start();
+		await f.user("user-a");
+		const step = f.advance(1000);
+		await waitFor(() => first !== undefined);
+		f.setBusy(true);
+		expect(first?.aborted).toBeTrue();
+		held.resolve();
+		await step;
+		expect(agencyMessages(f)).toHaveLength(0);
+		expect(f.calls("compose")).toHaveLength(0);
+	} finally {
+		held.resolve();
+		await f.close();
+	}
+});
+
 test("typing, a foreground answer and a reply being made hold the agent's thinking and speech", async () => {
 	let planned = false;
 	const f = await agendaFixture({

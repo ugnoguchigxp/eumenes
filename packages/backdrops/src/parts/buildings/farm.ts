@@ -1,4 +1,4 @@
-import type { Plan } from "./build";
+import type { Plan } from "./plan";
 import {
 	Kind,
 	Tree,
@@ -25,7 +25,11 @@ const tiles = [
  * A farmstead among the fields: a low house under a big tiled roof, a barn beside it, and the
  * windbreak of cedar behind, with a tree or two in the yard.
  */
-export function farmhouse(out: Writer, plan: Plan, random: () => number) {
+export function farmhouse(
+	out: Writer,
+	plan: Pick<Plan, "x" | "z" | "w" | "d">,
+	random: () => number,
+) {
 	const w = Math.min(plan.w - 4, 11 + random() * 5);
 	const d = Math.min(plan.d - 4, 8 + random() * 3);
 	if (w < 7 || d < 6) return;

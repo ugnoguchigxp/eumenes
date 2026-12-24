@@ -3,7 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { beginningOf } from "../src/themes/walk/beginning";
+import {
+	beforeDistrict,
+	beginningOf,
+	SHORT_OF,
+} from "../src/themes/walk/beginning";
+import { createStreet } from "../src/themes/walk/street";
 import { evidencePath } from "./evidence";
 import { fileAt, workers } from "./files";
 import {
@@ -78,9 +83,17 @@ async function open(page: Page) {
 }
 
 /** A walk just begun, the one of number `seed`: a little on from the place where that one sets out. */
-function expectBegun(walked: number, seed: number) {
-	expect(walked).toBeGreaterThanOrEqual(beginningOf(seed));
-	expect(walked).toBeLessThan(beginningOf(seed) + 30);
+function expectBegun(walked: number, seed: number, from = beginningOf(seed)) {
+	expect(walked).toBeGreaterThanOrEqual(from);
+	expect(walked).toBeLessThan(from + 30);
+}
+/** The same through the city's stations: it sets out before the first of them. */
+function expectAtStation(walked: number, seed: number) {
+	const past = beginningOf(seed);
+	const road = createStreet(seed, "station", past);
+	const from = beforeDistrict(road, "station", past);
+	expectBegun(walked, seed, from);
+	expect(walked).toBeLessThan(from + SHORT_OF);
 }
 
 test("the walk goes into the city and out into the country again, on one canvas", async ({
@@ -115,6 +128,24 @@ test("the walk goes into the city and out into the country again, on one canvas"
 	expect(
 		Math.abs(again.held.geometries! - night.held.geometries!),
 	).toBeLessThan(30);
+	// Another area of it is come to the same way, and drawn by the scene that is there.
+	await page.evaluate(() => window.walkCity.choose({ cyberpunk: "station" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const station = await look("city-station");
+	expectAtStation(station.walked, 8);
+	expect(station.held.textures).toBe(night.held.textures);
+	// What is chosen for a place where one does not walk now changes nothing.
+	await page.evaluate(() => window.walkCity.choose({ nature: "seaside" }));
+	await page.evaluate(() => window.walkCity.go(30));
+	const on = await look("city-station-on");
+	expect(on.walked).toBeGreaterThan(station.walked);
+	expect(on.walked).toBeLessThan(station.walked + 10);
+	// The same area once more is another walk to it.
+	await page.evaluate(() => window.walkCity.again());
+	await page.evaluate(() => window.walkCity.go(14));
+	const anew = await look("city-station-again");
+	expectAtStation(anew.walked, 9);
+	expect(anew.held.textures).toBe(night.held.textures);
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });
 

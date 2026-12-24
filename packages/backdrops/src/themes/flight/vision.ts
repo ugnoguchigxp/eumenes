@@ -20,6 +20,7 @@ import {
 	stillKnown,
 } from "../../parts/vision/blocks";
 import type { Vision } from "../../parts/vision/kinds";
+import { isSketched } from "../../parts/vision/manga";
 import {
 	broughtBack,
 	fireDraws,
@@ -82,6 +83,11 @@ float moltenAt(vec2 uv) {
 	return smoothstep(0.35, 1.8, c.r - 2.5 * c.b) * cloudsPlain(uv).a;
 }
 #define MOLTEN_AT(uv) moltenAt(uv)
+/** Clouds overhead are part of the sky; those flown over are the ground there is. */
+float airyAt(vec2 uv) {
+	return uClouded ? smoothstep(0.0, 0.4, 1.0 - cloudsPlain(uv).a) * smoothstep(-0.02, 0.02, wayAt(uv).y) : 0.0;
+}
+#define AIRY_AT(uv) airyAt(uv)
 bool openAt(vec2 uv) {
 	return wayAt(uv).w > ${SKY_DISTANCE - 100}.0;
 }
@@ -190,12 +196,15 @@ const fragments = {
 	settle: plain + firePictures.settle + keep,
 	heat: plain + firePictures.heat + keep,
 	show: plain + showPicture + paint,
+	anime: host + visionPictures.anime + paint,
+	manga: host + visionPictures.manga + paint,
+	hologram: host + visionPictures.hologram + paint,
 	wireframe: host + visionPictures.wireframe + paint,
 	code: host + visionPictures.code + paint,
 	flame: host + visionPictures.flame + paint,
 	pixel: host + visionPictures.pixel + paint,
 	voxel: host + visionPictures.voxel + paint,
-	manga: host + visionPictures.manga + paint,
+	rust: host + visionPictures.rust + paint,
 	sketch: host + sketchPicture + keep,
 	dots: host + blockSteps.pixel[0]! + keep,
 	gather: host + blockSteps.voxel[0]! + keep,
@@ -205,12 +214,15 @@ const fragments = {
 };
 type Name = keyof typeof fragments;
 const needed: Record<Shown, readonly Name[]> = {
+	anime: ["sketch", "anime", "show"],
+	manga: ["sketch", "manga", "show"],
+	hologram: ["hologram", "show"],
 	wireframe: ["wireframe", "show"],
 	code: ["code", "show"],
 	flame: ["fuel", "spread", "air", "press", "settle", "heat", "flame", "show"],
 	pixel: ["dots", "pixel", "show"],
 	voxel: ["gather", "planes", "cubes", "keep", "voxel", "show"],
-	manga: ["sketch", "manga", "show"],
+	rust: ["rust", "show"],
 };
 
 export type FlightView = {
@@ -408,7 +420,7 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 			const sight = { out, eye: view.eye };
 			if (vision !== "flame") putOut();
 			if (!isBlocky(vision)) clearAway();
-			if (vision !== "manga") sketch.drop();
+			if (!isSketched(vision)) sketch.drop();
 			if (vision === "flame") {
 				const aspect = view.width / view.height;
 				const { air, heat, fuel } = fireOf(view.width, view.height);
@@ -508,7 +520,7 @@ export function createFlightVision(gl: WebGL2RenderingContext) {
 					}
 				}
 				tell(vision, picture, gathered, planes, cubes[0]);
-			} else if (vision === "manga") {
+			} else if (isSketched(vision)) {
 				const made = sketch.make(view, sight, (to) => see("sketch", to));
 				bind(see(vision, picture).uSketch!, 2, made.texture);
 			} else see(vision, picture);

@@ -203,6 +203,8 @@ export type Plan<D extends string = District> = {
 		district: D,
 		before?: Pick<Stretch<D>, "district" | "set">,
 	): readonly number[];
+	/** What lies open is always closed by houses at its end: where the same comes twice running, the second is open on the other side. */
+	closes?: true;
 	/** Metres that a district goes straight on at the least, where that is more than elsewhere: for what needs so much room beside it. */
 	least?: Partial<Record<D, number>>;
 	/** Something rare: where it can be, the first time at once, and metres from one to the next, at the least and at the most. */

@@ -1,5 +1,11 @@
 # 今すぐやる
 
+## 次の実装
+
+- [ ] [通常会話と登録目標の自発行動](conversation-search-and-goal-initiative-implementation-plan-2026-12-24.md)　2026年12月24日、[方針](conversation-search-and-goal-initiative-2026-12-24.md)に沿って会話と目標の処理を実装し、開発環境に反映。[検証記録](verification/conversation-search-and-goal-initiative-2026-12-24.md)に短文の速度、登録目標の再開、音声の自動送信と再生を記載。実機器での音声3往復は未確認。
+
+## 2026年12月9日の再評価
+
 2026年12月9日の再評価で実装差が残った3件を記録する。外部依存と受入は [旧残件目録にある GitHub Issues](.archived/README.md#待ち条件と保留案) で追う。 [実装 Todo の再評価](../reports/spec-implementation-todo-review-2026-12-09.md) · [全体課題一覧（2026-12-19）](project-issues-2026-12-19.md) · [プロジェクト全体改善計画](project-improvement-plan-2026-12-19.md)
 
 - [x] Agenda・Curiosity の背景制御で、推論結果の採用を実際の判断と同じ SQLite トランザクションに移す。`registered-goals.ts`（`goal-adoption.ts`）に加え、2026-12-19 に `background-adoption.ts` を追加し、`curiosity-server.ts` / `curiosity-drive.ts` と `assembly.ts` / `always-on-scope.ts` / `always-on-cycle.ts` / `always-on-checkpoint.ts` / `always-on-flow.ts` の採用・取消を既存トランザクション内へ統合した。 [Agenda・Curiosity 背景推論の SQLite 採用設計](agency-background-sqlite-adoption-design-2026-12-19.md) · [採用と取消の設計](.archived/inference-adoption-sqlite-design-2026-12-04.md) · [現在の背景制御](../api/application/agency/llm-port.ts)

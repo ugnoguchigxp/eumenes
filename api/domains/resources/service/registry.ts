@@ -44,12 +44,13 @@ export function createResourceRegistry(input: {
 			throw new Error(`resource_adapter_duplicate:${adapter.kind}`);
 		adapters.set(adapter.kind, adapter);
 	}
-	const kindOf = (kind: string) =>
-		input.kinds().find((entry) => entry.kind === kind) ?? null;
+	const kindOf = (kind: string, kinds = input.kinds()) =>
+		kinds.find((entry) => entry.kind === kind) ?? null;
 
 	/** Parses the URI and finds the registration and the owner; a kind needs both. */
 	const locate = (
 		uri: string,
+		kinds?: ResourceKind[],
 	):
 		| {
 				ok: true;
@@ -60,7 +61,7 @@ export function createResourceRegistry(input: {
 		| Failure => {
 		const parsed = parseResourceUri(uri);
 		if (!parsed) return { ok: false, code: "resource_uri_invalid" };
-		const kind = kindOf(parsed.kind);
+		const kind = kindOf(parsed.kind, kinds);
 		const adapter = adapters.get(parsed.kind);
 		if (!kind || !adapter) return { ok: false, code: "resource_kind_unknown" };
 		return { ok: true, parsed, kind, adapter };
@@ -81,6 +82,7 @@ export function createResourceRegistry(input: {
 		db: Database,
 		uri: string,
 		action?: ResourceAction,
+		kinds?: ResourceKind[],
 	):
 		| {
 				ok: true;
@@ -89,7 +91,7 @@ export function createResourceRegistry(input: {
 				id: string;
 		  }
 		| Failure => {
-		const found = locate(uri);
+		const found = locate(uri, kinds);
 		if (!found.ok) return found;
 		if (action && !found.kind.actions.includes(action))
 			return { ok: false, code: "action_not_allowed" };
@@ -118,6 +120,16 @@ export function createResourceRegistry(input: {
 		kinds: () => input.kinds(),
 		kind: kindOf,
 		adapter: (kind) => adapters.get(kind) ?? null,
+		resolveManyInTransaction(db, uris) {
+			const views = new Map<string, ResolvedResource>();
+			if (!uris.length) return views;
+			const kinds = input.kinds();
+			for (const uri of uris) {
+				const resolved = resolve(db, uri, undefined, kinds);
+				if (resolved.ok) views.set(uri, resolved.resource);
+			}
+			return views;
+		},
 		resolveInTransaction(db, uri) {
 			const resolved = resolve(db, uri);
 			return resolved.ok ? { ok: true, resource: resolved.resource } : resolved;

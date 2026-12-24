@@ -1,3 +1,5 @@
+import type { Vision } from "./kinds";
+
 /**
  * A page of a printed manga: paper, three sheets of tone, solid ink, and the pen's outlines. The dots
  * are the page's own and stay where they are on it: on the things themselves they would be squashed
@@ -130,6 +132,10 @@ vec3 vision(vec2 uv) {
 	return mix(PAPER, INK, drawn * (1.0 - smoothstep(0.22, 0.62, -sketch.b)));
 }
 `;
+
+/** Those that are drawn from the sketch: they need it made first. */
+export const isSketched = (vision: Vision) =>
+	vision === "manga" || vision === "anime";
 
 /** Whether the sketch made at `last`, in seconds, goes on at `now`: a picture that stands still is always made alone, and so the same. */
 export const sketchFollows = (now: number, last: number | undefined) =>

@@ -167,10 +167,6 @@
 	opacity: 0.5;
 	cursor: default;
 }
-.avatar-view-note {
-	margin: 0;
-	color: #b9c3d5;
-}
 /* While the figure walks, its turn and focus are its own: shown, not to be set. */
 .avatar-view-section:disabled > label,
 .avatar-view-section:disabled .avatar-focus {

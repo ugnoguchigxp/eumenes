@@ -14,7 +14,9 @@ export const host = ".avatar-background";
 export const ribbons = `${host} canvas.avatar-ribbons`;
 
 /** The figure's own thread. */
-const cubes = "web/src/domains/avatar-shader-vision/cubes-worker.ts";
+const visions = ["cubes", "weave"].map(
+	(name) => `web/src/domains/avatar-shader-vision/${name}-worker.ts`,
+);
 
 /** Builds the fixture page into a new directory, which the caller removes. */
 export function buildAvatarFixture() {
@@ -31,7 +33,7 @@ export function buildAvatarFixture() {
  b.onLoad({filter:/recorder-url/,namespace:"unused-worker"},()=>({contents:'export default "/unused-recorder.js";',loader:"js"}));
  b.onLoad({filter:/vad-worker/,namespace:"unused-worker"},()=>({contents:'export default class extends Worker { constructor(){super("/unused-vad.js");} }',loader:"js"}));
  }}]});if(!result.success)throw new Error(result.logs.join("\\n"));
- const worker = await Bun.build({entrypoints:${JSON.stringify([...workers, cubes])},naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
+ const worker = await Bun.build({entrypoints:${JSON.stringify([...workers, ...visions])},naming:"[name].[ext]",outdir:${JSON.stringify(directory)},target:"browser",format:"esm"});if(!worker.success)throw new Error(worker.logs.join("\\n"));
  `,
 		],
 		{ stdio: "pipe" },

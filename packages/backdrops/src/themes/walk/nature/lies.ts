@@ -1,9 +1,10 @@
 import type { StreamPoint } from "../../../parts/streams/shape";
 import { hash2, noise2 } from "../../../parts/value-noise";
 import { clamp, mix, smooth } from "../../../parts/vector";
-import { HANGING, type SceneName } from "./kinds";
+import { HANGING, type DressName, type SceneName } from "./kinds";
 import type { Near, Route, Visit, WayPoint } from "./route";
-import { lumps, rolling, type Carve, type Lie } from "./soil";
+import { digging, run, stair, type Brook } from "./brook";
+import { bare, lumps, rolling, type Carve, type Lie, type Soil } from "./soil";
 
 /** How the ground lies in one scene, and what else has a say in it (./sets/ puts the rest upon it). */
 export type Plan = {
@@ -16,8 +17,14 @@ export type Plan = {
 	carve?: Carve;
 	/** A brook, down its way. */
 	stream?: StreamPoint[];
-	/** Standing water, its level, and how far within its edge a place is (metres; less than 0 outside it). */
-	pond?: { level: number; inside(x: number, z: number): number; reach: number };
+	/** Standing water round `x`, `z`, its level, and how far within its edge a place is (metres; less than 0 outside it). */
+	pond?: {
+		x: number;
+		z: number;
+		level: number;
+		inside(x: number, z: number): number;
+		reach: number;
+	};
 	/** Where the way goes over boards or a bridge and not over the ground: metres along it. */
 	decks: [number, number][];
 	/** The ground goes on over the way there, `half` metres to either side, as it is without it. */
@@ -30,84 +37,6 @@ export const ROAD_HALF = 1.8;
 export const halfOf = (scene: SceneName) =>
 	scene === "pass" ? ROAD_HALF : PATH_HALF;
 
-type Brook = {
-	/** Metres its water lies under the way where they cross, and half its width there. */
-	drop: number;
-	half(down: number): number;
-	/** Its middle's place along the way, and its level over that where it crosses, `down` metres on. */
-	middle(down: number): number;
-	level(down: number): number;
-	from: number;
-	to: number;
-	/** How steeply its banks rise, and how far out they are the brook's. */
-	bank: number;
-	wide: number;
-};
-
-/** A stair of falls: `steps` are where each is and how high. */
-const stair =
-	(slope: number, steps: readonly (readonly [at: number, high: number])[]) =>
-	(down: number) => {
-		let level = -slope * down;
-		for (const [at, high] of steps)
-			level +=
-				high * (1 - smooth(at - 0.35, at + 0.35, down)) - (at > 0 ? high : 0);
-		return level;
-	};
-
-/** Digs a brook's bed into the ground, with shingle beside it and a bank up from there. */
-function digging(
-	brook: Brook,
-	level: number,
-	within: Plan["within"],
-	seed: number,
-): Carve {
-	return (soil, x, z) => {
-		const { along, down } = within(x, z);
-		if (down < brook.from || down > brook.to) return;
-		const off = Math.abs(along - brook.middle(down));
-		if (off > 40) return;
-		const half = brook.half(down);
-		const out = off - half;
-		const bed =
-			level +
-			brook.level(down) +
-			0.22 +
-			0.45 * lumps(x, z, 3.2, seed + 20) -
-			(out < 0
-				? 0.75 * Math.sqrt(Math.max(0, 1 - (off / half) ** 2)) + 0.12
-				: 0) +
-			Math.max(0, out - 0.6) * brook.bank +
-			1.1 * smooth(1.5, 6, out) * (1 + rolling(x, z, 7, seed + 21));
-		const share =
-			smooth(brook.from, brook.from + 10, down) *
-			(1 - smooth(brook.to - 14, brook.to, down));
-		const carved = Math.min(
-			soil.h,
-			mix(bed, soil.h, smooth(brook.wide * 0.4, brook.wide, out)),
-		);
-		soil.h = mix(soil.h, carved, share);
-		if (share < 0.5) return;
-		soil.bank = Math.min(soil.bank, out);
-		soil.clear = Math.max(soil.clear, 1 - smooth(1.6, 3, out));
-		soil.grass *= smooth(0.8, 1.8, out);
-	};
-}
-const run = (brook: Brook, level: number, place: Plan["place"]) => {
-	const points: StreamPoint[] = [];
-	for (let down = brook.from + 4; down <= brook.to - 6;) {
-		points.push({
-			...place(brook.middle(down), down),
-			level: level + brook.level(down),
-			half: brook.half(down) + 0.35,
-		});
-		// (Closer together where it falls.)
-		const drop = brook.level(down) - brook.level(down + 1);
-		down += drop > 0.4 ? 0.1 : 1;
-	}
-	return points;
-};
-
 type Make = Omit<Plan, "visit" | "mid" | "place" | "within">;
 type About = {
 	visit: Visit;
@@ -119,39 +48,60 @@ type About = {
 	off(at: Near): { l: number; t: number; out: number };
 };
 
-/** A brook under a bridge; or a pool of it, wide and still, close under a bridge of boards. */
+/** A brook, or a fall, that lies in a meadow: the woods stand back from it. */
+export const inTheOpen = ({ scene, dress, unique }: Visit) =>
+	(scene === "stream" && dress === "boulders") ||
+	(scene === "waterfall" && dress === "wide" && unique !== "fallToWalkBehind");
+/** What grows `out` metres from the way there, and by a brook or a fall in the woods. */
+function clothe(
+	soil: Soil,
+	open: boolean,
+	out: number,
+	x: number,
+	z: number,
+	seed: number,
+) {
+	soil.woods = open
+		? 0.86 * smooth(19, 31, out + 9 * (noise2(x / 17, z / 17, seed + 48) - 0.5))
+		: 0.9;
+	soil.grass = open ? 1 : 0;
+	if (open)
+		soil.bloom[2] = 0.4 * smooth(0.52, 0.68, noise2(x / 8, z / 8, seed + 49));
+}
+
+/** Where a brook has its pool: metres down from the way. */
+export const POOL = -9.5;
+/** A brook under a bridge; with a pool in it, wide and still, a little way up from there. */
 function streamGround({ visit, mid, seed, place, within, off }: About): Make {
 	const { dress, unique } = visit;
 	const pool = unique === "bluePool";
-	const drop = pool
-		? 0.42
-		: { maples: 3.3, mossy: 1.7, boulders: 2.4 }[dress as "maples"];
+	const open = inTheOpen(visit);
+	const drop = { maples: 3.3, mossy: 1.7, boulders: 2.4 }[dress as "maples"];
 	const phase = hash2(visit.index, 5, seed) * 6;
 	const brook: Brook = {
 		drop,
 		half: (down) =>
-			(pool ? 1.9 + 3.7 * Math.exp(-((down / 9) ** 2)) : 1.9) +
+			1.9 +
+			(pool ? 3.9 * Math.exp(-(((down - POOL) / 4.2) ** 2)) : 0) +
 			0.45 * Math.sin(down * 0.31 + phase),
 		middle: (down) =>
 			2.1 * (Math.sin(down * 0.13 + phase) - Math.sin(phase)) +
 			0.8 * (Math.sin(down * 0.31 + phase * 2) - Math.sin(phase * 2)),
 		level: stair(pool ? 0.012 : 0.055, [
 			[-34, 1.7],
-			[-19, pool ? 3 : 2.5],
-			[pool ? -11 : -7, pool ? 1.1 : 0.5],
-			[pool ? 11 : 9, pool ? 1.2 : 0.7],
+			[pool ? -16 : -19, pool ? 3 : 2.5],
+			[pool ? -3.4 : -7, 0.5],
+			[9, 0.7],
 			[24, 1.2],
 		]),
 		from: -62,
 		to: 74,
 		bank: 0.62,
-		wide: pool ? 15 : 22,
+		wide: 22,
 	};
 	const level = mid.y - drop;
 	const dig = digging(brook, level, within, seed);
-	const long = pool
-		? 5.4
-		: { maples: 5.2, mossy: 5.6, boulders: 6 }[dress as "maples"];
+	const long = { maples: 5.2, mossy: 5.6, boulders: 6 }[dress as "maples"];
 	return {
 		lie(soil, at, x, z) {
 			const { t, out } = off(at);
@@ -163,14 +113,11 @@ function streamGround({ visit, mid, seed, place, within, off }: About): Make {
 						(0.5 + 0.8 * noise2(x / 5, z / 5, seed))
 					: -0.05 * Math.max(0, out - 2) +
 						0.3 * smooth(0.4, 2, out) * noise2(x / 4, z / 4, seed));
-			soil.woods = 0.86;
-			soil.grass = 0;
+			clothe(soil, open, out, x, z, seed);
 		},
 		carve: dig,
 		stream: run(brook, level, place),
-		decks: [
-			dress === "maples" && !pool ? [0, 0] : [mid.s - long, mid.s + long],
-		],
+		decks: [dress === "maples" ? [0, 0] : [mid.s - long, mid.s + long]],
 	};
 }
 
@@ -180,6 +127,7 @@ function fallGround(about: About): Make {
 	const { dress, unique } = visit;
 	if (unique === "fallToWalkBehind") return behindFallGround(about);
 	const great = unique === "greatFall";
+	const open = inTheOpen(visit);
 	const high = great
 		? 21
 		: { wide: 8.5, slender: 13.5, steps: 10 }[dress as "wide"];
@@ -213,8 +161,7 @@ function fallGround(about: About): Make {
 						mix(wide, 1.35, smooth(-back, -back + 2, down)),
 					),
 		middle: (down) =>
-			1.7 * Math.sin(Math.max(0, down + 5) * 0.12) * smooth(-5, 8, down) -
-			(down > 0 ? 0 : 0),
+			1.7 * Math.sin(Math.max(0, down + 5) * 0.12) * smooth(-5, 8, down),
 		level: stair(0.03, [...steps, [7, 0.8], [18, 1.4]]),
 		from: -back - 30,
 		to: 70,
@@ -242,12 +189,11 @@ function fallGround(about: About): Make {
 					? 0.5 * smooth(0.6, 4, out) * noise2(x / 5, z / 5, seed)
 					: -0.09 * Math.max(0, out - 2)) +
 				lifted * smooth(3, 7, out);
-			soil.woods = 0.9;
+			clothe(soil, open, out, x, z, seed);
 			soil.clear = Math.max(
 				soil.clear,
 				(1 - smooth(round + 1.5, round + 3.2, from)) * smooth(2, -2, down + 1),
 			);
-			soil.grass = 0;
 		},
 		carve: dig,
 		stream: run(brook, level, place),
@@ -445,31 +391,34 @@ function silverGround({ visit, off, seed }: About): Make {
 	};
 }
 
-function pondGround({ visit, mid, off, seed, within }: About): Make {
-	const level = mid.y - 0.55;
-	const long = visit.long * 0.34;
+/** The still water by the way: metres from the way's middle to its middle, on the side the land falls to, and half its width. */
+export const POND = { off: 20, wide: 15.4 } as const;
+/** A pond that the way goes round one side of, along its shore. */
+function pondGround({ visit, mid, off, seed, place, within }: About): Make {
+	const level = mid.y - 0.62;
+	const long = visit.long * 0.31;
 	const inside = (x: number, z: number) => {
 		const { along, down } = within(x, z);
-		const wide = down > 0 ? 24 : 15;
-		const r = Math.hypot(along / long, down / wide);
+		const over = down - POND.off;
+		const r = Math.hypot(along / long, over / POND.wide);
+		// (Its near shore is the more even one: it comes no nearer to the way than a few steps.)
+		const uneven = mix(0.8, 2.6, smooth(-9, 4, over)) * smooth(0.2, 0.8, r);
 		return (
-			(1 - r) * Math.min(long, wide) +
-			2.6 * lumps(x, z, 11, seed + 35) * smooth(0.2, 0.8, r) +
+			(1 - r) * POND.wide +
+			uneven * lumps(x, z, 11, seed + 35) +
 			0.9 * lumps(x, z, 4, seed + 36)
 		);
 	};
-	// The boards lie wherever there is water under the way.
-	const decks: [number, number][] = [[mid.s - long - 1.5, mid.s + long + 1.5]];
-	const island = visit.unique === "mistyIsland";
+	const rocks = visit.unique === "morningMist";
 	return {
 		lie(soil, at, x, z) {
-			const { out } = off(at);
+			const { t, out } = off(at);
 			soil.h =
 				at.y -
 				0.05 +
 				0.16 * smooth(0.2, 1, out) * noise2(x / 3, z / 3, seed) +
 				0.03 * Math.max(0, out - 6);
-			soil.woods = 0.9 * smooth(27, 36, out);
+			soil.woods = 0.9 * (t < 0 ? smooth(9, 17, out) : smooth(42, 50, out));
 			soil.silver =
 				0.35 *
 				smooth(0.5, 0.62, noise2(x / 9, z / 9, seed + 68)) *
@@ -478,7 +427,9 @@ function pondGround({ visit, mid, off, seed, within }: About): Make {
 		},
 		carve(soil, x, z) {
 			const { along, down } = within(x, z);
-			if (Math.abs(along) > long + 12 || Math.abs(down) > 34) return;
+			const over = down - POND.off;
+			if (Math.abs(along) > long + 12 || Math.abs(over) > POND.wide + 10)
+				return;
 			const deep = inside(x, z);
 			if (deep > -5) {
 				const shore =
@@ -487,15 +438,16 @@ function pondGround({ visit, mid, off, seed, within }: About): Make {
 					0.42 * smooth(-0.3, 1.2, deep) -
 					0.055 * clamp(deep, 0, 12) +
 					0.05 * Math.max(0, -deep);
-				soil.h = mix(shore, soil.h, smooth(-0.6, -5, deep));
+				soil.h = mix(shore, soil.h, smooth(-0.6, over < 0 ? -2.6 : -5, deep));
 			}
-			if (island) {
-				const from = Math.hypot(along + 3, (down - 14.5) * 1.25);
+			if (rocks) {
+				// (Rocks stand on a shoal in the middle.)
+				const from = Math.hypot(along + 3, (over + 1) * 1.25);
 				soil.h = Math.max(
 					soil.h,
 					level +
-						1.5 * smooth(4.4, 1.2, from + 0.8 * lumps(x, z, 3, seed + 37)) -
-						0.5,
+						0.5 * smooth(4.4, 1.2, from + 0.8 * lumps(x, z, 3, seed + 37)) -
+						0.55,
 				);
 			}
 			soil.bank = Math.min(
@@ -510,11 +462,18 @@ function pondGround({ visit, mid, off, seed, within }: About): Make {
 				soil.woods = 0;
 			}
 		},
-		pond: { level, inside, reach: Math.max(long, 26) + 4 },
-		decks,
+		pond: {
+			...place(0, POND.off),
+			level,
+			inside,
+			reach: Math.max(long, POND.wide) + 4,
+		},
+		decks: [],
 	};
 }
 
+/** Where a gorge's middle crosses, along the way, `down` metres from it. */
+export const gorgeMiddle = (down: number) => 3 * Math.sin(down / 26);
 /** Digs a gorge across the way, `half` metres to either side of the middle at its top and `deep`. */
 const gorge =
 	(within: Plan["within"], bottom: number, half: number, seed: number): Carve =>
@@ -523,13 +482,10 @@ const gorge =
 		if (Math.abs(along) > half * 2 || Math.abs(down) > 95) return;
 		const own =
 			half * (1 + 0.004 * down) + 1.6 * lumps(x, z, 8, seed + 38) - 0.3;
-		const deep = own - Math.abs(along - 3 * Math.sin(down / 26));
+		const deep = own - Math.abs(along - gorgeMiddle(down));
 		if (deep < -3) return;
 		const floor = bottom + 2.4 * noise2(x / 6, z / 6, seed + 39) - 0.06 * down;
-		const cut = Math.min(
-			soil.h,
-			mix(soil.h, floor, smooth(-0.6, half * 0.62, deep)),
-		);
+		const cut = Math.min(soil.h, mix(soil.h, floor, smooth(-0.6, 4.4, deep)));
 		soil.h = mix(soil.h, cut, 1 - smooth(70, 95, Math.abs(down)));
 		if (deep > 0) {
 			soil.grass = 0;
@@ -659,8 +615,19 @@ function passGround({ visit, mid, off, seed, within }: About): Make {
 }
 
 /** Two ways through the woods: a bank on the upper side, the ground going down on the other. */
+/**
+ * How thick the woods stand: old broad trees far apart, with glades between; cedars close and dark; birches thin and
+ * light, on grass.
+ */
+function thickness(dress: DressName, x: number, z: number, seed: number) {
+	if (dress === "cedars") return 1;
+	const glade = noise2(x / 23, z / 23, seed + 47);
+	return dress === "birches"
+		? mix(0.26, 0.42, smooth(0.3, 0.6, glade))
+		: mix(0.16, 0.66, smooth(0.32, 0.5, glade));
+}
 function woodsGround({ visit, off, seed, within }: About): Make {
-	const { unique } = visit;
+	const { dress, unique } = visit;
 	return {
 		lie(soil, at, x, z) {
 			const { l, t, out } = off(at);
@@ -672,8 +639,11 @@ function woodsGround({ visit, off, seed, within }: About): Make {
 					? 1.5 * smooth(0.3, 3.4, out) * (0.6 + 0.8 * lump) +
 						0.08 * Math.max(0, out - 5)
 					: 0.5 * smooth(0.2, 1.6, out) * lump - 1.6 * smooth(3, 12, out));
-			soil.woods = 1;
-			soil.grass = 0;
+			soil.woods = thickness(dress, x, z, seed);
+			soil.grass = 1 - smooth(0.45, 0.6, soil.woods);
+			if (dress === "birches")
+				soil.bloom[0] =
+					0.5 * smooth(0.5, 0.66, noise2(x / 7, z / 7, seed + 46));
 			if (unique === "giantTree") {
 				const { along, down } = within(x, z);
 				const from = Math.hypot(along, down + 7);
@@ -712,6 +682,36 @@ const grounds: Record<SceneName, (about: About) => Make> = {
 	pass: passGround,
 };
 
+/** A deck from `a` to `b`, gone on with at both ends until the ground bears the way again, and does for a few steps. */
+function ashore(
+	route: Route,
+	{ lie, carve }: Pick<Plan, "lie" | "carve">,
+	[a, b]: [number, number],
+): [number, number] {
+	const bears = (s: number) => {
+		const { x, y, z, heading } = route.at(s);
+		return [-PATH_HALF, 0, PATH_HALF].every((u) => {
+			const at = [
+				x - Math.sin(heading) * u,
+				z + Math.cos(heading) * u,
+			] as const;
+			const near = { s, u, away: Math.abs(u), y, heading };
+			const soil = bare();
+			lie(soil, near, ...at);
+			carve?.(soil, ...at, near);
+			return soil.h > y - 0.15;
+		});
+	};
+	const [step, steps, most] = [0.25, 6, 12];
+	const end = (from: number, way: 1 | -1) => {
+		let d = 0;
+		for (let held = 0; held < steps && d < most; d += step)
+			held = bears(from + way * d) ? held + 1 : 0;
+		return from + way * Math.max(0, d - steps * step);
+	};
+	return [end(a, -1), end(b, 1)];
+}
+
 /** Works out how the ground lies in the scene `visit`. */
 export function planOf(route: Route, visit: Visit): Plan {
 	const mid = route.at((visit.from + visit.to) / 2);
@@ -740,7 +740,11 @@ export function planOf(route: Route, visit: Visit): Plan {
 	});
 	return {
 		...made,
-		decks: made.decks.filter(([a, b]) => b > a),
+		decks: made.decks
+			.filter(([a, b]) => b > a)
+			.map((deck) =>
+				visit.scene === "waterfall" ? ashore(route, made, deck) : deck,
+			),
 		visit,
 		mid,
 		place,

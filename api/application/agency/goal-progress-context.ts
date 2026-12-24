@@ -36,6 +36,7 @@ export type GoalCapability = GoalStepContext["capabilities"][number] & {
 	readonly owner: string;
 	readonly bindingRevisionId: string;
 	readonly effect: "read" | "write";
+	readonly untried?: readonly string[];
 };
 export type GoalCheckCandidate = GoalStepContext["checks"][number] & {
 	readonly permitId?: string;
@@ -232,6 +233,57 @@ function offeredSurface(
 	};
 }
 
+export function initiativeRead(operation: string) {
+	return operation === "web-note:research" || operation === "claude-code:read";
+}
+
+function readOptions(
+	allowed: BoundCapability[],
+	allAttempts: readonly GoalAttempt[],
+	open: ReadonlySet<string>,
+	verificationRequired: boolean,
+) {
+	// Compare the full history for this permit and binding, even when the prompt only shows recent attempts.
+	const reads = allowed.filter(
+		(item) => item.effect === "read" && initiativeRead(item.operationRef),
+	);
+	const readRevision = reads.length
+		? goalDigest(
+				reads
+					.map((item) =>
+						goalDigest([
+							item.operationRef,
+							item.bindingRevisionId,
+							item.permitId,
+							item.permitRevision,
+							item.permitScopeDigest,
+						]),
+					)
+					.sort(),
+			)
+		: undefined;
+	const capabilities = verificationRequired
+		? []
+		: allowed.map((item) => {
+				if (!reads.includes(item)) return item;
+				const tried = new Set(
+					allAttempts
+						.filter(
+							(attempt) =>
+								attempt.permitId === item.permitId &&
+								attempt.permitRevision === item.permitRevision &&
+								attempt.bindingRevisionId === item.bindingRevisionId &&
+								(attempt.operationRef ?? attempt.step.capabilityRef) ===
+									item.operationRef,
+						)
+						.flatMap((attempt) => attempt.step.criterionIds),
+				);
+				return { ...item, untried: [...open].filter((id) => !tried.has(id)) };
+			});
+
+	return { capabilities, readRevision };
+}
+
 export function prepareGoalSnapshot(
 	db: Database,
 	deps: GoalSnapshotPorts,
@@ -327,7 +379,12 @@ export function prepareGoalSnapshot(
 		latest && toVerify.length
 			? { attemptRef: latest.id, criterionIds: toVerify }
 			: null;
-	const capabilities = verificationRequired ? [] : allowed;
+	const { capabilities, readRevision } = readOptions(
+		allowed,
+		allAttempts,
+		open,
+		!!verificationRequired,
+	);
 	const shownChecks = verificationRequired ? verificationChecks : checks;
 	const attempts = allAttempts
 		.filter(
@@ -510,6 +567,7 @@ export function prepareGoalSnapshot(
 		workInputs: evidence
 			.filter(({ ref }) => ref !== originRef && !results.has(ref))
 			.map(({ ref, version, digest }) => goalDigest([ref, version, digest])),
+		readRevision,
 		ordinaryWorkspace: permits.some(({ scope }) => scope.version === 2),
 		capabilities,
 		permitScopes: permits.map(permitScopeDigest),

@@ -345,7 +345,7 @@ function routedInputInTransaction(
 }
 
 /** The run's LARM request on the conversation's routes, taken once when its settings snapshot is there. */
-function captureLlmRoute(
+export function captureLlmRoute(
 	deps: DialogueDeps,
 	tx: Database,
 	runId: string,
@@ -362,13 +362,100 @@ function captureLlmRoute(
 			mode: "larm-only",
 			cloudAllowed: false,
 		};
-	larm.captureInTransaction(
+	return larm.captureInTransaction(
 		tx,
 		runId,
 		"llm",
 		deadlineAtMs ?? Date.now() + DEFAULT_DEADLINE_MS,
 		snapshot,
 	);
+}
+
+function preparePrefix(
+	deps: DialogueDeps,
+	tx: Database,
+	current: Run,
+	requestId: string | null | undefined,
+	window: WindowSnapshot | null,
+	pendingIds: Set<string>,
+	nowMs: number,
+	opening: boolean,
+	preview: boolean,
+) {
+	const run = current;
+	const { larm } = deps;
+	const { conversationId } = current;
+	const harness = localHarness;
+	const system = conversationSystem(deps, tx, conversationId);
+	const fixed = estimateTextTokens(system);
+	const capacity = requestId
+		? (larm.llmContextWindowInTransaction?.(tx, requestId) ?? null)
+		: null;
+	const plan = planWindow({
+		window: capacity ?? REFERENCE_WINDOW_TOKENS,
+		fixed,
+	});
+	if (!plan.usable) return null;
+	// The recent conversation is cut by the host's fixed rules before it is drawn (section 6.1.1).
+	const limits = workingLimits(plan, capacity !== null);
+	const codex = !!(
+		requestId && larm.llmUsesCodexInTransaction?.(tx, requestId)
+	);
+	const liveScreen = currentRunScreen(deps, tx, current);
+	const placed = placeCutInTransaction(deps, tx, conversationId, {
+		system,
+		window,
+		nowMs,
+		pending: pendingIds,
+		limits,
+		// Until admission, the streamed call cannot compact a persisted run. Project its cut
+		// in the savepoint and apply it with the same budget at admission.
+		deferBudget: !opening && (limits.window !== undefined || codex),
+		activeScreen: liveScreen ?? null,
+	});
+	window = placed.window;
+	if (placed.reason && !preview)
+		log.info("dialogue.input_cut", { reason: placed.reason, runId: run.id });
+	const prefixInput = {
+		harness,
+		system,
+		window,
+		pending: pendingIds,
+		traceInput: deps.contextInputs?.enabled(),
+		assignRefs: true,
+		separateMemory: limits.window !== undefined || codex,
+		activeScreen: liveScreen ?? null,
+	};
+	const prefix = conversationPrefixFrom(deps, tx, conversationId, prefixInput);
+
+	return { prefix, prefixInput, placed, plan, limits, codex, liveScreen };
+}
+function pendingEvents(
+	deps: DialogueDeps,
+	tx: Database,
+	current: Run,
+	notAdopted: boolean,
+) {
+	const { id, conversationId, sourceKind } = current;
+	const events = deps.continuity.events;
+	// A host notice speaks about what happened; a user's or a schedule's input is a pending utterance.
+	const notice = sourceKind === "notice";
+	const waiting = notice ? [] : events.pendingInTransaction(tx, conversationId);
+	const heldByOtherRuns = deps.agency?.assignWorkInTransaction
+		? otherWorkInputMessages(tx, conversationId, id)
+		: null;
+	// The earlier generation handled the run's utterance with its first action (a request to the memory) and was not
+	// delivered: the reply is still the answer to that request, so it stays the input, not a line of the history.
+	const priorIntake = workIntake(tx, id);
+	const workReplay =
+		notAdopted && !!priorIntake && priorIntake.state !== "cancelled";
+	const pending =
+		!notice && (workReplay || (notAdopted && waiting.length === 0))
+			? ownUtterances(events, tx, current)
+			: waiting.filter(
+					(event) => !event.messageIds.some((id) => heldByOtherRuns?.has(id)),
+				);
+	return { notice, notAdopted, pending, workReplay };
 }
 
 /**
@@ -378,6 +465,16 @@ function captureLlmRoute(
  */
 export function createPrepare(
 	deps: DialogueDeps,
+	opening?: {
+		owned: boolean;
+		unresolved: readonly { what: string }[];
+		checkHistory(
+			db: Database,
+			prefix: ConversationPrefix,
+			pending: ReadonlySet<string>,
+		): void;
+		preview?: { run: Run; text: string; requestId: string };
+	},
 ): HandlerDefinition<
 	GeneratePayload,
 	GenerateInput,
@@ -385,52 +482,49 @@ export function createPrepare(
 >["prepareInTransaction"] {
 	const { conversation, larm, clock, memory } = deps;
 	const events = deps.continuity.events;
+	const preview = opening?.preview;
 	return (tx, claim) => {
-		const run = byId(tx, claim.payload.runId);
+		const run = preview?.run ?? byId(tx, claim.payload.runId);
 		if (!run || run.status !== "queued" || run.jobId !== claim.jobId)
 			return { status: "stale", reason: "run_not_queued" };
 		// A forget the agency has not settled yet would still be in this prompt: the run waits behind it.
-		if (parkGenerationInTransaction(deps, tx, run, claim))
+		if (!preview && parkGenerationInTransaction(deps, tx, run, claim))
 			return { status: "stale", reason: "targets_pending" };
-		if (!transition(tx, run.id, run.revision, "running", clock()))
+		if (!preview && !transition(tx, run.id, run.revision, "running", clock()))
 			return { status: "stale", reason: "run_changed" };
-		const current = byId(tx, run.id) as Run;
+		const current = preview
+			? { ...run, status: "running" as const, revision: run.revision + 1 }
+			: (byId(tx, run.id) as Run);
 		if (noticeScreenClosed(deps, tx, current)) {
 			endRun(deps, tx, current, "cancelled", "screen_closed");
 			return { status: "stale", reason: "screen_closed" };
 		}
 		const conversationId = run.conversationId;
 		const nowMs = Date.parse(clock());
-		const agent = answerTicketInTransaction(deps, tx, current);
-		// A host notice speaks about what happened; a user's or a schedule's input is a pending utterance.
-		const notice = run.sourceKind === "notice";
-		const waiting = notice
-			? []
-			: events.pendingInTransaction(tx, conversationId);
-		const heldByOtherRuns = deps.agency?.assignWorkInTransaction
-			? otherWorkInputMessages(tx, conversationId, run.id)
-			: null;
-		// The earlier generation handled the run's utterance with its first action (a request to the memory) and was not
-		// delivered: the reply is still the answer to that request, so it stays the input, not a line of the history.
-		const notAdopted = claim.payload.notAdopted === true;
-		const priorIntake = workIntake(tx, run.id);
-		const workReplay =
-			notAdopted && !!priorIntake && priorIntake.state !== "cancelled";
-		const pending =
-			!notice && (workReplay || (notAdopted && waiting.length === 0))
-				? ownUtterances(events, tx, current)
-				: waiting.filter(
-						(event) => !event.messageIds.some((id) => heldByOtherRuns?.has(id)),
-					);
+		const agent = preview
+			? undefined
+			: answerTicketInTransaction(deps, tx, current);
+		const { notice, notAdopted, pending, workReplay } = pendingEvents(
+			deps,
+			tx,
+			current,
+			claim.payload.notAdopted === true,
+		);
 		// A host note (a specialist switch to confirm) is this run's trigger.
 		const hostNote = claim.payload.commandNote ?? null;
-		if (!notice && !hostNote && !notAdopted && pending.length === 0) {
+		if (
+			!preview &&
+			!notice &&
+			!hostNote &&
+			!notAdopted &&
+			pending.length === 0
+		) {
 			// An earlier generation handled this utterance already.
 			endRun(deps, tx, current, "cancelled", "utterance_handled");
 			return { status: "stale", reason: "utterance_handled" };
 		}
 		const failPrepare = (reason: string) => {
-			endRun(deps, tx, current, "failed", reason);
+			if (!preview) endRun(deps, tx, current, "failed", reason);
 			return { status: "stale" as const, reason };
 		};
 		let window: WindowSnapshot | null = null;
@@ -441,11 +535,13 @@ export function createPrepare(
 				return failPrepare("memory_blocked");
 			throw error;
 		}
-		captureLlmRoute(deps, tx, run.id, claim.deadlineAtMs);
-		const requestId = larm.requestFor?.(tx, run.id, "llm");
+		if (!preview) captureLlmRoute(deps, tx, run.id, claim.deadlineAtMs);
+		const requestId =
+			preview?.requestId ?? larm.requestFor?.(tx, run.id, "llm");
 		const storedAnswer =
-			!workReplay &&
-			bindTextAnswerAuthority(deps, tx, current, requestId, claim);
+			opening?.owned ??
+			(!workReplay &&
+				bindTextAnswerAuthority(deps, tx, current, requestId, claim));
 		const harness = localHarness;
 		// This run's context is fixed by the host: the server must neither trim nor reorder it.
 		if (requestId)
@@ -456,74 +552,58 @@ export function createPrepare(
 					return failPrepare("permission_revoked");
 				throw error;
 			}
-		const system = conversationSystem(deps, tx, conversationId);
-		const fixed = estimateTextTokens(system);
-		const capacity = requestId
-			? (larm.llmContextWindowInTransaction?.(tx, requestId) ?? null)
-			: null;
-		const plan = planWindow({
-			window: capacity ?? REFERENCE_WINDOW_TOKENS,
-			fixed,
-		});
-		if (!plan.usable) return failPrepare("window_too_small");
 		const pendingIds = new Set(pending.flatMap((event) => event.messageIds));
-		// The recent conversation is cut by the host's fixed rules before it is drawn (section 6.1.1).
-		const limits = workingLimits(plan, capacity !== null);
-		const codex = !!(
-			requestId && larm.llmUsesCodexInTransaction?.(tx, requestId)
-		);
-		const liveScreen = currentRunScreen(deps, tx, current);
-		const placed = placeCutInTransaction(deps, tx, conversationId, {
-			system,
-			window,
-			nowMs,
-			pending: pendingIds,
-			limits,
-			deferBudget: limits.window !== undefined || codex,
-			activeScreen: liveScreen ?? null,
-		});
-		window = placed.window;
-		if (placed.reason)
-			log.info("dialogue.input_cut", { reason: placed.reason, runId: run.id });
-		const prefixInput = {
-			harness,
-			system,
-			window,
-			pending: pendingIds,
-			traceInput: deps.contextInputs?.enabled(),
-			assignRefs: true,
-			separateMemory: limits.window !== undefined || codex,
-			activeScreen: liveScreen ?? null,
-		};
-		const prefix = conversationPrefixFrom(
+		if (preview) pendingIds.add(run.inputMessageId);
+		const context = preparePrefix(
 			deps,
 			tx,
-			conversationId,
-			prefixInput,
+			current,
+			requestId,
+			window,
+			pendingIds,
+			nowMs,
+			!!opening,
+			!!preview,
 		);
-		const { texts, ids, final, attachments, origins } = pendingInput(
+		if (!context) return failPrepare("window_too_small");
+		const { prefix, prefixInput, placed, plan, limits, codex, liveScreen } =
+			context;
+		opening?.checkHistory(tx, prefix, pendingIds);
+		window = placed.window;
+		const drawn = pendingInput(
 			deps,
 			tx,
 			pending,
 			deps.contextInputs?.enabled(),
 		);
+		const { texts, ids, attachments, origins } = drawn;
+		let final = drawn.final;
+		if (preview) {
+			texts.push(preview.text);
+			ids.push(run.inputMessageId);
+			final = {
+				kind: "utterances",
+				seqs: final.kind === "utterances" ? final.seqs : [],
+				messageIds: ids,
+			};
+		}
 		// The images the agency's assignments made are looked at once; what was seen of them is told below.
-		if (!notice) reservePendingImageObservations(deps, tx, conversationId);
+		if (!preview && !notice)
+			reservePendingImageObservations(deps, tx, conversationId);
 		const media = notice
 			? []
 			: generatedImageLines(deps, tx, conversationId, prefix.since);
 		let cutAtSend = placed.reason;
-		const observeInput = deps.contextInputs?.begin(
-			tx,
-			current,
-			() => cutAtSend,
-		);
+		const observeInput = preview
+			? undefined
+			: deps.contextInputs?.begin(tx, current, () => cutAtSend);
 		const noticeText = notice
 			? (conversation.messageInTransaction(tx, run.inputMessageId)?.message
 					.text ?? null)
 			: null;
 		// What the agency could not settle of the user's forgets and corrections: told once, nothing was changed.
 		const unresolved =
+			opening?.unresolved ??
 			deps.steward?.takeUnresolvedTargetsInTransaction(tx, conversationId) ??
 			[];
 		const noticeBody = noticeForAnswer(
@@ -567,14 +647,15 @@ export function createPrepare(
 		const { offers, sources } = userTurn
 			? offerContext(deps, tx, current, state.lines)
 			: { offers: [], sources: [] };
-		recordPromptSources(deps, tx, {
-			runId: run.id,
-			conversationId,
-			prefix,
-			pendingIds: new Set([...pendingIds, ...sources]),
-			media,
-			notAdopted,
-		});
+		if (!preview)
+			recordPromptSources(deps, tx, {
+				runId: run.id,
+				conversationId,
+				prefix,
+				pendingIds: new Set([...pendingIds, ...sources]),
+				media,
+				notAdopted,
+			});
 		// Scheduled prompts can receive an answer but carry no authority to control or start work.
 		const routed = userTurn
 			? routedInputInTransaction(deps, tx, {
@@ -616,6 +697,7 @@ export function createPrepare(
 			{
 				requestId: requestId ?? undefined,
 				codex,
+				preview: !!preview,
 				onCut: (reason) => {
 					cutAtSend = reason;
 				},

@@ -1,4 +1,4 @@
-import { smooth } from "../vector";
+import { mix, smooth } from "../vector";
 
 /** Low plants one passes close by, that are neither grass (../grass) nor trees. Metres are for a plant of size 1. */
 export const plantNames = [
@@ -35,8 +35,16 @@ type PlantKind = {
 	/** When it is green, and when in flower; without `green` always, without `flowers` never. */
 	green?: Span;
 	flowers?: Span;
-	/** Its height in winter, of its summer's. */
+	/** How far it withers when it is not green, 0 to 1; without it wholly. */
+	withers?: number;
+	/**
+	 * Its height of the summer's: what stands of it through the winter, and in April, when that is down and it has
+	 * just come up anew.
+	 */
 	winter: number;
+	spring: number;
+	/** Metres off that it is drawn: only near by, but what stands tall or has a colour of its own a little further. */
+	reach: number;
 };
 
 const stalks = {
@@ -49,6 +57,8 @@ const stalks = {
 	hang: 0.1,
 	foot: [0, 0.12],
 	winter: 0.45,
+	spring: 0.5,
+	reach: 30,
 } as const;
 
 export const plantKinds: Record<PlantName, PlantKind> = {
@@ -63,7 +73,9 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		hang: 0.22,
 		foot: [0.02, 0.04],
 		green: [0.1, 0.5, 2.7, 3.2],
-		winter: 0.7,
+		winter: 0.34,
+		spring: 0.36,
+		reach: 24,
 	},
 	sasa: {
 		spot: [0.25, 0.375, 0, 0.5],
@@ -75,7 +87,12 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		bend: [0.35, 0.65],
 		hang: 0.22,
 		foot: [0, 0.16],
-		winter: 0.95,
+		// (A dwarf bamboo keeps its leaves, pale and dry at the edges, pressed down by the snow.)
+		green: [0.2, 0.7, 2.7, 3.2],
+		withers: 0.6,
+		winter: 0.5,
+		spring: 0.55,
+		reach: 24,
 	},
 	shrub: {
 		spot: [0.375, 0.5, 0, 0.5],
@@ -87,7 +104,10 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		bend: [0.35, 0.65],
 		hang: 0.22,
 		foot: [0, 0.16],
-		winter: 0.9,
+		green: [0.15, 0.6, 2.1, 2.9],
+		winter: 0.42,
+		spring: 0.5,
+		reach: 26,
 	},
 	silver: {
 		spot: [0.5, 0.625, 0, 0.5],
@@ -95,13 +115,15 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		parts: [5, 2],
 		long: [0.8, 1.15],
 		wide: 0.34,
-		from: [1.3, 1.52],
+		from: [1.12, 1.5],
 		bend: [0.45, 0.85],
 		hang: 0.08,
-		foot: [0.01, 0.12],
-		green: [0.25, 0.9, 2.4, 3],
+		foot: [0.02, 0.17],
+		green: [0.05, 0.35, 2, 2.9],
 		flowers: [1.95, 2.2, 4.05, 4.3],
-		winter: 0.82,
+		winter: 0.6,
+		spring: 0.2,
+		reach: 36,
 	},
 	white: {
 		...stalks,
@@ -131,8 +153,10 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		bend: [0.1, 0.4],
 		hang: 0.05,
 		foot: [0, 0.16],
-		green: [0.3, 0.8, 2.5, 3],
+		green: [0.05, 0.4, 2.05, 2.6],
 		winter: 0.8,
+		spring: 0.3,
+		reach: 40,
 	},
 	lily: {
 		spot: [0, 0.25, 0.5, 0.75],
@@ -144,8 +168,10 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		bend: [0, 0],
 		hang: 0,
 		foot: [0.1, 0.8],
-		green: [0.4, 0.9, 2.5, 2.9],
+		green: [0.05, 0.35, 2.5, 2.9],
 		winter: 0,
+		spring: 0.7,
+		reach: 36,
 	},
 	needles: {
 		spot: [0, 0.25, 0.75, 1],
@@ -158,6 +184,8 @@ export const plantKinds: Record<PlantName, PlantKind> = {
 		hang: 0.1,
 		foot: [0, 0.05],
 		winter: 1,
+		spring: 1,
+		reach: 24,
 	},
 };
 
@@ -170,14 +198,17 @@ const during = ([a, b, c, d]: Span, s: number) =>
 
 /** What the season makes of a kind: how withered it is, how many are in flower (0 to 1 each), and its height of the summer's. */
 export function plantAt(name: PlantName, season: number) {
-	const { green, flowers, winter } = plantKinds[name];
-	const alive = green ? during(green, season) : 1;
-	const cold =
-		smooth(2.7, 3.2, season) * (1 - smooth(4.0, 4.4, season)) +
-		(1 - smooth(0, 0.4, season));
+	const { green, flowers, withers = 1, winter, spring } = plantKinds[name];
+	const s = ((season % 4) + 4) % 4;
+	const alive = green ? during(green, s) : 1;
+	// Up from April to the height of summer; from autumn on what is left; that goes down as the new comes up.
+	const grown = mix(spring, 1, smooth(0.5, 1.5, s));
+	const left = mix(1, winter, smooth(2.7, 3.2, s));
+	const height =
+		s > 1.5 ? left : mix(winter, grown, green ? smooth(0, 0.3, s) : 1);
 	return {
-		withered: 1 - alive,
-		flowering: flowers ? during(flowers, season) : 0,
-		height: 1 - (1 - winter) * Math.max(1 - alive, Math.min(1, cold)),
+		withered: withers * (1 - alive),
+		flowering: flowers ? during(flowers, s) : 0,
+		height,
 	};
 }

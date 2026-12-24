@@ -1,7 +1,5 @@
 import {
-	Box3,
 	BufferAttribute,
-	BufferGeometry,
 	DataTexture,
 	DoubleSide,
 	InstancedBufferAttribute,
@@ -10,78 +8,53 @@ import {
 	NearestFilter,
 	RGBAFormat,
 	ShaderMaterial,
-	Sphere,
 	FloatType,
 	type IUniform,
 	Vector2,
-	Vector3,
 } from "three";
 import type { ShadowMap } from "../sun-shadows";
 import { createGrassAtlas } from "./atlas";
 import {
-	FAR_FIELD,
-	FAR_MAP_CELL,
-	FAR_SHIFT,
-	FAR_SPACING,
+	FIELD,
 	grassFragment,
 	grassVertex,
+	MAP_CELL,
 	MAP_CELLS,
-	NEAR_FIELD,
-	NEAR_MAP_CELL,
-	NEAR_SHIFT,
-	NEAR_SPACING,
+	SHIFT,
+	SPACING,
 } from "./shaders";
 
 /**
- * Grass round the eye using procedural card clusters, forward-shifted 2-ring LOD (near 0..31 m +
- * mid-far from 15 m to 45 m, less where the grass is low), and clumps put one by one along a path as
- * far. Beyond, the ground alone shows the meadow (`meadowGround` in ./glsl.ts). As many clumps stand in
- * every season; only their height, colour and kind change (./uniforms.ts).
+ * Grass round the eye: clumps of crossed cards in a field that goes along with one, out to 22 m, less where the
+ * grass is low. Beyond, the ground alone shows the meadow (`meadowGround` in ./glsl.ts). As many clumps stand in
+ * every season but early spring's, when some have yet to come up; else only their height, colour and kind change
+ * (./uniforms.ts).
  */
 
-/**
- * Builds an instanced grass cluster geometry of `planes` crossed tilted cards with `segments`
- * vertical subdivisions. `aCard` packs (u, v, angleRad, outwardTilt).
- */
-function makeClusterGeometry(planes: number, segments: number) {
+/** One clump: three crossed, tilted cards in two parts each. `aCard` packs (u, v, angleRad, outwardTilt). */
+function clumpShape() {
+	const [planes, segments] = [3, 2];
 	const card: number[] = [];
 	const index: number[] = [];
-	let cursor = 0;
 	for (let p = 0; p < planes; p++) {
 		const angle = (p / planes) * Math.PI;
-		const tilt = planes >= 3 ? (p % 2 === 0 ? 0.24 : -0.24) : 0.18;
-		const rowBase = cursor;
-		for (let s = 0; s <= segments; s++) {
-			const v = s / segments;
-			card.push(0, v, angle, tilt);
-			card.push(1, v, angle, tilt);
-			cursor += 2;
-		}
+		const tilt = p % 2 === 0 ? 0.24 : -0.24;
+		const first = card.length / 4;
+		for (let s = 0; s <= segments; s++)
+			for (const u of [0, 1]) card.push(u, s / segments, angle, tilt);
 		for (let s = 0; s < segments; s++) {
-			const a = rowBase + s * 2;
+			const a = first + s * 2;
 			index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
 		}
 	}
-	const geometry = new InstancedBufferGeometry();
-	geometry.setAttribute(
-		"position",
-		new BufferAttribute(new Float32Array((card.length / 4) * 3), 3),
-	);
-	geometry.setAttribute(
-		"aCard",
-		new BufferAttribute(new Float32Array(card), 4),
-	);
-	geometry.setIndex(new BufferAttribute(new Uint32Array(index), 1));
-	return geometry;
+	return { card, index };
 }
 
-function attachFieldGrid(
-	baseCluster: BufferGeometry,
-	field: number,
-	targetSpacing: number,
-) {
-	const side = Math.round(field / targetSpacing);
-	const spacing = field / side;
+/** The field: a clump to each place of a grid, which is FIELD metres to a side and repeats. */
+function fieldOfClumps() {
+	const { card, index } = clumpShape();
+	const side = Math.round(FIELD / SPACING);
+	const spacing = FIELD / side;
 	const count = side * side;
 	const offsets = new Float32Array(count * 2);
 	const seeds = new Float32Array(count);
@@ -96,10 +69,13 @@ function attachFieldGrid(
 	const geometry = new InstancedBufferGeometry();
 	geometry.setAttribute(
 		"position",
-		baseCluster.getAttribute("position").clone(),
+		new BufferAttribute(new Float32Array((card.length / 4) * 3), 3),
 	);
-	geometry.setAttribute("aCard", baseCluster.getAttribute("aCard").clone());
-	geometry.setIndex(baseCluster.getIndex()!.clone());
+	geometry.setAttribute(
+		"aCard",
+		new BufferAttribute(new Float32Array(card), 4),
+	);
+	geometry.setIndex(index);
 	geometry.setAttribute("aOffset", new InstancedBufferAttribute(offsets, 2));
 	geometry.setAttribute("aSeed", new InstancedBufferAttribute(seeds, 1));
 	geometry.instanceCount = count;
@@ -117,20 +93,20 @@ export type GroundUnder = (x: number, z: number, into: number[]) => boolean;
 function fillMap(
 	table: Float32Array,
 	map: DataTexture,
-	cellSize: number,
 	cx: number,
 	cz: number,
 	ground: GroundUnder,
 ) {
-	const snap = Math.max(4, cellSize * 6);
-	const ox = Math.round(cx / snap) * snap - (MAP_CELLS * cellSize) / 2;
-	const oz = Math.round(cz / snap) * snap - (MAP_CELLS * cellSize) / 2;
+	const snap = Math.max(4, MAP_CELL * 6);
+	const [ox, oz] = [cx, cz].map(
+		(c) => Math.round(c / snap) * snap - (MAP_CELLS * MAP_CELL) / 2,
+	) as [number, number];
 	const here = [0, 0, 0, 0];
 	let lacking = 0;
 	for (let b = 0; b < MAP_CELLS; b++) {
 		for (let a = 0; a < MAP_CELLS; a++) {
 			const k = (b * MAP_CELLS + a) * 4;
-			if (ground(ox + (a + 0.5) * cellSize, oz + (b + 0.5) * cellSize, here)) {
+			if (ground(ox + (a + 0.5) * MAP_CELL, oz + (b + 0.5) * MAP_CELL, here)) {
 				table.set(here, k);
 				continue;
 			}
@@ -162,7 +138,7 @@ const foldTo = (v: number, period: number) => ((v % period) + period) % period;
  * The grass and the flowers of a meadow. `uniforms`: the land's light, the sky's map and the shadows'
  * values, and what the season makes of it (./uniforms.ts); `verge`: metres from the path's middle to
  * where its verge ends; `shadow`: the map shadows are looked up in (../sun-shadows.ts). The scene adds
- * `meshes`, and calls `update` before each picture.
+ * `mesh`, and calls `update` before each picture.
  */
 export function createGrass({
 	uniforms,
@@ -174,16 +150,9 @@ export function createGrass({
 	shadow: ShadowMap;
 }) {
 	const grassAtlas = createGrassAtlas();
-	const nearBase = makeClusterGeometry(3, 2);
-	const farBase = makeClusterGeometry(2, 1);
-	const nearField = attachFieldGrid(nearBase, NEAR_FIELD, NEAR_SPACING);
-	const farField = attachFieldGrid(farBase, FAR_FIELD, FAR_SPACING);
-
-	const nearTable = new Float32Array(MAP_CELLS * MAP_CELLS * 4);
-	const farTable = new Float32Array(MAP_CELLS * MAP_CELLS * 4);
-	const nearMap = makeMapTexture(nearTable);
-	const farMap = makeMapTexture(farTable);
-
+	const field = fieldOfClumps();
+	const table = new Float32Array(MAP_CELLS * MAP_CELLS * 4);
+	const map = makeMapTexture(table);
 	const growing = {
 		...uniforms,
 		uGrassAtlas: { value: grassAtlas },
@@ -191,64 +160,31 @@ export function createGrass({
 		uBase: { value: new Vector2() },
 		uEye: { value: new Vector2() },
 		uForward: { value: new Vector2(1, 0) },
-	};
-
-	const nearUniforms = {
-		...growing,
-		uField: { value: NEAR_FIELD },
-		uSpacing: { value: nearField.spacing },
-		uRingShift: { value: NEAR_SHIFT },
-		uMapCell: { value: NEAR_MAP_CELL },
+		uSpacing: { value: field.spacing },
 		uCenterFold: { value: new Vector2() },
 		uMapOrigin: { value: new Vector2(-1e6, -1e6) },
-		uMap: { value: nearMap },
+		uMap: { value: map },
 	};
-	const farUniforms = {
-		...growing,
-		uField: { value: FAR_FIELD },
-		uSpacing: { value: farField.spacing },
-		uRingShift: { value: FAR_SHIFT },
-		uMapCell: { value: FAR_MAP_CELL },
-		uCenterFold: { value: new Vector2() },
-		uMapOrigin: { value: new Vector2(-1e6, -1e6) },
-		uMap: { value: farMap },
-	};
-
-	const matOpts = {
+	const material = new ShaderMaterial({
+		uniforms: growing,
 		vertexShader: grassVertex(verge),
 		fragmentShader: grassFragment(shadow),
 		side: DoubleSide,
 		alphaToCoverage: true,
-	};
-	const nearMat = new ShaderMaterial({ uniforms: nearUniforms, ...matOpts });
-	const farMat = new ShaderMaterial({
-		uniforms: farUniforms,
-		...matOpts,
-		defines: { FAR_RING: "1" },
 	});
-	const placedMat = new ShaderMaterial({
-		uniforms: growing,
-		...matOpts,
-		defines: { PLACED: "1" },
-	});
+	const mesh = new Mesh(field.geometry, material);
+	mesh.frustumCulled = false;
 
-	const nearMesh = new Mesh(nearField.geometry, nearMat);
-	const farMesh = new Mesh(farField.geometry, farMat);
-	nearMesh.frustumCulled = false;
-	farMesh.frustumCulled = false;
-
+	/** Where the map was last read about, where it begins, how much of it lacked, and pictures since then. */
 	const state = {
-		nearFilled: undefined as [number, number] | undefined,
-		farFilled: undefined as [number, number] | undefined,
-		nearOrigin: [-1e6, -1e6] as [number, number],
-		farOrigin: [-1e6, -1e6] as [number, number],
-		nearMissing: 0,
-		farMissing: 0,
+		filled: undefined as [number, number] | undefined,
+		origin: [-1e6, -1e6] as [number, number],
+		missing: 0,
 		waited: 0,
 	};
 
 	return {
-		meshes: [nearMesh, farMesh],
+		mesh,
 		/**
 		 * Before each picture, seen from (x, z), looking along `forward`; `base`: the place the scene
 		 * counts its own from, to keep its numbers small.
@@ -267,105 +203,38 @@ export function createGrass({
 			const fl = Math.hypot(forwardX, forwardZ) || 1;
 			const fx = forwardX / fl;
 			const fz = forwardZ / fl;
-			const ncx = x + fx * NEAR_SHIFT;
-			const ncz = z + fz * NEAR_SHIFT;
-			const fcx = x + fx * FAR_SHIFT;
-			const fcz = z + fz * FAR_SHIFT;
-
+			const cx = x + fx * SHIFT;
+			const cz = z + fz * SHIFT;
 			growing.uBase.value.set(baseX, baseZ);
 			growing.uEye.value.set(x - baseX, z - baseZ);
 			growing.uForward.value.set(fx, fz);
-			nearUniforms.uCenterFold.value.set(
-				foldTo(ncx, NEAR_FIELD),
-				foldTo(ncz, NEAR_FIELD),
-			);
-			farUniforms.uCenterFold.value.set(
-				foldTo(fcx, FAR_FIELD),
-				foldTo(fcz, FAR_FIELD),
-			);
-
-			if (state.nearMissing > 0 || state.farMissing > 0) state.waited++;
-			const retry = state.waited >= 15;
+			growing.uCenterFold.value.set(foldTo(cx, FIELD), foldTo(cz, FIELD));
+			if (state.missing > 0) state.waited++;
 			if (
-				!state.nearFilled ||
-				Math.hypot(ncx - state.nearFilled[0], ncz - state.nearFilled[1]) > 6 ||
-				(state.nearMissing > 0 && retry)
+				!state.filled ||
+				Math.hypot(cx - state.filled[0], cz - state.filled[1]) > 6 ||
+				state.waited >= 15
 			) {
-				const res = fillMap(
-					nearTable,
-					nearMap,
-					NEAR_MAP_CELL,
-					ncx,
-					ncz,
-					ground,
-				);
-				state.nearOrigin = [res.ox, res.oz];
-				state.nearMissing = res.lacking;
-				state.nearFilled = [ncx, ncz];
+				const read = fillMap(table, map, cx, cz, ground);
+				state.origin = [read.ox, read.oz];
+				state.missing = read.lacking;
+				state.filled = [cx, cz];
 				state.waited = 0;
 			}
-			if (
-				!state.farFilled ||
-				Math.hypot(fcx - state.farFilled[0], fcz - state.farFilled[1]) > 14 ||
-				(state.farMissing > 0 && retry)
-			) {
-				const res = fillMap(farTable, farMap, FAR_MAP_CELL, fcx, fcz, ground);
-				state.farOrigin = [res.ox, res.oz];
-				state.farMissing = res.lacking;
-				state.farFilled = [fcx, fcz];
-				state.waited = 0;
-			}
-			nearUniforms.uMapOrigin.value.set(
-				state.nearOrigin[0] - baseX,
-				state.nearOrigin[1] - baseZ,
-			);
-			farUniforms.uMapOrigin.value.set(
-				state.farOrigin[0] - baseX,
-				state.farOrigin[1] - baseZ,
+			growing.uMapOrigin.value.set(
+				state.origin[0] - baseX,
+				state.origin[1] - baseZ,
 			);
 		},
 		reset() {
-			state.nearFilled = undefined;
-			state.farFilled = undefined;
-			state.nearMissing = 0;
-			state.farMissing = 0;
+			state.filled = undefined;
+			state.missing = 0;
 			state.waited = 0;
 		},
-		/**
-		 * Clumps put one by one, weeds in a path's cracks and on its verge: at each `place` (x, y, z, seed),
-		 * as they grow `where` they stand (0: in a crack, 1: on the verge).
-		 */
-		placed(place: Float32Array, where: Float32Array) {
-			if (!where.length) return undefined;
-			const clumps = new InstancedBufferGeometry();
-			clumps.setAttribute(
-				"position",
-				nearBase.getAttribute("position").clone(),
-			);
-			clumps.setAttribute("aCard", nearBase.getAttribute("aCard").clone());
-			clumps.setIndex(nearBase.getIndex()!.clone());
-			clumps.setAttribute("aPlace", new InstancedBufferAttribute(place, 4));
-			clumps.setAttribute("aWhere", new InstancedBufferAttribute(where, 1));
-			clumps.instanceCount = where.length;
-			// Round where they stand, with room for the blades themselves in the wind.
-			const box = new Box3();
-			const at = new Vector3();
-			for (let k = 0; k < place.length; k += 4)
-				box.expandByPoint(at.fromArray(place, k));
-			clumps.boundingSphere = box.getBoundingSphere(new Sphere());
-			clumps.boundingSphere.radius += 1.5;
-			return new Mesh(clumps, placedMat);
-		},
 		dispose() {
-			nearBase.dispose();
-			farBase.dispose();
-			nearField.geometry.dispose();
-			farField.geometry.dispose();
-			nearMat.dispose();
-			farMat.dispose();
-			placedMat.dispose();
-			nearMap.dispose();
-			farMap.dispose();
+			field.geometry.dispose();
+			material.dispose();
+			map.dispose();
 			grassAtlas.dispose();
 		},
 	};

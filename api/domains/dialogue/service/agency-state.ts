@@ -235,17 +235,19 @@ export function createAgencyStatePort(deps: AgencyStateDeps) {
 			const resources = deps.resources;
 			if (!resources || !ticketIds.length) return [];
 			const roots = findingWorks(db, conversationId, ticketIds);
-			return resourcesOfWorks(db, conversationId, [...roots.keys()]).flatMap(
-				(row) => {
-					const ticketId = row.workId && roots.get(row.workId);
-					if (!ticketId) return [];
-					const resolved = resources.resolveInTransaction(db, row.uri);
-					if (!resolved.ok || !resolved.resource.actions.includes("open"))
-						return [];
-					const { kind, label } = resolved.resource;
-					return [{ ticketId, kind, label }];
-				},
+			const rows = resourcesOfWorks(db, conversationId, [...roots.keys()]);
+			const views = resources.resolveManyInTransaction(
+				db,
+				rows.map((row) => row.uri),
 			);
+			return rows.flatMap((row) => {
+				const ticketId = row.workId && roots.get(row.workId);
+				if (!ticketId) return [];
+				const view = views.get(row.uri);
+				if (!view?.actions.includes("open")) return [];
+				const { kind, label } = view;
+				return [{ ticketId, kind, label }];
+			});
 		},
 		linkFindingsInTransaction(
 			db: Database,

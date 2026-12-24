@@ -4,12 +4,13 @@ import type {
 	GoalProgress,
 	GoalStore,
 } from "eumenes-agency/agenda/runtime";
-import { goalAccess } from "./goal-progress-context";
+import { goalAccess, type prepareGoalSnapshot } from "./goal-progress-context";
 import { cycleOf, freshGoalCycle, withCycle } from "./goal-deliberation";
 import type { GoalProgressPorts } from "./goal-progress";
 import { goalHasParkedWork, goalSlotBusy } from "./goal-receipts";
 import {
 	isLegacyThoughtQuestion,
+	progressDigestOf,
 	thoughtLimitReached,
 } from "./goal-thought-budget";
 import { goalTerminal } from "./goal-phase";
@@ -20,6 +21,32 @@ export const scheduled = (row: GoalProgress) =>
 	!goalTerminal(row) &&
 	((row.phase !== "waiting" && row.phase !== "needs_user") ||
 		row.dueAtMs !== null);
+
+const awaitingRead = (row: GoalProgress) =>
+	row.phase === "waiting" &&
+	!row.currentWorkId &&
+	row.dueAtMs === null &&
+	(row.state.problem === thoughtLimitReached ||
+		row.state.problem === "goal_action_hold_configuration");
+
+// A new option resets the thinking limit. It changes neither the inputs
+// of the last reservation nor which result the goal has already seen.
+function reopenedReadCycle(row: GoalProgress, progressDigest: string) {
+	const {
+		progressDigest: prior,
+		lastWork,
+		workInputs,
+		consumed,
+	} = cycleOf(row);
+	if (progressDigest === prior) return;
+	return {
+		...freshGoalCycle(row),
+		progressDigest,
+		lastWork,
+		workInputs,
+		consumed,
+	};
+}
 
 export function createGoalRecovery(
 	ports: GoalProgressPorts,
@@ -32,6 +59,10 @@ export function createGoalRecovery(
 			row: GoalProgress,
 			next: Parameters<GoalStore["transitionProgressInTransaction"]>[4],
 		): GoalProgress | null;
+		snapshot(
+			db: Database,
+			row: GoalProgress,
+		): ReturnType<typeof prepareGoalSnapshot> | undefined;
 		scopeAllowed(db: Database, row: GoalProgress): boolean;
 		slotTurn(db: Database, row: GoalProgress): boolean;
 		stopped(db: Database, row: GoalProgress): boolean;
@@ -194,6 +225,7 @@ export function createGoalRecovery(
 				const configured = ports.reconcileConfiguration?.(db, row) ?? row;
 				const changed = configured.progressVersion !== row.progressVersion;
 				if (
+					(!changed && resumeAvailableRead(db, configured)) ||
 					resumeAfterThoughtStop(db, row, configured, changed) ||
 					resumeDesignFailure(db, configured)
 				)
@@ -204,6 +236,8 @@ export function createGoalRecovery(
 			if (
 				row.phase !== "waiting" ||
 				row.state.problem === thoughtLimitReached ||
+				row.state.problem === "goal_action_hold_configuration" ||
+				stopped(db, row) ||
 				row.state.watch?.producer !== "goal-configuration" ||
 				!goals.activeProgressInTransaction(db, goalAccess(row), row) ||
 				!scopeAllowed(db, row)
@@ -214,6 +248,35 @@ export function createGoalRecovery(
 				state: { ...current.state, watch: null, problem: null },
 			}));
 		}
+	}
+	// Only a newly usable read on an independent criterion reopens an unchanged, indefinitely parked goal.
+	function resumeAvailableRead(db: Database, row: GoalProgress) {
+		if (
+			!awaitingRead(row) ||
+			stopped(db, row) ||
+			pendingParkedReceipt(db, row) ||
+			(row.jobId && openJob(queue.getInTransaction(db, row.jobId)?.state))
+		)
+			return false;
+		const state = ops.snapshot(db, row);
+		if (
+			!state?.readRevision ||
+			!state.capabilities.some((capability) => capability.untried?.length)
+		)
+			return false;
+		const cycle = reopenedReadCycle(
+			row,
+			progressDigestOf(state.context, state.readRevision),
+		);
+		if (!cycle) return false;
+		return !!advance(db, row, (current) => ({
+			phase: "ready",
+			dueAtMs: null,
+			state: withCycle(
+				{ ...current.state, problem: null, next: null, watch: null },
+				cycle,
+			),
+		}));
 	}
 	function resumeAfterThoughtStop(
 		db: Database,
@@ -273,6 +336,7 @@ export function createGoalRecovery(
 		hasLegacy,
 		needsRecovery,
 		configurationChangedInTransaction,
+		resumeAvailableRead,
 		recoverInTransaction,
 	);
 	return {
@@ -289,6 +353,7 @@ function goalRecoverySubscription(
 	hasLegacy: (db: Database) => boolean,
 	needsRecovery: (db: Database, row: GoalProgress) => boolean,
 	configurationChangedInTransaction: (db: Database) => void,
+	resumeAvailableRead: (db: Database, row: GoalProgress) => boolean,
 	recoverInTransaction: (db: Database) => void,
 ) {
 	const { store, goals } = ports;
@@ -301,6 +366,7 @@ function goalRecoverySubscription(
 		if (unsubscribe) return;
 		const versions = new Map<string, string>();
 		let due = Infinity;
+		let recheck = false;
 		function arm(at: number) {
 			if (at === due) return;
 			if (deadline) clearTimeout(deadline);
@@ -320,27 +386,40 @@ function goalRecoverySubscription(
 		// The next source or stop expiry is an event even on a completely idle server.
 		function check() {
 			let next = Infinity;
-			const pending = store.read((db) => {
+			const pending = store.readSnapshot((db) => {
 				const changed: GoalProgress[] = [];
 				const active = new Set<string>();
 				const rows = goals.progressRowsInTransaction(db);
-				if (ports.initiative)
-					for (const row of rows) {
-						if (goalTerminal(row)) continue;
-						const key = JSON.stringify([
-							row.principal,
-							row.ledgerScope,
-							row.goalId,
-							row.goalRevision,
-						]);
-						active.add(key);
-						const { version, nextAt } = ports.initiative(db, row);
-						if (nextAt !== null && nextAt > now())
-							next = Math.min(next, nextAt);
-						const old = versions.get(key);
-						if (!draining) versions.set(key, version);
-						if (old !== undefined && version !== old) changed.push(row);
-					}
+				const at = now();
+				for (const row of rows) {
+					if (goalTerminal(row)) continue;
+					const parked = awaitingRead(row);
+					if (!ports.initiative && !parked) continue;
+					const key = JSON.stringify([
+						row.principal,
+						row.ledgerScope,
+						row.goalId,
+						row.goalRevision,
+					]);
+					active.add(key);
+					const control = ports.initiative?.(db, row);
+					if (control?.nextAt != null && control.nextAt > at)
+						next = Math.min(next, control.nextAt);
+					// An indefinite hold has no job to wake when the agenda's own stop expires.
+					const until = parked
+						? goals.goalScopeControlInTransaction(
+								db,
+								goalAccess(row),
+								row.ledgerScope,
+							)?.allUntilMs
+						: null;
+					const paused = until != null && until > at;
+					if (paused) next = Math.min(next, until);
+					const version = JSON.stringify([control?.version, paused]);
+					const old = versions.get(key);
+					if (!draining) versions.set(key, version);
+					if (old !== undefined && version !== old) changed.push(row);
+				}
 				for (const k of versions.keys()) if (!active.has(k)) versions.delete(k);
 				const memoryAt = ops.observer.nextAt(db);
 				if (memoryAt !== null && memoryAt > now())
@@ -353,7 +432,12 @@ function goalRecoverySubscription(
 					: null;
 			});
 			arm(next);
-			if (draining || !pending || !unsubscribe) return;
+			if (!pending || !unsubscribe) return;
+			if (draining) {
+				if (pending.length) recheck = true;
+				return;
+			}
+			recheck = false;
 			draining = true;
 			void store
 				.write((db) => {
@@ -363,6 +447,12 @@ function goalRecoverySubscription(
 							goalAccess(r),
 							r,
 						);
+						if (
+							current &&
+							ops.scopeAllowed(db, current) &&
+							resumeAvailableRead(db, current)
+						)
+							continue;
 						if (current && !current.currentWorkId && scheduled(current))
 							advance(db, current, (row) => ({
 								phase: row.phase,
@@ -376,6 +466,7 @@ function goalRecoverySubscription(
 					() => {
 						draining = false;
 						wake();
+						if (recheck && unsubscribe) check();
 					},
 					() => {
 						draining = false;

@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { configureLogging, getLogger } from "../../../infrastructure/logger";
 import { waitFor } from "../../../infrastructure/wait-for";
 import { test, expect } from "bun:test";
@@ -295,12 +296,13 @@ test("a continuation after a joint tool call does not compact the conversation a
 	}
 });
 
-test("the default silent decision is stable as history grows, and recalls only the post-cut log", async () => {
+test("the requested detailed decision is stable as history grows, and recalls only the post-cut log", async () => {
 	let thread = "one";
 	const h = await setup({ agency, window: 258400, codexThread: () => thread });
 	try {
 		const say = async (text: string) => {
 			h.state.steps.push(
+				handoff,
 				{ text: '{"decision":{"reply":true}}' },
 				{ text: "お返事です。" },
 			);
@@ -308,8 +310,8 @@ test("the default silent decision is stable as history grows, and recalls only t
 		};
 		await say("受け取りは土曜日です。");
 		await say("了解です");
-		expect(h.state.calls).toHaveLength(4);
-		const [first, initial, second, next] = h.state.calls;
+		expect(h.state.calls).toHaveLength(6);
+		const [, first, initial, , second, next] = h.state.calls;
 		expect(first!.session!.cloudOutputSchema).toBeDefined();
 		expect(second!.session!.cloudOutputSchema).toEqual(
 			first!.session!.cloudOutputSchema,
@@ -445,8 +447,8 @@ test("logging distinguishes history, repair, and tool continuation without enter
 	};
 	try {
 		h.state.steps.push(
-			{ text: '{"decision":{"reply":true}}' },
 			{ text: "承知しました。" },
+			handoff,
 			{ text: '{"decision":{"lookup_history":{"query":"受け取り"}}}' },
 			// A second read is not offered. An attempt to request it must still be repaired.
 			{ text: '{"decision":{"lookup_history":{"query":"もう一度"}}}' },
@@ -457,7 +459,7 @@ test("logging distinguishes history, repair, and tool continuation without enter
 		await h.say("受け取りは土曜日です。");
 		await h.say("受け取りの日を履歴から確認して");
 		expect(steps).toEqual([
-			"intake",
+			"reply",
 			"reply",
 			"intake",
 			"intake_history",
@@ -467,7 +469,7 @@ test("logging distinguishes history, repair, and tool continuation without enter
 		]);
 		expect(h.state.calls).toHaveLength(steps.length);
 		expect(h.state.calls.map((call) => call.session?.codexStage)).toEqual([
-			"intake",
+			"reply",
 			"reply",
 			"intake",
 			undefined,
@@ -509,21 +511,26 @@ test("repeated reads and repairs keep a stable format for each allowed set, and 
 	const reply = { text: '{"decision":{"reply":true}}' };
 	const lookup = { text: '{"decision":{"lookup_history":{"query":"条件"}}}' };
 	try {
-		h.state.steps.push({ text: '{"decision":{"invalid":true}}' }, reply, {
-			text: "了解しました。",
-		});
+		h.state.steps.push(
+			handoff,
+			{ text: '{"decision":{"invalid":true}}' },
+			reply,
+			{
+				text: "了解しました。",
+			},
+		);
 		await h.say("条件は土曜日です。");
-		const [initial, repair] = h.state.calls;
+		const [, initial, repair] = h.state.calls;
 		expect(repair!.session!.cloudOutputSchema).toEqual(
 			initial!.session!.cloudOutputSchema,
 		);
 		expect(JSON.parse(repair!.messages[1]!.content).repair).toBeTruthy();
 		for (const day of ["土曜日", "日曜日"]) {
-			h.state.steps.push(lookup, reply, { text: "確認しました。" });
+			h.state.steps.push(handoff, lookup, reply, { text: "確認しました。" });
 			await h.say("先ほどの条件を確認して。候補は" + day + "です。");
 		}
-		expect(h.state.calls).toHaveLength(9);
-		const reads = [h.state.calls[4]!, h.state.calls[7]!];
+		expect(h.state.calls).toHaveLength(12);
+		const reads = [h.state.calls[6]!, h.state.calls[10]!];
 		const history = reads.map(
 			(call) => JSON.parse(call.messages[1]!.content).history,
 		);
@@ -579,6 +586,7 @@ test("a repair after a read accepts only an offered note from that turn, with th
 		for (const id of ["visit", "updated"]) {
 			notes = [{ ...notes[0]!, id, madeMinutesAgo: applied.length }];
 			h.state.steps.push(
+				handoff,
 				{ text: '{"decision":{"lookup_history":{"query":"見学"}}}' },
 				id === "visit" ? read("n1", "発言にない依頼") : read("visit", text),
 				read("n1", text),
@@ -589,9 +597,9 @@ test("a repair after a read accepts only an offered note from that turn, with th
 			{ action: "note_read", id: "visit" },
 			{ action: "note_read", id: "updated" },
 		]);
-		expect(h.state.calls).toHaveLength(6);
-		const first = h.state.calls[1]!;
-		for (const index of [1, 2, 4, 5]) {
+		expect(h.state.calls).toHaveLength(8);
+		const first = h.state.calls[2]!;
+		for (const index of [2, 3, 6, 7]) {
 			const call = h.state.calls[index]!;
 			expect(call.session!.cloudOutputSchema).toEqual(
 				first.session!.cloudOutputSchema,
@@ -603,10 +611,10 @@ test("a repair after a read accepts only an offered note from that turn, with th
 					id: "n1",
 					title: "見学メモ",
 					summary: "東門",
-					madeMinutesAgo: index < 3 ? 0 : 1,
+					madeMinutesAgo: index < 4 ? 0 : 1,
 				},
 			]);
-			if (index === 2 || index === 5) expect(data.repair).toBeTruthy();
+			if (index === 3 || index === 7) expect(data.repair).toBeTruthy();
 		}
 	} finally {
 		await h.close();
@@ -619,15 +627,18 @@ test("the separate silent decision and reply retain the entire admitted long use
 		const long = "長文🙂".repeat(620) + "識別子の末尾";
 		for (const text of [long, "続き"]) {
 			h.state.steps.push(
+				handoff,
 				{ text: '{"decision":{"reply":true}}' },
 				{ text: "お返事です。" },
 			);
 			await h.say(text);
 		}
-		const [first, original, second, answer] = h.state.calls;
+		const [, first, original, , second, answer] = h.state.calls;
 		expect(h.state.calls.map((c) => c.session?.codexFrame)).toEqual([
+			undefined,
 			"intake",
 			"reply",
+			undefined,
 			"intake",
 			"reply",
 		]);

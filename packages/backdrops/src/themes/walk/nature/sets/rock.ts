@@ -1,19 +1,22 @@
 import { columns, limb, wall, type Foot } from "../../../../parts/crags/shape";
 import { noise2 } from "../../../../parts/value-noise";
-import { mix, smooth, type V } from "../../../../parts/vector";
+import { clamp, mix, smooth, type V } from "../../../../parts/vector";
 import { beam, rope, tube } from "../../../../parts/works/shape";
 import { HANGING } from "../kinds";
 import { swelling } from "../lies";
 import {
 	beside,
+	faceOf,
 	fernsOnRock,
 	footing,
 	frameOf,
+	gorgeFace,
 	middleFrame,
 	plant,
 	rocksBeside,
 	tree,
 	undergrowth,
+	type Feeler,
 	type Setting,
 	type Stage,
 } from "../stage";
@@ -126,7 +129,7 @@ export const rockPath: Setting = function* (stage) {
 				: [13, half]
 			: [-half, half];
 		const up: Foot[] = [];
-		const down: Foot[] = [];
+		const drops: Feeler[] = [];
 		for (
 			let l = a!;
 			l <= b! + 0.01;
@@ -146,19 +149,12 @@ export const rockPath: Setting = function* (stage) {
 				z: p.z,
 				low: p.p.y - 0.6,
 				high: Math.max(p.p.y + 0.3, footing(stage, q.x, q.z) + 0.2),
+				// (No block of it stands out over the end of the bridge.)
+				rough: hanging ? mix(0.4, 1, smooth(13, 18, Math.abs(l))) : 1,
 			});
-			// (Its foot stands out by as much as it leans back.)
-			const e = beside(
-				stage,
-				s,
-				visit.side * (1.75 + 1.65 * k + 1.2 * (1 - k)),
-			);
-			down.push({
-				x: e.x,
-				z: e.z,
-				low: e.p.y - 1 - 12.5 * k,
-				high: e.p.y - 0.14,
-			});
+			const e = beside(stage, s, visit.side * 6);
+			const i = beside(stage, s, visit.side * 5);
+			drops.push({ ...e, dx: i.x - e.x, dz: i.z - e.z, far: 5.5 });
 		}
 		yield* wall(
 			crags.green,
@@ -172,18 +168,21 @@ export const rockPath: Setting = function* (stage) {
 			},
 			visit.side > 0,
 		);
-		yield* wall(
-			crags.green,
-			down,
-			{
-				block: [3.2, 2.2],
-				push: 1,
-				lean: 0.13,
-				step: 0.34,
-				seed: 47 + visit.index,
-			},
-			visit.side > 0,
-		);
+		yield;
+		const down = yield* faceOf(stage, drops, 0.6);
+		if (down.length > 2)
+			yield* wall(
+				crags.green,
+				down,
+				{
+					block: [3.2, 2.2],
+					push: 1,
+					lean: 0,
+					step: 0.34,
+					seed: 47 + visit.index,
+				},
+				visit.side > 0,
+			);
 	}
 	if (visit.dress === "chain") {
 		// Along the face, to hold on to.
@@ -235,7 +234,7 @@ export const rockPath: Setting = function* (stage) {
 
 /** A footbridge on ropes over a gorge. The way itself hangs with it (../route.ts); its ropes lie straight over it. */
 function* hangingBridge(stage: Stage): Generator<void> {
-	const { plan, works, crags, visit, land, random: r } = stage;
+	const { plan, works, land, random: r } = stage;
 	const { mid } = plan;
 	const { reach, held } = HANGING;
 	const f = (l: number) => frameOf(land.route.at(mid.s + l));
@@ -306,34 +305,75 @@ function* hangingBridge(stage: Stage): Generator<void> {
 		);
 	}
 	yield;
-	// The gorge's two faces.
-	for (const end of [-1, 1]) {
-		const feet: Foot[] = [];
-		for (let down = -30; down <= 34; down += 3) {
-			const along = end * (11.7 + 0.05 * down) + 3 * Math.sin(down / 26);
-			const p = plan.place(along, down);
-			const q = plan.place(along + end * 2.6, down);
-			const high =
-				footing(stage, q.x, q.z) + (Math.abs(down) < 2.5 ? -0.12 : 0.1);
-			const foot = plan.place(end * 7, down);
-			const low = footing(stage, foot.x, foot.z) - 1;
-			if (high - low > 3) feet.push({ x: p.x, z: p.z, low, high });
-		}
-		if (feet.length > 2)
-			yield* wall(
-				crags.green,
-				feet,
-				{
-					block: [3.4, 2.3],
-					push: 1.2,
-					lean: 0.14,
-					step: 0.42,
-					seed: 66 + end,
-				},
-				end < 0 ? visit.side < 0 : visit.side > 0,
-			);
-	}
+	yield* gorgeWalls(stage);
 	stage.sight = { at: f(0)(0, 0.6, 0), from: mid.s - 40, to: mid.s - 12 };
+}
+
+/**
+ * The two faces of the hanging bridge's gorge: over the way, under it and below it a wall each, for their tops are at
+ * very different heights. Each turns the corner where the gorge meets the face over the way, or the drop under it.
+ */
+function* gorgeWalls(stage: Stage): Generator<void> {
+	const { crags, visit, plan, land } = stage;
+	const steps = (from: number, to: number) =>
+		Array.from(
+			{ length: Math.round((to - from) / 3) + 1 },
+			(_, i) => from + i * 3,
+		);
+	for (const end of [-1, 1]) {
+		const way = land.route.at(plan.mid.s + end * (HANGING.reach + 1)).y;
+		const [over, under, below] = [
+			yield* gorgeFace(stage, end, 18, [...steps(-42, -6), -4.6]),
+			yield* gorgeFace(stage, end, 18, [-2.4, -1.2, 0, 1.2]),
+			yield* gorgeFace(stage, end, 18, steps(3, 42)),
+		];
+		/** As the wall is at `foot`, but `further` along the way, and as far down from it as `down` has it at each height. */
+		const turned = (
+			foot: Foot,
+			down: (h: number) => number,
+			further: number,
+		): Foot => {
+			const at = foot.back!.map(([x, z], k, { length }) =>
+				plan.place(
+					plan.within(foot.x + x, foot.z + z).along + end * further,
+					down(mix(foot.low, foot.high, k / (length - 1))),
+				),
+			);
+			const { x, z } = at[0]!;
+			return { ...foot, x, z, back: at.map((p) => [p.x - x, p.z - z]) };
+		};
+		const corner = (
+			foot: Foot | undefined,
+			down: (h: number) => number,
+			far: number,
+		) => (foot ? [turned(foot, down, 0), turned(foot, down, far)] : []);
+		for (const foot of under) foot.high -= 0.15;
+		const walls = [
+			[
+				...over,
+				...corner(over.at(-1), (h) => -2.1 - 0.16 * Math.max(0, h - way), 6),
+			],
+			[
+				...under,
+				...corner(under.at(-1), (h) => 1.8 + clamp(0.1 * (way - h), 0, 1.4), 6),
+			],
+			[...corner(below[0], () => 2, 5).slice(1), ...below],
+		];
+		for (const [k, feet] of walls.entries())
+			if (feet.length > 2)
+				yield* wall(
+					crags.green,
+					feet,
+					{
+						block: [3.4, 2.3],
+						push: k === 1 ? 0.7 : 1.2,
+						lean: 0,
+						step: 0.42,
+						seed: 66 + end + k * 5,
+					},
+					end < 0 ? visit.side < 0 : visit.side > 0,
+				);
+	}
 }
 
 /** An old pine that has grown out of the cliff, level over the drop. */

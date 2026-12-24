@@ -1,3 +1,4 @@
+import { handoff } from "./generation.fixture";
 import { afterEach, expect, test } from "bun:test";
 import sharp from "sharp";
 import type { ToolchainCard } from "../../capabilities";
@@ -104,12 +105,25 @@ async function fixture(route: "local" | "silent" | "joint" = "local") {
 	return { h: harness, assigned, attach, say, resources };
 }
 
-test("the silent intake distinguishes this upload from identical words about shared images, without sending bytes", async () => {
+test("a one-character image answer is adopted intact in a single generation", async () => {
+	const { h, assigned, attach, say } = await fixture("silent");
+	const id = await attach();
+	h.state.steps.push({ text: "赤" });
+	const run = await say("この色は？", [id]);
+	expect(h.state.calls).toHaveLength(1);
+	expect(
+		h.state.calls[0]?.messages.flatMap((m) => m.images ?? []),
+	).toHaveLength(1);
+	expect(h.dialogue.answerText(run)).toBe("赤");
+	expect(assigned).toHaveLength(0);
+});
+
+test("the silent intake distinguishes this upload from identical words about shared images, without sending bytes to the detailed classifier", async () => {
 	const { h, assigned, attach, say } = await fixture("silent");
 	const text = "こちらの画像を見てください";
 	const ids = [await attach(), await attach(false), await attach()];
 	const answer = () =>
-		h.state.steps.push(choice({ decision: { reply: true } }), {
+		h.state.steps.push(handoff, choice({ decision: { reply: true } }), {
 			text: "赤い正方形です。",
 		});
 	answer();
@@ -119,15 +133,15 @@ test("the silent intake distinguishes this upload from identical words about sha
 	const calls = h.state.calls;
 	expect(
 		calls.map((call) => call.messages.flatMap((m) => m.images ?? []).length),
-	).toEqual([0, 3, 0, 0]);
-	const current = JSON.parse(calls[0]!.messages[1]!.content);
+	).toEqual([3, 0, 3, 0, 0, 0]);
+	const current = JSON.parse(calls[1]!.messages[1]!.content);
 	expect(current.currentImages).toEqual({
 		sourceOffset: 0,
 		count: 3,
 		refs: ["a1", null, "a2"],
 	});
-	expect(calls[0]!.messages[1]!.content).not.toContain(ids[0]!);
-	const past = JSON.parse(calls[2]!.messages[1]!.content);
+	expect(calls[1]!.messages[1]!.content).not.toContain(ids[0]!);
+	const past = JSON.parse(calls[4]!.messages[1]!.content);
 	expect(past.currentImages).toBeUndefined();
 	expect(past.resources.sort()).toEqual(["a1", "a2"]);
 	expect(assigned).toHaveLength(0);
@@ -158,9 +172,6 @@ test.each(["local", "silent", "joint"] as const)(
 		const caption = "この画像を見てください";
 		const description = "赤と黄色の画像です。";
 		function reply(text: string) {
-			if (route === "local") h.state.steps.push(choice({ choice: "reply" }));
-			if (route === "silent")
-				h.state.steps.push(choice({ decision: { reply: true } }));
 			h.state.steps.push({ text });
 		}
 		const sent = () => h.state.calls.at(-1)!;
@@ -247,11 +258,11 @@ test("an explicit request for the second attachment goes to the reader once with
 	const first = await attach();
 	const second = await attach();
 	const text = "画像確認の担当に2枚目の確認を依頼して";
-	h.state.steps.push(request(text, ["a2"]));
+	h.state.steps.push(handoff, request(text, ["a2"]));
 	await say(text, [first, second]);
 	expect(assigned).toHaveLength(1);
 	expect(assigned[0]!.references.map((r) => r.id)).toEqual([second]);
-	expect(h.state.calls).toHaveLength(1);
+	expect(h.state.calls).toHaveLength(2);
 });
 
 test.each([{ refs: undefined }, { refs: ["a1", "a2"] }])(
@@ -261,13 +272,13 @@ test.each([{ refs: undefined }, { refs: ["a1", "a2"] }])(
 		const first = await attach();
 		const second = await attach();
 		const text = "画像確認の担当に依頼します";
-		h.state.steps.push(request(text, refs));
+		h.state.steps.push(handoff, request(text, refs));
 		const runId = await say(text, [first, second]);
 		expect(h.dialogue.answerText(runId)).toBe(question);
 		expect(h.store.read((db) => workIntake(db, runId)?.state)).toBe("waiting");
 		expect(assigned).toHaveLength(0);
 		const answer = "2枚目をお願いします";
-		h.state.steps.push(request(answer, ["a2"], "answer"));
+		h.state.steps.push(handoff, request(answer, ["a2"], "answer"));
 		const resumed = await h.say(answer);
 		expect(assigned).toHaveLength(1);
 		expect(assigned[0]!.references.map((r) => r.id)).toEqual([second]);
@@ -285,10 +296,11 @@ test("an expired shared file is not replaced by the other attachment", async () 
 	const { h, assigned, attach, say, resources } = await fixture();
 	const first = await attach();
 	const second = await attach();
-	h.state.steps.push(choice({ choice: "reply" }), { text: "受け取りました。" });
+	h.state.steps.push({ text: "受け取りました。" });
 	await say("2枚の画像です", [first, second]);
 	resources.remove(second);
 	h.state.steps.push(
+		handoff,
 		choice({ choice: "reply" }),
 		{ calls: [{ name: "find_toolchain", args: { query: "画像確認" } }] },
 		{
@@ -321,6 +333,7 @@ test("an expired shared file is not replaced by the other attachment", async () 
 test("a delegate from talk cannot bypass the registered reference requirement", async () => {
 	const { h, assigned } = await fixture();
 	h.state.steps.push(
+		handoff,
 		choice({ choice: "reply" }),
 		{ calls: [{ name: "find_toolchain", args: { query: "画像確認" } }] },
 		{

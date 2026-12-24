@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { createRandom } from "../src/parts/backdrop-gl";
 import { building } from "../src/parts/buildings/build";
 import { cuts, type District } from "../src/parts/buildings/kinds";
-import { layBlocks, planOf } from "../src/parts/buildings/town";
+import { planTown } from "../src/parts/buildings/plans";
+import { layBlocks } from "../src/parts/buildings/town";
 import {
 	createWriter,
 	Kind,
@@ -27,11 +28,10 @@ const lay = (district: District, seed = 5) =>
 function town(district: District, stand?: Stand, seed = 5) {
 	const out = createWriter();
 	const to = stand ? out.turned(stand) : out;
-	for (const lot of lay(district, seed)) {
-		const random = createRandom(lot.seed);
-		const plan = planOf(lot, { random, near: lot.band === 0 });
-		if (plan) building(to, plan, random);
-	}
+	const lots = lay(district, seed);
+	planTown(lots, { near: (lot) => lot.band === 0 }).forEach((plan, i) => {
+		if (plan) building(to, plan, createRandom(lots[i]!.seed));
+	});
 	return out;
 }
 const rows = (values: number[], stride: number) =>
@@ -92,7 +92,7 @@ test("a town turned and moved is the same town, every box, roof and tree of it c
 	const yaw = 0.7;
 	const at = [30, 2, -12] as const;
 	const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
-	for (const district of ["suburb", "shopping", "works", "country"] as const) {
+	for (const district of ["suburb", "shopping", "office", "country"] as const) {
 		const plain = town(district);
 		const turned = town(district, { at, yaw });
 		const check = (a: number[], b: number[]) => {

@@ -125,6 +125,8 @@ export function plantPicture() {
 	drawFlowers(into, line, leaf, r, green);
 	drawWater(into, g, line, r, green);
 	const map = new CanvasTexture(canvas);
+	// (As ./glsl.ts takes it: a colour counts as much as it covers, at a leaf's own edge too.)
+	map.premultiplyAlpha = true;
 	map.minFilter = LinearMipmapLinearFilter;
 	map.anisotropy = 8;
 	return map;
@@ -181,6 +183,61 @@ function drawFern(into: Into, line: Line, leaf: Leaf, green: Green) {
 	});
 }
 
+/**
+ * A plume of silver grass, its strands `long`: a sheaf from one place on the stalk that parts and nods to one side,
+ * each strand of fine threads with hairs along it, and hardly a gap between them.
+ */
+function drawPlume(
+	line: Line,
+	r: () => number,
+	x: number,
+	y: number,
+	side: number,
+	long: number,
+) {
+	const many = 13;
+	const tint = (light: number, alpha: number) =>
+		`hsl(${38 + 9 * r()} ${11 + 8 * r()}% ${light}% / ${alpha})`;
+	for (let k = 0; k < many; k++) {
+		const angle = -0.24 + 0.86 * ((((k * 5) % many) + 0.8 * r()) / many);
+		// (Each a little lighter or darker than those it lies among, or the sheaf would be one flat shape.)
+		const shade = 11 * (r() - 0.5);
+		const own = long * (0.72 + 0.36 * r());
+		const [s, c] = [side * Math.sin(angle), Math.cos(angle)];
+		const foot = y - long * 0.28 * r();
+		const bent = [x + s * own * 0.42, foot - c * own * 0.62] as const;
+		const end = [
+			x + s * own * 1.02,
+			foot - c * own * 0.82 + own * 0.62 * Math.abs(s),
+		] as const;
+		line([x, foot, ...bent, ...end], 12, tint(48 + shade, 0.42));
+		for (let n = 0; n < 4; n++) {
+			const off = () => 9 * (r() - 0.5);
+			line(
+				[
+					x + off() * 0.4,
+					foot,
+					bent[0] + off(),
+					bent[1] + off(),
+					end[0] + off() * 1.6,
+					end[1] + off() * 1.6,
+				],
+				2.6,
+				tint(64 + shade + 22 * r(), 0.9),
+			);
+		}
+		for (let n = 0; n < 22; n++) {
+			const t = 0.12 + (0.88 * n) / 22;
+			const u = 1 - t;
+			const at = (from: number, over: number, to: number) =>
+				u * u * from + 2 * u * t * over + t * t * to;
+			const [hx, hy] = [at(x, bent[0], end[0]), at(foot, bent[1], end[1])];
+			const out = (n % 2 ? 1 : -1) * (7 + 7 * r());
+			line([hx, hy, hx + out, hy + 5 + 9 * r()], 1.5, tint(76 + shade, 0.5));
+		}
+	}
+}
+
 /** Silver grass with its plumes, and reeds with their brown heads. */
 function drawTall(into: Into, line: Line, r: () => number, green: Green) {
 	into("silver", (wide, high) => {
@@ -199,36 +256,15 @@ function drawTall(into: Into, line: Line, r: () => number, green: Green) {
 	into(
 		"silver",
 		(wide, high) => {
-			for (let k = 0; k < 3; k++) {
-				const x = (k - 1) * wide * 0.12;
-				const to = (k - 1) * wide * 0.26 + 16 * (r() - 0.5);
-				const top = high * (0.05 + 0.09 * r());
+			for (const side of [-1, 1]) {
+				const to = side * wide * (-0.16 + 0.05 * r());
+				const from = high * (0.25 + 0.06 * r());
 				line(
-					[x, high * 0.75, x, high * 0.5, to, top + high * 0.2],
+					[side * wide * 0.1, high * 0.8, to, high * 0.5, to, from],
 					4,
 					"hsl(48 26% 52%)",
 				);
-				// Its hairs hang to one side.
-				for (let i = 0; i < 90; i++) {
-					const t = i / 90;
-					const y = top + high * 0.27 * t;
-					const side = i % 3 ? 1 : -1;
-					const reach =
-						(10 + 44 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.95))) *
-						(0.6 + 0.4 * r());
-					line(
-						[
-							to,
-							y,
-							to + side * reach * 0.6,
-							y - 4,
-							to + side * reach,
-							y + 26 + 22 * r(),
-						],
-						2.6,
-						`hsl(${40 + 8 * r()} ${12 + 10 * r()}% ${68 + 14 * r()}%)`,
-					);
-				}
+				drawPlume(line, r, to, from, side, high * 0.25);
 			}
 		},
 		true,

@@ -114,16 +114,24 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 			next: Parameters<typeof window.ribbonScene>[0],
 			name: string,
 			settle = 1500,
+			/** The picture before it, which stays until what the next one needs is made. */
+			last?: Buffer,
 		) => {
 			await page.evaluate((next) => window.ribbonScene(next), {
 				interactive: false,
 				...next,
 			});
 			await ready();
+			if (last)
+				await expect
+					.poll(async () => difference(last, await stage.screenshot()), {
+						timeout: 30_000,
+					})
+					.toBeGreaterThan(0.5);
 			await page.waitForTimeout(settle);
 			return stage.screenshot({ path: evidencePath(`${folder}/${name}.png`) });
 		};
-		const plain = { theme: "none", vision: "none" } as const;
+		const plain = { theme: "none", shader: "standard" } as const;
 		const uniform = await show(plain, "page-maid");
 		// Nothing of the other clothes is fetched before they are worn.
 		expect(requests).toEqual(["/avatars/maid.glb"]);
@@ -170,20 +178,24 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 			const [red, , blue] = await chest(picture);
 			expect(red! / blue!, id).toBeGreaterThan(1.4);
 
-			for (const vision of [
+			let last = picture;
+			for (const shader of [
 				"wireframe",
 				"pixel",
 				"voxel",
 				"manga",
 				"code",
-			] as const)
-				expect(
-					await difference(
-						picture,
-						await show({ theme: "none", vision }, `page-${id}-${vision}`),
-					),
-					vision,
-				).toBeGreaterThan(1);
+				"flame",
+				"rust",
+			] as const) {
+				last = await show(
+					{ theme: "none", shader },
+					`page-${id}-${shader}`,
+					1500,
+					last,
+				);
+				expect(await difference(picture, last), shader).toBeGreaterThan(1);
+			}
 			await show(plain, `page-${id}`);
 			await page.evaluate(() => window.ribbonScene({ interactive: true }));
 			await menu.click();
@@ -215,7 +227,7 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 			await menu.click();
 
 			for (const scene of [theme, "space"] as const) {
-				await show({ theme: scene, vision: "none" }, `page-${id}-${scene}`);
+				await show({ theme: scene }, `page-${id}-${scene}`);
 				// Until what is behind her has come, the usual ground stays.
 				await expect
 					.poll(

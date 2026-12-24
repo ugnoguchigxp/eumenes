@@ -83,6 +83,17 @@ ORDER BY input.rowid DESC, a.ordinal
 			]
 		: [];
 }
+/** Project only the ordered metadata for the outer message m. Never read the image blobs. */
+export function attachmentColumn(db: Database) {
+	return attachmentsReady(db)
+		? `(SELECT json_group_array(json(metadata)) FROM (
+			SELECT a.metadata FROM message_attachments link
+			JOIN conversation_attachments a ON a.id=link.attachment_id
+			WHERE link.message_id=m.id ORDER BY link.ordinal
+		))`
+		: "NULL";
+}
+
 export function messageAttachments(db: Database, id: string): Attachment[] {
 	if (!attachmentsReady(db)) return [];
 	return (

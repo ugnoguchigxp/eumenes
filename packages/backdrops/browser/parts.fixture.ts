@@ -19,7 +19,8 @@ import { createRandom } from "../src/parts/backdrop-gl";
 import { building } from "../src/parts/buildings/build";
 import type { District } from "../src/parts/buildings/kinds";
 import { createSceneBuildings } from "../src/parts/buildings/three";
-import { layBlocks, planOf } from "../src/parts/buildings/town";
+import { planTown } from "../src/parts/buildings/plans";
+import { layBlocks } from "../src/parts/buildings/town";
 import { createWriter } from "../src/parts/buildings/writer";
 import { atmosphere, inputsOf } from "../src/parts/climate/atmosphere";
 import type { SceneryChoice } from "../src/parts/climate/choice";
@@ -274,7 +275,7 @@ function showTown(asked: TownAsked) {
 	const { district, long, deep, yaw, seed } = asked;
 	const out = createWriter();
 	const turned = out.turned({ at: [0, 0, 0], yaw });
-	for (const lot of layBlocks({
+	const lots = layBlocks({
 		from: -long / 2,
 		to: long / 2,
 		front: [2, 4],
@@ -282,11 +283,10 @@ function showTown(asked: TownAsked) {
 		district,
 		urban: () => 0.7,
 		random: createRandom(seed * 7919),
-	})) {
-		const random = createRandom(lot.seed);
-		const plan = planOf(lot, { random, near: true });
-		if (plan) building(turned, plan, random);
-	}
+	});
+	planTown(lots, { near: () => true }).forEach((plan, i) => {
+		if (plan) building(turned, plan, createRandom(lots[i]!.seed));
+	});
 	const buildings = createSceneBuildings({ uniforms, shadow: wideMap });
 	const town = buildings.build(out.values);
 	scene.add(town.group);
@@ -400,7 +400,7 @@ void main() {
 					: footpathSection(shape),
 			),
 		),
-		...grass.meshes,
+		grass.mesh,
 	);
 	const [x, , z] = asked.eye;
 	grass.update({

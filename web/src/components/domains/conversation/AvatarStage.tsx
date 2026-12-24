@@ -25,6 +25,7 @@ import {
 	type AvatarThemeKind,
 	type AvatarVision,
 	type Bridge,
+	type FigureView,
 	type RibbonStrength,
 	type Ribbons,
 	type Space,
@@ -35,13 +36,19 @@ import {
 	type Walk,
 	type WalkChoice,
 } from "../../../domains/avatar";
-import type { AvatarShaderOption } from "../../../domains/avatar-shader-core/contracts";
+import type { FigureVision } from "../../../domains/avatar-shader-vision";
 import { AvatarThemeControls } from "./AvatarThemeControls";
 import { AvatarViewControls, type AvatarWardrobe } from "./AvatarViewControls";
 import { keepLayer } from "./keepLayer";
 import { keepModel, useMaker } from "./keepModel";
 import { sceneryOf } from "./SceneryChoice";
-import { keepLook, useFigureView, type AskedFigure } from "./themeShading";
+import {
+	keepLook,
+	useFigureView,
+	type AskedFigure,
+	type FigureShader,
+	type FigureShaderOption,
+} from "./themeShading";
 import "./avatar-stage.css";
 
 /** The saved image and colour behind the model, with the operations that change them. */
@@ -70,9 +77,9 @@ export type AvatarTheme = {
 	ribbons: RibbonStrength;
 	onKind(kind: AvatarThemeKind): void;
 	onRibbons(strength: RibbonStrength): void;
-	/** How the figure and the theme are both drawn, whichever theme is chosen; absent: as they are. */
+	/** How the theme is drawn, whichever is chosen; the figure has a look of its own. Absent: as it is. */
 	vision?: AvatarVision;
-	/** Without it there is no control for the vision. */
+	/** Without it there is no control for it. */
 	onVision?(vision: AvatarVision): void;
 	/** The train window's time, season and weather; kept while another theme is chosen. */
 	train?: TrainChoice;
@@ -95,6 +102,8 @@ export type AvatarTheme = {
 	onWalk?(next: Partial<WalkChoice>): void;
 	/** Time and season back to automatic, the weather to fine. */
 	onWalkReset?(): void;
+	/** The same area once more, on a new road. The stage sees to it itself: nothing is saved. */
+	onWalkAgain?(): void;
 	walkError?: string | null;
 	/** The flight's time and country; kept while another theme is chosen. */
 	flight?: FlightChoice;
@@ -119,7 +128,7 @@ type AvatarModel = AskedFigure & {
 		motion: AvatarCue["motion"],
 		mouth: number,
 		intensity: number | undefined,
-		view: AvatarView,
+		view: FigureView,
 		cue: AvatarCue | null | undefined,
 		vowels?: VowelMix,
 	): void;
@@ -218,7 +227,7 @@ function keepScenery(
 				});
 			if (chosen === "walk")
 				return walk.draw((layer) => {
-					layer.environment(inputs.walk);
+					layer.environment(inputs.walk, inputs.walks);
 					const moving = paint(seconds, still)(layer, vision);
 					walkAlong(layer.gait);
 					return moving;
@@ -333,6 +342,8 @@ function useStageInputs(
 	cue: AvatarCue | null,
 	phase: "neutral" | "listening" | "thinking",
 	themed: string | null,
+	figureVision: FigureVision | "none",
+	walks: number,
 ) {
 	// null: the ribbons are not the chosen theme.
 	const strength = theme?.kind === "ribbons" ? theme.ribbons : null;
@@ -350,6 +361,7 @@ function useStageInputs(
 			strength,
 			scenery,
 			themed,
+			figureVision,
 			vision,
 			train: { time, season, weather, landscape },
 			flight: { time: air.time, land: air.land },
@@ -360,7 +372,13 @@ function useStageInputs(
 				weather: walk.weather,
 				pace: walk.pace,
 				land: walk.land,
+				nature: walk.nature,
+				cyberpunk: walk.cyberpunk,
+				steampunk: walk.steampunk,
+				spacestation: walk.spacestation,
+				hangar: walk.hangar,
 			},
+			walks,
 		}),
 		[
 			cue,
@@ -368,6 +386,7 @@ function useStageInputs(
 			strength,
 			scenery,
 			themed,
+			figureVision,
 			vision,
 			time,
 			season,
@@ -381,6 +400,12 @@ function useStageInputs(
 			walk.weather,
 			walk.pace,
 			walk.land,
+			walk.nature,
+			walk.cyberpunk,
+			walk.steampunk,
+			walk.spacestation,
+			walk.hangar,
+			walks,
 			air.time,
 			air.land,
 		],
@@ -400,7 +425,9 @@ type AvatarStageProps = {
 	/** Absent: the figure has nothing else to wear. */
 	wardrobe?: AvatarWardrobe;
 	kind: "glb-batler" | "glb-maid";
-	shaders?: readonly AvatarShaderOption[];
+	/** What the figure can be drawn in, and what is chosen of it. Either absent: as it is, with no control. */
+	shaders?: readonly FigureShaderOption[];
+	shader?: FigureShader;
 	createModel: Parameters<typeof useMaker<AvatarModel>>[0];
 	createRibbonLayer?: MakeLayer<Ribbons>;
 	createSpaceLayer?: MakeLayer<Space>;
@@ -421,6 +448,7 @@ export function AvatarStage({
 	wardrobe,
 	kind,
 	shaders,
+	shader,
 	createModel,
 	createRibbonLayer = createRibbons,
 	createSpaceLayer = createSpace,
@@ -431,11 +459,8 @@ export function AvatarStage({
 }: AvatarStageProps) {
 	const host = useRef<HTMLDivElement>(null);
 	const { menu, openView, openTheme } = useStageMenu(interactive && active);
-	const { view, themed, shown, change } = useFigureView(
-		kind,
-		shaders,
-		theme?.kind,
-	);
+	const drawn = useFigureView(kind, shaders, shader, theme);
+	const { framing, view } = drawn;
 	const viewRef = useRef(view);
 	const { background, pickColor, resetBackground } = usePickedColor(backdrop);
 	const redraw = useRef<(() => void) | undefined>(undefined);
@@ -444,7 +469,16 @@ export function AvatarStage({
 		lightColor.current = background;
 		redraw.current?.();
 	}, [background]);
-	const inputs = useStageInputs(theme, cue, phase, themed);
+	/** How often another walk through the same area was asked for. */
+	const [walks, setWalks] = useState(0);
+	const inputs = useStageInputs(
+		theme,
+		cue,
+		phase,
+		drawn.themed,
+		drawn.vision,
+		walks,
+	);
 	const latest = useRef(inputs);
 	// With reduced motion the loop rests between changes. Wake it for new controls or a cue.
 	const wake = useRef<(() => void) | undefined>(undefined);
@@ -452,11 +486,11 @@ export function AvatarStage({
 		latest.current = inputs;
 		wake.current?.();
 	}, [inputs]);
+	useEffect(() => saveAvatarView(framing, kind), [framing, kind]);
 	useEffect(() => {
-		saveAvatarView(view, kind);
 		viewRef.current = view;
 		redraw.current?.();
-	}, [view, kind]);
+	}, [view]);
 	const followMaker = useMaker(createModel);
 	useEffect(() => {
 		const element = host.current;
@@ -667,16 +701,21 @@ export function AvatarStage({
 					<AvatarViewControls
 						open={menu === "view"}
 						onOpenChange={openView}
-						shaders={shaders}
-						view={shown}
-						onChange={change}
+						shader={drawn.choice}
+						view={framing}
+						onChange={drawn.change}
 						theme={theme}
 						wardrobe={wardrobe}
 					/>
 					<AvatarThemeControls
 						open={menu === "theme"}
 						onOpenChange={openTheme}
-						theme={theme}
+						theme={
+							theme && {
+								...theme,
+								onWalkAgain: () => setWalks((times) => times + 1),
+							}
+						}
 						background={background}
 						onBackgroundChange={pickColor}
 						onBackgroundReset={resetBackground}

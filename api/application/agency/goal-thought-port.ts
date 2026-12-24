@@ -1,3 +1,4 @@
+import { systemContext } from "../../infrastructure/system-context";
 import type { LlmPort, LlmRequest } from "eumenes-thought-plan";
 
 /**
@@ -5,8 +6,7 @@ import type { LlmPort, LlmRequest } from "eumenes-thought-plan";
  * the system is the same for every stage, and each stage's own system context opens its turn, so the leading
  * messages stay the same from stage to stage and their cached prefix carries over.
  */
-export const SESSION_SYSTEM =
-	"思考プランの段に、一段ずつ答える。各段の指示はその段の依頼の先頭にあり、それまでのやり取りはこのセッションの前の段である。出力は指定の形式だけにする。";
+export const SESSION_SYSTEM = systemContext("goals.contexts.initiative", {});
 const turnText = (system: string, prompt: string) =>
 	`# この段の指示\n${system}\n\n# 入力\n${prompt}`;
 function sessionMessages(request: LlmRequest<unknown>) {

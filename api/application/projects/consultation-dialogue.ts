@@ -338,6 +338,7 @@ function consultationProcessor(
 					input,
 					store.read((db) => c.intakeContext(db, o)),
 					AbortSignal.any([controller.signal, AbortSignal.timeout(routingMs)]),
+					voice && { utteranceId: voice.utteranceId, valid: voice.valid },
 				)
 			: undefined;
 		const general = async () => {

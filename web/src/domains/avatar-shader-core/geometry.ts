@@ -2,6 +2,7 @@ import {
 	Float32BufferAttribute,
 	Vector3,
 	type BufferAttribute,
+	type BufferGeometry,
 	type InterleavedBufferAttribute,
 } from "three";
 
@@ -47,4 +48,20 @@ export function smoothVertexNormals(
 		out[i * 3 + 2] = n.z;
 	}
 	return new Float32BufferAttribute(out, 3);
+}
+
+/**
+ * Gives back a layer's geometry that is made of another's attributes and some of its `own`. Only those
+ * are taken off the graphics card: the rest is the mesh's it lies on, and of whoever else is drawn
+ * with it, as the maid at the helm and the one who speaks are.
+ */
+export function disposeLayerGeometry(
+	geometry: BufferGeometry,
+	...own: string[]
+) {
+	geometry.attributes = Object.fromEntries(
+		Object.entries(geometry.attributes).filter(([name]) => own.includes(name)),
+	);
+	geometry.index = null;
+	geometry.dispose();
 }

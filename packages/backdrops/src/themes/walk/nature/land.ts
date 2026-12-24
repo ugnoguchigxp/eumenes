@@ -8,6 +8,8 @@ import { createViews, type Column } from "./views";
 
 /** Metres from the way within which its scene shapes the ground, and past which only the far view does. */
 const OWN = [15, 46] as const;
+/** Nearer than this the ground lies as the scene alone has it, and further than that as the land about it (./forms.ts) too. */
+const LEVEL = [2.6, 13] as const;
 /** Metres before and after the end of a scene over which its ground goes over into the next one's. */
 const OVER = 11;
 /** What the ground lies under the path, so that it never comes through it. */
@@ -89,6 +91,7 @@ export function createLand(route: Route) {
 			into.path = near.away;
 			into.verge = near.away - widerAt(near.s);
 			lies(near, x, z);
+			own.h += views.lying(column, z) * smooth(...LEVEL, near.away);
 			blend(into, own, 1 - smooth(...OWN, near.away));
 			// A hill that the way goes under: seen from over it, it is whole.
 			const { lid, visit } = plan(route.visitAt(near.s));
@@ -144,6 +147,7 @@ export function createLand(route: Route) {
 		return into;
 	}
 	const asked = bare();
+	const coasts = new Map<number, Pick<Column, "sea" | "side" | "shore">>();
 	return {
 		/** What there is to look at in the scenes put up so far (./sets/), by their number. */
 		sights: new Map<number, Sight>(),
@@ -152,6 +156,17 @@ export function createLand(route: Route) {
 		soil,
 		height: (x: number, z: number) => soil(x, z, asked).h,
 		plan,
+		/** How much of a coast there is at `x`, on which side its sea is and how far from z = 0: to within a few metres. */
+		coastAt(x: number) {
+			const near = Math.round(x / 4);
+			let own = coasts.get(near);
+			if (!own) {
+				if (coasts.size > 2000) coasts.clear();
+				const { sea, side, shore } = views.column(near * 4);
+				coasts.set(near, (own = { sea, side, shore }));
+			}
+			return own;
+		},
 		/** How much each far view stands about there, and the side its sea or its valley is on. */
 		viewsAt: (x: number) => {
 			const own = views.column(x);

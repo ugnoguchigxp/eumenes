@@ -34,6 +34,10 @@ export function setTrainMassif(index: number, height: Float32Array) {
 	heights[index] = height;
 }
 
+/** Whether all of them are made: until then the land is level. */
+export const trainRangesRaised = () =>
+	trainStock.every((_, i) => heights[i] !== undefined);
+
 /**
  * Where the mountains stand along a line: `along` tells the country at x, `clear` how far from the
  * line the ground there is kept free of them.

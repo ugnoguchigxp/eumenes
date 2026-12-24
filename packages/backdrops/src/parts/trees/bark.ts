@@ -77,8 +77,18 @@ function pFbm(
 	return sum / norm;
 }
 
-/** Periodic Worley-like plate distance (0 on plate cracks, 1 inside plate) for pine bark. */
-function pPlates(u: number, v: number, px: number, py: number, seed: number) {
+/**
+ * Periodic Worley-like plate distance (0 on plate cracks, 1 inside plate) for pine bark. `shift`: how much of a plate
+ * every other row is set off by; `py` is even then.
+ */
+function pPlates(
+	u: number,
+	v: number,
+	px: number,
+	py: number,
+	seed: number,
+	shift = 0,
+) {
 	const fx = u * px;
 	const fy = v * py;
 	const ix = Math.floor(fx);
@@ -89,7 +99,8 @@ function pPlates(u: number, v: number, px: number, py: number, seed: number) {
 		for (let dx = -1; dx <= 1; dx++) {
 			const cx = ix + dx;
 			const cy = iy + dy;
-			const ox = cx + 0.18 + 0.64 * pHash(cx, cy, px, py, seed);
+			const ox =
+				cx + 0.18 + 0.64 * pHash(cx, cy, px, py, seed) - (cy & 1) * shift;
 			const oy = cy + 0.18 + 0.64 * pHash(cx, cy, px, py, seed + 17);
 			const d = Math.hypot((ox - fx) * 1.15, oy - fy);
 			if (d < d1) {
@@ -154,15 +165,21 @@ function sampleBark(kind: BarkKind, u: number, v: number): Sample {
 			};
 		}
 		case "pine": {
-			const warp = (pNoise(u, v, 5, 4, 101) - 0.5) * 0.05;
-			const plate = pPlates(u + warp, v, 7, 5, 107);
-			const crack = 1 - smooth(0.0, 0.2, plate);
-			const rough = pFbm(u, v, 24, 12, 113, 3);
-			const top = smooth(0.18, 0.65, plate);
+			// Long plates, no two alike and none in a row with the next, split by finer cracks: even ones would look like
+			// bricks.
+			const x = u + (pFbm(u, v, 4, 3, 101, 3) - 0.5) * 0.3;
+			const y = v + (pFbm(u, v, 6, 2, 103, 3) - 0.5) * 0.6;
+			const plate = pPlates(x, y, 5, 4, 107, 0.5);
+			const split = pPlates(x + 0.31, y + 0.17, 11, 6, 109, 0.5);
+			const rough = pFbm(u, v, 24, 9, 113, 3);
+			const deep = 0.35 + 0.65 * pNoise(u, v, 5, 3, 119);
+			const crack = (1 - smooth(0.0, 0.26, plate + 0.2 * (rough - 0.5))) * deep;
+			const fine = (1 - smooth(0.0, 0.3, split + 0.3 * (rough - 0.5))) * 0.4;
+			const top = 1 - Math.max(crack, fine);
 			return {
-				shade: clamp01(top * (0.55 + 0.45 * rough) - crack * 0.35),
-				height: top * 0.8 + rough * 0.2,
-				mask: crack * 0.9,
+				shade: clamp01(top * (0.5 + 0.5 * rough) - crack * 0.12),
+				height: top * 0.75 + rough * 0.25,
+				mask: crack * 0.8,
 			};
 		}
 		case "cedar": {

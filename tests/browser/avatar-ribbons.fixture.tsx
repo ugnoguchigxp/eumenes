@@ -40,6 +40,8 @@ type Scene = {
 	flight: FlightChoice;
 	walk: WalkChoice;
 	vision: AvatarVision;
+	/** What the figure is drawn in. */
+	shader: string;
 	outfit: AvatarOutfit;
 	/** The other figure, with "?glb"; at first the address says which ("&batler"). */
 	batler: boolean;
@@ -219,6 +221,7 @@ function Shell() {
 		flight: defaultFlightChoice,
 		walk: defaultWalkChoice,
 		vision: "none",
+		shader: "standard",
 		outfit: "maid",
 		batler: new URLSearchParams(location.search).has("batler"),
 	});
@@ -241,6 +244,10 @@ function Shell() {
 						worn: scene.outfit,
 						error: null,
 						onWear: (outfit) => setScene((now) => ({ ...now, outfit })),
+					}}
+					shader={{
+						chosen: scene.shader,
+						onChoose: (shader) => setScene((now) => ({ ...now, shader })),
 					}}
 					phase={scene.phase}
 					backdrop={{

@@ -1,4 +1,4 @@
-import { crag, type Crag } from "../../../parts/crags/shape";
+import { crag, type Crag, type Foot } from "../../../parts/crags/shape";
 import type { Puff } from "../../../parts/mist/kinds";
 import { randomOf } from "../../../parts/megacity/writer";
 import { scatter, type Pattern } from "../../../parts/rocks/scatter";
@@ -6,7 +6,7 @@ import type { Rock } from "../../../parts/rocks/surface";
 import { stream, type Stream } from "../../../parts/streams/shape";
 import { plantNames, type PlantName } from "../../../parts/undergrowth/kinds";
 import { noise2 } from "../../../parts/value-noise";
-import { mix, smooth, type V } from "../../../parts/vector";
+import { clamp, mix, smooth, type V } from "../../../parts/vector";
 import {
 	frameAt,
 	works,
@@ -15,7 +15,7 @@ import {
 } from "../../../parts/works/shape";
 import type { GroveName } from "./groves";
 import type { Land } from "./land";
-import type { Plan } from "./lies";
+import { gorgeMiddle, type Plan } from "./lies";
 import type { Visit, WayPoint } from "./route";
 import { bare } from "./soil";
 import { footOf, groveAt, modelAt } from "./trees";
@@ -51,7 +51,7 @@ export type Stage = {
 	plants: Record<PlantName, number[]>;
 	/** Round what one could not walk through, seen from over it: for tests. */
 	solid: { x: number; z: number; r: number; what: string }[];
-	/** Clouds lying in the valleys below, at this height. */
+	/** A sea of clouds lies in the valleys below, and reaches up to this height. */
 	clouds?: number;
 	sight?: Sight;
 };
@@ -89,6 +89,99 @@ export function beside(stage: Stage, s: number, u: number) {
 /** The ground's own height there. */
 export const footing = (stage: Stage, x: number, z: number) =>
 	stage.land.height(x, z);
+/** How far apart the ground's heights are asked for along a line that goes in towards a face, metres. */
+const FEELER = 0.5;
+/** A line that goes in from the open towards a steep face, `far` metres at most; `dx` and `dz` are one metre of it. */
+export type Feeler = {
+	x: number;
+	z: number;
+	dx: number;
+	dz: number;
+	far: number;
+};
+/** At how many heights, evenly from its foot to its top, a face is measured. */
+const HEIGHTS = 20;
+/** The face that a line comes upon, if it does: from how low to how high, and how far in the ground has first come up to each of so many heights. */
+function felt(stage: Stage, { x, z, dx, dz, far }: Feeler) {
+	const ground = Array.from({ length: Math.ceil(far / FEELER) + 1 }, (_, i) =>
+		footing(stage, x + dx * i * FEELER, z + dz * i * FEELER),
+	);
+	const rim = ground.findLastIndex(
+		(h, i) => i > 0 && h - ground[i - 1]! > FEELER * 1.1,
+	);
+	if (rim < 1) return undefined;
+	const high = ground[rim]!;
+	const least = Math.min(...ground.slice(0, rim));
+	if (high - least < 3) return undefined;
+	// (What the floor before it goes up and down is no part of it.)
+	const floor = least + clamp(0.2 * (high - least), 1, 2.5);
+	const low = least - 1;
+	const into = Array.from({ length: HEIGHTS + 1 }, (_, k) => {
+		const h = Math.max(floor, mix(low, high, k / HEIGHTS));
+		const i = ground.findIndex((own) => own >= h - 1e-6);
+		if (i < 1) return 0;
+		const [a, b] = [ground[i - 1]!, ground[i]!];
+		return (i - 1 + clamp((h - a) / (b - a), 0, 1)) * FEELER;
+	});
+	return {
+		at: (t: number) => ({ x: x + dx * t, z: z + dz * t }),
+		dx,
+		dz,
+		low,
+		high,
+		into,
+	};
+}
+/**
+ * Where a wall of bare rock (parts/crags) has to stand for the ground behind it not to come through, along each of
+ * `lines`: `clear` metres before the ground, and lying back as that does at every height. Lines that come upon no
+ * face are left out. Bit by bit: the ground takes its time to answer.
+ */
+export function* faceOf(
+	stage: Stage,
+	lines: readonly Feeler[],
+	clear: number,
+): Generator<void, Foot[]> {
+	const faces: NonNullable<ReturnType<typeof felt>>[] = [];
+	for (const [i, line] of lines.entries()) {
+		const face = felt(stage, line);
+		if (face) faces.push(face);
+		if (i % 4 === 3) yield;
+	}
+	// It turns no sharper than this from one to the next, or it was drawn out thin there.
+	const bend = (i: number, j: number) => {
+		const [one, other] = [faces[i]!, faces[j]!];
+		const [a, b] = [one.at(0), other.at(0)];
+		const apart = Math.hypot(a.x - b.x, a.z - b.z);
+		one.into.forEach((t, k) => {
+			one.into[k] = Math.min(t, other.into[k]! + apart);
+		});
+	};
+	for (let i = 1; i < faces.length; i++) bend(i, i - 1);
+	for (let i = faces.length - 2; i >= 0; i--) bend(i, i + 1);
+	// (A corner of the ground's grid lies up to one step before what was measured.)
+	return faces.map(({ at, dx, dz, low, high, into }) => ({
+		...at(into[0]! - clear - FEELER),
+		low,
+		high,
+		back: into.map((t) => [dx * (t - into[0]!), dz * (t - into[0]!)] as const),
+	}));
+}
+/** The face of a gorge that the way crosses on a bridge, at the way's `end` of it (-1 or 1), at each of `downs`. */
+export function gorgeFace(
+	stage: Stage,
+	end: number,
+	far: number,
+	downs: readonly number[],
+) {
+	const { place } = stage.plan;
+	const lines = downs.map((down) => {
+		const from = place(gorgeMiddle(down), down);
+		const to = place(gorgeMiddle(down) + end, down);
+		return { ...from, dx: to.x - from.x, dz: to.z - from.z, far };
+	});
+	return faceOf(stage, lines, 0.5);
+}
 export const between = (stage: Stage, a: number, b: number) =>
 	mix(a, b, stage.random());
 /** The frame of the scene's middle: along the way, up from it, and aside to its right. */
@@ -109,8 +202,11 @@ export function tree(
 	}: Partial<StageTree> & { name?: GroveName } = {},
 ) {
 	const r = stage.random;
+	// (None stands in the water.)
+	const { bank, woods } = stage.land.soil(x, z);
+	if (bank < 0.5) return;
 	stage.trees.push({
-		model: modelAt(stage.land, name, x, z),
+		model: modelAt(stage.land, name, x, z, woods),
 		x,
 		z,
 		y: footOf((px, pz) => footing(stage, px, pz), x, z, tall),
@@ -134,7 +230,7 @@ export function strew(
 ) {
 	const { route } = stage.land;
 	for (const rock of scatter({
-		kind: dry ? "limestone" : "granite",
+		kind: dry ? "limestone" : "fieldstone",
 		pattern,
 		at: [x, z],
 		across,

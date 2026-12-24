@@ -7,6 +7,7 @@ import {
 	type AvatarCue,
 	type AvatarGait,
 	type AvatarOutfit,
+	type FigureView,
 	type GlbFigure,
 } from "../../../domains/avatar";
 import { createAvatarShading } from "../../../domains/avatar-shader-core";
@@ -265,7 +266,7 @@ async function createModel(
 				action: AvatarCue["motion"],
 				mouth: number,
 				intensity = 1,
-				view = defaultAvatarView,
+				view: FigureView = defaultAvatarView,
 				cue?: AvatarCue | null,
 				vowels?: VowelMix,
 			) {
