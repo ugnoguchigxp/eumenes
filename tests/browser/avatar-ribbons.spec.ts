@@ -464,7 +464,7 @@ test("the train window is a theme of its own: a town passing under the local sky
 			});
 		};
 		// Noon in the middle of a town on a known line.
-		await page.goto("http://127.0.0.1/__avatar_train__?hour=12&start=4400", {
+		await page.goto("http://127.0.0.1/__avatar_train__?hour=12&start=4800", {
 			waitUntil: "domcontentloaded",
 		});
 		await page.addStyleTag({
