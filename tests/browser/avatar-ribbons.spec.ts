@@ -325,10 +325,17 @@ test("the voyage through space is a theme of its own: stars and worlds, a jump t
 		await expect(page.locator(space)).toHaveCount(1);
 		await expect(page.locator(ribbons)).toHaveCount(0);
 		await page.getByText("背景テーマ").click();
-		// Dark space with a lit world in it, and nothing glaring.
+		// Dark space with a lit world in it, and nothing glaring. Until space is ready the light colour
+		// stays, which is lit all over: only a dark picture is space.
 		await expect
-			.poll(async () => (await sky(page, "coast")).lit, { timeout: 15_000 })
-			.toBeGreaterThan(3000);
+			.poll(
+				async () => {
+					const { lit, red, green, blue } = await sky(page, "coast");
+					return red + green + blue < 185 && lit > 3000;
+				},
+				{ timeout: 15_000 },
+			)
+			.toBe(true);
 		await page.waitForTimeout(1500);
 		// Sky, worlds and ships are one picture.
 		await expect(page.locator(`${host} canvas`)).toHaveCount(2);
