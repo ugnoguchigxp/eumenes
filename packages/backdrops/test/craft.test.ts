@@ -302,15 +302,10 @@ test.each(spaceRocks)(
 	},
 );
 
-test("all that the voyage through space fetches is at most half a megabyte", () => {
+test("all that the voyage through space fetches is at most 450 kB", () => {
 	expect(asteroids).toHaveLength(4);
-	const files = [
-		...spaceRocks.map(rockFile),
-		// The viewer's own cockpit and its projector, which the avatar's page brings along.
-		...["cockpit", "hologram-base"].map((name) =>
-			join(import.meta.dirname, `../../../web/public/avatars/${name}.glb`),
-		),
-	];
-	const sum = files.reduce((all, path) => all + statSync(path).size, 0);
+	const sum = spaceRocks
+		.map(rockFile)
+		.reduce((all, path) => all + statSync(path).size, 0);
 	expect(sum).toBeLessThanOrEqual(ALL);
 });

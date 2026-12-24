@@ -24,7 +24,7 @@ import {
 	type Submarine,
 	type WalkChoice,
 } from "../../web/src/domains/avatar";
-import { createJourney, jump, shoalsMet } from "@eumenes/backdrops/testing";
+import { createJourney, jump } from "@eumenes/backdrops/testing";
 import "../../web/src/app.css";
 
 type Scene = {
@@ -56,17 +56,11 @@ declare global {
 		spaceFlight: () => Space["flight"] | undefined;
 		/** Where the submarine's voyage is: seconds, dive, stage and sight. */
 		submarinePlace: () => Submarine["place"] | undefined;
-		/** The first dives of the voyage "?seed=" makes: each one's sight, stages and meetings. */
+		/** The first dives of the voyage "?seed=" makes: each one's sight and stages. */
 		submarineDives: (count: number) => {
-			index: number;
 			kind: string;
-			/** The depth of its floor. */
-			depth: number;
 			round: [number, number];
 			legs: Record<string, [number, number]>;
-			encounters: { kind: string; start: number; end: number }[];
-			/** When the craft is level with each shoal it meets, and whether it goes through. */
-			shoals: { level: number; through: boolean }[];
 		}[];
 	}
 }
@@ -153,9 +147,7 @@ window.submarineDives = (count) => {
 	for (let t = 0; dives.length < count;) {
 		const dive = journey.diveAt(t);
 		dives.push({
-			index: dive.index,
 			kind: dive.sight.kind,
-			depth: dive.sight.floorDepth,
 			round: [dive.round.from, dive.round.to] as [number, number],
 			legs: Object.fromEntries(
 				dive.legs.map((leg) => [
@@ -163,15 +155,6 @@ window.submarineDives = (count) => {
 					[leg.start, leg.end] as [number, number],
 				]),
 			),
-			encounters: dive.encounters.map(({ kind, start, end }) => ({
-				kind,
-				start,
-				end,
-			})),
-			shoals: shoalsMet(dive).map(({ level, through }) => ({
-				level,
-				through,
-			})),
 		});
 		t = dive.end + 0.01;
 	}
