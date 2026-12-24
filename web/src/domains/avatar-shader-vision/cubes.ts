@@ -111,7 +111,8 @@ class Bones {
 const level = (light: number) =>
 	Math.round(255 * Math.min(1, Math.max(0, light)) ** (1 / 2.2));
 
-export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
+/** The cells of a cube's size that all of it lies in: the first one, and how many there are each way. */
+function roomFor(surfaces: readonly Surface[], cube: number) {
 	const low = [Infinity, Infinity, Infinity];
 	const high = [-Infinity, -Infinity, -Infinity];
 	for (const { places } of surfaces)
@@ -130,77 +131,151 @@ export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
 		number,
 		number,
 	];
-	const strides = [1, size[0], size[0] * size[1]] as const;
+	return { from, size };
+}
 
-	/** Goes over all surfaces in pieces no longer than `long`. */
-	function pieces(
-		long: number,
-		visit: (
-			place: readonly [number, number, number],
-			normal: readonly [number, number, number],
-			area: number,
-		) => void,
-		/** Before the pieces of each triangle. */
-		begin?: (
-			surface: Surface,
-			corners: readonly [number, number, number],
-		) => void,
-	) {
-		const corners: [number, number, number] = [0, 0, 0];
-		const place: [number, number, number] = [0, 0, 0];
-		const normal: [number, number, number] = [0, 0, 0];
-		for (const surface of surfaces) {
-			const { index, places } = surface;
-			for (let t = 0; t + 2 < index.length; t += 3) {
-				const a = (corners[0] = index[t]!);
-				const b = (corners[1] = index[t + 1]!);
-				const c = (corners[2] = index[t + 2]!);
-				const [x, y, z] = [
-					places[3 * a]!,
-					places[3 * a + 1]!,
-					places[3 * a + 2]!,
-				];
-				const ex = places[3 * b]! - x;
-				const ey = places[3 * b + 1]! - y;
-				const ez = places[3 * b + 2]! - z;
-				const fx = places[3 * c]! - x;
-				const fy = places[3 * c + 1]! - y;
-				const fz = places[3 * c + 2]! - z;
-				normal[0] = ey * fz - ez * fy;
-				normal[1] = ez * fx - ex * fz;
-				normal[2] = ex * fy - ey * fx;
-				const double = Math.sqrt(
-					normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2,
-				);
-				if (!(double > 0)) continue;
-				normal[0] /= double;
-				normal[1] /= double;
-				normal[2] /= double;
-				const n = Math.ceil(
-					Math.sqrt(
-						Math.max(
-							ex * ex + ey * ey + ez * ez,
-							fx * fx + fy * fy + fz * fz,
-							(ex - fx) ** 2 + (ey - fy) ** 2 + (ez - fz) ** 2,
-						),
-					) / long,
-				);
-				begin?.(surface, corners);
-				const area = double / 2 / (n * n);
-				for (let u = 0; u < n; u++)
-					for (let v = 0; v < 2 * (n - u) - 1; v++) {
-						// The middles of n by n smaller triangles.
-						const odd = v % 2;
-						const s = (u + (1 + odd) / 3) / n;
-						const r = ((v - odd) / 2 + (1 + odd) / 3) / n;
-						place[0] = x + s * ex + r * fx;
-						place[1] = y + s * ey + r * fy;
-						place[2] = z + s * ez + r * fz;
-						visit(place, normal, area);
-					}
-			}
+/** Goes over all surfaces in pieces no longer than `long`. */
+function pieces(
+	surfaces: readonly Surface[],
+	long: number,
+	visit: (
+		place: readonly [number, number, number],
+		normal: readonly [number, number, number],
+		area: number,
+	) => void,
+	/** Before the pieces of each triangle. */
+	begin?: (
+		surface: Surface,
+		corners: readonly [number, number, number],
+	) => void,
+) {
+	const corners: [number, number, number] = [0, 0, 0];
+	const place: [number, number, number] = [0, 0, 0];
+	const normal: [number, number, number] = [0, 0, 0];
+	for (const surface of surfaces) {
+		const { index, places } = surface;
+		for (let t = 0; t + 2 < index.length; t += 3) {
+			const a = (corners[0] = index[t]!);
+			const b = (corners[1] = index[t + 1]!);
+			const c = (corners[2] = index[t + 2]!);
+			const [x, y, z] = [
+				places[3 * a]!,
+				places[3 * a + 1]!,
+				places[3 * a + 2]!,
+			];
+			const ex = places[3 * b]! - x;
+			const ey = places[3 * b + 1]! - y;
+			const ez = places[3 * b + 2]! - z;
+			const fx = places[3 * c]! - x;
+			const fy = places[3 * c + 1]! - y;
+			const fz = places[3 * c + 2]! - z;
+			normal[0] = ey * fz - ez * fy;
+			normal[1] = ez * fx - ex * fz;
+			normal[2] = ex * fy - ey * fx;
+			const double = Math.sqrt(
+				normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2,
+			);
+			if (!(double > 0)) continue;
+			normal[0] /= double;
+			normal[1] /= double;
+			normal[2] /= double;
+			const n = Math.ceil(
+				Math.sqrt(
+					Math.max(
+						ex * ex + ey * ey + ez * ez,
+						fx * fx + fy * fy + fz * fz,
+						(ex - fx) ** 2 + (ey - fy) ** 2 + (ez - fz) ** 2,
+					),
+				) / long,
+			);
+			begin?.(surface, corners);
+			const area = double / 2 / (n * n);
+			for (let u = 0; u < n; u++)
+				for (let v = 0; v < 2 * (n - u) - 1; v++) {
+					// The middles of n by n smaller triangles.
+					const odd = v % 2;
+					const s = (u + (1 + odd) / 3) / n;
+					const r = ((v - odd) / 2 + (1 + odd) / 3) / n;
+					place[0] = x + s * ex + r * fx;
+					place[1] = y + s * ey + r * fy;
+					place[2] = z + s * ez + r * fz;
+					visit(place, normal, area);
+				}
 		}
 	}
+}
+
+/** The stuff each of `count` cubes takes its colour from, whose that is, and the colour. */
+function choose(
+	surfaces: readonly Surface[],
+	count: number,
+	/** Where in `seen` a stuff of a cube is told: by the cube's number times the surfaces, and the surface's. */
+	stuffs: ReadonlyMap<number, number>,
+	seen: readonly number[],
+) {
+	const best = Array.from({ length: count }, () => -1);
+	const whose = Array.from({ length: count }, () => 0);
+	const whole = surfaces.map(() => 0);
+	for (const [key, stuff] of stuffs) {
+		const own = Math.floor(key / surfaces.length);
+		whole[key % surfaces.length]! += seen[stuff]!;
+		if (best[own]! >= 0 && seen[best[own]!]! >= seen[stuff]!) continue;
+		best[own] = stuff;
+		whose[own] = key % surfaces.length;
+	}
+	// What there is little of on the whole figure, a hem or a button, was put there to be seen: if it
+	// stands out by its colour, it takes the cube with less.
+	const largest = Math.max(...whole);
+	const stands = whole.map((sum, i) =>
+		surfaces[i]!.rare ? (largest / sum) ** rare : 1,
+	);
+	const colourOf = (stuff: number, i: number) =>
+		level(seen[stuff + 1 + i]! / seen[stuff]!);
+	const first = [...best];
+	for (const [key, stuff] of stuffs) {
+		const own = Math.floor(key / surfaces.length);
+		const surface = key % surfaces.length;
+		if (
+			seen[stuff]! * stands[surface]! <=
+			seen[best[own]!]! * (best[own] === first[own] ? 1 : stands[whose[own]!]!)
+		)
+			continue;
+		const apart = [0, 1, 2].map(
+			(i) => colourOf(stuff, i) - colourOf(first[own]!, i),
+		);
+		if (Math.hypot(...apart) < strange) continue;
+		best[own] = stuff;
+		whose[own] = surface;
+	}
+	return { best, whose, colourOf };
+}
+
+/** Fills with 2 what can be come to from the first cell, by `steps` to the six sides, without going through a 1. */
+function flood(
+	air: Uint8Array,
+	size: readonly [number, number, number],
+	steps: readonly number[],
+) {
+	const reached = [0];
+	air[0] = 2;
+	for (let i = 0; i < reached.length; i++) {
+		const at = reached[i]!;
+		const x = at % size[0];
+		const y = Math.floor(at / size[0]) % size[1];
+		for (let side = 0; side < 6; side++) {
+			if (side === 0 ? x === 0 : side === 1 && x === size[0] - 1) continue;
+			if (side === 2 ? y === 0 : side === 3 && y === size[1] - 1) continue;
+			const to = at + steps[side]!;
+			if (to < 0 || to >= air.length || air[to]) continue;
+			air[to] = 2;
+			reached.push(to);
+		}
+	}
+}
+
+export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
+	const { from, size } = roomFor(surfaces, cube);
+	const strides = [1, size[0], size[0] * size[1]] as const;
 
 	// How far out the outermost lies, looked at along each axis from both ends.
 	const wide = size.map((v) => v * fine) as [number, number, number];
@@ -225,7 +300,7 @@ export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
 		spots[1] = x + wideX * z;
 		spots[2] = x + wideX * y;
 	}
-	pieces(cube / fine, (place, normal) => {
+	pieces(surfaces, cube / fine, (place, normal) => {
 		look(place);
 		for (let axis = 0; axis < 3; axis++) {
 			if (Math.abs(normal[axis]!) < 0.1) continue;
@@ -289,6 +364,7 @@ export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
 	let own = -1;
 	let stuff = 0;
 	pieces(
+		surfaces,
 		cube / 2,
 		(place, normal, area) => {
 			const cell =
@@ -352,40 +428,12 @@ export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
 			}
 		},
 	);
-	const best = cells.map(() => -1);
-	const whose = cells.map(() => 0);
-	const whole = surfaces.map(() => 0);
-	for (const [key, stuff] of stuffs) {
-		const own = Math.floor(key / surfaces.length);
-		whole[key % surfaces.length]! += seen[stuff]!;
-		if (best[own]! >= 0 && seen[best[own]!]! >= seen[stuff]!) continue;
-		best[own] = stuff;
-		whose[own] = key % surfaces.length;
-	}
-	// What there is little of on the whole figure, a hem or a button, was put there to be seen: if it
-	// stands out by its colour, it takes the cube with less.
-	const largest = Math.max(...whole);
-	const stands = whole.map((sum, i) =>
-		surfaces[i]!.rare ? (largest / sum) ** rare : 1,
+	const { best, whose, colourOf } = choose(
+		surfaces,
+		cells.length,
+		stuffs,
+		seen,
 	);
-	const colourOf = (stuff: number, i: number) =>
-		level(seen[stuff + 1 + i]! / seen[stuff]!);
-	const first = [...best];
-	for (const [key, stuff] of stuffs) {
-		const own = Math.floor(key / surfaces.length);
-		const surface = key % surfaces.length;
-		if (
-			seen[stuff]! * stands[surface]! <=
-			seen[best[own]!]! * (best[own] === first[own] ? 1 : stands[whose[own]!]!)
-		)
-			continue;
-		const apart = [0, 1, 2].map(
-			(i) => colourOf(stuff, i) - colourOf(first[own]!, i),
-		);
-		if (Math.hypot(...apart) < strange) continue;
-		best[own] = stuff;
-		whose[own] = surface;
-	}
 	const enough = least * cube * cube;
 	const there = (own: number) => amounts[own]! >= enough;
 	for (let own = 0; own < cells.length; own++) {
@@ -398,22 +446,8 @@ export function cubesOf(surfaces: readonly Surface[], cube: number): Cubes {
 	const air = new Uint8Array(size[0] * size[1] * size[2]);
 	for (let own = 0; own < cells.length; own++)
 		if (there(own)) air[cells[own]!] = 1;
-	const reached = [0];
-	air[0] = 2;
 	const steps = strides.flatMap((stride) => [-stride, stride]);
-	for (let i = 0; i < reached.length; i++) {
-		const at = reached[i]!;
-		const x = at % size[0];
-		const y = Math.floor(at / strides[1]) % size[1];
-		for (let side = 0; side < 6; side++) {
-			if (side === 0 ? x === 0 : side === 1 && x === size[0] - 1) continue;
-			if (side === 2 ? y === 0 : side === 3 && y === size[1] - 1) continue;
-			const to = at + steps[side]!;
-			if (to < 0 || to >= air.length || air[to]) continue;
-			air[to] = 2;
-			reached.push(to);
-		}
-	}
+	flood(air, size, steps);
 
 	/** The cube beside, or -1: only one that hangs together with it. */
 	const beside = (own: number, step: number) => {
