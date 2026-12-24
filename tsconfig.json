@@ -30,7 +30,6 @@
 		"cli",
 		"web",
 		"packages/artifact-ui/src",
-		"packages/backdrops",
 		"packages/coding-runner/src",
 		"packages/dots-mcp/src",
 		"packages/dots-mcp/test",

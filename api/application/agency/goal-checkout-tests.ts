@@ -185,9 +185,9 @@ export function testRunPassed(
 		if (header) current = header[1];
 		else if (current && line.startsWith("(pass) ")) passed.add(current);
 	}
-	// These two packages run their tests in their own directory, and name them from there.
+	// This package runs its tests in its own directory, and names them from there.
 	return files.every((file) =>
-		passed.has(file.replace(/^packages\/(?:design-system|backdrops)\//u, "")),
+		passed.has(file.replace(/^packages\/design-system\//u, "")),
 	);
 }
 

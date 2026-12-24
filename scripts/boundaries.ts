@@ -73,7 +73,6 @@ const fileLayer = (path: string): Layer =>
 		? "test"
 		: inside(path, "web/src") ||
 			  inside(path, "packages/artifact-ui") ||
-			  inside(path, standalone.dir) ||
 			  appScreenCode(path)
 			? "web"
 			: "api";
@@ -291,27 +290,25 @@ export function applicationDomainEntries(name: string, text: string): Domain[] {
 }
 
 /**
- * A package that is to be able to leave this repository: it reads nothing outside its own folder, and
- * is read only by its name, whose `exports` say what is there. Its entries count as its domain's.
+ * The scenery behind the figure, from a repository of its own. Its `exports` say what may be read, and
+ * these domains alone may read it (and the tests of those built on them).
  */
-const standalone = { dir: "packages/backdrops", name: "@eumenes/backdrops" };
-const entersStandalone = (spec: string) =>
-	spec === standalone.name || spec.startsWith(`${standalone.name}/`);
-/** Its entries that only tests may read. */
-const forTests = new RegExp(`^${standalone.name}/testing(/|$)`);
-function checkStandalone(
+const scenery = "@eumenes/backdrops";
+const sceneryReaders: readonly Domain[] = ["avatar", "avatar-shader-vision"];
+function checkScenery(
 	name: string,
 	path: string,
 	spec: string,
-	target: string,
+	domain: Domain | undefined,
 ): string[] {
-	const from = inside(path, standalone.dir);
-	if (from === inside(target, standalone.dir)) return [];
-	return [
-		from
-			? `${name}: ${standalone.name} must not import ${spec}: nothing outside its folder`
-			: `${name}: import ${spec} must use an entry of ${standalone.name}`,
-	];
+	const tests = isTestFile(path) || isFixtureFile(path);
+	if (!tests && new RegExp(`^${scenery}/testing(/|$)`).test(spec))
+		return [`${name}: ${spec} is for tests only`];
+	if (!domain) return tests ? [] : [`${name}: only a domain may read ${spec}`];
+	const reads = (isTestFile(path) ? closure(domain, "test") : [domain]).some(
+		(one) => sceneryReaders.includes(one),
+	);
+	return reads ? [] : [`${name}: ${domain} may not read ${spec}`];
 }
 
 /** Checks one file's source text; `name` is only used in messages. Optionally records edges for unused-dep check. */
@@ -329,27 +326,8 @@ export function checkSource(
 			errors.push(`${name}: boundary_dynamic_specifier`);
 			continue;
 		}
-		if (entersStandalone(spec)) {
-			if (source?.domain === "backdrops") continue;
-			const tests = isTestFile(path) || isFixtureFile(path);
-			if (forTests.test(spec) && !tests)
-				errors.push(`${name}: ${spec} is for tests only`);
-			if (!source) {
-				if (!tests) errors.push(`${name}: only a domain may read ${spec}`);
-				continue;
-			}
-			const layer = fileLayer(path);
-			edges?.[layer].add(`${source.domain} -> backdrops`);
-			if (
-				!(
-					layer === "test"
-						? closure(source.domain, "test")
-						: dependsOf(source.domain, layer)
-				).includes("backdrops")
-			)
-				errors.push(
-					`${name}: forbidden dependency ${source.domain} -> backdrops`,
-				);
+		if (spec === scenery || spec.startsWith(`${scenery}/`)) {
+			errors.push(...checkScenery(name, path, spec, source?.domain));
 			continue;
 		}
 		if (!spec.startsWith(".")) {
@@ -358,7 +336,6 @@ export function checkSource(
 			continue;
 		}
 		const targetPath = resolve(dirname(path), spec);
-		errors.push(...checkStandalone(name, path, spec, targetPath));
 		if (
 			inside(path, "packages/coding-runner") &&
 			["api", "web", "client", "cli"].some((dir) => inside(targetPath, dir))
@@ -406,20 +383,7 @@ const checked = (path: string) =>
 	layerOf(path) ||
 	inside(path, "api/application") ||
 	inside(path, "api/infrastructure") ||
-	inside(path, "apps") ||
-	inside(path, standalone.dir);
-
-/** Tests and scripts wire everything, but they too enter the standalone package by its name. */
-function checkEntering(name: string, text: string): string[] {
-	const path = resolve(root, name);
-	const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-	return references(tree).flatMap(({ spec }) =>
-		spec?.startsWith(".")
-			? checkStandalone(name, path, spec, resolve(dirname(path), spec))
-			: [],
-	);
-}
-const wiring = ["tests", "scripts"];
+	inside(path, "apps");
 
 /** Actual domain -> domain edges (`a -> b`) per file layer. */
 export function actualEdges(files: string[]): Record<Layer, Set<string>> {
@@ -439,8 +403,6 @@ export function actualEdges(files: string[]): Record<Layer, Set<string>> {
 			true,
 		);
 		for (const { spec } of references(tree)) {
-			if (spec && entersStandalone(spec) && source.domain !== "backdrops")
-				edges[fileLayer(path)].add(`${source.domain} -> backdrops`);
 			if (!spec?.startsWith(".")) continue;
 			const target = owner(resolve(dirname(path), spec));
 			if (target && target.domain !== source.domain)
@@ -476,9 +438,7 @@ export function checkBoundariesAndUnused(files: string[]): string[] {
 	for (const name of files) {
 		const path = resolve(root, name);
 		if (!existsSync(path) || !/\.[cm]?[tj]sx?$/.test(path)) continue;
-		if (wiring.some((dir) => inside(path, dir)))
-			errors.push(...checkEntering(name, readFileSync(path, "utf8")));
-		else if (checked(path))
+		if (checked(path))
 			errors.push(...checkSource(name, readFileSync(path, "utf8"), edges));
 	}
 	errors.push(...unusedFromEdges(edges));
@@ -549,10 +509,6 @@ export function allSourceFiles(): string[] {
 		"packages/artifact-ui/src",
 		"packages/coding-runner/src",
 		"packages/coding-runner/test",
-		"packages/backdrops/src",
-		"packages/backdrops/test",
-		"packages/backdrops/browser",
-		...wiring,
 	]
 		.flatMap((dir) => walk(join(root, dir)))
 		.filter((file) => /\.tsx?$/.test(file))

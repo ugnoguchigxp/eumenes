@@ -1,6 +1,6 @@
 # 背景テーマとアバター本体のライティング・シャドウ改善設計 (2026-12-20)
 
-> 2026-12-20時点の設計と記録。その後、海中探索は[作り直し](avatar-undersea-rebuild-2026-12-22.md)、宇宙旅行は[全面改修](avatar-space-overhaul-2026-12-22.md)、車窓と散歩の光・天候・建物は[部品化](avatar-scenery-parts-2026-12-22.md)、木は[刷新](avatar-tree-refinement-2026-12-22.md)で置き換わった。海中探索は、ここで廃止した影を、日の影と灯りの影（`submarine/optics/`）として改めて描いている。ファイル名は当時のもの。
+> 2026-12-20時点の設計と記録。その後、海中探索は[作り直し](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-undersea-rebuild-2026-12-22.md)、宇宙旅行は[全面改修](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-space-overhaul-2026-12-22.md)、車窓と散歩の光・天候・建物は[部品化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-scenery-parts-2026-12-22.md)、木は[刷新](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-tree-refinement-2026-12-22.md)で置き換わった。海中探索は、ここで廃止した影を、日の影と灯りの影（`submarine/optics/`）として改めて描いている。ファイル名は当時のもの。
 
 チャット欄のインタラクティブ背景（全6テーマ：`train` / `walk` / `submarine` / `space` / `ribbons` / `snow-globe`）と共通ポストプロセス、および 3D アバター本体のライティング・接地影の連携を、GPU 負荷を抑えたまま改善する。
 

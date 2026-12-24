@@ -128,8 +128,7 @@ export const acceptanceFiles = [
 	"runner",
 ].map((name) => `tests/acceptance/nl/${name}.test.ts`);
 export const testPattern = /\.(test|spec)\.[cm]?[jt]sx?$/;
-export type TestRunner =
-	"bun" | "web" | "client" | "design-system" | "backdrops";
+export type TestRunner = "bun" | "web" | "client" | "design-system";
 export function runnerFor(path: string): TestRunner | undefined {
 	if (
 		/^(api\/|packages\/(coding-runner|dots-mcp)\/test\/)/.test(path) ||
@@ -149,8 +148,6 @@ export function runnerFor(path: string): TestRunner | undefined {
 	if (/^client\/.*\.test\.ts$/.test(path)) return "client";
 	if (/^packages\/design-system\/src\/.*\.test\.tsx?$/.test(path))
 		return "design-system";
-	if (/^packages\/backdrops\/test\/.*\.test\.ts$/.test(path))
-		return "backdrops";
 }
 export function groupTests(files: string[]) {
 	const groups: Record<TestRunner, string[]> = {
@@ -158,7 +155,6 @@ export function groupTests(files: string[]) {
 		web: [],
 		client: [],
 		"design-system": [],
-		backdrops: [],
 	};
 	for (const path of [...new Set(files)].sort()) {
 		const runner = runnerFor(path);
@@ -175,7 +171,7 @@ const screenTests = [
 	"./web/src/domains/audio/test/speech-classifier.setup.ts",
 ];
 export function testCommand(runner: TestRunner, files: string[]) {
-	if (runner === "design-system" || runner === "backdrops")
+	if (runner === "design-system")
 		return [
 			process.execPath,
 			"run",

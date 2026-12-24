@@ -203,20 +203,20 @@ test("the host reaches the apps only through their registries, and an app reache
 	);
 });
 
-test("the backdrops' package is read by its name, only where it is declared, and reads nothing outside itself", () => {
+test("the scenery's package is read only by the figure's domains, and what it has for tests only by tests", () => {
 	const entry = "@eumenes/backdrops/themes/space";
 	expect(check("web/src/domains/avatar/a.ts", entry)).toEqual([]);
+	expect(check("web/src/domains/avatar-shader-vision/a.ts", entry)).toEqual([]);
 	expect(check("web/src/domains/settings/a.ts", entry)).toEqual([
-		"web/src/domains/settings/a.ts: forbidden dependency settings -> backdrops",
+		`web/src/domains/settings/a.ts: settings may not read ${entry}`,
 	]);
+	// Built on the avatar: its screens go through the avatar, its tests may look behind it.
 	expect(
-		check(
-			"web/src/domains/avatar/a.ts",
-			"../../../../packages/backdrops/src/themes/space/voyage",
-		),
-	).toContain(
-		"web/src/domains/avatar/a.ts: import ../../../../packages/backdrops/src/themes/space/voyage must use an entry of @eumenes/backdrops",
-	);
+		check("web/src/components/domains/conversation/a.tsx", entry),
+	).toHaveLength(1);
+	expect(
+		check("web/src/components/domains/conversation/a.test.tsx", entry),
+	).toEqual([]);
 	for (const name of ["cli/a.ts", "client/a.ts", "api/application/a.ts"])
 		expect(check(name, entry)).toEqual([
 			`${name}: only a domain may read ${entry}`,
@@ -226,9 +226,4 @@ test("the backdrops' package is read by its name, only where it is declared, and
 		`web/src/domains/avatar/a.ts: ${testing} is for tests only`,
 	]);
 	expect(check("web/src/domains/avatar/test/a.test.ts", testing)).toEqual([]);
-	const own = "packages/backdrops/src/themes/space/a.ts";
-	expect(check(own, "../../parts/pixels")).toEqual([]);
-	expect(
-		check(own, "../../../../../web/src/components/domains/glb-scene"),
-	).toHaveLength(1);
 });

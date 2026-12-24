@@ -31,7 +31,7 @@ README の「検証」の詳細です。
 
 `bun run test:inventory` はrunner/projectごとの試験・生成元・別実行経路をJSONで出力します。`verify:all` には自然言語受入のjudge・frozen・tester-parser・runnerの4本を追加しています。runnerはfakeDriverを注入する試験です。Chromiumを起動するdriverは `bun test tests/acceptance/nl/driver.test.ts` の明示実行に残します。DSの `unit` は全件検証と所有domainの選択実行に含めます。独立したOAuth試験の `.test.mjs` も棚卸しに含め、従来のBun全件実行範囲を維持します。runner設定や生成元のpatternを変えるときは棚卸しも更新します。
 
-固定試験はすべて `bun test` で実行し、試験の関数は `bun:test` から読み込みます。画面の試験（`web`・`client`・`apps/*/web`・`apps/*/components`・`packages/design-system`・`packages/backdrops`）には、jsdom と、ファイルごとに独立したグローバルを渡します（`--environment=jsdom --parallel`）。渡す指定は、前の4つは `scripts/verification-selection.ts` の `testCommand`、後の2つは各 `package.json` の `test` にあります。素の `bun test web/src/...` ではこの指定が付かず失敗するため、ファイルやフォルダを選んで動かすときは `bun run test:files web/src/domains/browser` を使います。backend の試験を混ぜて指定しても、それぞれに合う指定で動きます。
+固定試験はすべて `bun test` で実行し、試験の関数は `bun:test` から読み込みます。画面の試験（`web`・`client`・`apps/*/web`・`apps/*/components`・`packages/design-system`）には、jsdom と、ファイルごとに独立したグローバルを渡します（`--environment=jsdom --parallel`）。渡す指定は、前の4つは `scripts/verification-selection.ts` の `testCommand`、DesignSystem は `package.json` の `test` にあります。素の `bun test web/src/...` ではこの指定が付かず失敗するため、ファイルやフォルダを選んで動かすときは `bun run test:files web/src/domains/browser` を使います。backend の試験を混ぜて指定しても、それぞれに合う指定で動きます。
 
 DesignSystem のカバレッジは `bun run --cwd packages/design-system test:coverage` で測ります（`bun test --coverage`）。ファイルごとの関数・行の割合と、通っていない行番号を表示します。`All files` はファイルごとの割合の平均です。分岐の割合は Bun では出ません。目標は、`All files` の関数・行ともに90%です。目安であり、下回っても失敗にはしません（2026-12-23 の実測は関数 89.24%、行 93.83%）。Bun の `coverageThreshold` は全体ではなくファイルごとに判定し、1つでも下回ると失敗するため、設定していません。
 

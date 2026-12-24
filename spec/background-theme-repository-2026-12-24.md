@@ -1,6 +1,6 @@
 # 背景テーマを別リポジトリ `eumenes_background_theme` へ移す（計画書）
 
-2026-12-24　**合意済み・実装中**（同日、独立レビューの指摘8件を反映した後に進めるよう指示があった）。`packages/backdrops` を `../eumenes_background_theme` へ移し、Eumenes は `vendor/` の tgz で取り込む。[背景テーマのパッケージ化](avatar-backdrops-package-2026-12-23.md)の続きで、[会話背景の部品化](avatar-scenery-parts-2026-12-22.md)の「別プロジェクト化」の章を置き換える。
+2026-12-24　**合意済み・実装中**（同日、独立レビューの指摘8件を反映した後に進めるよう指示があった）。`packages/backdrops` を `../eumenes_background_theme` へ移し、Eumenes は `vendor/` の tgz で取り込む。[背景テーマのパッケージ化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-backdrops-package-2026-12-23.md)の続きで、[会話背景の部品化](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-scenery-parts-2026-12-22.md)の「別プロジェクト化」の章を置き換える。
 
 ## 1. 依頼と決定
 
@@ -296,7 +296,7 @@ Eumenes の作業ツリーは約 24 MB 減り、tgz の 3.65 MB が増える。�
 | 物 | 理由 |
 | --- | --- |
 | 選択肢の表の統一 | 設定の保存に関わる。別の設計にする |
-| [部品を1つずつ選べる形にする計画](avatar-parts-reuse-2026-12-22.md) | 移した後に新しいリポジトリで行う |
+| [部品を1つずつ選べる形にする計画](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/avatar-parts-reuse-2026-12-22.md) | 移した後に新しいリポジトリで行う |
 | 人物、シェーダー、光のリボンの分離 | Eumenes に残すと決めた |
 | npm への公開、GitHub の自動検査 | 使う側は Eumenes だけ。ほかの取り込みも行っていない |
 | 見た目や速さの変更 | 移したことによる違いと区別できなくなる |

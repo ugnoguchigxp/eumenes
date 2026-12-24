@@ -1,6 +1,6 @@
 # 人物と小道具の作り元
 
-会話画面に出る AIメイドさん・執事（batler）・宇宙旅行の操縦席と投影台を、原図の採寸から作り直すためのスクリプトです。2026-12-23に、別のリポジトリ（web-blender）の git に入っていない作業フォルダから移しました。背景の鳥・海の生き物などの作り元は `packages/backdrops/scripts/` にあります。
+会話画面に出る AIメイドさん・執事（batler）・宇宙旅行の操縦席と投影台を、原図の採寸から作り直すためのスクリプトです。2026-12-23に、別のリポジトリ（web-blender）の git に入っていない作業フォルダから移しました。背景の鳥・海の生き物などの作り元は [eumenes_background_theme](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/scripts/README.md) にあります。
 
 | いま使っているファイル（`web/public/avatars/`） | 作り直し方 | 確かめたこと（2026-12-23） |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ git -C ../web-blender show HEAD:examples/animation/Midnight-r46-Idle.glb > model
 | 操縦の動き、ボタンとレバー | `cockpit/source/pilot.py`、操縦席の形は `station.py`（軽い版は `mini_geometry.py`・`mini-pair.ts`） | — |
 
 - `maid.glb` の骨・動き・メッシュの名前を変えたら、私服も `maid/outfits/build.sh` で作り直します。私服は `maid.glb` の形と動きに合わせて裾を計算しています。
-- 歩幅と歩調を変えたら、背景の側の `packages/backdrops/src/parts/steps.ts` も同じ値にします。違うと足が滑ります。
+- 歩幅と歩調を変えたら、背景の側の `../eumenes_background_theme/src/parts/steps.ts` も同じ値にします。違うと足が滑ります。
 - `gait/bake.py` は、読む GLB が決まった版かを SHA-256 で確かめます。`rig` より前の段を変えたら、その値も書き換えます。
 - 裾のひだは谷で面が交わらないように1段目の細分化を確定しています。長さと折り返しは `skirt.py` の `plate`・`hem`・`panel` で変えます。
 - 造形の検査は `verify.py`・`geometry.py`・`inspect_mesh.py`・`joints.py`、原図との重なりは `renders.py` と `compare.py`（執事は `render.py`・`fit.py`・`sheet.py`・`parts.py`）です。

@@ -529,18 +529,16 @@ test("a package that runs its tests in its own directory names them from there, 
 		stderr: `src/components/Avatar/Avatar.test.tsx:
 (pass) Avatar > renders [10.00ms]
 
-test/walk.test.ts:
-(pass) the way goes on
+src/components/Tabs/Tabs.test.tsx:
+(pass) Tabs > follow the keys
 `,
 	};
 	const avatar = "packages/design-system/src/components/Avatar/Avatar.test.tsx";
 	expect(testRunPassed([avatar], result)).toBe(true);
-	expect(testRunPassed(["packages/backdrops/test/walk.test.ts"], result)).toBe(
-		true,
-	);
-	expect(testRunPassed(["packages/backdrops/test/sky.test.ts"], result)).toBe(
-		false,
-	);
+	const tabs = "packages/design-system/src/components/Tabs/Tabs.test.tsx";
+	expect(testRunPassed([avatar, tabs], result)).toBe(true);
+	const menu = "packages/design-system/src/components/Menu/Menu.test.tsx";
+	expect(testRunPassed([avatar, menu], result)).toBe(false);
 });
 
 test("an identifier the findings name reaches the test whose path joins the same words", () => {

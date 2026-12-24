@@ -430,21 +430,13 @@ export const domains = {
 		components: null,
 		depends: { api: [], web: ["avatar-shader-core"], test: [] },
 	},
-	/** The figure's side of the visions; the backdrops' is a part of their package. */
+	/** The figure's side of the visions; the backdrops' is a part of @eumenes/backdrops. */
 	"avatar-shader-vision": {
 		tier: 1,
 		backend: null,
 		web: "web/src/domains/avatar-shader-vision",
 		components: null,
-		depends: { api: [], web: ["avatar-shader-core", "backdrops"], test: [] },
-	},
-	/** The themes behind the avatar and the parts they are made of: a package that knows nothing of Eumenes. */
-	backdrops: {
-		tier: 0,
-		backend: null,
-		web: "packages/backdrops/src",
-		components: null,
-		depends: { api: [], web: [], test: [] },
+		depends: { api: [], web: ["avatar-shader-core"], test: [] },
 	},
 	avatar: {
 		tier: 1,
@@ -453,7 +445,7 @@ export const domains = {
 		components: null,
 		depends: {
 			api: [],
-			web: ["audio", "avatar-shader-core", "backdrops", "delivery"],
+			web: ["audio", "avatar-shader-core", "delivery"],
 			test: [],
 		},
 	},
@@ -892,7 +884,6 @@ export function ownedPaths(domain: Domain): string[] {
 		...(domain === "coding"
 			? ["packages/coding-runner/src", "packages/coding-runner/test"]
 			: []),
-		...(domain === "backdrops" ? ["packages/backdrops/test"] : []),
 	];
 }
 
@@ -1062,11 +1053,6 @@ export function applicationOwnedPaths(domain: Domain): string[] {
 
 export function verificationPaths(domain: Domain): string[] {
 	return [
-		...new Set([
-			...ownedPaths(domain),
-			...applicationOwnedPaths(domain),
-			// Its pages, scripts and settings too: they leave with it.
-			...(domain === "backdrops" ? ["packages/backdrops"] : []),
-		]),
+		...new Set([...ownedPaths(domain), ...applicationOwnedPaths(domain)]),
 	];
 }

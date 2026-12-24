@@ -320,3 +320,34 @@ test("vendor/ contains no unreferenced tarballs outside package.json and manifes
 	}
 	expect(unreferenced).toEqual([]);
 });
+
+const sceneryManifest = JSON.parse(
+	read("vendor/backdrops/manifest.json").toString(),
+);
+
+test("the vendored scenery matches its manifest, package.json, the lockfile and the installed copy, and comes from a commit", () => {
+	// `bun run vendor:backdrops` lays it here. Taken in to be looked at before it was committed there, it stops here.
+	expect(sceneryManifest.dirty).toBe(false);
+	expect(sceneryManifest.gitSha).toMatch(/^[a-f0-9]{40}$/);
+	const { package: name, artifact, sha256, version } = sceneryManifest;
+	const bytes = read(`vendor/backdrops/${artifact}`);
+	expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha256);
+	expect(readdirSync(join(root, "vendor/backdrops")).sort()).toEqual([
+		artifact,
+		`${artifact}.sha256`,
+		"manifest.json",
+	]);
+	const { dependencies } = JSON.parse(read("package.json").toString());
+	expect(dependencies[name]).toBe(`file:vendor/backdrops/${artifact}`);
+	const lock = read("bun.lock").toString();
+	expect(lock).toContain(`${name}@vendor/backdrops/${artifact}`);
+	expect(lock).toContain(
+		`sha512-${createHash("sha512").update(bytes).digest("base64")}`,
+	);
+	const installed = JSON.parse(
+		read(`node_modules/${name}/package.json`).toString(),
+	);
+	expect(installed.version).toBe(version);
+	// One three.js for the figure and what is behind it: the install says nothing when they part.
+	expect(installed.peerDependencies.three).toBe(dependencies.three);
+});
