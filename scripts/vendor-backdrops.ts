@@ -140,9 +140,9 @@ export function vendorBackdrops({
 				"status",
 				"--porcelain",
 				"--",
-				...["package.json", "README.md", ...their.files].filter((path) =>
-					existsSync(join(source, path)),
-				),
+				...["package.json", "README.md", ...their.files]
+					.filter((path) => existsSync(join(source, path.replace(/^!/, ""))))
+					.map((path) => path.replace(/^!/, ":(exclude)")),
 			]),
 		source: "https://github.com/ugnoguchigxp/eumenes_background_theme",
 	};

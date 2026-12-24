@@ -1,10 +1,10 @@
 {
 	"package": "@eumenes/backdrops",
-	"version": "0.1.1",
-	"artifact": "eumenes-backdrops-0.1.1-0ee9ab589f3f.tgz",
-	"sha256": "0ee9ab589f3f272ec5c0595fdb55d95d0bf38cff5841cbf5a4176db8ba5ce530",
-	"sizeBytes": 7757843,
-	"gitSha": "c61d38f8c173ac22dcc9cd733da4e14df80e40bd",
+	"version": "0.1.2",
+	"artifact": "eumenes-backdrops-0.1.2-85a925f2e702.tgz",
+	"sha256": "85a925f2e702fc4f1b3ea419374acac2ab2a2790da2f96a47111281a8f49bb33",
+	"sizeBytes": 7761634,
+	"gitSha": "5ab45458564a791217a24eb6533154c4963ca7ac",
 	"dirty": false,
 	"source": "https://github.com/ugnoguchigxp/eumenes_background_theme"
 }

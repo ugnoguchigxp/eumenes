@@ -8,7 +8,7 @@
         "@anthropic-ai/claude-agent-sdk": "0.3.348",
         "@anthropic-ai/sdk": "0.137.0",
         "@eumenes/artifact-ui": "workspace:*",
-        "@eumenes/backdrops": "file:vendor/backdrops/eumenes-backdrops-0.1.1-0ee9ab589f3f.tgz",
+        "@eumenes/backdrops": "file:vendor/backdrops/eumenes-backdrops-0.1.2-85a925f2e702.tgz",
         "@eumenes/design-system": "workspace:*",
         "@excalidraw/excalidraw": "0.18.1",
         "@modelcontextprotocol/sdk": "1.32.2",
@@ -248,7 +248,7 @@
 
     "@eumenes/artifact-ui": ["@eumenes/artifact-ui@workspace:packages/artifact-ui"],
 
-    "@eumenes/backdrops": ["@eumenes/backdrops@vendor/backdrops/eumenes-backdrops-0.1.1-0ee9ab589f3f.tgz", { "peerDependencies": { "three": "0.186.1" } }, "sha512-8Wjj/aBTEYpc7iOQF59+xN7iTnB69fl2snf5gzfzD6EEowVcKjlWGJdE9n0qYxJJdOxvzSQ4yjmxiq/yz83NaA=="],
+    "@eumenes/backdrops": ["@eumenes/backdrops@vendor/backdrops/eumenes-backdrops-0.1.2-85a925f2e702.tgz", { "peerDependencies": { "three": "0.186.1" } }, "sha512-u8ZdYnXV+W8Q17jCrVYKbACxAML+AHRobWustlNIYFLl8O1h8xzz6zlnQ9c9OJ0x/NYjMVvWDT1Us9atgE+fPg=="],
 
     "@eumenes/coding-runner": ["@eumenes/coding-runner@workspace:packages/coding-runner"],
 

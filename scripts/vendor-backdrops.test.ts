@@ -150,6 +150,35 @@ test("only what is committed there is taken when asked, the same as from a clean
 	]);
 });
 
+test("what the package leaves out does not come along, committed or not", () => {
+	const left = join(source, "src/island");
+	mkdirSync(left);
+	writeFileSync(join(left, "index.ts"), "export const island = 1;\n");
+	writeFileSync(
+		join(source, "package.json"),
+		JSON.stringify({
+			name: "@eumenes/backdrops",
+			version: "0.1.0",
+			files: ["src", "!src/island"],
+		}),
+	);
+	git("add", "package.json");
+	git("commit", "-qm", "without the island");
+	const inside = () =>
+		readdirSync(join(root, "node_modules/@eumenes/backdrops/src"));
+	// Not committed, and yet all that goes in is.
+	const first = vendorBackdrops({ root, source, install });
+	expect(first.manifest.dirty).toBe(false);
+	expect(inside()).toEqual(["index.ts"]);
+	git("add", "-A");
+	git("commit", "-qm", "the island");
+	for (const committed of [false, true])
+		expect(
+			vendorBackdrops({ root, source, committed, install }).manifest.sha256,
+		).toBe(first.manifest.sha256);
+	expect(inside()).toEqual(["index.ts"]);
+});
+
 test("a failed install leaves everything as it was", () => {
 	const paths = ["package.json", "bun.lock", "vendor/backdrops/manifest.json"];
 	const state = () => [

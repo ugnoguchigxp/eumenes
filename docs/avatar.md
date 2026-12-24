@@ -245,7 +245,7 @@ batlerは「胸上」（260%）以上のズームで、歩みに合わせて体�
 2. `bun run vendor:backdrops` で取り込みます。中身が同じなら何もしません。入れ直しに失敗したら、元の状態に戻します。
 3. `bun run dev:apply -- --web` で画面に出します。開いているタブは読み直します。
 
-コミットしていない変更も取り込めますが、そのままでは Eumenes にコミットできません（`api/application/vendor.test.ts` が止めます）。背景のほかの作業が途中のときは、`bun run vendor:backdrops -- --committed` で、あちらでコミット済みの内容だけを取り込みます。あちらのファイルは変わりません。途中の作業は、次に指定なしで取り込むまで画面から消えます。tgz は1回に約7.8 MB 履歴を増やすので、git に入れるのは作業の区切りだけにします。選択肢や公開した入口を変えたときは、設定（`api/domains/settings/contracts/avatar-themes.ts`）とメニューも一緒に直し、1つのコミットにまとめます。片方だけでは型検査が通りません。境界と決まりは[設計書](../spec/background-theme-repository-2026-12-24.md)にあります。
+コミットしていない変更も取り込めますが、そのままでは Eumenes にコミットできません（`api/application/vendor.test.ts` が止めます）。背景のほかの作業が途中のときは、`bun run vendor:backdrops -- --committed` で、あちらでコミット済みの内容だけを取り込みます。あちらのファイルは変わりません。途中の作業は、次に指定なしで取り込むまで画面から消えます。テーマ「モンサンミッシェル」は Eumenes に入れません。あちらの `package.json` の `files` で除き、同じ試験で入っていないことを確かめます。tgz は1回に約7.8 MB 履歴を増やすので、git に入れるのは作業の区切りだけにします。選択肢や公開した入口を変えたときは、設定（`api/domains/settings/contracts/avatar-themes.ts`）とメニューも一緒に直し、1つのコミットにまとめます。片方だけでは型検査が通りません。境界と決まりは[設計書](../spec/background-theme-repository-2026-12-24.md)にあります。
 
 ## 3Dモデルとモーション
 

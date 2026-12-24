@@ -350,4 +350,8 @@ test("the vendored scenery matches its manifest, package.json, the lockfile and 
 	expect(installed.version).toBe(version);
 	// One three.js for the figure and what is behind it: the install says nothing when they part.
 	expect(installed.peerDependencies.three).toBe(dependencies.three);
+	// Mont-Saint-Michel stays out of here, however far it has come there.
+	const themes = readdirSync(join(root, `node_modules/${name}/src/themes`));
+	expect(themes).toContain("walk");
+	expect(themes).not.toContain("mont");
 });
