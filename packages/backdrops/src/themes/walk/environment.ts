@@ -23,6 +23,7 @@ export const walkLands = [
 	"cyberpunk",
 	"steampunk",
 	"spacestation",
+	"hangar",
 ] as const;
 export type WalkLand = (typeof walkLands)[number];
 export type WalkChoice = SceneryChoice & { pace: WalkPace; land: WalkLand };

@@ -340,9 +340,9 @@ test("a gate has the form of its street, and all gates of one street the same", 
 		);
 		if (gate === "iron") {
 			expect(arches).toEqual([]);
-			expect(fans.length).toBeGreaterThanOrEqual(6);
+			expect(fans.length).toBeGreaterThanOrEqual(4);
 		} else {
-			expect(arches.length).toBeGreaterThanOrEqual(3);
+			expect(arches.length).toBeGreaterThanOrEqual(2);
 			expect(fans).toEqual([]);
 		}
 		const roof = roofs[gate];

@@ -50,6 +50,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		"cyberpunk",
 		"steampunk",
 		"spacestation",
+		"hangar",
 	] as const)
 		expect(
 			settingsSchema.parse({
@@ -105,6 +106,11 @@ test("each country the walk once had is read as nature; the towns and everything
 			walkPace: "bike",
 			walkLand: "nature",
 		});
-	for (const town of ["cyberpunk", "steampunk", "spacestation"] as const)
+	for (const town of [
+		"cyberpunk",
+		"steampunk",
+		"spacestation",
+		"hangar",
+	] as const)
 		expect(read(town).walkLand).toBe(town);
 });

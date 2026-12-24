@@ -23,6 +23,11 @@ import {
 	createRingRoad,
 	type District as RingDistrict,
 } from "../../parts/ringtown/kinds";
+import {
+	plan as hangar,
+	type District as HangarDistrict,
+} from "../../parts/hangar/kinds";
+import { hangarWay } from "./hangar-way";
 import { ringWay } from "./ring-way";
 import { createStreet, createTownStreet } from "./street";
 import { createWalker, type CompanionGait } from "./walker";
@@ -50,6 +55,10 @@ function courseOf(seed: number, land: WalkLand) {
 		const road = createRingRoad(seed);
 		return { kind: land, road, way: ringWay(road) } as const;
 	}
+	if (land === "hangar") {
+		const road = createTownStreet(hangar, seed);
+		return { kind: land, road, way: hangarWay(road) } as const;
+	}
 	const road = createLand(createRoute(seed));
 	return { kind: land, road, way: natureWay(road) } as const;
 }
@@ -59,7 +68,8 @@ type Shown =
 	| { kind: "nature"; scene: NatureScene }
 	| { kind: "cyberpunk"; scene: CityScene<CityDistrict> }
 	| { kind: "steampunk"; scene: CityScene<TownDistrict> }
-	| { kind: "spacestation"; scene: CityScene<RingDistrict> };
+	| { kind: "spacestation"; scene: CityScene<RingDistrict> }
+	| { kind: "hangar"; scene: CityScene<HangarDistrict> };
 /** Has the scene go on with another road, if it draws that kind. */
 function goesOn(shown: Shown, course: Course) {
 	if (shown.kind === "nature" && course.kind === "nature")
@@ -69,6 +79,8 @@ function goesOn(shown: Shown, course: Course) {
 	else if (shown.kind === "steampunk" && course.kind === "steampunk")
 		shown.scene.restart(course.road);
 	else if (shown.kind === "spacestation" && course.kind === "spacestation")
+		shown.scene.restart(course.road);
+	else if (shown.kind === "hangar" && course.kind === "hangar")
 		shown.scene.restart(course.road);
 	else return false;
 	return true;
@@ -157,6 +169,32 @@ async function loadScene(
 		};
 		return (renderer, { kind, road }, look) =>
 			kind === "spacestation"
+				? { kind, scene: createCityScene(renderer, road, view, look) }
+				: undefined;
+	}
+	if (kind === "hangar") {
+		const [
+			{ createCityScene },
+			{ loadHangar },
+			{ createSceneHangar, hangarFinish },
+			{ indoors },
+		] = await Promise.all([
+			import("./city-scene"),
+			import("../../parts/hangar/load"),
+			import("../../parts/hangar/three"),
+			import("../../parts/hangar/hours"),
+		]);
+		const shapes = await loadHangar();
+		const view: TownView<HangarDistrict> = {
+			create: (renderer, heaven, road) =>
+				createSceneHangar(renderer, heaven, shapes, road),
+			finish: hangarFinish,
+			// As much as shows a machine from its chest to its head, and the lamps over it.
+			fov: () => 50,
+			enclosed: indoors,
+		};
+		return (renderer, { kind, road }, look) =>
+			kind === "hangar"
 				? { kind, scene: createCityScene(renderer, road, view, look) }
 				: undefined;
 	}

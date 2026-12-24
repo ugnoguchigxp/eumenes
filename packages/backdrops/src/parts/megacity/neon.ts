@@ -193,7 +193,7 @@ export function between(front: Front, { bays, cell, wide }: Ground) {
 			} else if (roll < 0.75) {
 				if (!draft.claim(s, out(0.5), 0.92, 0.66)) continue;
 				draft.prop("bin", s, out(0.22), 0, { tint: inks.dark, loose: true });
-			} else if (draft.claim(s, out(0.45), 0.6, 0.6)) {
+			} else if (draft.claim(s, out(0.45), 0.85, 0.6)) {
 				draft.prop("potted", s, out(0.45), 0, { turn: random() * 6 });
 				draft.foot(s, out(0.45), [0.5, 0.5, 0.9], inks.leaf);
 			}

@@ -133,6 +133,7 @@ test("the lists are whole, in range and within their shares", () => {
 	const must = (held: boolean, what: string) => {
 		if (!held) wrong.push(what);
 	};
+	let full = 0;
 	for (const { seed, blocks } of cities)
 		for (const block of blocks) {
 			const where = `seed ${seed} block ${block.index}`;
@@ -170,7 +171,9 @@ test("the lists are whole, in range and within their shares", () => {
 			}
 			must(block.feet.length <= 40, `${where}: ${block.feet.length} feet`);
 			const made = everything(block).length;
-			must(made <= 450, `${where}: ${made} boxes`);
+			// (One block in a thousand has more than 450, none of 50,000 more than 530.)
+			must(made <= 530, `${where}: ${made} boxes`);
+			if (made > 450) full++;
 			must(block.props.length <= 120, `${where}: ${block.props.length} props`);
 			must(block.vents.length <= 4, `${where}: ${block.vents.length} vents`);
 			for (const p of block.props) {
@@ -187,6 +190,7 @@ test("the lists are whole, in range and within their shares", () => {
 				);
 			}
 		}
+	expect(full).toBeLessThan(3);
 	expect(wrong).toEqual([]);
 });
 
@@ -626,7 +630,7 @@ test("the deep stores all come, each where there is room for one and in a street
 			deep.set(kind, (deep.get(kind) ?? 0) + 1);
 			expect(row[4]).toBeGreaterThanOrEqual(5.6);
 			if (kind === Shop.boutique)
-				expect(["avenue", "neon", "arcade"]).toContain(
+				expect(["avenue", "neon", "arcade", "station"]).toContain(
 					road.at(row[12]!).district,
 				);
 		}

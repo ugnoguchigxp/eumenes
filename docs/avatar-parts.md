@@ -542,6 +542,7 @@ weather.render(scene, camera, light, clock, { ...motion, tunnel: city.coveredAt(
 - 看板の絵は12種です。6種は `signs.ts`、残り6種は `sign-pictures.ts` が起動時に描きます。順に灯る板・色が移る板・絵が入れ替わる広告は、`sign-glsl.ts` の `waking`・`turning`・`advertisement` です。
 - 店は8種類です。間口の広い所には、奥行き 8.6〜13 m のコンビニ・洋服店・コーヒーショップ・ドラッグストアが出ます。描き方は `megacity/store-glsl.ts`、棚や服の絵は `store-goods.ts`・`store-wear.ts`・`store-cafe.ts`、絵の置き場所は `store-sheet.ts`、どの店になるかは `shops.ts` の `nextKind` です。
 - 繰り返す小物21点（屋台・椅子・テーブル・自動販売機・ごみ箱・輸送ケース・果物の箱・街灯・車止め・配電盤・柵・植え込み・鉢植え・パレットの荷・室外機・突き出した部屋・配管の束・ケーブル・扉・戸の上の灯り・配線の箱）は Blender で作った `megacity/assets/*.glb` です。1点 40,000 バイトまでで、`test/megacity-props.test.ts` が守ります。材質・木目・錆・映り込みは `megacity/prop-glsl.ts`、ラベルや画面の絵は `megacity/prop-art.ts` がその場で描きます。
+- 小物は、遠ざかるにつれて粗い形へなめらかに変わります。読み込んだ時に、細かい形の頂点1つずつに粗い形の面で最も近い点を対応させ（`megacity/morph.ts` の `drawnOnto`）、頂点シェーダーが距離に応じて位置・向き・色をその点へ寄せます（`prop-glsl.ts`）。形を差し替える距離では、もう同じ形になっています。この小物の描き方を使う町すべて（巨大都市・石造りの古い町・回る輪の町・格納庫）に効きます。ファイルは増えず、読み込みの計算が町ごとに約 0.2〜0.6 秒かかります。
 - 小物を作り直すのは `bun packages/backdrops/scripts/megacity/make.ts [名前…]`、街の中で近くから撮るのは `look.ts [名前…]` です。新しい小物は、`.glb` を書き出してから `kinds.ts` の `propNames` と `load.ts` に名前を足します。名前だけを先に足すと、街全体が読み込めません。
 - 地面に立つ物は、置く前に `draft.claim(s, u, 幅, 奥行き)` で場所を取ります。先に取った物があれば `false` が返り、後の物は置きません。必ず立つ物（門・屋台・通路の入口）は `draft.hold(...)` で、ほかに関係なく登録します。順は、門・暗い通路の入口・街灯・屋台・自動販売機・植え込み・車止め・店先の物です。
 - 描く場所の原点を移したときは `rebase(x, z)`、道を替えるときは `along(road)`、終わりは `dispose()` です。`loadProps()` の形も一緒に消えます。
@@ -614,6 +615,34 @@ const weather = createWeather(renderer, glass, look, ringFinish);
 - 藻の筒の中身は `algae-glsl.ts` の `algaeIn` です。
 - 落ちる水のずれは `falling.ts` の `aside`（落とす）と `thrown`（上げる）が計算します。滝の板（印 `SHEER`）は、頂点シェーダーが同じ式（級数）で角を寄せます。
 - 空は描きません。`themes/walk/city-scene.ts` へ `enclosed: indoors` を渡すと、空の描画を省き、天候と人物の光を屋内の値に替えます。
+
+## 機体の並ぶ格納庫
+
+身長 18 m の機体が並ぶ、艦内の格納庫です。散歩の地形「[整備ドック](avatar.md#地形整備ドック)」が使います。区画は `gantry`（高い通路）・`floor`（床）・`guns`（砲塔の廊下）・`scrap`（廃棄所）・`command`（指揮所）・`descent`（下りトンネル）・`passage`（連絡路）の7つです。設計と確認の記録、まだ作っていない動く物は[設計書](../spec/avatar-walk-hangar-2026-12-23.md)にあります。
+
+```ts
+const road = createTownStreet(plan, seed); // plan は hangar/kinds.ts
+const town = createSceneHangar(renderer, heaven, await loadHangar(), road); // 機体と小物は hangar/load.ts
+town.light(indoors.street(light), clock, place, forward); // hangar/hours.ts。屋内の灯りに直す
+const weather = createWeather(renderer, glass, look, hangarFinish);
+```
+
+- 使い方は[巨大都市の通り](#巨大都市の通り)と同じで、町の本体（`megacity/town.ts`）と小物の描き方をそのまま使います。空を描かないのは[回る輪の町](#回る輪の町)と同じ `enclosed: indoors` です。
+- 寸法はすべて `kinds.ts` にあります。区画の長さは街区（24 m）の倍数にします。1周の並びは `plan.round` です。
+- 格納庫は1つの書き方で、通路と床の両方を作ります。`hall.ts`・`gate.ts`・`stands.ts` は、格納庫の床が道の 12.8 m 下（`DEEP`）にある物として書き、床を歩く区画では `raised` が全部を同じだけ上げます。シェーダーの高さも `levelAt` が同じだけ直します。
+- 街区ごとの置き方は `block.ts` が選びます。格納庫は `hall.ts`（壁・天井・クレーン・突き当たり）と `gate.ts`（発進口）と `stands.ts`（機体・階段・外した装甲・床の道具）、廊下は `guns.ts`、廃棄所は `scrap.ts`、指揮所とトンネルは `command.ts`、連絡路は `passage.ts` です。最後に、道に近い物から順に並べ替えます。手前の物が奥を隠すので、描く量が減ります。
+- 機体は31点（装甲ありの組15点、骨組みの組11点、外した装甲5点）、小物は16点のファイルです。機体は1つの形にまとめず、`machines.ts` の `piecesOf` が「どの部位の装甲が無いか（`off`）・ハッチが開いているか（`open`）」から部品の一覧を返し、同じ場所に並べます。左右のある部品は左だけを持ち、右の `…_right` と、開いたハッチ `hatchopen` は `load.ts` の `withOthers` が読んだ時に作ります。画像は使いません。
+- 廃棄所の物は14点のファイルです（`wrecks.ts`）。座った機体・残骸・くず鉄の山は、`scripts/hangar/wrecks.py` が同じ機体の部品から組みます。どこに何を置くかは `scrap.ts` の `lotsOf` が番号から決めます。置き方を足すときは、破片を置いてよい場所も返します。
+- 廃棄所の錆は[錆と付着](#錆と付着)の `corrosionGlsl` です（`yard-glsl.ts` の `rusted`）。ファイルは塗装の色のままで、シェーダーが、廃棄所にある物だけを錆びさせます。天井と、10〜16 m より先は、同じ模様から細かいひびと剥がれを省いた軽い式 `stained` へ少しずつ移ります。
+- 作り直すのは `bun packages/backdrops/scripts/hangar/make.ts [名前…]` です。1点 40,000 バイトまでと、1機の三角形の上限（近 48,000・中 12,000・遠 3,200）は `scripts/hangar/specs.ts` にあり、作る時と `test/hangar.test.ts` の両方が確かめます。通路と床から見えない面は書き出しの時に外すので、**機体の道からの距離（`ASIDE`）を変えたら、`build.py` の `AT` も同じ値にして作り直します**。外した装甲の寸法は `machines.ts` の `plates` にも書いてあり、ファイルと合わなければ試験が落ちます。床の足元の暗がりは `wall-glsl.ts` の `FOOT`（機体の中心から足まで）が決めます。
+- 箱は分割の無い形なので、曲がる所に置く長い物は、短く切って並べます（`passage.ts` の `along`）。
+- 格納庫・上部構造の外側を向いた面には、旗 `Out`（どちらを向いているか）を付けます。窓の外から見えると星空を描くので、先の区画が宇宙に浮かんで見えることがありません。旗は1つの箱に1方向だけなので、ほかの箱は、その内側に収めます（試験が、格納庫の両端から何も突き出ていないことを確かめます）。星空は `space-glsl.ts` の1つの式で、窓の外の全画面の面（`space.ts`）と同じ絵になります。
+- 壁のシェーダー（`wall-glsl.ts`）では `discard` を使いません。1か所でもあると、GPU が隠れた面の計算を省けなくなります。
+- 頂点には、隅の暗さ（`aLook.y`）、操縦席の灯り（`aLook.z`）、天井灯がどれだけ見えるか（`aLook.w`）を焼いてあります。巨大都市の小物では `aLook.w` は灯りの冷たさなので、`light-glsl.ts` の `machineLit` が読み替えます。
+- どの場所にどの状態が立つか、どの装甲を外すか、発進口がどこにあるかは、`bays.ts` の `hallOf` が番号から決めます。割合は `shares` です。
+- 光と映り込みは `light-glsl.ts` です。巨大都市のシェーダーの `lightAt`・`hazed`・`streetIn` を、名前を残したまま格納庫の灯りの式に差し替えます（`megacity/swapped.ts`。差し替える所がちょうど1つでなければ例外）。灯りの間隔 `LAMPS` を変えたら、`LAP`（9,216 m）を割り切る値にします。
+- 小物より大きい物は、近い形をより遠くまで使います。`createSceneProps` の最後の引数（この町では 32 m と 110 m。渡さなければ 17 m と 46 m）です。格納庫は 96 m なので、中にいる間は一番粗い形に差し替わりません（奥の機体は、その形の近くまで寄っています）。
+- まっすぐな区画の途中だけを曲げるには、`Plan.single` の戻り値に `bent: { over, by }`（m とラジアン）を足します。
 
 ## ビジョン
 

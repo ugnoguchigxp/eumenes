@@ -204,6 +204,66 @@ test("the walk goes round the space station, whatever the weather on Earth, and 
 	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
 });
 
+test("the walk goes through the hangar, whatever the weather on Earth, and keeps nothing of it", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	const look = await open(page);
+	await page.evaluate(() =>
+		window.walkCity.begin(
+			{ land: "hangar", time: "day", weather: "rain" },
+			4,
+			2,
+			[1280, 720],
+		),
+	);
+	const day = await look("hangar-day");
+	expect(day.walked).toBeGreaterThan(2);
+	expect(day.gait!.speed).toBeGreaterThan(0.5);
+	expect(day.light[3]).toBeGreaterThan(0.3);
+	await page.evaluate(() =>
+		window.walkCity.choose({ time: "night", weather: "snow" }),
+	);
+	await page.evaluate(() => window.walkCity.go(200));
+	const night = await look("hangar-night");
+	expect(night.light[3]).toBeLessThan(day.light[3]!);
+	await page.evaluate(() => window.walkCity.choose({ land: "steampunk" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	await look("town-after-hangar");
+	await page.evaluate(() => window.walkCity.choose({ land: "hangar" }));
+	await page.evaluate(() => window.walkCity.go(14));
+	const again = await look("hangar-again");
+	expectBegun(again.walked, 7);
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+	// Its rooms one after the other. Of a thousand places in the picture few flicker, for all their gratings, railings and lamps.
+	for (const [name, start] of [
+		["floor", 30],
+		["scrap", 150],
+		["gantry", 262],
+		["guns", 370],
+		["command", 486],
+		["tunnel", 538],
+	] as const) {
+		await page.evaluate(
+			(start) =>
+				window.walkCity.begin(
+					{ land: "hangar", time: "day", weather: "clear" },
+					4,
+					start,
+					[1280, 720],
+				),
+			start,
+		);
+		await look(`hangar-${name}`);
+		const { perMille, changed } = await page.evaluate(() =>
+			window.walkCity.shimmer(),
+		);
+		expect(changed, name).toBeGreaterThan(0.3);
+		expect(perMille, name).toBeLessThan(2);
+	}
+	expect(await page.evaluate(() => window.walkCity.end())).toEqual({});
+});
+
 /** Of a thousand places in the picture so many may flicker, in the areas with the most that is small. */
 const flickering: Partial<Record<District, number>> = {
 	lift: 1.5,

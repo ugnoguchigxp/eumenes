@@ -11,6 +11,7 @@ import {
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { PropName } from "./kinds";
+import { drawnOnto } from "./morph";
 
 const files: Record<PropName, URL> = {
 	cooler: new URL("./assets/cooler.glb?no-inline", import.meta.url),
@@ -61,7 +62,8 @@ export type Distance = (typeof distances)[number];
  * One thing as it is drawn at each distance. Besides `position` (metres) and `normal`, each corner
  * has `aPaint` (its colour as it is to be seen, and how much of the paint it is given shows there)
  * and `aLook` (its `Stuff` and, after the point, how much it shines by itself; how open it lies to
- * light; how much of the thing's own lamps falls on it; how cool those are).
+ * light; how much of the thing's own lamps falls on it; how cool those are). And each knows the same
+ * of its place on the next plainer shape (./morph.ts).
  */
 export type PropShape = Record<Distance, BufferGeometry>;
 export type PropShapes<N extends string = PropName> = Record<N, PropShape>;
@@ -217,6 +219,9 @@ export async function readProp(
 		return all.shape();
 	};
 	const read = { near: shape("near"), mid: shape("mid"), far: shape("far") };
+	drawnOnto(read.near, read.mid);
+	drawnOnto(read.mid, read.far);
+	drawnOnto(read.far, read.far);
 	scene.traverse((o) => {
 		if (o instanceof Mesh) o.geometry.dispose();
 	});

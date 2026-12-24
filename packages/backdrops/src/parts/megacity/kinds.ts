@@ -203,6 +203,8 @@ export type Plan<D extends string = District> = {
 		district: D,
 		before?: Pick<Stretch<D>, "district" | "set">,
 	): readonly number[];
+	/** Metres that a district goes straight on at the least, where that is more than elsewhere: for what needs so much room beside it. */
+	least?: Partial<Record<D, number>>;
 	/** Something rare: where it can be, the first time at once, and metres from one to the next, at the least and at the most. */
 	rare?: {
 		every: readonly [number, number];
@@ -216,6 +218,8 @@ export const BLOCK = 24;
 export const LOOP = 512;
 /** Metres after which the shaders count `s` from nought again: a whole number of blocks, loops and lamps. */
 export const LAP = 9216;
+/** What a town puts out near the eye is chosen anew after so many metres. */
+export const PUT_EVERY = 6;
 /** Metres between street lamps: they stand where `s` is a multiple of it. */
 export const LAMPS = 18;
 /** Metres from the road's middle to the middles of a station's two tracks. */

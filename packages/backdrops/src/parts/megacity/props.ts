@@ -4,21 +4,23 @@ import {
 	InterleavedBufferAttribute,
 	Mesh,
 	ShaderMaterial,
+	Vector2,
 	type IUniform,
 } from "three";
 import { casterFragment } from "./box-glsl";
-import { LAP, type Block, type PropPlace } from "./kinds";
+import { LAP, PUT_EVERY, type Block, type PropPlace } from "./kinds";
 import { distances, type Distance, type PropShapes } from "./load";
-import { propFragment, propVertex } from "./prop-glsl";
+import { corners, targets } from "./morph";
+import { BEHIND, propFragment, propVertex } from "./prop-glsl";
 
 /** Numbers to one thing: its place and turn, its scale and `s`, its paint and `u`. */
 const STRIDE = 12;
-/** Metres along the road from the eye to where the plainer shapes begin, and the plain ones. */
+/** Metres along the road from the eye to where a thing has wholly become its plainer shape, and its plain one. */
 export type Plainer = { near: number; middle: number };
 /** What is as large as a person or a table. */
-const small: Plainer = { near: 15, middle: 42 };
-/** What lies behind counts as so many times further off. */
-const BEHIND = 3;
+const small: Plainer = { near: 17, middle: 46 };
+/** Which shape is drawn is chosen every so often: until then one that has become the next stays, and looks the same. */
+const LATER = PUT_EVERY + 1;
 /** So many of one kind at each distance at the most. */
 const MOST = 480;
 
@@ -33,22 +35,39 @@ export function createSceneProps<N extends string>(
 	plainer = small,
 ) {
 	const names = Object.keys(shapes) as N[];
-	const pair = (defines: Record<string, number>) => ({
-		look: new ShaderMaterial({
-			uniforms,
-			defines,
-			vertexShader: propVertex,
-			fragmentShader: propFragment,
-		}),
-		shadow: new ShaderMaterial({
-			uniforms,
-			defines,
-			vertexShader: propVertex,
-			fragmentShader: casterFragment,
-		}),
+	/** From where to where each shape turns into the next (./morph.ts); the plainest stays as it is. */
+	const turns: Record<Distance, Vector2> = {
+		near: new Vector2(plainer.near * 0.45, plainer.near),
+		mid: new Vector2(
+			plainer.near + (plainer.middle - plainer.near) * 0.25,
+			plainer.middle,
+		),
+		far: new Vector2(1e6, 2e6),
+	};
+	const pair = (distance: Distance, defines: Record<string, number>) => {
+		const own = { ...uniforms, uMorph: { value: turns[distance] } };
+		return {
+			look: new ShaderMaterial({
+				uniforms: own,
+				defines,
+				vertexShader: propVertex,
+				fragmentShader: propFragment,
+			}),
+			shadow: new ShaderMaterial({
+				uniforms: own,
+				defines,
+				vertexShader: propVertex,
+				fragmentShader: casterFragment,
+			}),
+		};
+	};
+	const pairs = (defines: Record<string, number>) => ({
+		near: pair("near", defines),
+		mid: pair("mid", defines),
+		far: pair("far", defines),
 	});
-	const still = pair({});
-	const following = pair({ FOLLOWS: 1 });
+	const still = pairs({});
+	const following = follow.length ? pairs({ FOLLOWS: 1 }) : undefined;
 	/** One kind at one distance: its shape, and a row for each that stands there. */
 	const drawing = (name: N, distance: Distance) => {
 		const rows = new InstancedInterleavedBuffer(
@@ -60,7 +79,7 @@ export function createSceneProps<N extends string>(
 			const shape = shapes[name][distance];
 			const geometry = new InstancedBufferGeometry();
 			geometry.setIndex(shape.index);
-			for (const attribute of ["position", "normal", "aPaint", "aLook"])
+			for (const attribute of [...corners, ...targets])
 				geometry.setAttribute(attribute, shape.getAttribute(attribute));
 			["aPlace", "aScale", "aTint"].forEach((attribute, i) =>
 				geometry.setAttribute(
@@ -72,13 +91,15 @@ export function createSceneProps<N extends string>(
 			mesh.frustumCulled = false;
 			return mesh;
 		};
-		const { look, shadow } = follow.includes(name) ? following : still;
+		const { look, shadow } = (
+			following && follow.includes(name) ? following : still
+		)[distance];
 		return {
 			name,
 			distance,
 			rows,
 			mesh: standing(distance, look),
-			// Nobody counts the bolts in a shadow.
+			// Nobody counts the bolts in a shadow. (It too turns into the next by then.)
 			caster: standing(distance === "near" ? "mid" : "far", shadow),
 		};
 	};
@@ -90,8 +111,13 @@ export function createSceneProps<N extends string>(
 		[x, z]: readonly [number, number],
 	) => [at[0] + x, at[1], at[2] + z, turn, ...size, s, ...tint, u];
 
+	const looks = [still, following].flatMap((all) =>
+		all ? distances.map((distance) => all[distance]) : [],
+	);
 	return {
 		meshes: drawn.map(({ mesh }) => mesh),
+		/** What they are drawn with, for a town with a light of its own. */
+		looks: looks.map(({ look }) => look),
 		casters: drawn
 			.filter(({ distance }) => distance !== "far")
 			.map(({ caster }) => caster),
@@ -109,7 +135,11 @@ export function createSceneProps<N extends string>(
 					const off = ((place.s - (here % LAP) + LAP * 1.5) % LAP) - LAP / 2;
 					const away = off < 0 ? -off * BEHIND : off;
 					const distance: Distance =
-						away < plainer.near ? "near" : away < plainer.middle ? "mid" : "far";
+						away < plainer.near + LATER
+							? "near"
+							: away < plainer.middle + LATER
+								? "mid"
+								: "far";
 					const key = `${place.name}_${distance}`;
 					const list = values.get(key) ?? [];
 					list.push(...row(place, from));
@@ -121,7 +151,10 @@ export function createSceneProps<N extends string>(
 				const count = Math.min(MOST, list.length / STRIDE);
 				mesh.visible = caster.visible = count > 0;
 				mesh.geometry.instanceCount = caster.geometry.instanceCount = count;
+				if (!count) continue;
 				rows.set(list.slice(0, count * STRIDE));
+				rows.clearUpdateRanges();
+				rows.addUpdateRange(0, count * STRIDE);
 				rows.needsUpdate = true;
 			}
 		},
@@ -132,7 +165,7 @@ export function createSceneProps<N extends string>(
 			}
 			for (const name of names)
 				for (const distance of distances) shapes[name][distance].dispose();
-			for (const { look, shadow } of [still, following]) {
+			for (const { look, shadow } of looks) {
 				look.dispose();
 				shadow.dispose();
 			}

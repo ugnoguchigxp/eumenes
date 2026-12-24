@@ -71,7 +71,8 @@ test("every district comes soon, never a closed one after another, and no two wa
 		for (let i = 1; i < order.length; i++) {
 			expect(order[i]!.district).not.toBe(order[i - 1]!.district);
 			expect(narrow(i) && narrow(i - 1)).toBe(false);
-			expect(order[i]!.from - order[i - 1]!.from).toBeLessThan(260);
+			// (A scene is a hundred metres or so.)
+			expect(order[i]!.from - order[i - 1]!.from).toBeLessThan(125);
 		}
 		// (Beside them now and then one of the two halls: test/megacity-halls.test.ts.)
 		const usual = order.filter(

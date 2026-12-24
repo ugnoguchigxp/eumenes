@@ -52,7 +52,7 @@ const cityPlan: Plan = {
 		return round;
 	},
 	straight: (district, random) =>
-		34 + random() * (sections[district].far ? 60 : 34),
+		SHORT + random() * (sections[district].far ? 60 : 34),
 	steep: (district, random) =>
 		district === "backstreet" ? 0.03 + random() * 0.05 : 0,
 	single(district, random) {
@@ -63,6 +63,11 @@ const cityPlan: Plan = {
 		return { long, rise: long * 0.03 };
 	},
 };
+/** Metres of a district, at the least and at the most: then comes another. (A hall or a bridge is as long as it is built.) */
+const LONG = [85, 115] as const;
+/** No straight length is shorter, and what is left of a district has to be so much for another one with its bend. */
+const SHORT = 34;
+const ANOTHER = 48;
 /** The furthest the way turns from where it set out, so that it never comes back upon itself. */
 const TURNED = 1.05;
 /** How much the grade may change in a metre. */
@@ -177,10 +182,10 @@ export function createTownStreet<D extends string>(
 	};
 	/** Another straight length and the bend after it. */
 	const grow = () => {
-		if (left < 0) {
+		if (left <= 0) {
 			district = only ?? following();
 			open = random() < 0.5 ? 1 : -1;
-			left = 40 + random() * 70;
+			left = LONG[0] + random() * (LONG[1] - LONG[0]);
 			climb = random() < 0.5 ? 1 : -1;
 			begins = true;
 			dressFrom(last().s);
@@ -194,27 +199,36 @@ export function createTownStreet<D extends string>(
 			lay(before, 0, 0);
 			lay(over, turned(p.heading, () => by) / over, 0);
 			lay(single.long - over - before, 0, 0);
-			left = -1;
+			left = 0;
 			return;
 		}
 		if (single) {
 			lay(single.long, 0, 0, single.rise);
 			// (It is the whole of its district.)
-			left = -1;
+			left = 0;
 			return;
 		}
 		// Past five metres up or down it turns back.
 		if (p.y > 5) climb = -1;
 		if (p.y < -5) climb = 1;
 		const grade = climb * plan.steep(district, random);
-		lay(Math.round(plan.straight(district, random)), 0, grade);
+		const straight = plan.straight(district, random);
 		const turn = turned(p.heading, () => 0.35 + random() * 0.75);
 		// Turning towards water or road, the houses over there must not come across the way.
 		const radius = liesOpen(section, open, turn > 0 ? 1 : -1)
 			? section.far + 22
 			: 18 + random() * 9;
-		const length = Math.max(4, Math.round(Math.abs(turn) * radius));
-		lay(length, turn / length, grade);
+		const whole = Math.max(4, Math.round(Math.abs(turn) * radius));
+		// The last of a district goes on to its end; a bend that would go on beyond it turns less far, as wide as ever.
+		const ends = left - straight - whole < ANOTHER;
+		const least = plan.least?.[district] ?? SHORT;
+		const length = ends
+			? Math.min(whole, Math.max(4, Math.round(left - least)))
+			: whole;
+		const long = ends ? Math.max(SHORT, left - length) : straight;
+		lay(Math.round(long), 0, grade);
+		lay(length, turn / whole, grade);
+		if (ends) left = 0;
 	};
 	const reach = (s: number) => {
 		while (last().s < s) grow();

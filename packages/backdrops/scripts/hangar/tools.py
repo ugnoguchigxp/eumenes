@@ -15,7 +15,7 @@ MID, SIDE, SOLE = 328.5, 835.0, 872.0
 UNIT = 18 / 812
 TAU = math.tau
 
-MATS = ["white", "green", "gray", "dark", "steel", "black", "lamp", "bone", "light", "red"]
+MATS = ["white", "green", "gray", "dark", "steel", "black", "lamp", "bone", "light", "red", "ochre", "hide", "hull"]
 M = {name: i for i, name in enumerate(MATS)}
 
 

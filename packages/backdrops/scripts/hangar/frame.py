@@ -2,8 +2,8 @@
 slots in them, rods and rams. Points are read off that picture and brought to the sheet by R()."""
 import math
 
-from limbs import ELBOW, KNEE, SHOULDER, WRIST, along
-from tools import MID, Limb, P, V, ball, box, cable, lathe, loft, piston, tube
+from limbs import ELBOW, SHOULDER, WRIST, along
+from tools import MID, Limb, P, V, ball, cable, lathe, loft, piston, tube
 
 X = V((1, 0, 0))
 DOWN = ((28, 60), (112, 138), (140, 160), (237, 250), (318, 330), (400, 408), (583, 597), (640, 642), (745, 745), (805, 791), (897, 872))

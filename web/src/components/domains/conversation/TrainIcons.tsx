@@ -170,7 +170,7 @@ const chance = (
 	</>
 );
 
-/** Where one walks: a footpath to the hills; then the towns: towers, a chimney and a cogwheel, a ring with its spokes. */
+/** Where one walks: a footpath to the hills; then the towns: towers, a chimney and a cogwheel, a ring with its spokes, a machine that stands between two gantries. */
 const lands: Record<string, ReactNode> = {
 	nature: (
 		<path d="M2.5 11.5 8 5l3.5 4L14 6.5l7.5 5M2.5 11.5h19M12.5 11.5c-3 1.5-1 3 .5 4s0 3-5 5.5M14 11.5c-1 1.5 1.5 2.5 2.5 4s0 3.5-2 5" />
@@ -195,6 +195,12 @@ const lands: Record<string, ReactNode> = {
 			<circle cx="12" cy="12" r="6.2" />
 			<circle cx="12" cy="12" r="1.9" />
 			<path d="M12 5.8v4.3M12 13.9v4.3M5.8 12h4.3M13.9 12h4.3" />
+		</>
+	),
+	hangar: (
+		<>
+			<path d="M2.5 21V3.5h19V21M2.5 11h3M18.5 11h3" />
+			<path d="M10.8 5.5h2.4v2.3h-2.4zM8.5 8.8h7l-1.3 5h-4.4zM10.2 14.6 9.2 21M13.8 14.6l1 6.4M7.8 9.5 7 14.5M16.2 9.5l.8 5" />
 		</>
 	),
 };

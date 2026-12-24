@@ -32,6 +32,7 @@ import {
 	BLOCK,
 	LAP,
 	LOOP,
+	PUT_EVERY,
 	STRIDE,
 	type Block,
 	type Road,
@@ -44,8 +45,6 @@ import { createStrip } from "./strip";
 const BEHIND = 30;
 const NEAR = 190;
 const FAR = 480;
-/** What a town puts out near the eye is chosen anew after so many metres. */
-const PUT_EVERY = 6;
 /** Metres from the eye within which a block throws shadows. */
 const CASTS = 60;
 const slots = ["aPlace", "aSize", "aTint", "aRoad", "aBend"];

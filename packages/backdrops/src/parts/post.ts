@@ -50,6 +50,8 @@ export type Shade = {
 	wide: number;
 	/** Metres from the eye after which it has thinned to a third. */
 	reach: number;
+	/** Each of the turns it is drawn with counts as much as the others: no weave is left on large pale faces. */
+	even?: boolean;
 };
 const calm: Finish = { knee: 0.58, peak: 0.91, halvings: 2, glow: 1, veil: 0 };
 /** Paper stays as white as it is: pressed together like light it would be grey. */
@@ -207,8 +209,13 @@ void main() {
 	vec3 base = texture2D(uScene, vUv).rgb;
 #ifdef SHADE
 	// (Four by four of its elements together hold every one of its turns.)
+#ifdef EVEN
+	vec2 meet = floor(vUv / uShadeTexel + 0.5) * uShadeTexel;
+#else
+	vec2 meet = vUv;
+#endif
 	vec4 off = vec4(-1.0, -1.0, 1.0, 1.0) * uShadeTexel.xyxy;
-	float open_ = 0.25 * (texture2D(uShade, vUv + off.xy).r + texture2D(uShade, vUv + off.zy).r + texture2D(uShade, vUv + off.xw).r + texture2D(uShade, vUv + off.zw).r);
+	float open_ = 0.25 * (texture2D(uShade, meet + off.xy).r + texture2D(uShade, meet + off.zy).r + texture2D(uShade, meet + off.xw).r + texture2D(uShade, meet + off.zw).r);
 	// What shines by itself stays as it is.
 	base *= mix(open_, 1.0, smoothstep(0.5, 1.1, max(max(base.r, base.g), base.b)));
 #endif
@@ -336,6 +343,7 @@ export function createBackdropPost(
 		fragmentShader: compositeFragment,
 		defines: {
 			...(finish.shade && { SHADE: 1 }),
+			...(finish.shade?.even && { EVEN: 1 }),
 			...(plain && { OVER: 1 }),
 		},
 		uniforms: {

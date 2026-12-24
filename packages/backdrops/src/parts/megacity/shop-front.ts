@@ -176,7 +176,7 @@ function before(front: Front, kind: ShopKind, at: number, width: number) {
 	const along = (metres: number) => at + metres / lot.stretch;
 	const pot = (metres: number, from: number, tint: Tint) => {
 		const s = along(metres);
-		if (!draft.claim(s, out(from), 0.6, 0.6)) return;
+		if (!draft.claim(s, out(from), 0.85, 0.6)) return;
 		draft.prop("potted", s, out(from), 0, { tint, turn: random() * 6 });
 		draft.foot(s, out(from), [0.45, 0.45, 0.8], inks.leaf);
 	};

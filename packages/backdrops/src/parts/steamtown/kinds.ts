@@ -91,13 +91,15 @@ export const plan: Plan<District> = {
 		return ["galerie", wide, narrow, "galerie", later, last];
 	},
 	straight(district, random) {
-		// (Long enough for four gates.)
-		if (district === "portes") return 144;
+		// (All of it straight, for two gates or three.)
+		if (district === "portes") return 84;
 		return sections[district].far ? 60 + random() * 50 : 34 + random() * 34;
 	},
 	steep: (district, random) =>
 		district === "ruelle" ? 0.03 + random() * 0.03 : 0,
 	sets: setsOf,
+	/** The great wheel has no room before a bend. */
+	least: { quai: 80 },
 	/** The great wheel (./wheel.ts): on the first canal, and then after every quarter of an hour or so of going. */
 	rare: {
 		every: [450, 1000],

@@ -1,11 +1,23 @@
-import { LAMP_ARM, LAMPS, LOOP } from "./kinds";
+import { LAMP_ARM, LAMPS, LAP, LOOP } from "./kinds";
 import { GLOW_HIGH, streetLight } from "./light-glsl";
 import { Stuff } from "./load";
 
-/** The modelled things (./load.ts), each put up where its block has it (./kinds.ts, `PropPlace`). */
+/** What lies behind counts as so many times further off. */
+export const BEHIND = 3;
+
+/**
+ * The modelled things (./load.ts), each put up where its block has it (./kinds.ts, `PropPlace`). Between
+ * the two distances of `uMorph` each corner goes over to its place on the plainer shape (./morph.ts).
+ */
 export const propVertex = /* glsl */ `
 attribute vec4 aPaint;
 attribute vec4 aLook;
+attribute vec3 aPositionTo;
+attribute vec3 aNormalTo;
+attribute vec4 aPaintTo;
+attribute vec4 aLookTo;
+uniform float uHere;
+uniform vec2 uMorph;
 /** The place and the turn; the scale and s; the paint and u. */
 attribute vec4 aPlace;
 attribute vec4 aScale;
@@ -33,8 +45,10 @@ float ground(float s) {
 }
 #endif
 void main() {
-	vec3 p = position * aScale.xyz;
-	vec3 n = normalize(normal / aScale.xyz);
+	float ahead = mod(aScale.w - uHere + ${LAP * 1.5}.0, ${LAP}.0) - ${LAP / 2}.0;
+	float plainer = smoothstep(uMorph.x, uMorph.y, max(ahead, -${BEHIND}.0 * ahead));
+	vec3 p = mix(position, aPositionTo, plainer) * aScale.xyz;
+	vec3 n = normalize(mix(normal, aNormalTo, plainer) / aScale.xyz + 1e-6);
 	float c = cos(aPlace.w);
 	float t = sin(aPlace.w);
 	vec3 off = vec3(p.x * c + p.z * t, p.y, p.z * c - p.x * t);
@@ -46,10 +60,14 @@ void main() {
 	vPlain = n;
 	vFace = vec3(n.x * c + n.z * t, n.y, n.z * c - n.x * t);
 	vOwn = p;
-	vPaint = aPaint;
+	// What it is of changes at once, halfway; colours only go over from like to like.
+	vec4 look = vec4(plainer < 0.5 ? aLook.x : aLookTo.x, mix(aLook.yzw, aLookTo.yzw, plainer));
+	// (Of a picture's stuff the paint says where in it one is: that goes over to no colour.)
+	bool alike = floor(aLook.x + 0.01) == floor(aLookTo.x + 0.01) || (floor(aLook.x + 0.01) != ${Stuff.picture}.0 && floor(aLookTo.x + 0.01) != ${Stuff.picture}.0);
+	vPaint = mix(aPaint, aPaintTo, alike ? plainer : step(0.5, plainer));
 	vTint = aTint.rgb;
-	vStuff = int(aLook.x + 0.01);
-	vLook = vec4((aLook.x - float(vStuff)) * 16.0 / 15.0, aLook.yzw);
+	vStuff = int(look.x + 0.01);
+	vLook = vec4((look.x - float(vStuff)) * 16.0 / 15.0, look.yzw);
 	vMiddle = vec2(aScale.w, aTint.w);
 	vAside = off.xz;
 	vWorld = (modelMatrix * vec4(off + aPlace.xyz, 1.0)).xyz;

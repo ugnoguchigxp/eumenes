@@ -1,7 +1,7 @@
 """The hatch in the chest and the cabin behind it (reference-cockpit.png). The hatch turns about its foot."""
 import math
 
-from tools import MID, P, Part, V, ball, box, cable, lathe, loft, piston, prism, rounded, shell, slab, tube
+from tools import MID, P, Part, V, ball, box, cable, lathe, loft, prism, rounded, shell, slab, tube
 
 X = V((1, 0, 0))
 HINGE = P(MID, 222, 737)

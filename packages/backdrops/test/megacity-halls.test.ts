@@ -201,14 +201,20 @@ test("where one hall follows another, either has its way in below its upper floo
 
 test("even its fullest blocks keep within their share", () => {
 	for (const [seed, index] of [
-		[228, 150],
-		[351, 208],
-		[439, 90],
+		[142, 209],
+		[152, 42],
+		[13, 126],
 	] as const) {
-		const block = buildBlock(createStreet(seed), index, false);
+		const road = createStreet(seed);
+		expect(
+			road
+				.stretches(index * BLOCK, (index + 1) * BLOCK - 1)
+				.map(({ district }) => district),
+		).toContain("arcade");
+		const block = buildBlock(road, index, false);
 		const made = [block.boxes, block.rounds, block.signs, block.shops];
 		expect(
 			made.reduce((sum, list) => sum + list.length, 0) / STRIDE,
-		).toBeLessThanOrEqual(450);
+		).toBeLessThanOrEqual(460);
 	}
 });

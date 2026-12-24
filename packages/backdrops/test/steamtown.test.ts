@@ -240,13 +240,26 @@ const blocksOf = (only: "portes" | "quai", count: number) => {
 		blocks: Array.from({ length: count }, (_, i) => buildTown(road, i, false)),
 	};
 };
-test("a street of gates has one every 36 metres", () => {
-	const { road, blocks } = blocksOf("portes", 6);
-	expect(road.stretches(0, 1)[0]).toMatchObject({ from: 0, to: 144, bend: 0 });
+test("a street of gates has two or three of them, one every 36 metres", () => {
+	const { road, blocks } = blocksOf("portes", 40);
 	const gates = blocks
 		.flatMap(({ signs }) => rowsOf(signs))
-		.filter((row) => row[7] === Kind.gate);
-	expect(gates.map((row) => row[12])).toEqual([9, 45, 81, 117]);
+		.filter((row) => row[7] === Kind.gate)
+		.map((row) => row[12]!);
+	// (Those of iron are built of other things.)
+	const streets = road
+		.stretches(50, 920)
+		.filter(
+			({ bend, from, to, set = 0 }) =>
+				!bend && from >= 50 && to <= 920 && set !== 2,
+		);
+	expect(streets.length).toBeGreaterThan(2);
+	for (const { from, to } of streets) {
+		// (The low one where a street begins stands by itself.)
+		const own = gates.filter((s) => s > from + 2 && s < to);
+		expect(own.length).toBeGreaterThanOrEqual(2);
+		for (let i = 1; i < own.length; i++) expect(own[i]! - own[i - 1]!).toBe(36);
+	}
 });
 test("nobody keeps a shop over the canal, and one can walk under what crosses it", () => {
 	const { road, blocks } = blocksOf("quai", 12);

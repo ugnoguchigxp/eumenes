@@ -1,14 +1,23 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Box3, type BufferGeometry, type ShaderMaterial } from "three";
+import {
+	Box3,
+	BufferGeometry,
+	Float32BufferAttribute,
+	Vector3,
+	type ShaderMaterial,
+	type Vector2,
+} from "three";
 import { expect, test } from "bun:test";
 import {
+	PUT_EVERY,
 	propNames,
 	type Block,
 	type PropName,
 	type PropPlace,
 } from "../src/parts/megacity/kinds";
 import { Stuff, readProp, type PropShapes } from "../src/parts/megacity/load";
+import { drawnOnto } from "../src/parts/megacity/morph";
 import { createSceneProps } from "../src/parts/megacity/props";
 
 const bytesOf = (name: PropName) =>
@@ -115,8 +124,19 @@ test("things are put out near, further off and far, and go with the scene", asyn
 	expect(drawn().slice(at, at + 3)).toEqual([2, 1, 1]);
 	expect(drawn().reduce((sum, n) => sum + n)).toBe(4);
 	// What is behind is plain sooner.
-	props.put([block(0, 3, 12, 30)], 20, [0, 0]);
+	props.put([block(0, 3, 12, 30)], 22, [0, 0]);
 	expect(drawn().slice(at, at + 3)).toEqual([1, 1, 1]);
+	// Whatever is drawn plainer has wholly turned into that shape before, however long ago that was chosen.
+	for (const distance of [0, 1]) {
+		const { x, y } = props.looks[distance]!.uniforms.uMorph!.value as Vector2;
+		expect(x).toBeLessThan(y);
+		props.put([block(0, 100 + y + PUT_EVERY)], 100, [0, 0]);
+		expect(drawn().slice(at, at + 3)[distance]).toBe(1);
+		if (distance)
+			expect(x).toBeGreaterThan(
+				(props.looks[0]!.uniforms.uMorph!.value as Vector2).y,
+			);
+	}
 	let gone = 0;
 	const materials = new Set(props.meshes.map(({ material }) => material));
 	for (const { geometry } of props.meshes)
@@ -125,4 +145,84 @@ test("things are put out near, further off and far, and go with the scene", asyn
 		(material as ShaderMaterial).addEventListener("dispose", () => gone++);
 	props.dispose();
 	expect(gone).toBe(props.meshes.length + materials.size);
+});
+
+test("a corner goes to the nearest place that faces its way and is of its stuff", () => {
+	const quads = (all: { z: number; facing: 1 | -1; stuff: number }[]) => {
+		const shape = new BufferGeometry();
+		const flat = (values: (one: (typeof all)[number]) => number[], n: number) =>
+			new Float32BufferAttribute(all.flatMap(values), n);
+		const each = (values: number[]) => [0, 1, 2, 3].flatMap(() => values);
+		shape.setAttribute(
+			"position",
+			flat(({ z }) => [0, 0, z, 1, 0, z, 1, 1, z, 0, 1, z], 3),
+		);
+		shape.setAttribute(
+			"normal",
+			flat(({ facing }) => each([0, 0, facing]), 3),
+		);
+		shape.setAttribute(
+			"aPaint",
+			flat(() => each([1, 1, 1, 0]), 4),
+		);
+		shape.setAttribute(
+			"aLook",
+			flat(({ stuff }) => each([stuff, 0, 0, 0]), 4),
+		);
+		shape.setIndex(
+			all.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k)),
+		);
+		return shape;
+	};
+	const to = quads([
+		{ z: 0.02, facing: 1, stuff: 1 },
+		{ z: -0.02, facing: -1, stuff: 1 },
+		{ z: 0.05, facing: 1, stuff: 2 },
+	]);
+	for (const [facing, stuff, z] of [
+		[1, 1, 0.02],
+		[-1, 1, -0.02],
+		[1, 2, 0.05],
+	] as const) {
+		// (By place alone it would be nearer to another one of them.)
+		const from = quads([{ z: z > 0.03 ? 0.03 : -z / 4, facing, stuff }]);
+		drawnOnto(from, to);
+		for (let i = 0; i < 4; i++) {
+			expect(from.getAttribute("aPositionTo").getZ(i)).toBeCloseTo(z);
+			expect(from.getAttribute("aNormalTo").getZ(i)).toBeCloseTo(facing);
+			expect(from.getAttribute("aLookTo").getX(i)).toBe(stuff);
+		}
+	}
+});
+
+test("each corner of a finer shape has its place close by on the plainer one, and seldom one that faces away", async () => {
+	for (const name of propNames) {
+		const { near, mid, far } = await readProp(name, bytesOf(name));
+		for (const [from, to] of [
+			[near, mid],
+			[mid, far],
+		] as const) {
+			from.computeBoundingBox();
+			const wide = from.boundingBox!.getSize(new Vector3()).length();
+			const [place, onto, normal, facing] = (
+				["position", "aPositionTo", "normal", "aNormalTo"] as const
+			).map((attribute) => from.getAttribute(attribute));
+			let [far_, away] = [0, 0];
+			for (let i = 0; i < place!.count; i++) {
+				const [p, q] = [place!, onto!].map((attribute) =>
+					new Vector3().fromBufferAttribute(attribute, i),
+				);
+				far_ += p!.distanceTo(q!) / wide;
+				const [n, m] = [normal!, facing!].map((attribute) =>
+					new Vector3().fromBufferAttribute(attribute, i).normalize(),
+				);
+				if (n!.dot(m!) < 0) away++;
+			}
+			expect(far_ / place!.count).toBeLessThan(from === near ? 0.02 : 0.06);
+			expect(away / place!.count).toBeLessThan(from === near ? 0.05 : 0.3);
+			expect(from.getAttribute("aLookTo").count).toBe(place!.count);
+			expect(to.getAttribute("position").count).toBeGreaterThan(0);
+		}
+		expect(far.getAttribute("aPositionTo")).toBe(far.getAttribute("position"));
+	}
 });

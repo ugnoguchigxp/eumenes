@@ -176,7 +176,15 @@ test("the walk's section has rows for the country and how one goes, and resets t
 	const land = screen.getByRole("radiogroup", { name: "地形" });
 	expect(
 		radios(land).map((radio) => radio.closest("label")?.textContent),
-	).toEqual(["自然", "サイバーパンク", "スチームパンク", "宇宙ステーション"]);
+	).toEqual([
+		"自然",
+		"サイバーパンク",
+		"スチームパンク",
+		"宇宙ステーション",
+		"整備ドック",
+	]);
+	fireEvent.click(screen.getByRole("radio", { name: "整備ドック" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "hangar" });
 	fireEvent.click(screen.getByRole("radio", { name: "宇宙ステーション" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "spacestation" });
 	fireEvent.click(screen.getByRole("radio", { name: "サイバーパンク" }));

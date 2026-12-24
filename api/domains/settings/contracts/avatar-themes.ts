@@ -108,7 +108,7 @@ export const walkSettingsShape = {
 	walkPace: z.enum(["walk", "jog", "bike"]).default("walk"),
 	/** Where the walk goes: through nature, or a town. */
 	walkLand: z
-		.enum(["nature", "cyberpunk", "steampunk", "spacestation"])
+		.enum(["nature", "cyberpunk", "steampunk", "spacestation", "hangar"])
 		.default("nature"),
 };
 
