@@ -353,4 +353,5 @@ Eumenes の作業ツリーは約 24 MB 減り、tgz の 3.65 MB が増える。�
 | `images/avatar-walk-tiny-2026-12-24` | 移した設計書だけが挙げているが、別の作業が書き込んでいる最中だった |
 | `images/` の `avatar-flight`・`avatar-view`・`avatar-train-landscape-2026-12-18`・`avatar-space-overhaul-2026-12-22`・`avatar-undersea-2026-12-22`、`batler` | 両方が挙げている。Eumenes の試験が今も書き出す物を含む |
 | `images/` の `shipboard-*` 36個（268 MB）、`ai-lab`・`ai-lab-glass`・`ai-lab-pack`、`avatar-undersea-life-2026-12-22`（77 MB）、`avatar-blocks-2026-12-23`・`avatar-dev-check`・`avatar-snow-globe`・`avatar-stones`・`avatar-train-study-2026-12-24`・`avatar-undersea-corals-2026-12-23`・`avatar-vision-eyes`・`backdrop-dot-marks-2026-12-24` | どちらもフォルダとしては挙げていない。多くは景色の試作に見える |
-| `packages/backdrops/data/keys/api.token` | 迷い込んだ鍵。利用者が扱いを決める（3.4） |
+
+迷い込んだ鍵 `packages/backdrops/data/keys/api.token` は、同じ日に利用者の了承を得て、中身を読まずに消した。`packages/backdrops/` はもう無い。
