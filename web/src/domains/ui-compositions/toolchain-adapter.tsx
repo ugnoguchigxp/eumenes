@@ -19,7 +19,6 @@ import {
 } from "../toolchain-artifacts/specialist-bridge";
 
 const UI_COMPOSITIONS_ADAPTER_REF = "adapter:ui-compositions@1";
-export { UI_STUDIO_ARTIFACT_ID } from "./artifact-id";
 
 /** What the mounted studio shows, read through the latest render. */
 type StudioScreen = {

@@ -103,8 +103,6 @@ export function createSceneRocks(options: {
 	};
 }
 
-export type SceneRocks = ReturnType<typeof createSceneRocks>;
-
 /** Rocks of one kind as one mesh: they have so few corners that a draw for each would cost more. */
 export function geometryOf(rocks: readonly Rock[]) {
 	const position: number[] = [];

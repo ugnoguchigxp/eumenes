@@ -250,7 +250,6 @@ export function createSceneBuildings(options: {
 		},
 	};
 }
-export type SceneBuildings = ReturnType<typeof createSceneBuildings>;
 
 const isClear = (kind: number, flags: number) =>
 	kind === Kind.glass && (flags & Wall.clear) !== 0;

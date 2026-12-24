@@ -70,7 +70,6 @@ export function fieldsOf(seed: number) {
 			hash2(column, row, own + plotSeed + salt),
 	};
 }
-export type Fields = ReturnType<typeof fieldsOf>;
 
 /** Which trees a slope is planted with: cedar in blocks, larch in blocks of its own on high ground, else mixed woods. */
 export const BLOCKS = { cedar: 0.53, larch: 0.56, high: 70 } as const;

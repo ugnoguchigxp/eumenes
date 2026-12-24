@@ -81,16 +81,6 @@ export function strut(
 		[3, SLAT, 0, flags],
 	);
 }
-/** The same along z, at (x, y) from z to z + long. */
-export function lengthwise(
-	out: Writer,
-	[x, y, z]: Spot,
-	long: number,
-	thick: number,
-	look: Look,
-) {
-	box(out, [x, y - thick / 2, z + long / 2], [thick, thick, long], look);
-}
 
 /** A tank or a column of steel plates, with lamps to light it every `storey` metres, or none. */
 export function vessel(
