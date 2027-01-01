@@ -238,6 +238,8 @@ export type ControlAdoption = {
 	connectionId: string | null;
 };
 export interface InferencePort {
+	/** Includes user input while it waits for a writer, before a conversation run exists. */
+	foregroundBusy(): boolean;
 	bindAnswerAuthorityInTransaction?(
 		db: Database,
 		requestId: string,

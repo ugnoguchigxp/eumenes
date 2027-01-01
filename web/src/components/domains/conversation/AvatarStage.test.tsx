@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "bun:test";
 import { AvatarStage } from "./AvatarStage";
 import { avatarShaderOptions } from "./avatarShaderRegistry";
-import { defaultAvatarView } from "../../../domains/avatar";
+import { defaultAvatarView, type Bridge } from "../../../domains/avatar";
 import { readAssistantMouth } from "../../../domains/audio";
 
 const createTestModel =
@@ -312,6 +312,81 @@ test("walking with the model is chosen above its turn and sets the turn and focu
 	expect(turn.matches(":disabled")).toBe(false);
 	expect(focus.matches(":disabled")).toBe(false);
 });
+
+test.each([false, true])(
+	"the model is hidden next to walking with it while the theme behind goes on, and comes back as it was framed (reduced motion: %s)",
+	async (reduced) => {
+		const { view, model, step } = await fixture(reduced);
+		const bridge = { camera: {} } as Bridge;
+		const maid = { ...model, bridge: () => bridge };
+		const ship = vi.fn();
+		const space = {
+			lost: false,
+			light: new Float32Array(4),
+			resize() {},
+			render(_seconds: number, _still: boolean, under: unknown) {
+				ship(under);
+				return false;
+			},
+			vision() {},
+			dispose: vi.fn(),
+		};
+		view.unmount();
+		vi.mocked(createTestModel).mockResolvedValue(maid);
+		const element = (
+			<AvatarStage
+				{...modelProps}
+				active
+				interactive
+				createSpaceLayer={() => space as never}
+				theme={{
+					kind: "space",
+					ribbons: "subtle",
+					onKind: vi.fn(),
+					onRibbons: vi.fn(),
+				}}
+			/>
+		);
+		const shown = render(element);
+		await waitFor(() => expect(ship).toHaveBeenLastCalledWith(bridge));
+		fireEvent.click(screen.getByText("モデルの表示調整"));
+		fireEvent.click(screen.getByRole("button", { name: "胸上" }));
+		const hide = screen.getByRole("button", { name: "モデルを隠す" });
+		expect(hide.parentElement).toBe(
+			screen.getByRole("button", { name: "モデルと歩く" }).parentElement,
+		);
+		const visibility = () => model.canvas.style.visibility;
+		expect(visibility()).toBe("");
+
+		const renders = model.render.mock.calls.length;
+		fireEvent.click(hide);
+		expect(visibility()).toBe("hidden");
+		// Its ship goes with it, and space is drawn on.
+		expect(ship).toHaveBeenLastCalledWith(null);
+		const behind = ship.mock.calls.length;
+		step();
+		if (!reduced) expect(ship.mock.calls.length).toBeGreaterThan(behind);
+		// Framed while it is away.
+		fireEvent.click(screen.getByRole("button", { name: "全身" }));
+		expect(visibility()).toBe("hidden");
+		expect(model.render).toHaveBeenCalledTimes(renders);
+
+		// Still away when the stage is opened again.
+		shown.unmount();
+		render(element);
+		await waitFor(() => expect(visibility()).toBe("hidden"));
+		expect(model.render).toHaveBeenCalledTimes(renders);
+		fireEvent.click(screen.getByText("モデルの表示調整"));
+		fireEvent.click(screen.getByRole("button", { name: "モデルを表示" }));
+		expect(visibility()).toBe("");
+		expect(model.render.mock.lastCall?.[4]).toEqual({
+			...defaultAvatarView,
+			hidden: false,
+		});
+		expect(ship).toHaveBeenLastCalledWith(bridge);
+		expect(screen.getByRole("button", { name: "モデルを隠す" })).toBeTruthy();
+	},
+);
 
 test("changing GLB shading keeps the mounted still model and is independent of framing", async () => {
 	const { view, model } = await fixture(true);

@@ -401,7 +401,13 @@ test("a thread idle for the limit is deleted and its record file removed", async
 		const agents = codex.agents(codex.host({ idleMs: 40 }));
 		await agents.run(codexCall([user("question")]));
 		expect(await records(codex.home)).toHaveLength(1);
-		await waitFor(async () => (await codex.of("thread/delete")).length === 1);
+		// The fixture logs the request before it removes the record.
+		await waitFor(
+			async () =>
+				(await codex.of("thread/delete")).length === 1 &&
+				(await records(codex.home)).length === 0,
+		);
+		expect(await codex.of("thread/delete")).toHaveLength(1);
 		expect(await records(codex.home)).toEqual([]);
 		await agents.run(codexCall([user("question")]));
 		expect(await codex.of("thread/start")).toHaveLength(2);

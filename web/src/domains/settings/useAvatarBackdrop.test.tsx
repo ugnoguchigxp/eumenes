@@ -273,6 +273,57 @@ test("the train window's picks made one after another are all kept, saved on the
 	expect(hook.result.current.busy).toBe(false);
 });
 
+test("a town reopens in its saved area and remembers the other walks", async () => {
+	const saved = settingsFixture();
+	saved.general.walkLand = "edo";
+	saved.general.walkEdoArea = "wells";
+	saved.general.walkSteampunkArea = "quai";
+	const client = {
+		identity: "test",
+		settings: vi.fn(async () => saved),
+		applySettings: vi.fn(
+			async (input: { settings: Settings; expectedRevision: number }) => ({
+				...input.settings,
+				revision: input.expectedRevision + 1,
+			}),
+		),
+	};
+	const queries = new QueryClient();
+	const hook = renderHook(() => useAvatarTheme(client as never), {
+		wrapper: ({ children }: { children: ReactNode }) => (
+			<QueryClientProvider client={queries}>{children}</QueryClientProvider>
+		),
+	});
+	await waitFor(() => expect(hook.result.current.ready).toBe(true));
+	expect(hook.result.current.walk).toMatchObject({
+		land: "edo",
+		edo: "wells",
+		steampunk: "quai",
+	});
+	await act(() => hook.result.current.selectWalk({ edo: "omote" }));
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(1));
+	expect(client.applySettings.mock.calls[0]![0].settings.general).toMatchObject(
+		{
+			walkLand: "edo",
+			walkEdoArea: "omote",
+			walkSteampunkArea: "quai",
+		},
+	);
+	expect(hook.result.current.walk.edo).toBe("omote");
+	await waitFor(() => expect(hook.result.current.busy).toBe(false));
+	await act(() =>
+		hook.result.current.selectWalk({ land: "steampunk", steampunk: "ruelle" }),
+	);
+	await waitFor(() => expect(client.applySettings).toHaveBeenCalledTimes(2));
+	expect(client.applySettings.mock.calls[1]![0].settings.general).toMatchObject(
+		{
+			walkLand: "steampunk",
+			walkEdoArea: "omote",
+			walkSteampunkArea: "ruelle",
+		},
+	);
+});
+
 test("a theme shows as soon as it is chosen, before it is saved, and a pick made meanwhile is saved after it", async () => {
 	const saved = settingsFixture();
 	const waiting: (() => void)[] = [];

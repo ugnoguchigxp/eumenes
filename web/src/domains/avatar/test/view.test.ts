@@ -45,6 +45,18 @@ test("walking with the model is kept with the framing, and anything but a yes or
 	expect(readAvatarView("glb-maid")).toEqual({ zoom: 2.6, x: 0, y: 0 });
 });
 
+test("a hidden model stays hidden with its framing, for that model alone", () => {
+	const hidden = { zoom: 2.6, x: 0, y: 0, hidden: true };
+	saveAvatarView(hidden, "glb-maid");
+	expect(readAvatarView("glb-maid")).toEqual(hidden);
+	expect(readAvatarView("glb-batler")).toEqual(defaultAvatarView);
+	localStorage.setItem(
+		localStorage.key(0)!,
+		'{"zoom":2.6,"x":0,"y":0,"hidden":1}',
+	);
+	expect(readAvatarView("glb-maid")).toEqual({ zoom: 2.6, x: 0, y: 0 });
+});
+
 test("blocked or full storage does not throw into the rendering lifecycle", () => {
 	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
 		throw new DOMException("full", "QuotaExceededError");

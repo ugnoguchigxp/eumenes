@@ -120,16 +120,23 @@ test("the backdrop's shader is a section of its own right after the themes, and 
 		["ホログラム", "false"],
 		["ワイヤーフレーム", "false"],
 		["Code", "false"],
-		["Flame", "false"],
 		["ドット絵", "false"],
 		["ボクセル", "false"],
 		["錆", "false"],
+		["メタル", "false"],
+		["火", "false"],
+		["水", "false"],
+		["土", "false"],
+		["風", "false"],
+		["雷", "false"],
+		["闇", "false"],
+		["光", "false"],
 	]);
 	fireEvent.click(screen.getByRole("button", { name: "ワイヤーフレーム" }));
 	expect(onVision).toHaveBeenCalledExactlyOnceWith("wireframe");
 	hook.rerender(envisioned("ribbons", "flame"));
 	expect(buttons().filter(([, pressed]) => pressed === "true")).toEqual([
-		["Flame", "true"],
+		["火", "true"],
 	]);
 	hook.rerender(envisioned("walk", "manga"));
 	expect(buttons().filter(([, pressed]) => pressed === "true")).toEqual([

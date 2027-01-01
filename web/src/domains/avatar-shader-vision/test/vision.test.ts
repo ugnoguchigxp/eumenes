@@ -66,10 +66,17 @@ test("there is a shader for each vision that the figure has no shading of its ow
 	expect(visionAvatarShaders.map(({ id }) => id)).toEqual([
 		visionShaderId("wireframe"),
 		visionShaderId("code"),
-		visionShaderId("flame"),
 		visionShaderId("pixel"),
 		visionShaderId("voxel"),
 		visionShaderId("rust"),
+		visionShaderId("metal"),
+		visionShaderId("flame"),
+		visionShaderId("water"),
+		visionShaderId("earth"),
+		visionShaderId("wind"),
+		visionShaderId("thunder"),
+		visionShaderId("dark"),
+		visionShaderId("light"),
 	]);
 	expect(visionAvatarShaders.every(({ whole }) => whole)).toBe(true);
 	expect(visionShaderId("manga")).toBe("vision-manga");
@@ -98,7 +105,14 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 		}
 		for (const material of statue ? [lamp] : all) {
 			const { fragmentShader, vertexShader } = compile(material);
-			expect(vertexShader, material.name).toContain("vBindNormal = normal");
+			if (id === visionShaderId("metal")) {
+				expect(fragmentShader).toContain("alloyLit(");
+				if (material instanceof MeshBasicMaterial) {
+					expect(vertexShader).toContain("vMetalPoint = mvPosition.xyz");
+					expect(fragmentShader).toContain("cross(dFdx(point),dFdy(point))");
+				} else expect(fragmentShader).toContain("facing = normal");
+			} else
+				expect(vertexShader, material.name).toContain("vBindNormal = normal");
 			expect(fragmentShader, material.name).toContain("diffuseColor.rgb");
 			expect(fragmentShader).not.toContain("#include <tonemapping_fragment>");
 			expect("VISION_UNLIT" in material.defines!, material.name).toBe(
@@ -113,7 +127,8 @@ test("a vision dresses lit and unlit materials of the figure and its props, and 
 		// The mouth is read by its light and shade, and the eyes are not.
 		expect(mouth.defines).toHaveProperty("VISION_MOUTH");
 		expect(eye.defines).not.toHaveProperty("VISION_MOUTH");
-		expect(mouth.defines).toHaveProperty("VISION_STROKE");
+		if (id !== visionShaderId("metal"))
+			expect(mouth.defines).toHaveProperty("VISION_STROKE");
 		expect(cloth.defines).not.toHaveProperty("VISION_STROKE");
 	}
 	shade();
@@ -174,11 +189,20 @@ test("the light on the ground is the vision's own, mere lines throw none, and do
 	const shade = createAvatarShading(new Group(), plugins);
 	const at = { rx: 10, ry: 2, x: 50, feet: 90, bgColor: null };
 	expect(shade.footShadow(at, visionShaderId("wireframe"))).toBe("none");
-	for (const vision of ["code", "flame"] as const)
+	for (const vision of ["code", "flame", "thunder", "light"] as const)
 		expect(shade.footShadow(at, visionShaderId(vision))).toContain(
 			"radial-gradient",
 		);
-	for (const vision of ["pixel", "voxel", "rust"] as const)
+	for (const vision of [
+		"pixel",
+		"voxel",
+		"rust",
+		"metal",
+		"water",
+		"earth",
+		"wind",
+		"dark",
+	] as const)
 		expect(shade.footShadow(at, visionShaderId(vision))).toBe(
 			shade.footShadow(at),
 		);

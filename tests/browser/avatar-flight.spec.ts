@@ -25,7 +25,7 @@ async function spread(picture: Buffer) {
 test("the flight draws each country, at day and at sunset, flies on and leaves no errors", async ({
 	playwright,
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(150_000);
 	const browser = await playwright.chromium.launch({
 		args: [
 			"--mute-audio",
@@ -66,6 +66,7 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 			for (const land of [
 				"clouds",
 				"ocean",
+				"archipelago",
 				"desert",
 				"glacier",
 				"volcano",
@@ -99,6 +100,12 @@ test("the flight draws each country, at day and at sunset, flies on and leaves n
 		// The theme menu chooses the country; leaving the theme takes the canvas away.
 		await page.evaluate(() => window.ribbonScene({ interactive: true }));
 		await page.getByText("背景テーマ").click();
+		const islands = page.getByRole("radio", {
+			name: "南国・諸島",
+			exact: true,
+		});
+		await islands.click();
+		await expect(islands).toBeChecked();
 		await page.getByRole("radio", { name: "海", exact: true }).click();
 		await expect(
 			page.getByRole("radio", { name: "海", exact: true }),

@@ -9,6 +9,7 @@ import {
 	type Object3D,
 } from "three";
 import { createBoards } from "@eumenes/backdrops/parts/vision/boards";
+import type { Element } from "@eumenes/backdrops/parts/elements/kinds";
 import {
 	createVisionPass,
 	depthOf,
@@ -142,7 +143,7 @@ void main() {
 	if (least >= 0.9999999) gl_FragColor = texture2D(uDrawn, vUv);
 }
 `;
-/** The fire has all of the figure in it already, its shadows too. */
+/** What an element's air carries has all of the figure in it already, its shadows too. */
 const over = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D uFigure;
@@ -153,10 +154,10 @@ void main() {
 /** From how large a step in depth on there is an outline, in metres. */
 const step = 0.03;
 
-/** Draws the figure apart, and lays it over what is there anew: in dots, or with flames round it. */
+/** Draws the figure apart, and lays it over what is there anew: in dots, or as an element, with what leaves it for the air round it. */
 export function createPaintedPost(
 	renderer: AvatarShaderRenderArgs["renderer"],
-	vision: "pixel" | "flame",
+	vision: "pixel" | Element,
 ) {
 	const uniforms = {
 		uFigure: { value: null as WebGLRenderTarget["texture"] | null },
@@ -171,6 +172,7 @@ export function createPaintedPost(
 	const place = new Vector3();
 	const eye = new Vector3();
 	const ahead = new Vector3();
+	const feet = new Vector3();
 	function drop() {
 		pass.rest();
 		made?.depthTexture?.dispose();
@@ -202,15 +204,16 @@ export function createPaintedPost(
 			renderer.setRenderTarget(figure);
 			renderer.clear(true, true, false);
 			renderer.render(scene, camera);
-			const away = root
-				.getWorldPosition(place)
+			root.getWorldPosition(feet);
+			const away = place
+				.copy(feet)
 				.sub(camera.getWorldPosition(eye))
 				.dot(camera.getWorldDirection(ahead));
 			const painted = pass.paint(vision, figure, {
 				camera: camera as VisionView["camera"],
 				clock: time,
 				pixels: renderer.getPixelRatio(),
-				figure: { keen: (0.1 * away) / step, away },
+				figure: { keen: (0.1 * away) / step, away, feet: feet.toArray() },
 			});
 			uniforms.uFigure.value = painted.texture;
 			uniforms.uDrawn.value = figure.texture;

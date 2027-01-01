@@ -13,6 +13,7 @@ const landLabels: Record<FlightChoice["land"], string> = {
 	auto: "おまかせ",
 	clouds: "雲海",
 	ocean: "海",
+	archipelago: "南国・諸島",
 	desert: "砂漠",
 	glacier: "氷河",
 	volcano: "火山地帯",

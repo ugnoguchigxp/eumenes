@@ -68,6 +68,38 @@ test("progress exposes the live generation without reading or writing the databa
 	expect(reconnected[0]).toEqual(seen.at(-1));
 });
 
+test("a commit checks the watched live run once for both retirement and progress", async () => {
+	const { store, progress, seen } = await setup();
+	const send = progress.openAnswerStream(
+		"r",
+		"first",
+		new AbortController().signal,
+	);
+	send("途中");
+	const count = seen.length;
+	const read = spyOn(store, "read");
+	try {
+		await store.write((db) =>
+			db.run("UPDATE conversations SET created_at='later' WHERE id='c'"),
+		);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(seen).toHaveLength(count);
+		read.mockClear();
+		await store.write((db) =>
+			db.run("UPDATE dialogue_runs SET status='cancelled' WHERE id='r'"),
+		);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(seen).toHaveLength(count + 1);
+		expect(seen.at(-1)).toMatchObject({
+			status: "cancelled",
+			text: "",
+			provisional: null,
+		});
+	} finally {
+		read.mockRestore();
+	}
+});
+
 test("aborting a generation clears current subscribers and cannot replay stale text after reconnect", async () => {
 	const { progress, seen } = await setup();
 	const controller = new AbortController();

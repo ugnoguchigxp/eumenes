@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { effectiveBackground, settingsSchema } from "../contracts";
 
 type Json = Record<string, unknown>;
-/** The walk's countries that became the one land "nature". */
+/** The walk's former countries, and the towns that are no longer gone to: all are read as "nature". */
 const formerLands: readonly unknown[] = [
 	"auto",
 	"coast",
@@ -10,6 +10,9 @@ const formerLands: readonly unknown[] = [
 	"forest",
 	"plain",
 	"mountain",
+	"europe",
+	"medina",
+	"china",
 ];
 /** Avatar themes that are gone. */
 const retiredThemes: readonly unknown[] = ["retro-fps", "snow-globe", "ai-lab"];
@@ -40,7 +43,8 @@ const isObject = (v: unknown): v is Json =>
  *   "off" become the theme "none", and the short-lived `general.avatarSpace` switch becomes the theme "space".
  * - The retired avatar themes "retro-fps", "snow-globe" and "ai-lab" use the default theme; the
  *   lab's own time, season and weather are dropped.
- * - The walk's countries (any, coast, hills, forest, plain, mountain) became one land, "nature".
+ * - The walk's countries (any, coast, hills, forest, plain, mountain) became one land, "nature". The towns of Europe,
+ *   the Islamic world and China are not gone to any longer (user 2026-12-31): "nature" too, and their areas are dropped.
  * - Speech has no fallback: a `larm-preferred` speech route becomes `larm-only`.
  * - The retired standalone router settings (`router`) and user-intent judge settings (`intent`) are dropped.
  * It is idempotent: a migrated document passes through unchanged.
@@ -110,6 +114,9 @@ export function migrateStoredSettings(
 				aiLabTime: _labTime,
 				aiLabSeason: _labSeason,
 				aiLabWeather: _labWeather,
+				walkEuropeArea: _europe,
+				walkMedinaArea: _medina,
+				walkChinaArea: _china,
 				...general
 			} = rest.general;
 			rest.general = general;

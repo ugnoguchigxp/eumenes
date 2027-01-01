@@ -9,7 +9,6 @@ import type {
 	WorkLink,
 } from "../contracts/resources";
 import {
-	allResources,
 	insertResource,
 	linkMessageResources,
 	messageResourceUris,
@@ -21,6 +20,7 @@ import {
 	resourcesOfWorks,
 	touchResource,
 	usedResources,
+	visibleResourceNumbers,
 } from "../repository/resources";
 import type { DialogueDeps } from "./context";
 
@@ -93,8 +93,8 @@ export function createResourceLedger(deps: Pick<DialogueDeps, "clock" | "id">) {
 		/** The number each resource URI of the conversation has (forgotten ones have none). */
 		numbersInTransaction(db: Database, conversationId: string) {
 			const numbers = new Map<string, number>();
-			for (const row of allResources(db, conversationId))
-				if (!row.forgottenAt) numbers.set(row.uri, row.ref);
+			for (const row of visibleResourceNumbers(db, conversationId))
+				numbers.set(row.uri, row.ref);
 			return numbers;
 		},
 		/** Enters a work's links into the ledger, keeping the order they have. */
@@ -132,9 +132,8 @@ export function createResourceLedger(deps: Pick<DialogueDeps, "clock" | "id">) {
 			conversationId: string,
 		): ConversationResourcesResponse {
 			const resources: ConversationResourcesResponse["resources"] = [];
-			const rows = allResources(db, conversationId).filter(
-				(row) => !row.forgottenAt,
-			);
+			const rows = visibleResourceNumbers(db, conversationId);
+			if (!rows.length) return { resources, messages: [] };
 			const views = registry.resolveManyInTransaction(
 				db,
 				rows.map((row) => row.uri),
@@ -153,11 +152,17 @@ export function createResourceLedger(deps: Pick<DialogueDeps, "clock" | "id">) {
 					forgotten: false,
 				});
 			}
-			const shown = new Set(resources.map((resource) => resource.uri));
+			if (!resources.length) return { resources, messages: [] };
 			const byMessage = new Map<string, string[]>();
-			for (const { messageId, uri } of messageResourceUris(db, conversationId))
-				if (shown.has(uri))
-					byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), uri]);
+			for (const { messageId, uri } of messageResourceUris(
+				db,
+				conversationId,
+			)) {
+				if (!views.has(uri)) continue;
+				const uris = byMessage.get(messageId);
+				if (uris) uris.push(uri);
+				else byMessage.set(messageId, [uri]);
+			}
 			return {
 				resources,
 				messages: [...byMessage].map(([messageId, uris]) => ({

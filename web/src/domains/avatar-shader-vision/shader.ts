@@ -1,3 +1,5 @@
+import { elementSurface } from "@eumenes/backdrops/parts/elements/glsl";
+import type { Element } from "@eumenes/backdrops/parts/elements/kinds";
 import { fireColour } from "@eumenes/backdrops/parts/vision/fire";
 import { visionPatterns } from "@eumenes/backdrops/parts/vision/patterns";
 import { FACE_BLUSH_GLSL, SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
@@ -6,6 +8,8 @@ import { FACE_BLUSH_GLSL, SHARED_LIGHTING_GLSL } from "../avatar-shader-core";
 export const visionSurface = /* glsl */ `
 varying vec3 vBindPos;
 varying vec3 vBindNormal;
+/** Where it is before the eye, in metres. */
+varying vec3 vSeenAt;
 ${visionPatterns}
 `;
 
@@ -132,6 +136,46 @@ const plain = /* glsl */ `
 	gl_FragColor = vec4(pow(clamp(base, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0) * counts;
 `;
 
+/**
+ * The figure made of an element, from its own colours in light and shade. What goes on over it is fixed to the body;
+ * over the skin there is little of it, and the eyes and the mouth keep some of what they are, or nobody would know the
+ * face; of the stone's cracks nothing at all. `often`: how often its pattern comes over a metre. What leaves the figure for the air round it is ./post.ts's.
+ */
+const madeOf = (element: Element, often: number) => /* glsl */ `
+	${shaped}
+	${FACE_BLUSH_GLSL}
+	float calm = 0.0, kept = 0.0;
+	#if defined(VISION_STROKE) || defined(VISION_MOUTH)
+		calm = 1.0;
+		kept = 0.35;
+	#elif defined(AVATAR_PART_EYE)
+		calm = 1.0;
+		kept = 0.6;
+	#elif defined(AVATAR_PART_SKIN_ACCENT)
+		calm = 1.0;
+		kept = 0.45;
+	#elif defined(AVATAR_PART_SKIN) || defined(AVATAR_PART_MAID_SKIN)
+		calm = ${element === "earth" ? "1.0" : "0.88"};
+		kept = 0.28;
+	#endif
+	vec3 flat_ = eUnit(cross(dFdx(vSeenAt), dFdy(vSeenAt)));
+	#ifdef VISION_UNLIT
+		vec3 looks = flat_;
+	#else
+		vec3 looks = normal;
+	#endif
+	float day = mix(smoothstep(0.05, 0.95, lit), 1.0, min(calm, 0.7));
+	vec3 shown = pow(clamp(base * mix(vec3(0.42, 0.41, 0.48), vec3(0.90), day), 0.0, 1.0), vec3(1.0 / 2.2));
+	const float often = ${often.toFixed(1)};
+	Body body = Body(place * often, often, vBindNormal, vec3(0.0, 1.0, 0.0), vSeenAt, looks, eUnit((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), calm);
+	vec3 made = mix(${element}On(body, uTime, shown), shown, kept);
+	gl_FragColor = vec4(min(made, 0.97), diffuseColor.a);
+`;
+const element = (name: Element, often: number) => ({
+	surface: `uniform float uTime;\n${visionSurface}${elementSurface(name)}`,
+	body: madeOf(name, often),
+});
+
 /** Of each vision: its own uniforms, and what replaces the material's light. */
 export const visionShaders = {
 	wireframe: { surface: visionSurface, body: wireframe },
@@ -145,4 +189,10 @@ export const visionShaders = {
 	},
 	pixel: { surface: visionSurface, body: coloured },
 	voxel: { surface: visionSurface, body: plain },
+	water: element("water", 5),
+	earth: element("earth", 9),
+	wind: element("wind", 5),
+	thunder: element("thunder", 4),
+	dark: element("dark", 5),
+	light: element("light", 5),
 };

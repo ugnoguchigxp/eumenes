@@ -967,10 +967,12 @@ test("the flight's options choose its time and country, and the saved choice rea
 	expect(screen.queryByRole("radiogroup", { name: "天候" })).toBeNull();
 	expect(screen.queryByRole("radiogroup", { name: "季節" })).toBeNull();
 	fireEvent.click(screen.getByRole("radio", { name: "夜" }));
+	fireEvent.click(screen.getByRole("radio", { name: "南国・諸島" }));
 	fireEvent.click(screen.getByRole("radio", { name: "氷河" }));
 	fireEvent.click(screen.getByRole("radio", { name: "火山地帯" }));
 	expect(onFlight.mock.calls).toEqual([
 		[{ time: "night" }],
+		[{ land: "archipelago" }],
 		[{ land: "glacier" }],
 		[{ land: "volcano" }],
 	]);

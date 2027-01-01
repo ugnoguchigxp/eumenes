@@ -140,8 +140,15 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 			"アニメ",
 			"ぬいぐるみ",
 			"漫画",
-			"Flame",
 			"錆",
+			"メタル",
+			"火",
+			"水",
+			"土",
+			"風",
+			"雷",
+			"闇",
+			"光",
 			"クレイ",
 			"標準",
 			"ホログラム",
@@ -149,14 +156,22 @@ test("choosing space with the maid seats the pilot and projects the speaker thro
 			const choice = shaders.getByRole("button", { name, exact: true });
 			await choice.click();
 			await expect(choice).toHaveAttribute("aria-pressed", "true");
+			// Until the chosen one is ready, the picture before it stays; water is as blue as the projector's own light.
+			if (name === "水")
+				await expect
+					.poll(async () => (await region()).speaker, { message: name })
+					.toBeGreaterThan(8000);
+			else if (name !== "ホログラム")
+				await expect
+					.poll(async () => (await region()).speaker, { message: name })
+					.toBeLessThan(2000);
 			const frame = await region();
 			expect(frame.left).toBeGreaterThan(10000);
 			// The projector is there only under the hologram.
 			if (name === "ホログラム") {
 				expect(frame.speaker).toBeGreaterThan(8000);
 				expect(frame.beam).toBeGreaterThan(6000);
-			} else {
-				expect(frame.speaker, name).toBeLessThan(2000);
+			} else if (name !== "水") {
 				// The cockpit's own panels reach into that part.
 				expect(frame.beam, name).toBeLessThan(3000);
 			}

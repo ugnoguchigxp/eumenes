@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * What can move behind the avatar: nothing, ribbons of light that follow the agent's feeling and
  * tone of voice, or one full scene (space, train window, the submarine's window, an endless
- * walk along a road, or an endless flight over clouds, ocean, desert or ice).
+ * walk along a road, or an endless flight over clouds, ocean, islands, desert, ice or volcanoes).
  */
 export const avatarThemes = [
 	"none",
@@ -17,7 +17,8 @@ export const avatarThemes = [
 
 /**
  * The looks that both the avatar and what moves behind it can be drawn in, in the order they are
- * offered: a film's cel, ink and tone, projected light, lines, falling signs, fire, dots, cubes, rust.
+ * offered: a film's cel, ink and tone, projected light, lines, falling signs, dots, cubes, rust, metal, and the
+ * elements: fire, water, earth, wind, darkness, light.
  */
 const sharedShaders = [
 	"anime",
@@ -25,10 +26,17 @@ const sharedShaders = [
 	"hologram",
 	"wireframe",
 	"code",
-	"flame",
 	"pixel",
 	"voxel",
 	"rust",
+	"metal",
+	"flame",
+	"water",
+	"earth",
+	"wind",
+	"thunder",
+	"dark",
+	"light",
 ] as const;
 
 /** How what moves behind the avatar is drawn: `none` is as it is. The avatar has a choice of its own. */
@@ -126,6 +134,7 @@ export const walkSettingsShape = {
 			"nature",
 			"cyberpunk",
 			"steampunk",
+			"edo",
 			"spacestation",
 			"hangar",
 			"garden",
@@ -148,6 +157,7 @@ export const walkSettingsShape = {
 			"station",
 		])
 		.default("auto"),
+	walkEdoArea: z.enum(["auto", "omote", "wells"]).default("auto"),
 	walkSteampunkArea: z
 		.enum(["auto", "galerie", "portes", "ruelle", "place", "quai"])
 		.default("auto"),
@@ -193,7 +203,15 @@ export const flightSettingsShape = {
 	flightTime: time,
 	/** Any country in turn, or one all the way. */
 	flightLand: z
-		.enum(["auto", "clouds", "ocean", "desert", "glacier", "volcano"])
+		.enum([
+			"auto",
+			"clouds",
+			"ocean",
+			"archipelago",
+			"desert",
+			"glacier",
+			"volcano",
+		])
 		.default("auto"),
 };
 

@@ -144,7 +144,7 @@ export function vendorBackdrops({
 					.filter((path) => existsSync(join(source, path.replace(/^!/, ""))))
 					.map((path) => path.replace(/^!/, ":(exclude)")),
 			]),
-		source: "https://github.com/ugnoguchigxp/eumenes_background_theme",
+		source: "https://github.com/ugnoguchigxp/Generative3D",
 	};
 	const at = (path: string) => join(root, path);
 	const paths = {
@@ -213,7 +213,7 @@ export function vendorBackdrops({
 
 if (import.meta.main) {
 	const root = resolve(import.meta.dir, "..");
-	const source = resolve(root, "../eumenes_background_theme");
+	const source = resolve(root, "../Generative3D");
 	try {
 		const args = process.argv.slice(2).filter((arg) => arg !== "--");
 		if (args.length && (args.length !== 1 || args[0] !== "--committed"))

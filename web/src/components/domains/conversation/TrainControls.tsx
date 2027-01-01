@@ -82,6 +82,7 @@ const landLabels: Record<WalkLand, string> = {
 	nature: "自然",
 	cyberpunk: "サイバーパンク",
 	steampunk: "スチームパンク",
+	edo: "江戸",
 	spacestation: "宇宙ステーション",
 	hangar: "整備ドック",
 	garden: "日本庭園",
@@ -112,6 +113,7 @@ const areaLabels: { [L in WalkLand]: Record<WalkArea<L>, string> } = {
 		arcade: "屋内の繁華街",
 		station: "駅",
 	},
+	edo: { auto: "おまかせ", omote: "表通り", wells: "井戸への寄り道" },
 	steampunk: {
 		auto: "おまかせ",
 		galerie: "石の商店街",
@@ -231,12 +233,10 @@ export function TrainControls<
 }) {
 	const defaults = walk ? defaultWalkChoice : defaultTrainChoice;
 	const chosen: Readonly<Record<string, string | undefined>> = choice;
+	const land = choice.land ?? defaultWalkChoice.land;
+	const area = areaRow(land, onAgain);
 	const extra = walk
-		? [
-				landRow,
-				areaRow(choice.land ?? defaultWalkChoice.land, onAgain),
-				paceRow,
-			]
+		? [landRow, area, paceRow]
 		: choice.landscape
 			? [landscapeRow]
 			: [];

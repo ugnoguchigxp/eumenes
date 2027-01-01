@@ -195,6 +195,8 @@ function reservation(
 						deadlineAtMs,
 					});
 					run.jobId = job.id;
+					// The first generation precedes admission. Yield local curation in this same commit.
+					deps.steward?.preemptLocalCurationInTransaction?.(db);
 				});
 				signal.addEventListener("abort", abort, { once: true });
 				if (signal.aborted) abort();

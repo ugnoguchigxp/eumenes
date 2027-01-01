@@ -182,6 +182,9 @@ const lands: Record<string, ReactNode> = {
 			<path d="M10.5 3.5h3v5h-3zM5.5 10.5v2M5.5 15.5v2M18.5 7.5v2M18.5 12.5v2" />
 		</>
 	),
+	edo: (
+		<path d="M2 11h20L17 5H7zM4 11v10h16V11M8 11v10m4-10v10m4-10v10M3 15h18" />
+	),
 	steampunk: (
 		<>
 			<path d="M6 21V10M4 21h4M4 10h4l-.6-4.5H4.6zM5 5.5 6 3.5l1 2" />

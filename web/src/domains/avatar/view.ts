@@ -15,6 +15,8 @@ export type AvatarView = Readonly<{
 	focusCamera?: boolean;
 	/** On the walk, on foot, the figure walks ahead and turns back now and then. Off by default. */
 	walk?: boolean;
+	/** The figure is taken off the stage, with all it stands in or on. Shown by default. */
+	hidden?: boolean;
 }>;
 /** The framing with the shading the figure is drawn in: that one is kept in the settings. */
 export type FigureView = AvatarView & Readonly<{ shading?: AvatarShaderId }>;
@@ -46,7 +48,7 @@ export function readAvatarView(kind: "glb-maid" | "glb-batler"): AvatarView {
 			Math.abs(saved.y) > 0.5
 		)
 			return defaultAvatarView;
-		const { zoom, x, y, yaw, focusCamera, walk } = saved;
+		const { zoom, x, y, yaw, focusCamera, walk, hidden } = saved;
 		return {
 			zoom,
 			x,
@@ -56,6 +58,7 @@ export function readAvatarView(kind: "glb-maid" | "glb-batler"): AvatarView {
 				Math.abs(yaw) <= GLB_YAW_MAX && { yaw }),
 			...(typeof focusCamera === "boolean" && { focusCamera }),
 			...(typeof walk === "boolean" && { walk }),
+			...(typeof hidden === "boolean" && { hidden }),
 		};
 	} catch {
 		return defaultAvatarView;

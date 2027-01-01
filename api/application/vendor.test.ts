@@ -350,8 +350,25 @@ test("the vendored scenery matches its manifest, package.json, the lockfile and 
 	expect(installed.version).toBe(version);
 	// One three.js for the figure and what is behind it: the install says nothing when they part.
 	expect(installed.peerDependencies.three).toBe(dependencies.three);
-	// Mont-Saint-Michel stays out of here, however far it has come there.
-	const themes = readdirSync(join(root, `node_modules/${name}/src/themes`));
-	expect(themes).toContain("walk");
-	expect(themes).not.toContain("mont");
+	// Only what is drawn behind the figure comes along: no Mont-Saint-Michel, no theatre and no towns of Europe, the
+	// Islamic world or China, however far they have come there. About 8 MB at the most (user 2026-12-31).
+	const inside = (path: string) =>
+		readdirSync(join(root, `node_modules/${name}/src`, path)).sort();
+	expect(inside("")).toEqual([
+		"algorithms",
+		"parts",
+		"places",
+		"testing.ts",
+		"themes",
+	]);
+	expect(inside("themes")).toEqual([
+		"flight",
+		"space",
+		"submarine",
+		"train",
+		"walk",
+	]);
+	for (const town of ["european-town", "han-market", "medina"])
+		expect(inside("parts")).not.toContain(town);
+	expect(sceneryManifest.sizeBytes).toBeLessThan(8_000_000);
 });

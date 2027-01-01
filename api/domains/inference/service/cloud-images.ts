@@ -111,8 +111,21 @@ export async function cloudImages(
 }
 
 export function checkImageRequest(body: unknown) {
-	if (
-		Buffer.byteLength(JSON.stringify(body)) > CLOUD_IMAGE_LIMITS.maxRequestBytes
-	)
+	checkImageRequestBytes(Buffer.byteLength(JSON.stringify(body)));
+}
+
+/** Count the same bytes as { model, instructions, ...params } without encoding the images again. */
+export function checkCodexImageRequest(
+	header: { model: string; instructions: string },
+	paramsBytes: number,
+) {
+	// Both objects have fields. One comma replaces the two adjacent braces.
+	checkImageRequestBytes(
+		Buffer.byteLength(JSON.stringify(header)) + paramsBytes - 1,
+	);
+}
+
+function checkImageRequestBytes(bytes: number) {
+	if (bytes > CLOUD_IMAGE_LIMITS.maxRequestBytes)
 		throw new Error("body_too_large");
 }

@@ -1,6 +1,6 @@
 import { createLarm } from "..";
 import { fixture as catalogFixture } from "./larm.fixture";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { createSpeechSocket } from "../service/speech-socket";
 import { pcmWriter } from "../service/speech-pcm";
 import { createSpeechSynthesizer } from "../service/speech";
@@ -43,11 +43,16 @@ function fixture() {
 					: JSON.stringify({ id: sent.at(-1)?.id, ...body }),
 		} as MessageEvent);
 	const frames: number[] = [];
-	function speak(controller = new AbortController(), provider = p) {
+	function speak(
+		controller = new AbortController(),
+		provider = p,
+		sent?: () => void,
+	) {
 		return transport.speak(provider, {
 			voice: "v",
 			text: "最初、",
 			signal: controller.signal,
+			sent,
 			write: (bytes) => frames.push(...bytes),
 		});
 	}
@@ -70,10 +75,52 @@ function fixture() {
 		p,
 		ready,
 		receive,
+		disconnect: (code: number) => current.onclose?.({ code } as CloseEvent),
 		transport,
 		counts: () => ({ attempts, closes }),
 	};
 }
+test("revocation at send time cancels without exposing the clause or sending finish", async () => {
+	const f = fixture();
+	const abort = new AbortController();
+	const speaking = f.speak(abort, f.p, () => abort.abort(new Error("revoked")));
+	f.ready();
+	f.receive({ type: "cancelled" });
+	await expect(speaking).rejects.toThrow("revoked");
+	expect(f.sent.map((s) => s.type)).toEqual(["start", "cancel"]);
+});
+test("an auth close in the same batch as done expires the idle binding", async () => {
+	const f = fixture();
+	const speaking = f.speak();
+	f.ready();
+	f.receive(new ArrayBuffer(2));
+	f.receive({ type: "done", samples: 1 });
+	f.disconnect(4401);
+	await speaking;
+	expect(f.p.expiresAt).toBe(0);
+	expect(f.counts().attempts).toBe(1);
+});
+test("PCM refreshes the idle timeout but cannot postpone cancellation", async () => {
+	jest.useFakeTimers();
+	try {
+		const f = fixture();
+		const speaking = f.speak();
+		f.ready();
+		jest.advanceTimersByTime(29_000);
+		f.receive(new ArrayBuffer(2));
+		jest.advanceTimersByTime(29_999);
+		expect(f.sent.at(-1)?.type).toBe("finish");
+		jest.advanceTimersByTime(1);
+		expect(f.sent.at(-1)?.type).toBe("cancel");
+		f.receive(new ArrayBuffer(2));
+		jest.advanceTimersByTime(10);
+		await expect(speaking).rejects.toThrow("larm_tts_timeout");
+		expect(f.frames).toHaveLength(2);
+		expect(f.counts().closes).toBe(1);
+	} finally {
+		jest.useRealTimers();
+	}
+});
 test("a single confirmed segment sends text and finish concurrently with PCM, cancellation fences the next id", async () => {
 	const f = fixture();
 	const abort = new AbortController();

@@ -9,6 +9,7 @@ import {
 	silentDecision,
 } from "../adapters/codex-decision";
 import { fakeCodex, codexCall, user } from "./codex.fixture";
+import { codexReplyPrefix } from "../adapters/cloud-agent-codex";
 
 const variants = { execute: { type: "object" } };
 
@@ -187,6 +188,24 @@ test("a complete ambiguous chunk is rejected before any text is published", () =
 	]) {
 		expect(replyFragment(text)).toBe("");
 	}
+});
+
+test("each chunk boundary preserves escapes and checks the rest of a joint reply before publication", () => {
+	const text = String.raw`{ "decision": { "reply": "文\n\t\uD83D\uDE00\"次\\末🙂" } }`;
+	const cursor = { units: 0, text: "" };
+	for (let i = 1; i <= text.length; i++) {
+		const piece = text.slice(0, i);
+		const visible = codexReplyPrefix(
+			replyFragment(piece, cursor.units),
+			cursor,
+		);
+		expect(visible).toBe(codexReplyPrefix(replyFragment(piece)));
+		expect(visible).not.toMatch(/[\uD800-\uDBFF]$/);
+	}
+	expect(cursor.text).toBe(JSON.parse(text).decision.reply);
+	expect(
+		replyFragment(text.slice(0, -3) + ', "execute": {}}}', cursor.units),
+	).toBe("");
 });
 
 test("only an offered conversation tool can confirm and enter the reply loop", async () => {

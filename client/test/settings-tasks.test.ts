@@ -79,6 +79,7 @@ const settings: Settings = {
 		walkNatureArea: "auto",
 		walkCyberpunkArea: "auto",
 		walkSteampunkArea: "auto",
+		walkEdoArea: "auto",
 		walkSpacestationArea: "auto",
 		walkHangarArea: "auto",
 		walkGardenArea: "auto",

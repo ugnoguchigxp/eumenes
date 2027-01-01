@@ -49,6 +49,7 @@ test("the walk's time, season, weather, pace and country default to auto, auto, 
 		"nature",
 		"cyberpunk",
 		"steampunk",
+		"edo",
 		"spacestation",
 		"hangar",
 		"garden",
@@ -102,6 +103,7 @@ const areas = {
 		"arcade",
 		"station",
 	],
+	walkEdoArea: ["auto", "omote", "wells"],
 	walkSteampunkArea: ["auto", "galerie", "portes", "ruelle", "place", "quai"],
 	walkSpacestationArea: [
 		"auto",
@@ -164,6 +166,7 @@ test("each of the walk's places keeps an area of its own, all of them by default
 	const settings = h.settings.get();
 	settings.general.walkLand = "hangar";
 	settings.general.walkHangarArea = "guns";
+	settings.general.walkEdoArea = "wells";
 	settings.general.walkNatureArea = "seaside";
 	await h.settings.apply({
 		requestId: crypto.randomUUID(),
@@ -176,6 +179,7 @@ test("each of the walk's places keeps an area of its own, all of them by default
 		...all,
 		walkLand: "hangar",
 		walkHangarArea: "guns",
+		walkEdoArea: "wells",
 		walkNatureArea: "seaside",
 	});
 });
@@ -183,11 +187,11 @@ test("each of the walk's places keeps an area of its own, all of them by default
 test("each country the walk once had is read as nature; the towns and everything else stay as saved", async () => {
 	const h = await setup();
 	const original = h.settings.get();
-	const read = (walkLand: string) => {
+	const read = (walkLand: string, areas = {}) => {
 		const { document } = h.store.read((db) =>
 			migrateStoredSettings(db, {
 				...original,
-				general: { ...original.general, walkPace: "bike", walkLand },
+				general: { ...original.general, walkPace: "bike", walkLand, ...areas },
 			}),
 		);
 		return settingsSchema.parse(document).general;
@@ -198,9 +202,28 @@ test("each country the walk once had is read as nature; the towns and everything
 			walkPace: "bike",
 			walkLand: "nature",
 		});
+	// The towns that were taken out again leave nothing of theirs behind, wherever one walks.
+	const left = {
+		walkEuropeArea: "pest-1890",
+		walkMedinaArea: "samarkand",
+		walkChinaArea: "kaifeng",
+	};
+	for (const land of ["europe", "medina", "china"])
+		expect(read(land, left)).toEqual({
+			...original.general,
+			walkPace: "bike",
+			walkLand: "nature",
+		});
+	expect(read("edo", { ...left, walkEdoArea: "wells" })).toEqual({
+		...original.general,
+		walkPace: "bike",
+		walkLand: "edo",
+		walkEdoArea: "wells",
+	});
 	for (const town of [
 		"cyberpunk",
 		"steampunk",
+		"edo",
 		"spacestation",
 		"hangar",
 		"garden",

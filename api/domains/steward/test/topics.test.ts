@@ -45,6 +45,31 @@ test("only the selected conversation's backlog requests a catalog check", async 
 	expect(checks).toBe(1);
 });
 
+test("local curation waits for intake even before a run exists, then resumes without a run end", async () => {
+	const h = (harness = await setupSteward({
+		localTopics: () => ({ conversationId: "c1", route: "local" }),
+	}));
+	attachTopicProtection(h);
+	await h.kick();
+	await h.say("user", "整理待ちの発言");
+	h.time.ms += 20_000;
+	h.inference.script("curate-topics", { entries: [] });
+	h.inference.state.foregroundBusy = true;
+	await h.kick();
+	expect(h.units()).toHaveLength(0);
+	// A second input can arrive after enqueue but before the worker claims the job.
+	h.inference.state.foregroundBusy = false;
+	await h.kick();
+	expect(h.units()).toHaveLength(1);
+	h.inference.state.foregroundBusy = true;
+	await h.pump();
+	expect(h.inference.captures).toHaveLength(0);
+	h.inference.state.foregroundBusy = false;
+	await h.fireTimer();
+	await h.pump();
+	expect(h.inference.callsOf("curate-topics")).toHaveLength(1);
+});
+
 test("an idle topic cursor resumes after an outbox change without a dialogue completion", async () => {
 	const h = (harness = await setupSteward({
 		localTopics: () => ({ conversationId: "c1", route: "local" }),

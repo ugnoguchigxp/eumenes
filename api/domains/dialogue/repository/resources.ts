@@ -168,18 +168,13 @@ export function usedResources(
 	).map(map);
 }
 
-/** Every resource of the conversation, forgotten ones included, in number order. */
-export function allResources(
-	db: Database,
-	conversationId: string,
-): ConversationResource[] {
-	return (
-		db
-			.query(
-				`SELECT ${columns} FROM dialogue_resources WHERE conversation_id = ? ORDER BY ref`,
-			)
-			.all(conversationId) as Record<string, unknown>[]
-	).map(map);
+/** The visible ledger needs only stable numbers. Owners supply current labels and actions. */
+export function visibleResourceNumbers(db: Database, conversationId: string) {
+	return db
+		.query<Pick<ConversationResource, "ref" | "uri">, [string]>(
+			"SELECT ref, uri FROM dialogue_resources WHERE conversation_id = ? AND forgotten_at IS NULL ORDER BY ref",
+		)
+		.all(conversationId);
 }
 
 /** Links resources to a message after the ones it already has; a resource already linked keeps its place. */
@@ -213,20 +208,18 @@ export function resourcesOfMessage(
 	).map(map);
 }
 
-/** The URIs each message of the conversation links, in link order. */
+/** The unforgotten URIs each message of the conversation links, in link order. */
 export function messageResourceUris(
 	db: Database,
 	conversationId: string,
 ): Array<{ messageId: string; uri: string }> {
-	return (
-		db
-			.query(
-				`SELECT mr.message_id AS messageId, r.uri AS uri FROM dialogue_message_resources mr
+	return db
+		.query<{ messageId: string; uri: string }, [string]>(
+			`SELECT mr.message_id AS messageId, r.uri AS uri FROM dialogue_message_resources mr
  JOIN dialogue_resources r ON r.id = mr.resource_id
- WHERE r.conversation_id = ? ORDER BY mr.message_id, mr.ordinal`,
-			)
-			.all(conversationId) as Array<{ messageId: string; uri: string }>
-	).map((row) => ({ messageId: row.messageId, uri: row.uri }));
+ WHERE r.conversation_id = ? AND r.forgotten_at IS NULL ORDER BY mr.message_id, mr.ordinal`,
+		)
+		.all(conversationId);
 }
 
 /** The shown resources entered under these works, in the order they were entered. */

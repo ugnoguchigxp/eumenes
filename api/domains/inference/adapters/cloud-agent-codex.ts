@@ -168,14 +168,19 @@ const jsonEscapes: Record<string, string> = {
  * The decoded part of `reply` that a partial `{"reply": "...` choice already fixes,
  * so a reply or tool preamble streams. Stops before an incomplete escape.
  */
-export function codexReplyPrefix(partial: string): string {
+export function codexReplyPrefix(
+	partial: string,
+	cursor?: { units: number; text: string },
+): string {
 	const head = /^\s*\{\s*"reply"\s*:\s*"/.exec(partial);
 	if (!head) return "";
-	let out = "";
-	for (let i = head[0].length; i < partial.length;) {
+	let out = cursor?.text ?? "";
+	let i = head[0].length + (cursor?.units ?? 0);
+	for (; i < partial.length;) {
 		const c = partial[i]!;
 		if (c === '"') break;
 		if (c !== "\\") {
+			if (i + 1 === partial.length && /[\uD800-\uDBFF]/.test(c)) break;
 			out += c;
 			i++;
 			continue;
@@ -204,6 +209,10 @@ export function codexReplyPrefix(partial: string): string {
 		}
 		out += String.fromCharCode(code);
 		i += 6;
+	}
+	if (cursor) {
+		cursor.units = i - head[0].length;
+		cursor.text = out;
 	}
 	return out;
 }
@@ -345,6 +354,7 @@ export async function runCodex(
 		return gate;
 	}
 	let written = "";
+	let cursor = { units: 0, text: "" };
 	let completed: CloudAgentResult | undefined;
 	const replyFor = (text: string) => {
 		if (completed) return completed;
@@ -424,15 +434,19 @@ export async function runCodex(
 					}
 				: {}),
 			onMessage: (text) => {
+				// Deltas normally extend the same message. A different item can replace it.
+				if (!text.startsWith(written)) cursor = { units: 0, text: "" };
 				written = text;
 				call.onProgress?.();
+				if (joint || usesChoice) checkedText(text);
+				if (!call.onDelta || call.signal.aborted) return;
 				// With tools the turn is a JSON choice: only its reply text streams.
 				const visible = joint
-					? codexReplyPrefix(replyFragment(checkedText(text)))
+					? codexReplyPrefix(replyFragment(text, cursor.units), cursor)
 					: usesChoice
-						? codexReplyPrefix(choiceBody(checkedText(text), replyRequired))
+						? codexReplyPrefix(choiceBody(text, replyRequired), cursor)
 						: text;
-				if (!call.onDelta || !visible.startsWith(streamed)) return;
+				if (!visible.startsWith(streamed)) return;
 				const delta = visible.slice(streamed.length);
 				if (delta) {
 					if (accepted) call.onDelta(delta);

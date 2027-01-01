@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -67,6 +69,33 @@ const install = () => {
 	);
 	if (exitCode) throw new Error(stderr.toString());
 };
+
+test("the CLI finds Generative3D beside the app and records its repository", () => {
+	const script = "scripts/vendor-backdrops.ts";
+	mkdirSync(join(root, "scripts"));
+	copyFileSync(
+		join(import.meta.dir, "vendor-backdrops.ts"),
+		join(root, script),
+	);
+	const run = () =>
+		Bun.spawnSync([process.execPath, script, "--committed"], { cwd: root });
+	const missing = run();
+	expect(missing.exitCode).toBe(1);
+	expect(missing.stderr.toString()).toContain(
+		"git clone https://github.com/ugnoguchigxp/Generative3D ",
+	);
+	renameSync(source, join(root, "../Generative3D"));
+	// Match the isolated install used by the application and the other fixtures.
+	writeFileSync(join(root, "bunfig.toml"), '[install]\nlinker = "isolated"\n');
+	const result = run();
+	if (result.exitCode) throw new Error(result.stderr.toString());
+	const manifest = JSON.parse(
+		readFileSync(join(root, "vendor/backdrops/manifest.json"), "utf8"),
+	);
+	expect(manifest.source).toBe("https://github.com/ugnoguchigxp/Generative3D");
+	expect(manifest.package).toBe("@eumenes/backdrops");
+	expect(manifest.dirty).toBe(false);
+});
 
 test("the tarball, its manifest and the install follow the source, and only the last one is kept", () => {
 	const first = vendorBackdrops({ root, source, install });

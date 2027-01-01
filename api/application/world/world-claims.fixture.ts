@@ -278,6 +278,7 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 		memory,
 		worldContext: world.context,
 	});
+	const voice = createVoiceDialogue(store, dialogue, voiceInference(inference));
 	const app = createApp({
 		token: WORLD_FIXTURE_TOKEN,
 		origin: process.env.EUMENES_ORIGIN ?? "http://localhost",
@@ -286,7 +287,7 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 			settings,
 			conversation,
 			dialogue,
-			voice: createVoiceDialogue(store, dialogue, voiceInference(inference)),
+			voice,
 			...httpInference(inference),
 			queue,
 			scheduler: createScheduler(store, queue),
@@ -304,6 +305,10 @@ export async function worldHarness(options: WorldFixtureOptions = {}) {
 		async close() {
 			unsubscribe();
 			changes.close();
+			await voice.close();
+			await queue.close();
+			await dialogue.close();
+			await inference.close();
 			await world.close();
 			await store.close().catch(() => {});
 			if (owned) rmSync(dir, { recursive: true, force: true });

@@ -194,11 +194,14 @@ test("the walk's section has rows for the place and how one goes, and resets the
 		"自然",
 		"サイバーパンク",
 		"スチームパンク",
+		"江戸",
 		"宇宙ステーション",
 		"整備ドック",
 		"日本庭園",
 		"小人の散歩",
 	]);
+	fireEvent.click(screen.getByRole("radio", { name: "江戸" }));
+	expect(onChange).toHaveBeenLastCalledWith({ land: "edo" });
 	fireEvent.click(screen.getByRole("radio", { name: "小人の散歩" }));
 	expect(onChange).toHaveBeenLastCalledWith({ land: "tiny" });
 	fireEvent.click(screen.getByRole("radio", { name: "日本庭園" }));

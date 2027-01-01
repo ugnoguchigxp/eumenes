@@ -100,11 +100,13 @@ export interface LogFields {
 	sdkThreadSlot?: number;
 	/** Time between a lease ending and the next acquisition, before any revert. */
 	sdkThreadIdleMs?: number;
-	/** Connection, lease, input preparation and turn/start acknowledgement. No provider payloads. */
+	/** Connection, lease, input preparation and turn events. No provider payloads. */
 	sdkProcessMs?: number;
 	sdkThreadMs?: number;
 	sdkInputMs?: number;
 	sdkAckMs?: number;
+	sdkUserMessageMs?: number;
+	sdkAgentMessageMs?: number;
 	/** A router's mode (`shadow`, `on`) and the decision table's row it decided by. */
 	mode?: string;
 	row?: number;
@@ -336,6 +338,8 @@ const keys = new Set<keyof LogFields>([
 	"sdkThreadMs",
 	"sdkInputMs",
 	"sdkAckMs",
+	"sdkUserMessageMs",
+	"sdkAgentMessageMs",
 	"mode",
 	"row",
 	"attempt",

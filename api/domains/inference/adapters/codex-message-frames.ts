@@ -20,25 +20,40 @@ function quote(text: string) {
 		.replaceAll(">", "\\u003e");
 }
 
+const asciiWidths = Uint8Array.from(
+	{ length: 128 },
+	(_, code) => quote(String.fromCharCode(code)).length - 2,
+);
+
+function quotedWidth(code: number) {
+	if (code < 128) return asciiWidths[code]!;
+	if (code < 0x800) return 2;
+	if (code >= 0xd800 && code <= 0xdfff) return 6; // JSON escapes lone surrogates.
+	return code < 0x10000 ? 3 : 4;
+}
+
 function* parts(text: string) {
+	// Most messages fit without splitting. Only walk code points at a frame boundary.
+	if (text.length + 2 <= MAX_CONTEXT_BYTES) {
+		const whole = quote(text);
+		if (Buffer.byteLength(whole) <= MAX_CONTEXT_BYTES) {
+			yield whole;
+			return;
+		}
+	}
 	let start = 0;
 	let index = 0;
 	let bytes = 2; // JSON quotes
-	for (const point of text) {
-		const n = point.codePointAt(0)!;
-		const width =
-			n < 32 || point === "<" || point === ">" || (n >= 0xd800 && n <= 0xdfff)
-				? quote(point).length - 2
-				: point === '"' || point === "\\"
-					? 2
-					: Buffer.byteLength(point);
+	while (index < text.length) {
+		const code = text.codePointAt(index)!;
+		const width = quotedWidth(code);
 		if (bytes + width > MAX_CONTEXT_BYTES) {
 			yield quote(text.slice(start, index));
 			start = index;
 			bytes = 2;
 		}
 		bytes += width;
-		index += point.length;
+		index += code > 0xffff ? 2 : 1;
 	}
 	yield quote(text.slice(start));
 }

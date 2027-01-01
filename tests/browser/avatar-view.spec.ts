@@ -289,6 +289,63 @@ test("turning either model can keep the face toward the viewer and restores the 
 	}
 });
 
+test("a hidden model leaves only what is behind it, also after a reload, and comes back as it was", async ({
+	playwright,
+}) => {
+	const profile = mkdtempSync(join(tmpdir(), "eumenes-avatar-hidden-"));
+	const errors: string[] = [];
+	const { ready, launch, close } = persistent(playwright, profile, errors);
+	try {
+		const page = await launch();
+		const area = page.locator(".avatar-background");
+		const canvas = page.locator("canvas");
+		const bare = ".avatar-menus, .chat-panel > * { visibility: hidden; }";
+		const scene = async (file: string) => {
+			const picked = await area.screenshot({
+				path: picture(file),
+				style: `${bare} .chat-panel > .avatar-background { visibility: visible; }`,
+			});
+			return sharp(picked).raw().toBuffer();
+		};
+		/** Samples that differ by more than the rounding of the gradient, which is not the same each time. */
+		const differing = (a: Buffer, b: Buffer) =>
+			a.filter((value, i) => Math.abs(value - b[i]!) > 2).length;
+		const open = async () => {
+			await page.getByRole("button", { name: "チャットを隠す" }).click();
+			await page.getByText("モデルの表示調整").click();
+		};
+		await open();
+		const hide = page.getByRole("button", { name: "モデルを隠す" });
+		const show = page.getByRole("button", { name: "モデルを表示" });
+		// Beside walking with it, each name on one line.
+		const walk = page.getByRole("button", { name: "モデルと歩く" });
+		const [left, right] = [await walk.boundingBox(), await hide.boundingBox()];
+		expect(right!.y).toBe(left!.y);
+		expect(right!.x).toBeGreaterThan(left!.x + left!.width);
+		expect(right!.height).toBe(left!.height);
+		await area.screenshot({ path: picture("model-shown-menu.png") });
+		const before = await scene("model-shown.png");
+		await hide.click();
+		await expect(canvas).toBeHidden();
+		await area.screenshot({ path: picture("model-hidden-menu.png") });
+		const empty = await scene("model-hidden.png");
+		expect(differing(empty, before)).toBeGreaterThan(before.length / 20);
+		await page.reload();
+		await ready(page);
+		await expect(canvas).toBeHidden();
+		await open();
+		expect(differing(await scene("model-hidden-reloaded.png"), empty)).toBe(0);
+		await show.click();
+		await expect(canvas).toBeVisible();
+		await expect(hide).toBeVisible();
+		expect(differing(await scene("model-back.png"), before)).toBe(0);
+		expect(errors).toEqual([]);
+	} finally {
+		await close();
+		rmSync(profile, { recursive: true, force: true });
+	}
+});
+
 test("framing and reset survive reload, background changes and a real browser restart", async ({
 	playwright,
 }) => {

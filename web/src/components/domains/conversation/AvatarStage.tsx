@@ -375,6 +375,7 @@ function useStageInputs(
 				nature: walk.nature,
 				cyberpunk: walk.cyberpunk,
 				steampunk: walk.steampunk,
+				edo: walk.edo,
 				spacestation: walk.spacestation,
 				hangar: walk.hangar,
 				garden: walk.garden,
@@ -405,6 +406,7 @@ function useStageInputs(
 			walk.nature,
 			walk.cyberpunk,
 			walk.steampunk,
+			walk.edo,
 			walk.spacestation,
 			walk.hangar,
 			walk.garden,
@@ -528,9 +530,12 @@ export function AvatarStage({
 			unlit,
 		);
 		const walkAlong = (gait: AvatarGait | null) => figure.made?.setGait?.(gait);
-		const bridge = () =>
-			figure.made?.bridge?.(viewRef.current, look.projection().projector) ??
-			null;
+		/** Without the figure its ship goes too: only space itself is left. */
+		const bridge = () => {
+			const view = viewRef.current;
+			if (view.hidden) return null;
+			return figure.made?.bridge?.(view, look.projection().projector) ?? null;
+		};
 		const scenes = keepScenery(element, woken, lend, walkAlong, bridge, {
 			space: createSpaceLayer,
 			train: createTrainLayer,
@@ -586,8 +591,11 @@ export function AvatarStage({
 			if (due) {
 				previous = elapsed < 2 * frameMs ? previous + frameMs : timestamp;
 				mouth = reduced.matches ? 0 : readAssistantMouth(articulation);
+				const { hidden } = viewRef.current;
 				// With reduced motion the still model is drawn once; only the ribbons' colour goes on.
-				if (!reduced.matches || stale) {
+				// A hidden one is not drawn at all, while what is behind it goes on.
+				if (hidden) stale = false;
+				else if (!reduced.matches || stale) {
 					stale = false;
 					try {
 						const time = reduced.matches ? 0 : (timestamp - origin) / 1000;
@@ -609,6 +617,8 @@ export function AvatarStage({
 						return;
 					}
 				}
+				// Shown again only once it has been drawn anew.
+				model.canvas.style.visibility = hidden ? "hidden" : "";
 			}
 			// Every layer behind is drawn with the model, 24 times a second.
 			if (due && !backdropFirst) drawScenery(timestamp);

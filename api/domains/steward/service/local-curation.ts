@@ -87,6 +87,7 @@ export function createLocalCuration(deps: StewardDeps, wake: Wake) {
 			open(db) !== null || queue.resourceInUse(LOCAL_CURATION_RESOURCE),
 		busy: (db: Database) =>
 			deps.nowMs() < voiceUntil ||
+			deps.inference.foregroundBusy() ||
 			(deps.localCurationForeground?.(db) ?? false) ||
 			hasPriorityRequest(db),
 		preempt,

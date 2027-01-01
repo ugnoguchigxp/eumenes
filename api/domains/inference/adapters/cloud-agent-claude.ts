@@ -200,7 +200,9 @@ export async function startGatedQuery(
 	const gate = Promise.withResolvers<boolean>();
 	async function* messages() {
 		if (!(await gate.promise) || prompt === null) return;
+		if (options.abortController?.signal.aborted) return;
 		onSend?.();
+		if (options.abortController?.signal.aborted) return;
 		yield {
 			type: "user" as const,
 			message: { role: "user" as const, content: prompt },
@@ -317,6 +319,7 @@ export async function runClaudeAgent(
 	let streamed = 0;
 	try {
 		await withClaudeDirs(async ({ cwd, configDir }) => {
+			call.signal.throwIfAborted();
 			gated = await startGatedQuery(
 				startQuery,
 				auth,
@@ -392,10 +395,13 @@ export async function runClaudeAgent(
 						}));
 					}),
 			);
-			gated.release();
 			try {
+				call.signal.throwIfAborted();
+				gated.release();
 				for await (const message of gated.q) {
+					call.signal.throwIfAborted();
 					call.onProgress?.();
+					call.signal.throwIfAborted();
 					if (
 						stream &&
 						message.type === "stream_event" &&

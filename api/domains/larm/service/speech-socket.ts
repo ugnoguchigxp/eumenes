@@ -66,20 +66,19 @@ export function createSpeechSocket(open: Open = openSocket, cancelMs = 500) {
 		retire = false;
 		active = true;
 		try {
-			await exchange(socket, provider, utterance, cancelMs, () => {
-				if (binding === current) close();
-			});
-		} finally {
-			active = false;
-			if (retire) close();
-			else if (binding === current) {
-				// An idle expiry can arrive between clauses, outside exchange().
+			await exchange(socket, provider, utterance, cancelMs, (drop) => {
+				if (binding !== current) return;
+				if (drop) return close();
+				// Switch handlers at the terminal frame, before yielding to the next event.
 				socket.onclose = (event) => {
 					if (binding !== current) return;
 					binding = undefined;
 					if (authClose(event.code)) provider.expiresAt = 0;
 				};
-			}
+			});
+		} finally {
+			active = false;
+			if (retire) close();
 		}
 	}
 	return { speak, close, refresh };
@@ -91,7 +90,7 @@ function exchange(
 	provider: Provider,
 	utterance: Utterance,
 	cancelMs: number,
-	discard: () => void,
+	release: (drop: boolean) => void,
 ) {
 	const { signal, voice, text, write } = utterance;
 	const id = crypto.randomUUID();
@@ -111,11 +110,11 @@ function exchange(
 			clearTimeout(timer);
 			signal.removeEventListener("abort", cancel);
 			socket.onmessage = socket.onopen = socket.onclose = socket.onerror = null;
-			if (drop) discard();
 			if (signal.aborted) reject(signal.reason);
 			else if (refusal) reject(refusal);
 			else if (error) reject(error);
 			else resolve();
+			release(drop);
 		}
 		function lost() {
 			// Bun does not always expose the HTTP upgrade status. Reclaim before the next use.
@@ -143,13 +142,6 @@ function exchange(
 				lost();
 			}
 		}
-		function armIdleTimeout() {
-			clearTimeout(timer);
-			timer = setTimeout(() => {
-				refusal = new Error("larm_tts_timeout");
-				cancel();
-			}, 30_000);
-		}
 		function receive(data: unknown) {
 			if (phase === "ended") return;
 			if (data instanceof ArrayBuffer) {
@@ -157,7 +149,7 @@ function exchange(
 				if (phase !== "reading" || data.byteLength % 2)
 					throw new Error("tts_audio_invalid");
 				try {
-					armIdleTimeout();
+					timer.refresh();
 					pcm.push(new Uint8Array(data));
 				} catch (error) {
 					// Ownership can be revoked by the delivery callback during synthesis.
@@ -169,6 +161,8 @@ function exchange(
 			if (typeof data !== "string" || data.length > 16_384)
 				throw new Error("larm_tts_event_invalid");
 			const message = JSON.parse(data);
+			if (!message || typeof message !== "object" || Array.isArray(message))
+				throw new Error("larm_tts_event_invalid");
 			if (
 				message.id !== id &&
 				!(message.type === "error" && message.id == null)
@@ -212,11 +206,12 @@ function exchange(
 				)
 					throw new Error("larm_tts_ready_mismatch");
 				phase = "reading";
-				armIdleTimeout();
+				timer.refresh();
 				utterance.sent?.();
+				if (signal.aborted) return;
 				send("text", { text });
 				// Send one complete clause per id without waiting for audio between tokens.
-				send("finish");
+				if (!signal.aborted) send("finish");
 				return;
 			}
 			if (
@@ -229,7 +224,10 @@ function exchange(
 			}
 			throw new Error("larm_tts_event_invalid");
 		}
-		armIdleTimeout();
+		timer = setTimeout(() => {
+			refusal = new Error("larm_tts_timeout");
+			cancel();
+		}, 30_000);
 		socket.onclose = (event) => {
 			if (authClose(event.code)) provider.expiresAt = 0;
 			lost();

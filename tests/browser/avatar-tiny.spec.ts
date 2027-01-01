@@ -98,6 +98,7 @@ test("each of the figures walks through the house, no larger than what lies abou
 						nature: "auto",
 						cyberpunk: "auto",
 						steampunk: "auto",
+						edo: "auto",
 						spacestation: "auto",
 						hangar: "auto",
 						garden: "auto",

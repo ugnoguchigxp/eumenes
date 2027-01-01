@@ -34,6 +34,7 @@ for (const codex of [false, true]) {
 				projects,
 				new AbortController().signal,
 			);
+			expect(h.state.localCurationPreemptions).toBe(1);
 			expect(h.conversation.get("main").messages).toHaveLength(0);
 			if (opening.project) throw new Error("unexpected_project");
 			const run = await h.dialogue.submit(sent, undefined, opening.adopt);
@@ -348,9 +349,11 @@ test("cancelling an undecided turn frees its slot and does not save or replay it
 			controller.signal,
 		);
 		await waitFor(() => h.state.calls.length === 1);
+		const preemptions = h.state.localCurationPreemptions;
 		expect(h.log()).toHaveLength(0);
 		controller.abort(Error("cancel_test"));
 		await expect(result).rejects.toThrow("cancel_test");
+		expect(preemptions).toBe(1);
 		gate.resolve();
 		h.state.gate = null;
 		h.state.steps.push({ text: "次の返答" });

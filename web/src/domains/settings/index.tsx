@@ -432,6 +432,7 @@ type WalkChoice = {
 	land: Settings["general"]["walkLand"];
 	nature: Settings["general"]["walkNatureArea"];
 	cyberpunk: Settings["general"]["walkCyberpunkArea"];
+	edo: Settings["general"]["walkEdoArea"];
 	steampunk: Settings["general"]["walkSteampunkArea"];
 	spacestation: Settings["general"]["walkSpacestationArea"];
 	hangar: Settings["general"]["walkHangarArea"];
@@ -447,6 +448,7 @@ const defaultWalkChoice: WalkChoice = {
 	land: "nature",
 	nature: "auto",
 	cyberpunk: "auto",
+	edo: "auto",
 	steampunk: "auto",
 	spacestation: "auto",
 	hangar: "auto",
@@ -596,6 +598,7 @@ export function useAvatarTheme(client: EumenesClient) {
 			land: general?.walkLand ?? defaultWalkChoice.land,
 			nature: general?.walkNatureArea ?? defaultWalkChoice.nature,
 			cyberpunk: general?.walkCyberpunkArea ?? defaultWalkChoice.cyberpunk,
+			edo: general?.walkEdoArea ?? defaultWalkChoice.edo,
 			steampunk: general?.walkSteampunkArea ?? defaultWalkChoice.steampunk,
 			spacestation:
 				general?.walkSpacestationArea ?? defaultWalkChoice.spacestation,
@@ -612,6 +615,7 @@ export function useAvatarTheme(client: EumenesClient) {
 			general.walkNatureArea = choice.nature;
 			general.walkCyberpunkArea = choice.cyberpunk;
 			general.walkSteampunkArea = choice.steampunk;
+			general.walkEdoArea = choice.edo;
 			general.walkSpacestationArea = choice.spacestation;
 			general.walkHangarArea = choice.hangar;
 			general.walkGardenArea = choice.garden;

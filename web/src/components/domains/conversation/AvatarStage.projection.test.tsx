@@ -252,6 +252,20 @@ test.each([false, true])(
 		expect([behind(), figure()]).toEqual(["flame", ["voxel", undefined]]);
 		expect(model.setProjection.mock.lastCall?.[0]).toEqual(usual);
 
+		// Metal may be chosen on either side of the glass or both. Neither
+		// submerged nor aboard does an automatic hologram replace the pilot.
+		view.rerender(element("submarine", rest, "metal"));
+		await step();
+		expect([behind(), figure()]).toEqual(["metal", ["voxel", undefined]]);
+		choose("メタル");
+		await step();
+		expect([behind(), figure()]).toEqual(["metal", ["metal", undefined]]);
+		expect(model.setProjection.mock.lastCall?.[0]).toEqual(usual);
+		view.rerender(element("space", rest, "none"));
+		await step();
+		expect([behind(), figure()]).toEqual(["none", ["metal", undefined]]);
+		expect(model.setProjection.mock.lastCall?.[0]).toEqual(usual);
+
 		// The manga figure has its white rim before a manga's page only.
 		choose("漫画");
 		await step();

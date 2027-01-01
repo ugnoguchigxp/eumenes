@@ -324,6 +324,21 @@ const subscriptionAccount: AccountInfo = {
 	apiProvider: "firstParty",
 };
 
+test("revocation during SDK input observation never yields the user message", async () => {
+	const { claudeQuery, seen } = fakeClaude(apiKeyAccount);
+	const controller = new AbortController();
+	await expect(
+		createCloudAgents(ambient, { claudeQuery }).run(
+			claudeCall({
+				signal: controller.signal,
+				observeInput: () => controller.abort(new Error("revoked")),
+			}),
+		),
+	).rejects.toThrow("revoked");
+	expect(seen.yielded).toEqual([]);
+	expect(seen.closed).toBe(true);
+});
+
 test("an api-key call passes only the key and endpoint, with its own config directory", async () => {
 	const { claudeQuery, seen } = fakeClaude(apiKeyAccount);
 	const result = await createCloudAgents(ambient, { claudeQuery }).run(

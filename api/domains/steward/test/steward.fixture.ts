@@ -90,6 +90,7 @@ export function createFakeInference() {
 	>();
 	let counter = 0;
 	const state = {
+		foregroundBusy: false,
 		unavailable: false,
 		reviewModel: "fixture-model" as string | undefined,
 	};
@@ -128,6 +129,7 @@ export function createFakeInference() {
 		>;
 	};
 	const port: InferencePort = {
+		foregroundBusy: () => state.foregroundBusy,
 		captureBackgroundControlInTransaction(_db, input) {
 			captures.push(input);
 			if (state.unavailable)

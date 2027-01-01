@@ -185,8 +185,15 @@ test("the maid changes her clothes, keeps them in every scene and look, and is h
 				"voxel",
 				"manga",
 				"code",
-				"flame",
 				"rust",
+				"metal",
+				"flame",
+				"water",
+				"earth",
+				"wind",
+				"thunder",
+				"dark",
+				"light",
 			] as const) {
 				last = await show(
 					{ theme: "none", shader },

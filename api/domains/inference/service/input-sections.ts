@@ -130,6 +130,7 @@ export function recordInputSections(
 	},
 	input: Parameters<typeof inputSections>[0],
 ) {
+	if (!log.isDebugEnabled()) return;
 	try {
 		const sections = inputSections(input);
 		log.debug("inference.input_sections", {
@@ -280,6 +281,7 @@ export function recordCodexInput(
 	conversation: boolean,
 	additionalContext?: unknown,
 ) {
+	if (!log.isDebugEnabled()) return;
 	try {
 		const sections: InputSection[] = [];
 		function add(label: string, text: string) {

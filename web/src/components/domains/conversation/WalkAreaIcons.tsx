@@ -7,6 +7,12 @@ const waves = (
 
 /** What each area of the walk's places is known by (./TrainIcons.tsx draws them). */
 export const areaShapes: Record<Exclude<WalkArea, "auto">, ReactNode> = {
+	omote: (
+		<path d="M2 10 6 4h12l4 6M4 10h16v11H4zM4 14h16m-12-4v4m4-4v4m4-4v4M10 21v-5h4v5" />
+	),
+	wells: (
+		<path d="M3 7 12 2l9 5M6 7v7m12-7v7M3 14h18l-2 7H5zM12 6v4m-2 0h4v3h-4z" />
+	),
 	// Nature: a cliff over the waves; a brook between two slopes; grass on a hill; peaks.
 	seaside: (
 		<path d="M2.5 7h5.5c1.2 0 1.8 1 2 3l1 9.5M13 13.5c1.4-1.2 2.8-1.2 4.2 0s2.8 1.2 4.3 0M13.5 18.5c1.4-1.2 2.7-1.2 4 0s2.7 1.2 4 0" />

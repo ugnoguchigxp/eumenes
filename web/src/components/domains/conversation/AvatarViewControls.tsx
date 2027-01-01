@@ -134,6 +134,13 @@ export function AvatarViewControls({
 				>
 					モデルと歩く
 				</button>
+				<button
+					type="button"
+					title="モデルだけを隠します。背景テーマと会話はそのまま続きます"
+					onClick={() => onChange({ ...view, hidden: !view.hidden })}
+				>
+					{view.hidden ? "モデルを表示" : "モデルを隠す"}
+				</button>
 			</div>
 			<fieldset
 				className="avatar-view-section"

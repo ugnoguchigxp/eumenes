@@ -33,6 +33,18 @@ test("the flight theme and its time and country default to auto, persist apart f
 			}).success,
 			JSON.stringify(general),
 		).toBe(false);
+	const island = h.settings.get();
+	island.general.flightLand = "archipelago";
+	await h.settings.apply({
+		requestId: crypto.randomUUID(),
+		expectedRevision: island.revision,
+		settings: island,
+		keys: [],
+	});
+	expect(
+		(await createSettings(h.store, { dbPath: h.dbPath, env: {} })).get().general
+			.flightLand,
+	).toBe("archipelago");
 	const settings = h.settings.get();
 	settings.general.avatarTheme = "flight";
 	settings.general.flightTime = "sunset";

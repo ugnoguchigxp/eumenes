@@ -6,6 +6,7 @@ import {
 	PerspectiveCamera,
 	PointLight,
 	Scene,
+	Vector3,
 } from "three";
 import {
 	createAvatarShading,
@@ -46,10 +47,6 @@ function createDeck(
 	const cockpit = new Group();
 	// A shader that dresses the whole ship draws both scenes as one.
 	const ship = new Scene().add(stage, projector.scene);
-	const paint = createAvatarShading(rig.pilot, shaders, undefined, [
-		controls.scene,
-		base.scene,
-	]);
 	// The ship's own lamps lie low: the cockpit is lit from the floor more than from above, and the
 	// less the higher a part of it is.
 	const cabin = new HemisphereLight(0x7d87a2, 0xa9cdd2, 0.55);
@@ -74,6 +71,25 @@ function createDeck(
 	cockpit.add(controls.scene, rig.pilot, sun, sun.target, rim, rim.target);
 	cockpit.add(panels, floor, floor.target, ...lamps);
 	stage.add(cabin, cockpit);
+	// Share the actual cabin lights with the surfaces that have no lights of their own.
+	const keyDirection = new Vector3();
+	const ambientSky = cabin.color.clone().multiplyScalar(cabin.intensity);
+	const ambientGround = cabin.groundColor
+		.clone()
+		.multiplyScalar(cabin.intensity);
+	const paint = createAvatarShading(
+		rig.pilot,
+		shaders,
+		() => {
+			keyDirection
+				.copy(sun.position)
+				.sub(sun.target.position)
+				.applyQuaternion(cockpit.quaternion)
+				.normalize();
+			return { keyDirection, ambientSky, ambientGround, pulse: 0 };
+		},
+		[controls.scene, base.scene],
+	);
 	return {
 		prepare: paint.prepare,
 		draw(renderer, sample, { light, bridge }, shading, pulse) {

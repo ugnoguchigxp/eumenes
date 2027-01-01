@@ -35,7 +35,7 @@ export async function transcribePcm(
 ) {
 	if (options?.asrLanguage && options.asrLanguage !== "ja")
 		throw new Error("larm_asr_language_invalid");
-	let buffered: Uint8Array = new Uint8Array(0);
+	let buffered: Uint8Array<ArrayBuffer> = new Uint8Array(0);
 	let total = 0;
 	let prefix = "";
 	function join(text: string) {
@@ -75,7 +75,13 @@ export async function transcribePcm(
 							both.set(buffered);
 							both.set(next, buffered.length);
 							buffered = both;
-						} else buffered = next;
+						} else {
+							// WebSocket accepts ordinary ArrayBuffer views, including nonzero offsets.
+							buffered =
+								next.buffer instanceof ArrayBuffer
+									? new Uint8Array(next.buffer, next.byteOffset, next.length)
+									: new Uint8Array(next);
+						}
 					}
 					if (bytes === SECTION_BYTES) return;
 					while (buffered.length >= FRAME_BYTES && bytes < SECTION_BYTES) {
@@ -101,7 +107,10 @@ function exchange(
 	signal: AbortSignal,
 	options: LarmCallOptions | undefined,
 	update: (text: string, kind: "partial" | "correction") => void,
-	pump: (signal: AbortSignal, send: (pcm: Uint8Array) => void) => Promise<void>,
+	pump: (
+		signal: AbortSignal,
+		send: (pcm: Uint8Array<ArrayBuffer>) => void,
+	) => Promise<void>,
 ) {
 	const id = crypto.randomUUID();
 	const reading = new AbortController();
@@ -119,10 +128,10 @@ function exchange(
 			reading.abort();
 			signal.removeEventListener("abort", cancel);
 			socket.onopen = socket.onclose = socket.onmessage = socket.onerror = null;
-			socket.close();
 			if (signal.aborted) reject(signal.reason);
 			else if (failure || error) reject(failure ?? error);
 			else resolve(text);
+			socket.close();
 		}
 		const send = (type: string, fields?: object) =>
 			socket.send(JSON.stringify({ type, id, ...fields }));
@@ -144,10 +153,7 @@ function exchange(
 			failure = error;
 			cancel();
 		}
-		function arm(ms = 15_000) {
-			clearTimeout(timer);
-			timer = setTimeout(() => fail(new Error("larm_asr_timeout")), ms);
-		}
+		const timeout = () => fail(new Error("larm_asr_timeout"));
 		function start() {
 			if (signal.aborted) return cancel();
 			state = "starting";
@@ -162,8 +168,8 @@ function exchange(
 			close(new Error("larm_asr_disconnected"));
 		}
 		function receive(data: unknown) {
-			const invalid = new Error("larm_asr_event_invalid");
-			if (typeof data !== "string" || data.length > 65536) throw invalid;
+			if (typeof data !== "string" || data.length > 65536)
+				throw new Error("larm_asr_event_invalid");
 			const message = record(JSON.parse(data));
 			const { type } = message;
 			if (message.id !== id && !(type === "error" && message.id == null))
@@ -207,32 +213,35 @@ function exchange(
 					if (message[key] !== undefined && message[key] !== value)
 						throw new Error("larm_asr_ready_mismatch");
 				state = "reading";
-				arm();
+				timer.refresh();
 				void pump(reading.signal, (pcm) => {
-					arm();
-					socket.send(new Uint8Array(pcm));
+					timer.refresh();
+					socket.send(pcm);
 				})
 					.then(() => {
 						if (state !== "reading") return;
 						state = "ending";
-						arm(FINISH_TIMEOUT_MS);
+						clearTimeout(timer);
+						timer = setTimeout(timeout, FINISH_TIMEOUT_MS);
 						send("finish");
 					})
 					.catch(fail);
 				return;
 			}
-			if (state !== "reading" && state !== "ending") throw invalid;
+			if (state !== "reading" && state !== "ending")
+				throw new Error("larm_asr_event_invalid");
 			const next = message.revision;
 			if (typeof next !== "number" || !Number.isSafeInteger(next) || next < 0)
-				throw invalid;
+				throw new Error("larm_asr_event_invalid");
 			if (type === "done" && state === "ending") {
-				if (next < revision) throw invalid;
-				if (typeof message.text !== "string") throw invalid;
+				if (next < revision || typeof message.text !== "string")
+					throw new Error("larm_asr_event_invalid");
 				if (message.text.trim() && message.corrected !== true)
 					return close(new Error("larm_asr_uncorrected"));
 				return close(undefined, heard(message, options));
 			}
-			if (type !== "partial" && type !== "correction") throw invalid;
+			if (type !== "partial" && type !== "correction")
+				throw new Error("larm_asr_event_invalid");
 			if (next <= revision) return;
 			revision = next;
 			update(heard(message, options, true), type);
@@ -254,7 +263,7 @@ function exchange(
 			}
 		};
 		signal.addEventListener("abort", cancel, { once: true });
-		arm();
+		timer = setTimeout(timeout, 15_000);
 		if (signal.aborted) cancel();
 		else if (socket.readyState === 1) start();
 		else socket.onopen = start;

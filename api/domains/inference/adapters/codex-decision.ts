@@ -79,13 +79,15 @@ export function decisionSchema(
 }
 
 const start = /^\s*\{\s*"decision"\s*:\s*\{\s*"reply"\s*:\s*"/u;
-export function replyFragment(text: string) {
+export function replyFragment(text: string, decodedUnits = 0) {
 	const match = start.exec(text);
 	if (!match) return "";
 	const rest = text.slice(match[0].length);
 	// Never emit an already ambiguous fragment, even if a single chunk contains the entire response.
-	const end = /^(?:[^"\\]|\\.)*"/u.exec(rest);
-	if (end && !/^\s*(?:\}\s*(?:\}\s*)?)?$/u.test(rest.slice(end[0].length)))
+	// The already decoded prefix ended before any closing quote or incomplete escape.
+	const tail = rest.slice(decodedUnits);
+	const end = /^(?:[^"\\]|\\.)*"/u.exec(tail);
+	if (end && !/^\s*(?:\}\s*(?:\}\s*)?)?$/u.test(tail.slice(end[0].length)))
 		return "";
 	return '{"reply":"' + rest;
 }

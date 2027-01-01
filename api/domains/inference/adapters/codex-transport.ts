@@ -34,9 +34,27 @@ export type CodexRpc = {
 		method: string,
 		params: unknown,
 		received?: (result: unknown) => void,
+		beforeSend?: (paramsBytes: number) => void,
 	): Promise<unknown>;
 	attach(threadId: string, handler: ThreadHandler): ThreadChannel;
 };
+
+/** A turn needs the UTF-8 size of params before the request can go on the wire.
+ * Subtract the envelope with a one-byte placeholder to avoid re-encoding the input. */
+export function encodeCodexRequest(
+	id: number,
+	method: string,
+	params: unknown,
+	beforeSend?: (paramsBytes: number) => void,
+) {
+	const line = JSON.stringify({ id, method, params });
+	if (beforeSend) {
+		const envelope = JSON.stringify({ id, method, params: 0 });
+		beforeSend(Buffer.byteLength(line) - Buffer.byteLength(envelope) + 1);
+	}
+	return line + "\n";
+}
+
 /** What makes two calls able to share a process: the login (API key and its host) and Web search. */
 export type CodexConnectionSpec = {
 	credential: string | null;
@@ -308,25 +326,31 @@ function spawnProcess(
 		method: string,
 		params: unknown,
 		onResult?: (value: unknown) => void,
+		beforeSend?: (paramsBytes: number) => void,
 	) => {
 		if (child.exited) return Promise.reject(fail("incomplete_turn"));
 		const id = nextId++;
+		// A size check or a cancellation may throw. There is no pending RPC until it passes.
+		const line = encodeCodexRequest(id, method, params, beforeSend);
 		const result = new Promise<unknown>((resolve, reject) =>
 			pending.set(id, { resolve, reject, received: onResult }),
 		);
-		send({ id, method, params });
+		proc.stdin.write(line);
 		return result;
 	};
 	const lines = createInterface({ input: proc.stdout, crlfDelay: Infinity });
 	lines.on("line", (line) => {
 		const bytes = Buffer.byteLength(line);
-		let echoCap = 0;
-		for (const c of channels.values())
-			echoCap = Math.max(echoCap, c.echoFrameLimit);
-		// Nothing a turn may legitimately produce is this large: the stream itself is not trusted any more.
-		if (bytes > Math.max(TURN_LIMIT, echoCap)) {
-			die(fail("output_limit"));
-			return;
+		// Only a large reflected input can exceed the turn limit. Ordinary deltas
+		// only need the per-channel checks below.
+		if (bytes > TURN_LIMIT) {
+			let echoCap = 0;
+			for (const c of channels.values())
+				echoCap = Math.max(echoCap, c.echoFrameLimit);
+			if (bytes > echoCap) {
+				die(fail("output_limit"));
+				return;
+			}
 		}
 		let value: Record<string, unknown>;
 		try {

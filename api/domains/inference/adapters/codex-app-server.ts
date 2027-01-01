@@ -1,15 +1,16 @@
+import { AsyncResource } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { getLogger } from "../../../infrastructure/logger";
 import { measureStage } from "../../../infrastructure/performance";
-import { checkImageRequest } from "../service/cloud-images";
+import { checkCodexImageRequest } from "../service/cloud-images";
 import {
 	frameCodexMessages,
 	type CodexMessageContext,
 } from "./codex-message-frames";
 import { readCodexModels } from "./codex-models";
 import { disabledFeatures } from "./codex-sdk";
-import type { CodexThreads, ThreadReply } from "./codex-threads";
-import type { CodexRpc } from "./codex-transport";
+import type { CodexThreads, ThreadLease, ThreadReply } from "./codex-threads";
+import type { CodexRpc, ThreadHandler } from "./codex-transport";
 import {
 	codexTotals,
 	codexUsage,
@@ -101,12 +102,19 @@ function firstOutputTimer(
 ) {
 	let sentAt: number | undefined;
 	let acknowledgedAt: number | undefined;
+	let userMessageAt: number | undefined;
+	let agentMessageAt: number | undefined;
 	return {
 		sent() {
 			sentAt = performance.now();
 		},
 		acknowledged() {
 			acknowledgedAt = performance.now();
+		},
+		itemStarted(type: string | undefined) {
+			if (sentAt === undefined) return;
+			if (type === "userMessage") userMessageAt ??= performance.now();
+			if (type === "agentMessage") agentMessageAt ??= performance.now();
 		},
 		// Ack is part of the wait for the first output, not an additional wait.
 		observe() {
@@ -120,6 +128,12 @@ function firstOutputTimer(
 				...(acknowledgedAt !== undefined && {
 					sdkAckMs: Math.round(acknowledgedAt - sentAt),
 				}),
+				...(userMessageAt !== undefined && {
+					sdkUserMessageMs: Math.round(userMessageAt - sentAt),
+				}),
+				...(agentMessageAt !== undefined && {
+					sdkAgentMessageMs: Math.round(agentMessageAt - sentAt),
+				}),
 				durationMs: Math.round(performance.now() - sentAt),
 			};
 			sentAt = undefined;
@@ -130,37 +144,83 @@ function firstOutputTimer(
 	};
 }
 
-export async function runCodexTurn(
-	deps: {
-		rpc: CodexRpc;
-		threads: CodexThreads;
-		cwd: string;
-		startedAt?: number;
-	},
+async function checkImageModel(rpc: CodexRpc, id: string) {
+	const models = await readCodexModels((m, p) => rpc.request(m, p));
+	const model = models.find((m) => m.id === id);
+	if (!model?.inputModalities) throw new Error("image_capability_unknown");
+	if (!model.inputModalities.includes("image"))
+		throw new Error("image_not_supported");
+}
+
+function turnParams(
 	turn: CodexTurn,
-	fail: (reason: string) => Error,
-): Promise<CodexTurnResult> {
-	const { rpc } = deps;
-	const connected = performance.now();
-	turn.signal.throwIfAborted();
-	if (turn.input(0).images.length) {
-		const model = (await readCodexModels((m, p) => rpc.request(m, p))).find(
-			(m) => m.id === turn.model,
-		);
-		if (!model?.inputModalities) throw new Error("image_capability_unknown");
-		if (!model.inputModalities.includes("image"))
-			throw new Error("image_not_supported");
-		turn.signal.throwIfAborted();
-	}
+	threadId: string,
+	input: ReturnType<CodexTurn["input"]>,
+) {
+	return {
+		threadId,
+		...(input.additionalContext
+			? { additionalContext: input.additionalContext }
+			: {}),
+		input: [
+			{ type: "text", text: input.prompt, text_elements: [] },
+			...input.images.map((image) => ({
+				type: "image",
+				url: imageDataUrl(image),
+			})),
+		],
+		...(turn.outputSchema ? { outputSchema: turn.outputSchema } : {}),
+		effort: turn.reasoningEffort,
+	};
+}
+
+// A leased thread can deliver the previous turn's tail or this turn's first
+// deltas before turn/start replies. The transport already bounds these frames.
+function listenForTurn(lease: ThreadLease, handler: ThreadHandler) {
+	let pending: Parameters<ThreadHandler["notify"]>[] | undefined = [];
+	lease.listen({
+		fail: handler.fail,
+		notify(method, params) {
+			if (!pending) return handler.notify(method, params);
+			// Completion has a nested id. Compaction invalidates the whole thread.
+			if (
+				params.turnId !== undefined ||
+				method === "turn/completed" ||
+				method === "thread/compacted"
+			)
+				pending.push([method, params]);
+		},
+	});
+	// The RPC callback runs in the shared process's context, unlike lease notifications.
+	return AsyncResource.bind(() => {
+		const early = pending;
+		pending = undefined;
+		try {
+			for (const args of early ?? []) handler.notify(...args);
+		} catch (error) {
+			handler.fail(
+				error instanceof Error ? error : new Error("codex_turn_failed"),
+			);
+		}
+	});
+}
+
+type TurnDependencies = {
+	rpc: CodexRpc;
+	threads: CodexThreads;
+	cwd: string;
+	startedAt?: number;
+};
+
+function acquireThread(deps: TurnDependencies, turn: CodexTurn) {
 	const config = {
 		features: { ...disabledFeatures, shell_snapshot: false },
 		...(turn.nativeWebSearch
 			? {}
 			: { tools: { experimental_request_user_input: { enabled: false } } }),
 	};
-	const acquiring = performance.now();
-	const lease = await deps.threads.acquire({
-		rpc,
+	return deps.threads.acquire({
+		rpc: deps.rpc,
 		identity: threadIdentity(turn, config),
 		dialogue:
 			turn.dialogue?.stage &&
@@ -197,6 +257,23 @@ export async function runCodexTurn(
 		attemptId: turn.attemptId,
 		connectionId: turn.connectionId,
 	});
+}
+
+export async function runCodexTurn(
+	deps: TurnDependencies,
+	turn: CodexTurn,
+	fail: (reason: string) => Error,
+): Promise<CodexTurnResult> {
+	const { rpc } = deps;
+	const connected = performance.now();
+	turn.signal.throwIfAborted();
+	const initialInput = turn.input(0);
+	if (initialInput.images.length) {
+		await checkImageModel(rpc, turn.model);
+		turn.signal.throwIfAborted();
+	}
+	const acquiring = performance.now();
+	const lease = await acquireThread(deps, turn);
 	const { threadId } = lease;
 	const acquired = performance.now();
 	const fields = {
@@ -211,7 +288,10 @@ export async function runCodexTurn(
 		if (lease.sendFrom === 0 && turn.prepareInput)
 			outgoing = (await turn.prepareInput(threadId)) ?? turn;
 		turn.signal.throwIfAborted();
-		input = outgoing.input(lease.sendFrom);
+		input =
+			outgoing === turn && lease.sendFrom === 0
+				? initialInput
+				: outgoing.input(lease.sendFrom);
 		if (lease.sendFrom === 0 && turn.dialogue?.frame)
 			input = {
 				...input,
@@ -222,8 +302,12 @@ export async function runCodexTurn(
 		throw error;
 	}
 	const done = Promise.withResolvers<CodexTurnResult>();
-	const finish = (error: Error | null, value?: CodexTurnResult) =>
-		error ? done.reject(error) : done.resolve(value!);
+	let finished = false;
+	const finish = (error: Error | null, value?: CodexTurnResult) => {
+		finished = true;
+		if (error) done.reject(error);
+		else done.resolve(value!);
+	};
 	done.promise.catch(() => {});
 	const ended = Promise.withResolvers<void>();
 	let turnId: string | undefined;
@@ -245,19 +329,21 @@ export async function runCodexTurn(
 	let totals: CodexTotals | null = null;
 	let usageModel: string | null = turn.model;
 	let contextWindow: number | undefined;
-	lease.listen({
+	const acknowledged = listenForTurn(lease, {
 		fail: (error) => finish(error),
 		notify(method, params) {
-			if (params.turnId !== undefined && turnId && params.turnId !== turnId)
+			if (finished && method !== "turn/completed") return;
+			if (!turnId || (params.turnId !== undefined && params.turnId !== turnId))
 				return;
 			if (
 				method === "item/started" &&
-				(params.item as { type?: string })?.type === "userMessage" &&
-				turnId &&
 				params.turnId === turnId &&
 				!turn.signal.aborted
-			)
-				lease.inputStarted();
+			) {
+				const type = (params.item as { type?: string })?.type;
+				output.itemStarted(type);
+				if (type === "userMessage") lease.inputStarted();
+			}
 			if (
 				(input.images.length || turn.dialogue?.frame) &&
 				(method === "thread/compacted" ||
@@ -272,6 +358,7 @@ export async function runCodexTurn(
 					),
 				);
 			} else if (method === "item/agentMessage/delta") {
+				if (turn.signal.aborted) return;
 				if (params.itemId !== messageId) {
 					messageId = params.itemId as string;
 					message = "";
@@ -285,10 +372,10 @@ export async function runCodexTurn(
 					final = item.text;
 					if (final.length) output.observe();
 				}
-				if (item?.type === "webSearch" && turnId && params.turnId === turnId)
+				if (item?.type === "webSearch" && params.turnId === turnId)
 					searched = true;
 			} else if (method === "thread/tokenUsage/updated") {
-				if (!turnId || params.turnId !== turnId) return;
+				if (params.turnId !== turnId) return;
 				const size = codexUsageLogFields(params.tokenUsage);
 				contextWindow = size.modelContextWindow ?? contextWindow;
 				const next = codexUsage(params.tokenUsage, usageModel, lease.baseline);
@@ -316,7 +403,7 @@ export async function runCodexTurn(
 					turn.onUsage?.(next);
 				}
 			} else if (method === "model/rerouted") {
-				if (!turnId || params.turnId !== turnId) return;
+				if (params.turnId !== turnId) return;
 				if (input.images.length) {
 					finish(new Error("image_model_changed"));
 					return;
@@ -329,7 +416,7 @@ export async function runCodexTurn(
 				}
 			} else if (method === "turn/completed") {
 				const t = params.turn as { id?: string; status?: string };
-				if (turnId && t?.id !== turnId) return;
+				if (t?.id !== turnId) return;
 				ended.resolve();
 				if (t?.status === "completed" && turn.nativeWebSearch && !searched)
 					finish(fail("web_search_missing"));
@@ -348,42 +435,38 @@ export async function runCodexTurn(
 			}
 		},
 	});
-	const params = {
-		threadId,
-		...(input.additionalContext
-			? { additionalContext: input.additionalContext }
-			: {}),
-		input: [
-			{ type: "text", text: input.prompt, text_elements: [] },
-			...input.images.map((image) => ({
-				type: "image",
-				url: imageDataUrl(image),
-			})),
-		],
-		...(turn.outputSchema ? { outputSchema: turn.outputSchema } : {}),
-		effort: turn.reasoningEffort,
-	};
 	const aborted = Promise.withResolvers<never>();
 	aborted.promise.catch(() => {});
 	const abort = () => aborted.reject(turn.signal.reason ?? fail("cancelled"));
 	turn.signal.addEventListener("abort", abort, { once: true });
 	let started: Promise<unknown> | undefined;
 	try {
-		if (input.images.length)
-			checkImageRequest({
-				model: turn.model,
-				instructions: turn.instructions,
-				...params,
-			});
-		lease.channel.beginTurn(Buffer.byteLength(JSON.stringify(params)));
-		if (!turn.signal.aborted)
-			outgoing.onSend?.(lease.mode, lease.sendFrom, input);
-		output.sent();
-		const startResponse = rpc.request("turn/start", params, (result) => {
-			output.acknowledged();
-			turnId = (result as { turn?: { id?: string } })?.turn?.id;
-			if (turnId) lease.turnStarted(turnId);
-		});
+		const startResponse = rpc.request(
+			"turn/start",
+			turnParams(turn, threadId, input),
+			(result) => {
+				output.acknowledged();
+				turnId = (result as { turn?: { id?: string } })?.turn?.id;
+				if (typeof turnId !== "string" || !turnId) {
+					turnId = undefined;
+					return finish(fail("codex_turn_failed"));
+				}
+				lease.turnStarted(turnId);
+				acknowledged();
+			},
+			(paramsBytes) => {
+				if (input.images.length)
+					checkCodexImageRequest(
+						{ model: turn.model, instructions: turn.instructions },
+						paramsBytes,
+					);
+				lease.channel.beginTurn(paramsBytes);
+				turn.signal.throwIfAborted();
+				outgoing.onSend?.(lease.mode, lease.sendFrom, input);
+				turn.signal.throwIfAborted();
+				output.sent();
+			},
+		);
 		started = startResponse;
 		startResponse.catch(() => {});
 		turn.signal.throwIfAborted();
@@ -399,6 +482,7 @@ export async function runCodexTurn(
 			() => Promise.race([done.promise, aborted.promise]),
 			fields,
 		);
+		turn.signal.throwIfAborted();
 		const prepareDirectReply = lease.done(
 			totals,
 			turn.completedReply?.(result.text),
@@ -406,7 +490,8 @@ export async function runCodexTurn(
 		);
 		return prepareDirectReply ? { ...result, prepareDirectReply } : result;
 	} catch (error) {
-		if (turn.signal.aborted && (await interrupt())) lease.interrupted();
+		if (!started) lease.untouched();
+		else if (turn.signal.aborted && (await interrupt())) lease.interrupted();
 		else void lease.discard();
 		throw error;
 	} finally {
@@ -415,9 +500,9 @@ export async function runCodexTurn(
 
 	/** Asks the turn to stop and waits for its end; false when it does not end in time (or can not be asked). */
 	async function interrupt() {
-		const limit = new Promise<false>((resolve) =>
-			setTimeout(resolve, INTERRUPT_MS, false).unref?.(),
-		);
+		const limit = Promise.withResolvers<false>();
+		const timer = setTimeout(limit.resolve, INTERRUPT_MS, false);
+		timer.unref?.();
 		const stop = (async () => {
 			if (!turnId) await started?.catch(() => {});
 			if (!turnId) return false;
@@ -425,6 +510,8 @@ export async function runCodexTurn(
 			await ended.promise;
 			return true;
 		})().catch(() => false);
-		return Promise.race([stop, limit]);
+		return Promise.race([stop, limit.promise]).finally(() =>
+			clearTimeout(timer),
+		);
 	}
 }

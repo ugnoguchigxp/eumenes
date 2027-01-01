@@ -15,11 +15,23 @@ export function parseStored(db: Database, document: string): Settings {
 		migrateStoredSettings(db, JSON.parse(document)).document,
 	);
 }
+
+// Voice frames and their parents each check permissions. Always read the transaction's
+// actual document and give each caller a fresh copy. Only an exact round trip proves
+// the stored text already has the validated shape. Legacy migrations can consult
+// credential rows, so never reuse their result for an unconverted document.
+const validatedDocument = new WeakMap<Database, string>();
+
 export function read(db: Database): Settings {
 	const row = db
 		.query("SELECT document FROM settings_document WHERE id=1")
 		.get() as { document: string };
-	return parseStored(db, row.document);
+	if (validatedDocument.get(db) === row.document)
+		return JSON.parse(row.document) as Settings;
+	const settings = parseStored(db, row.document);
+	if (JSON.stringify(settings) === row.document)
+		validatedDocument.set(db, row.document);
+	return settings;
 }
 export function save(db: Database, value: Settings) {
 	db.query(

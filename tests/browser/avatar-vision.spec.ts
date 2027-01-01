@@ -65,7 +65,7 @@ async function serve(page: Page) {
 test("the figure and the theme are drawn each in the shader chosen for it, stand still with reduced motion, and keep no trace", async ({
 	playwright,
 }) => {
-	test.setTimeout(200_000);
+	test.setTimeout(300_000);
 	const browser = await playwright.chromium.launch({
 		args: [
 			"--mute-audio",
@@ -106,10 +106,14 @@ test("the figure and the theme are drawn each in the shader chosen for it, stand
 		const choice = (name: string) =>
 			section.getByRole("button", { name, exact: true });
 		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
+		await choice("メタル").click();
+		await expect(choice("メタル")).toHaveAttribute("aria-pressed", "true");
 		await choice("Code").click();
 		await expect(choice("Code")).toHaveAttribute("aria-pressed", "true");
 		await page.getByText("モデルの表示調整").click();
 		await expect(choice("標準")).toHaveAttribute("aria-pressed", "true");
+		await choice("メタル").click();
+		await expect(choice("メタル")).toHaveAttribute("aria-pressed", "true");
 		await choice("ドット絵").click();
 		await expect(choice("ドット絵")).toHaveAttribute("aria-pressed", "true");
 		await choice("標準").click();
@@ -180,19 +184,38 @@ test("the figure and the theme are drawn each in the shader chosen for it, stand
 				"hologram",
 				"wireframe",
 				"code",
-				"flame",
 				"pixel",
 				"voxel",
 				"rust",
+				"metal",
+				"flame",
+				"water",
+				"earth",
+				"wind",
+				"thunder",
+				"dark",
+				"light",
 			] as const) {
 				const picture = await show(
 					{ theme, vision, shader: vision },
 					`${theme}-${vision}`,
 					true,
 				);
-				// Cels, dots and cubes keep the colours, and rust what is left of the paint; the others do not.
+				// Cels, dots and cubes keep the colours, rust what is left of the paint, and an element what it was made of.
+				const keeps = [
+					"anime",
+					"pixel",
+					"voxel",
+					"rust",
+					"water",
+					"earth",
+					"wind",
+					"thunder",
+					"dark",
+					"light",
+				];
 				expect(await difference(plain, picture), vision).toBeGreaterThan(
-					["anime", "pixel", "voxel", "rust"].includes(vision) ? 1 : 5,
+					keeps.includes(vision) ? 1 : 5,
 				);
 				for (const other of Object.values(seen))
 					expect(await difference(other!, picture), vision).toBeGreaterThan(1);
@@ -224,6 +247,19 @@ test("the figure and the theme are drawn each in the shader chosen for it, stand
 				const flame = await colours(seen.flame!, beside);
 				expect(flame[0]!).toBeGreaterThan(flame[2]! * 2);
 			}
+			// Water takes the red out of what is in it, darkness its light, and light is lighter than all of them.
+			const light = async (vision: string) =>
+				(await colours(seen[vision]!)).reduce((sum, one) => sum + one);
+			const water = await colours(seen.water!);
+			expect(water[1]!).toBeGreaterThan(water[0]! * 1.1);
+			for (const vision of ["water", "earth", "wind", "light"])
+				expect(await light(vision), vision).toBeGreaterThan(
+					(await light("dark")) * 1.2,
+				);
+			for (const vision of ["water", "earth", "wind"])
+				expect(await light("light"), vision).toBeGreaterThan(
+					await light(vision),
+				);
 			// Rust is brown, on the figure and on what stands behind it.
 			for (const beside of theme === "submarine" ? [false, true] : [false]) {
 				const [red, , blue] = await colours(seen.rust!, beside);
@@ -231,8 +267,8 @@ test("the figure and the theme are drawn each in the shader chosen for it, stand
 			}
 			// Projected light is blue.
 			if (theme === "submarine") {
-				const light = await colours(seen.hologram!, true);
-				expect(light[2]!).toBeGreaterThan(light[0]! * 2);
+				const beam = await colours(seen.hologram!, true);
+				expect(beam[2]!).toBeGreaterThan(beam[0]! * 2);
 			}
 			if (theme === "ribbons") {
 				// One without the other: what is beside the figure, and the figure, change alone.

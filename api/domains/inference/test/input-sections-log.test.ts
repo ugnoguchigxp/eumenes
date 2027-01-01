@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { configureLogging } from "../../../infrastructure/logger";
+import {
+	recordCodexInput,
+	recordInputSections,
+} from "../service/input-sections";
 import { cleanup, setup } from "./inference.fixture";
 
 afterEach(async () => {
@@ -41,6 +45,37 @@ async function run(
 		tools,
 	);
 }
+
+test("only debug logging inspects the input and wire schema", () => {
+	let visits = 0;
+	const schema = {
+		toJSON() {
+			visits++;
+			return { type: "object" };
+		},
+	};
+	const record = () => {
+		recordInputSections(
+			{
+				inferenceId: "i",
+				subjectId: "s",
+				attemptId: "a",
+				purpose: "llm",
+				source: "cloud",
+			},
+			{ messages: [{ role: "user", content: "hello" }], outputSchema: schema },
+		);
+		recordCodexInput("a", "new", "instructions", schema, "{}", 0, true);
+	};
+	configureLogging({ level: "info" });
+	record();
+	expect(visits).toBe(0);
+	const events = capture();
+	record();
+	expect(visits).toBeGreaterThanOrEqual(2);
+	expect(events("inference.input_sections")).toHaveLength(1);
+	expect(events("inference.codex_input")).toHaveLength(1);
+});
 
 test("each LLM attempt logs its sections without any text", async () => {
 	const events = capture();

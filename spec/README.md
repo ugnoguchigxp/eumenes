@@ -8,7 +8,7 @@
 
 確認用・設計用の画像（スクリーンショット、画像生成した画面案など）はリポジトリに置かず、git 管理外の `verification-reports/images/<記録名>/` に出します。`verification/`・`design/`・`assets/`・`.archived/design/` にあった画像は2026-12-18に履歴ごと削除しました。文書中の画像名はそのとき確認した場面や画面案の名前として残っています。画面案の生成に使った指示文（`*.prompt.txt`）は残しています。試験が入力として読む2枚（`verification/object-recognition-live-2026-10-13/bus.jpg`、`verification/docling-desk-2026-10-25/inputs/acceptance-scan.png`）は残しています。
 
-会話背景の景色（宇宙旅行・車窓・海中探索・散歩・飛行）とその部品の設計書は、2026-12-24に [eumenes_background_theme](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/spec/README.md) へ移しました。
+会話背景の景色（宇宙旅行・車窓・海中探索・散歩・飛行）とその部品の設計書は、2026-12-24に [Generative3D](https://github.com/ugnoguchigxp/Generative3D/blob/main/spec/README.md) へ移しました。
 
 2026-12-24　**実装済み**（開発環境への反映と実機器は未確認）　[背景テーマを別リポジトリ `eumenes_background_theme` へ移す](background-theme-repository-2026-12-24.md)　`packages/backdrops` を隣のリポジトリへ移し、tgz で取り込む。人物・人物のシェーダー・光のリボン・メニュー・設定は Eumenes に残す。境界線の表、tgz にすると今のビルドが素材と Worker を黙って落とす問題と直し方、取り込みの命令、文書70本の分け方、5段の順番と合格の線を記載。
 
@@ -30,9 +30,9 @@
 
 2026-12-22　実装済み（固定試験・開発環境反映まで）　[登録目標を達成まで継続して思考・リサーチし続ける設計と、音声再生張り付き対策](goal-autonomy-continuous-progress-2026-12-22.md)　登録目標の90秒期限切れ・見積り欠落による恒久停止を解消し、進展がある限り思考と調査を継続する方針（停滞4回で歯止め、読取り調査別枠10件/日、`claude-code:edit` 費用制限なし）と、音声再生の90秒無通信タイムアウトによる Agenda 張り付き防止を実装。
 
-2026-12-21　実装済み　[宇宙旅行の操縦席と、話し相手のホログラム](avatar-space-cockpit-2026-12-20.md)・[使い方](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/docs/themes.md#宇宙旅行)　AIメイドさんで宇宙旅行を選ぶと、会話は投影台の上のホログラムが担当し、操舵席のメイドさんは会話に反応せず計器・舵・ジャンプのレバーを操作する。初案の切替は、利用者の決定で採用していない。視点と置き方、甲板は「宇宙旅行」の全面改修で置き換えた。
+2026-12-21　実装済み　[宇宙旅行の操縦席と、話し相手のホログラム](avatar-space-cockpit-2026-12-20.md)・[使い方](https://github.com/ugnoguchigxp/Generative3D/blob/main/docs/themes.md#宇宙旅行)　AIメイドさんで宇宙旅行を選ぶと、会話は投影台の上のホログラムが担当し、操舵席のメイドさんは会話に反応せず計器・舵・ジャンプのレバーを操作する。初案の切替は、利用者の決定で採用していない。視点と置き方、甲板は「宇宙旅行」の全面改修で置き換えた。
 
-2026-12-20　実装済み　[AI研究室でのメイドさんの作業と移動](avatar-ai-lab-maid-2026-12-20.md)　ロボットアームとの測定、ホログラムの点検、会話に合わせた歩み寄りと作業再開。**2026-12-24にテーマ「AI研究室」を外した。** 部屋の原本と書き出しだけを[残している](https://github.com/ugnoguchigxp/eumenes_background_theme/blob/main/scripts/ai-lab/README.md)。
+2026-12-20　実装済み　[AI研究室でのメイドさんの作業と移動](avatar-ai-lab-maid-2026-12-20.md)　ロボットアームとの測定、ホログラムの点検、会話に合わせた歩み寄りと作業再開。**2026-12-24にテーマ「AI研究室」を外した。** 部屋の原本と書き出しだけを[残している](https://github.com/ugnoguchigxp/Generative3D/blob/main/scripts/ai-lab/README.md)。
 
 2026-12-20　第4稿に合意・実装済み　[結論に近づける間は、次の検討にすぐ進む](agency-thinking-progress-2026-12-20.md)　進展が続く限り回数を区切らず、反復で止める。[検証結果](verification/agency-thinking-progress-2026-12-20.md)と[11例の比較計画](agency-thinking-progress-evaluation-2026-12-20.md)。実モデルの全例比較は未完了。
 

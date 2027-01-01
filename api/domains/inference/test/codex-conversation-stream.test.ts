@@ -22,7 +22,11 @@ test("the first SDK output is timed once per reply including reuse and final-onl
 	try {
 		const agents = codex.agents(codex.host());
 		for (const deltas of [2, 0]) {
-			await codex.behave({ text: "回答内容", deltas });
+			await codex.behave({
+				text: "回答内容",
+				deltas,
+				latePrevious: deltas === 0,
+			});
 			await agents.run(
 				codexCall([user("質問内容")], {
 					attemptId: "attempt-" + deltas,
@@ -44,9 +48,18 @@ test("the first SDK output is timed once per reply including reuse and final-onl
 				"sdkInputMs",
 				"durationMs",
 				"sdkAckMs",
+				"sdkUserMessageMs",
 			])
 				expect(r[field]).toBeGreaterThanOrEqual(0);
+			expect(r.sdkUserMessageMs).toBeLessThanOrEqual(r.durationMs);
 		}
+		expect(outputs[0].sdkAgentMessageMs).toBeGreaterThanOrEqual(
+			outputs[0].sdkUserMessageMs,
+		);
+		expect(outputs[0].sdkAgentMessageMs).toBeLessThanOrEqual(
+			outputs[0].durationMs,
+		);
+		expect(outputs[1]).not.toHaveProperty("sdkAgentMessageMs");
 		expect(lines.join("")).not.toMatch(/質問内容|回答内容/);
 	} finally {
 		await codex.cleanup();
@@ -193,6 +206,75 @@ test("cancelling a Codex input preparation starts no turn", async () => {
 		).rejects.toThrow("cancelled in preparation");
 		expect(await codex.of("thread/start")).toHaveLength(1);
 		expect(await codex.of("turn/start")).toHaveLength(0);
+	} finally {
+		await codex.cleanup();
+	}
+});
+
+test("revocation at the send boundary starts no turn and releases the unused thread", async () => {
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		const controller = new AbortController();
+		await expect(
+			agents.run(
+				codexCall([user("cancel")], {
+					signal: controller.signal,
+					onInput: () => controller.abort(new Error("revoked")),
+				}),
+			),
+		).rejects.toThrow("revoked");
+		expect(await codex.of("turn/start")).toHaveLength(0);
+		await agents.run(codexCall([user("next")]));
+		expect(await codex.of("thread/start")).toHaveLength(1);
+		expect(await codex.of("turn/start")).toHaveLength(1);
+	} finally {
+		await codex.cleanup();
+	}
+});
+
+test("a previous turn cannot stream or complete a reused thread before the new acknowledgement", async () => {
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		await agents.run(codexCall([user("first")]));
+		const deltas: string[] = [];
+		await codex.behave({
+			latePrevious: true,
+			pieces: ["new", " reply"],
+			text: "new reply",
+		});
+		const result = await agents.run(
+			codexCall([user("next")], {
+				onDelta: (text) => deltas.push(text),
+			}),
+		);
+		expect(result.text).toBe("new reply");
+		expect(deltas).toEqual(["new", " reply"]);
+		expect(await codex.of("thread/start")).toHaveLength(1);
+	} finally {
+		await codex.cleanup();
+	}
+});
+
+test("the first piece can race the acknowledgement and nothing streams past completion", async () => {
+	const codex = await fakeCodex();
+	try {
+		const agents = codex.agents(codex.host());
+		const deltas: string[] = [];
+		await codex.behave({
+			earlyPiece: "first",
+			pieces: [" second"],
+			latePiece: " late",
+			text: "first second",
+		});
+		const result = await agents.run(
+			codexCall([user("question")], {
+				onDelta: (text) => deltas.push(text),
+			}),
+		);
+		expect(result.text).toBe("first second");
+		expect(deltas).toEqual(["first", " second"]);
 	} finally {
 		await codex.cleanup();
 	}

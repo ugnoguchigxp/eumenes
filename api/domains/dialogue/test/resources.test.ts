@@ -143,6 +143,55 @@ test("a message links resources in order, once each", async () => {
 	}
 });
 
+test("the screen keeps ledger numbers and link order while checking the current owner on every read", async () => {
+	const { dir, store, ledger } = ledgerStore();
+	const owner = fakeResources();
+	const read = () =>
+		store.readSnapshot((db) =>
+			ledger.responseInTransaction(db, owner.access.registry, "main"),
+		);
+	try {
+		expect(read()).toEqual({ resources: [], messages: [] });
+		const rows = await store.write((db) => {
+			const entries = ["a", "b", "c", "d"].map((id) =>
+				ledger.enterInTransaction(db, {
+					conversationId: "main",
+					uri: owner.make("image", id, id),
+					kind: "image",
+					label: "old",
+					source: "work",
+					workId: id,
+				}),
+			);
+			ledger.linkMessageInTransaction(
+				db,
+				"m",
+				entries.map((row) => row.id).reverse(),
+			);
+			ledger.linkMessageInTransaction(db, "n", [entries[1]!.id]);
+			forgetWorkResources(db, [{ id: "b" }], "2026-10-25T10:00:00.000Z");
+			return entries;
+		});
+		owner.remove("c");
+		expect([
+			...store.read((db) => ledger.numbersInTransaction(db, "main")).values(),
+		]).toEqual([1, 3, 4]);
+		expect(read()).toMatchObject({
+			resources: [
+				{ ref: "a1", label: "a" },
+				{ ref: "a4", label: "d" },
+			],
+			messages: [{ messageId: "m", uris: [rows[3]!.uri, rows[0]!.uri] }],
+		});
+		owner.remove("a");
+		owner.remove("d");
+		expect(read()).toEqual({ resources: [], messages: [] });
+	} finally {
+		await store.close();
+		removeDialogueStore(dir);
+	}
+});
+
 test("delegate refs: a number in the ledger becomes a reference with the owner's text; an unknown or forgotten one is refused", async () => {
 	const { dir, store, ledger } = ledgerStore();
 	const resources = fakeResources();

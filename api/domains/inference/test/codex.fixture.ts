@@ -11,6 +11,13 @@ export type FakeBehavior = {
 	text?: string;
 	/** `turn/start` receives no RPC reply. */
 	ignoreStart?: boolean;
+	/** Notifications from the previous turn delivered just before the next acknowledgement. */
+	latePrevious?: boolean;
+	/** Current-turn output racing the acknowledgement, or arriving after completion. */
+	earlyPiece?: string;
+	latePiece?: string;
+	/** Send these exact message pieces before completion. */
+	pieces?: string[];
 	compact?: boolean;
 	/** The turn never ends by itself; `turn/interrupt` ends it. */
 	hang?: boolean;
@@ -121,8 +128,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		const b = behave();
 		if (b.ignoreStart) return;
 		const t = threads.get(m.params.threadId);
+		if (b.latePrevious) {
+			const threadId = m.params.threadId, turnId = t.lastTurnId;
+			out({ method: "item/started", params: { threadId, turnId, item: { type: "agentMessage" } } });
+			out({ method: "item/agentMessage/delta", params: { threadId, turnId, itemId: "m", delta: "stale" } });
+			out({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+		}
 		const turnId = "turn-" + ++n;
 		t.turns.push(turnId);
+		t.lastTurnId = turnId;
+		const piece = delta => out({ method: "item/agentMessage/delta", params: { threadId: m.params.threadId, turnId, itemId: "m", delta } });
+		if (b.earlyPiece) piece(b.earlyPiece);
 		out({ id: m.id, result: { turn: { id: turnId } } });
 		if (b.compact) out({method:"thread/compacted",params:{threadId:m.params.threadId,turnId}});
 		out({ method: "item/started", params: { threadId: m.params.threadId, turnId, item: { type: "userMessage" } } });
@@ -138,10 +154,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		const total = { inputTokens: t.total.input, outputTokens: t.total.output, cachedInputTokens: t.total.cached, cacheWriteInputTokens: 0, reasoningOutputTokens: 0, totalTokens: t.total.input + t.total.output };
 		out({ method: "thread/tokenUsage/updated", params: { threadId: m.params.threadId, turnId, tokenUsage: { total, last: total } } });
 		if (b.search) out({ method: "item/completed", params: { threadId: m.params.threadId, turnId: b.search === "this" ? turnId : "other", item: { type: "webSearch" } } });
+		if (b.deltas) out({ method: "item/started", params: { threadId: m.params.threadId, turnId, item: { type: "agentMessage" } } });
 		for (let i = 0; i < (b.deltas ?? 0); i++) out({ method: "item/agentMessage/delta", params: { threadId: m.params.threadId, turnId, itemId: "m", delta: "y".repeat(b.bytes ?? 1) } });
+		for (const delta of b.pieces ?? []) piece(delta);
 		const text = b.bytes ? "x".repeat(b.bytes) : b.text ?? "answer";
 		out({ method: "item/completed", params: { threadId: m.params.threadId, turnId, item: { type: "agentMessage", text } } });
 		out({ method: "turn/completed", params: { threadId: m.params.threadId, turn: { id: turnId, status: b.status ?? "completed" } } });
+		if (b.latePiece) piece(b.latePiece);
 	}
 });
 `,
